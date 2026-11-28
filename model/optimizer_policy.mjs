@@ -1,6 +1,6 @@
 // Presets own objective semantics; the search owns mounting, tuning and costs.
-import {detailedStats} from '../detailed-stats.mjs?v=f14ddb691f1b06d1';
-import {presets} from './optimizer_presets.mjs?v=f14ddb691f1b06d1';
+import {detailedStats} from '../detailed-stats.mjs?v=ae1ca1df6fda6df1';
+import {presets} from './optimizer_presets.mjs?v=ae1ca1df6fda6df1';
 export const statIds = {control:'3', handling:'5', stability:'6', accuracy:'4'};
 export function policy(request) {
   const forbidden = request.forbidden_item_ids ?? [];
@@ -60,5 +60,18 @@ export function comparator(minimums, targetScore=null, patternCap=null) {
     if(targetScore!==null && av<1e-8 && a.cost!==b.cost)return a.cost<b.cost;
     const order=compareObjectives(a,b);
     return order<0 || (order===0 && (a.cost??0)<(b.cost??0));
+  };
+}
+
+export function candidateConstraints(settings, patternConstraint) {
+  const {minimums, detailedLimits} = settings;
+  const patternCap = patternConstraint?.maximum ?? null;
+  const hasDetailedLimits = Object.keys(detailedLimits).length > 0;
+  return {
+    patternCap,
+    eligible: row => (!hasDetailedLimits || row.detailedViolation === 0) &&
+      shortfall(row.stats, minimums) <= 1e-8 &&
+      (patternCap === null || row.components.pattern <= patternCap),
+    better: (targetScore = null) => comparator(minimums, targetScore, patternCap),
   };
 }

@@ -1,8 +1,8 @@
-import {addKickDetails} from './detailed_stat_values.mjs?v=f14ddb691f1b06d1';
-import {generate} from './optimizer_engine.mjs?v=f14ddb691f1b06d1';
-import {statResponse} from './builder_stat_response.mjs?v=f14ddb691f1b06d1';
-import {statIds} from './optimizer_policy.mjs?v=f14ddb691f1b06d1';
-import {presets} from './optimizer_presets.mjs?v=f14ddb691f1b06d1';
+import {addKickDetails} from './detailed_stat_values.mjs?v=ae1ca1df6fda6df1';
+import {generate} from './optimizer_engine.mjs?v=ae1ca1df6fda6df1';
+import {statResponse} from './builder_stat_response.mjs?v=ae1ca1df6fda6df1';
+import {statIds} from './optimizer_policy.mjs?v=ae1ca1df6fda6df1';
+import {presets} from './optimizer_presets.mjs?v=ae1ca1df6fda6df1';
 
 function plotConvertedRecoil(pack, stats, chart, value) {
   const {base, current} = stats;

@@ -1,15 +1,15 @@
-import {retainsFixedSlots} from './optimizer_mounts.mjs?v=f14ddb691f1b06d1';
-import {compileMounts} from './scip_mount_model.mjs?v=f14ddb691f1b06d1';
-import {createMountSearch} from './mount_search.mjs?v=f14ddb691f1b06d1';
-import {createChoiceGroups} from './choice_groups.mjs?v=f14ddb691f1b06d1';
-import {configKey} from './exhaustive_attachment_gate.mjs?v=f14ddb691f1b06d1';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=f14ddb691f1b06d1';
-import {presets} from './optimizer_presets.mjs?v=f14ddb691f1b06d1';
-import {timedRecoil} from './timed_recoil.mjs?v=f14ddb691f1b06d1';
-import {createOrdinaryChartMemo, createOrdinaryControls, prepareOrdinaryBound} from './exact_ordinary_bounds.mjs?v=f14ddb691f1b06d1';
-import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=f14ddb691f1b06d1';
-import {createExactOrdinaryPhase, ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=f14ddb691f1b06d1';
-import {partitionExactMounts, restrictExactMountPartition, exactMountPartitionContains, validateExactMountPartitions} from './exact_ordinary_partitions.mjs?v=f14ddb691f1b06d1';
+import {retainsFixedSlots} from './optimizer_mounts.mjs?v=ae1ca1df6fda6df1';
+import {compileMounts} from './scip_mount_model.mjs?v=ae1ca1df6fda6df1';
+import {createMountSearch} from './mount_search.mjs?v=ae1ca1df6fda6df1';
+import {createChoiceGroups} from './choice_groups.mjs?v=ae1ca1df6fda6df1';
+import {configKey} from './exhaustive_attachment_gate.mjs?v=ae1ca1df6fda6df1';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=ae1ca1df6fda6df1';
+import {presets} from './optimizer_presets.mjs?v=ae1ca1df6fda6df1';
+import {timedRecoil} from './timed_recoil.mjs?v=ae1ca1df6fda6df1';
+import {createOrdinaryChartMemo, createOrdinaryControls, prepareOrdinaryBound} from './exact_ordinary_bounds.mjs?v=ae1ca1df6fda6df1';
+import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=ae1ca1df6fda6df1';
+import {createExactOrdinaryPhase, ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=ae1ca1df6fda6df1';
+import {partitionExactMounts, restrictExactMountPartition, exactMountPartitionContains, validateExactMountPartitions} from './exact_ordinary_partitions.mjs?v=ae1ca1df6fda6df1';
 
 function stronger(a, b) {
   if (a.loss !== b.loss) return a.loss < b.loss;
@@ -160,7 +160,7 @@ function replayOrdinaryStarts(input, modules, compiled, restrictions, scorer) {
   for (const {config, tunes} of solver_starts.ordinary_starts) {
     try {
       const build = curves.o(pack, config, mode);
-      if (configKey(build.config) !== configKey(config) || !retainsFixedSlots(build, fixed)) continue;
+      if (configKey(build.config) !== configKey(config) || !retainsFixedSlots(build, request.fixed ?? [])) continue;
       const selected = new Set(config.map(row => row.slotPath + '|' + row.itemId));
       if (decisions.filter(player => selected.has(player.path + '|' + player.item)).length !== selected.size) continue;
       const candidate = new Map(restrictions);
@@ -251,21 +251,31 @@ function* exactOrdinaryPhases(partitions, input, modules) {
   return ordinaryResult({input, modules, archive, maximum, scorer, patternConstraint, budget: compiled.budget, solver, certified});
 }
 
-export async function runExactOrdinaryPhases(partitions, execute, input, modules) {
+export function createExactOrdinaryCoordinator(partitions, input, modules) {
   const phases = exactOrdinaryPhases(partitions, input, modules);
   let step = phases.next();
-  while (!step.done) step = phases.next(await execute(step.value));
-  return step.value;
+  const current = () => step.done ? {result: step.value} : {phase: step.value};
+  return {
+    current,
+    accept(shards) {
+      if (step.done) throw Error('Unexpected extra exact ordinary phase');
+      step = phases.next(shards);
+      return current();
+    },
+  };
+}
+
+export async function runExactOrdinaryPhases(partitions, execute, input, modules) {
+  const coordinator = createExactOrdinaryCoordinator(partitions, input, modules);
+  let next = coordinator.current();
+  while (next.phase) next = coordinator.accept(await execute(next.phase));
+  return next.result;
 }
 
 export function advanceExactOrdinaryPhases(partitions, reports, input, modules) {
-  const phases = exactOrdinaryPhases(partitions, input, modules);
-  let step = phases.next();
-  for (const shards of reports) {
-    if (step.done) throw Error('Unexpected extra exact ordinary phase');
-    step = phases.next(shards);
-  }
-  return step.done ? {result: step.value} : {phase: step.value};
+  const coordinator = createExactOrdinaryCoordinator(partitions, input, modules);
+  for (const shards of reports) coordinator.accept(shards);
+  return coordinator.current();
 }
 
 export function solveExactOrdinary(input, modules, {

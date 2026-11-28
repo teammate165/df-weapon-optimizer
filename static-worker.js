@@ -1,9 +1,9 @@
-import {executeModel} from './model/builder_model.mjs?v=f14ddb691f1b06d1';
-import * as curves from './runtime/curves.mjs?v=f14ddb691f1b06d1';
-import * as kernel from './runtime/kernel.mjs?v=f14ddb691f1b06d1';
-import {t as calculate} from './runtime/attributes.mjs?v=f14ddb691f1b06d1';
-import {mergeAnytimeResults} from './model/anytime_optimizer.mjs?v=f14ddb691f1b06d1';
-import {screeningPlan,studyCount,screenPartition} from './model/exhaustive_screening_study.mjs?v=f14ddb691f1b06d1';
+import {executeModel} from './model/builder_model.mjs?v=ae1ca1df6fda6df1';
+import * as curves from './runtime/curves.mjs?v=ae1ca1df6fda6df1';
+import * as kernel from './runtime/kernel.mjs?v=ae1ca1df6fda6df1';
+import {t as calculate} from './runtime/attributes.mjs?v=ae1ca1df6fda6df1';
+import {mergeAnytimeResults} from './model/anytime_optimizer.mjs?v=ae1ca1df6fda6df1';
+import {screeningPlan,studyCount,screenPartition} from './model/exhaustive_screening_study.mjs?v=ae1ca1df6fda6df1';
 const modules={curves,kernel,calculate};
 async function loadJSON(path) {
   const response=await fetch(new URL(path,import.meta.url));
@@ -13,23 +13,24 @@ async function loadJSON(path) {
 let catalog;
 const packs=new Map();
 const starts=new Map();
+let ordinaryCoordinator;
 // Serial execution bounds memory and preserves the local backend's arithmetic.
 let queue=Promise.resolve();
 self.onmessage=({data})=>{queue=queue.then(async()=>{
   const {id,action,request}=data;
   try {
-    catalog??=await loadJSON('./data/catalog.json?v=f14ddb691f1b06d1');
+    catalog??=await loadJSON('./data/catalog.json?v=ae1ca1df6fda6df1');
     if(action==='catalog'){self.postMessage({id,result:catalog});return;}
     if(!catalog.weapons.some(w=>w.id===request.weapon_id))throw Error('Unknown weapon');
     if(!['bd','mp','sol'].includes(request.mode))throw Error('Unknown mode');
     if(!Number.isInteger(request.shot_count??20)||(request.shot_count??20)<2||(request.shot_count??20)>200)throw Error('Shot count must be 2–200');
-    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=f14ddb691f1b06d1`));
-    const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-advance'].includes(action);
+    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=ae1ca1df6fda6df1`));
+    const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-start','exact-ordinary-advance'].includes(action);
     if(ordinarySearch&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const searching=['optimize','prepare-search','merge-search'].includes(action);
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const ordinaryStarts=ordinarySearch&&request.search_method==='exact_ordinary_staged'&&request.weapon_id==='18010000038'&&request.mode==='bd';
-    if((searching||ordinaryStarts)&&!starts.has(request.weapon_id)){try{starts.set(request.weapon_id,await loadJSON(`./data/solver-starts/${request.weapon_id}.json?v=f14ddb691f1b06d1`));}catch{starts.set(request.weapon_id,{starts:[]});}}
+    if((searching||ordinaryStarts)&&!starts.has(request.weapon_id)){try{starts.set(request.weapon_id,await loadJSON(`./data/solver-starts/${request.weapon_id}.json?v=ae1ca1df6fda6df1`));}catch{starts.set(request.weapon_id,{starts:[]});}}
     if(action==='prepare-search'){self.postMessage({id,result:{ready:true}});return;}
     const input={action,request,pack:packs.get(request.weapon_id),solver_starts:starts.get(request.weapon_id),shop:catalog.shop,prices:catalog.prices,provenance:catalog.provenance,onProgress:progress=>self.postMessage({id,progress}),search_variant:data.search?.variant,search_deadline:data.search?.deadline,collect_candidates:data.search?.collect,search_worker_index:data.search?.index,search_worker_count:data.search?.count};
     const port=data.calibrationPort;
@@ -42,15 +43,23 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
     });
     let result;
     if(ordinarySearch){
-      const exact=await import('./model/exact_ordinary.mjs?v=f14ddb691f1b06d1');
+      const exact=await import('./model/exact_ordinary.mjs?v=ae1ca1df6fda6df1');
       if(action==='exact-ordinary-plan')result=exact.planExactOrdinaryPartitions(input,modules,{
         workers:data.workerCount,staged:request.search_method==='exact_ordinary_staged'});
       else if(action==='exact-ordinary-shard')result=exact.solveExactOrdinary(input,modules,{
         partition:data.partition,phase:data.phase,collectArchive:true,deadlineEpochMs:data.deadline});
       else{
-        result=action==='exact-ordinary-advance'?exact.advanceExactOrdinaryPhases(data.plan,data.reports,input,modules)
-          :exact.combineExactOrdinaryShards(data.plan,data.outputs,input,modules);
-        const final=action==='exact-ordinary-advance'?result.result:result;
+        if(action==='exact-ordinary-start'){
+          ordinaryCoordinator=exact.createExactOrdinaryCoordinator(data.plan,input,modules);
+          result=ordinaryCoordinator.current();
+        }else if(action==='exact-ordinary-advance'){
+          if(!ordinaryCoordinator)throw Error('No staged exact ordinary search is running');
+          result=ordinaryCoordinator.accept(data.outputs);
+        }else{
+          result=exact.combineExactOrdinaryShards(data.plan,data.outputs,input,modules);
+        }
+        const final=action==='exact-ordinary-merge'?result:result.result;
+        if(final&&action!=='exact-ordinary-merge')ordinaryCoordinator=undefined;
         for(const row of (final?.results??[]).filter(row=>row.status==='best_found')){
           const replay=await executeModel({...input,action:'evaluate',request:{...request,config:row.config,tunes:row.tunes}},modules);
           if(replay.cost!==row.cost||replay.missing.length||

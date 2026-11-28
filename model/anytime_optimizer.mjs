@@ -1,17 +1,17 @@
-import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=f14ddb691f1b06d1';
-import {presets} from './optimizer_presets.mjs?v=f14ddb691f1b06d1';
-import {policy,statIds,shortfall,comparator,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=f14ddb691f1b06d1';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=f14ddb691f1b06d1';
-import {fixedSlotSeed,retainsFixedSlots,completeRiserOptics,emptyRisers} from './optimizer_mounts.mjs?v=f14ddb691f1b06d1';
-import {configKey,tacticalChoice} from './exhaustive_attachment_gate.mjs?v=f14ddb691f1b06d1';
-import {compileMounts} from './scip_mount_model.mjs?v=f14ddb691f1b06d1';
-import {createMountSearch} from './mount_search.mjs?v=f14ddb691f1b06d1';
-import {createSharedStatEvaluator} from './shared_stats.mjs?v=f14ddb691f1b06d1';
-import {createBranchScoreBound} from './branch_score_bounds.mjs?v=f14ddb691f1b06d1';
-import {boundCannotBeat} from './scoring_bounds.mjs?v=f14ddb691f1b06d1';
-import {timedRecoil} from './timed_recoil.mjs?v=f14ddb691f1b06d1';
-import {createChoiceGroups} from './choice_groups.mjs?v=f14ddb691f1b06d1';
-import {partitionExactMounts,restrictExactMountPartition} from './exact_ordinary_partitions.mjs?v=f14ddb691f1b06d1';
+import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=ae1ca1df6fda6df1';
+import {presets} from './optimizer_presets.mjs?v=ae1ca1df6fda6df1';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=ae1ca1df6fda6df1';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=ae1ca1df6fda6df1';
+import {fixedSlotSeed,retainsFixedSlots,completeRiserOptics,emptyRisers} from './optimizer_mounts.mjs?v=ae1ca1df6fda6df1';
+import {configKey,tacticalChoice} from './exhaustive_attachment_gate.mjs?v=ae1ca1df6fda6df1';
+import {compileMounts} from './scip_mount_model.mjs?v=ae1ca1df6fda6df1';
+import {createMountSearch} from './mount_search.mjs?v=ae1ca1df6fda6df1';
+import {createSharedStatEvaluator} from './shared_stats.mjs?v=ae1ca1df6fda6df1';
+import {createBranchScoreBound} from './branch_score_bounds.mjs?v=ae1ca1df6fda6df1';
+import {boundCannotBeat} from './scoring_bounds.mjs?v=ae1ca1df6fda6df1';
+import {timedRecoil} from './timed_recoil.mjs?v=ae1ca1df6fda6df1';
+import {createChoiceGroups} from './choice_groups.mjs?v=ae1ca1df6fda6df1';
+import {partitionExactMounts,restrictExactMountPartition} from './exact_ordinary_partitions.mjs?v=ae1ca1df6fda6df1';
 
 export const shortlistLimits=Object.freeze({ordinary:256,tactical_per_base:16,complete:512});
 
@@ -51,7 +51,7 @@ export class Shortlist {
 
 async function loadRuntime(directory){
  const [{pathToFileURL},path]=await Promise.all([import('node:url'),import('node:path')]);
- const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=f14ddb691f1b06d1'))),kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=f14ddb691f1b06d1'))),{t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=f14ddb691f1b06d1')));
+ const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=ae1ca1df6fda6df1'))),kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=ae1ca1df6fda6df1'))),{t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=ae1ca1df6fda6df1')));
  return {curves,kernel,calculate};
 }
 
@@ -71,11 +71,11 @@ export async function generateAnytime(input,runtime){
  const preset=presets[settings.preset].create({pack,request:r,...modules,mode,resolve});
  if(preset.objectives&&!preset.allowTargets&&r.effectiveness_targets!==undefined)throw Error('This preset does not support custom effectiveness targets');
  const patternConstraint=createPatternConstraint(preset,resolve,r,settings.patternReduction);
- const patternCap=patternConstraint?.maximum??null;
+ const constraints=candidateConstraints(settings,patternConstraint);
  const detailedStatsFor=createDetailedStatEvaluator(pack,mode,settings.detailedLimits,modules);
  const hasLimits=Boolean(detailedStatsFor);
- const eligible=row=>(!hasLimits||row.detailedViolation===0)&&shortfall(row.stats,settings.minimums)<=1e-8&&(patternCap===null||row.components.pattern<=patternCap);
- const better=comparator(settings.minimums,null,patternCap);
+ const {eligible,patternCap}=constraints;
+ const better=constraints.better();
  const compare=(a,b)=>better(a,b)?-1:better(b,a)?1:a.key.localeCompare(b.key);
  let starts=input.solver_starts;
  if(!starts&&typeof process!=='undefined'&&process.versions?.node){try{const fs=await import('node:fs/promises');starts=JSON.parse(await fs.readFile(new URL('../data/solver_starts/'+pack.weaponId+'.json',import.meta.url),'utf8'));}catch{}}
@@ -371,12 +371,13 @@ export function mergeAnytimeResults(outputs,{pack,request:r},modules){
  if(!outputs.length)throw Error('No search worker completed');
  const settings=policy(r),mode=r.mode,resolve=config=>modules.curves.o(pack,config,mode),better=comparator(settings.minimums),compare=(a,b)=>better(a,b)?-1:better(b,a)?1:a.key.localeCompare(b.key);
  const result={...outputs[0]},pools=outputs[0].search_candidates;
+ const {eligible}=candidateConstraints(settings,result.pattern_constraint);
  if(!pools)throw Error('Missing worker candidates');
  result.results=[];const retained=[],uniqueCandidates=[];
  for(const [budgetIndex,pool]of pools.entries()){
   const shortlist=new Shortlist(512,compare,128);
   const unique=new Set();
-  for(const output of outputs){if(output.weapon_id!==result.weapon_id||output.mode!==mode||output.preset!==settings.preset)throw Error('Incompatible search workers');for(const row of output.search_candidates?.find(p=>p.budget===pool.budget)?.rows??[]){shortlist.add(row);unique.add(row.key);}}
+  for(const output of outputs){if(output.weapon_id!==result.weapon_id||output.mode!==mode||output.preset!==settings.preset)throw Error('Incompatible search workers');for(const row of output.search_candidates?.find(p=>p.budget===pool.budget)?.rows??[]){if(eligible(row)){shortlist.add(row);unique.add(row.key);}}}
   uniqueCandidates.push(unique.size);
   const rows=shortlist.rows();retained.push(rows.length);
   result.results.push(...publishAnytimeRows(rows,{pack,r,modules,mode,settings,budget:pool.budget,budgetIndex,budgetCount:pools.length,resolve}));

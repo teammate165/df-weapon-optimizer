@@ -1,4 +1,4 @@
-import {exactBetaEligible, runExactBeta} from './exact-beta-client.js?v=f14ddb691f1b06d1';
+import {exactBetaEligible, runExactBeta} from './exact-beta-client.js?v=ae1ca1df6fda6df1';
 
 ﻿// Dedicated module workers require only ordinary static hosting and messages.
 export function searchWorkerCount({hardwareConcurrency=globalThis.navigator?.hardwareConcurrency,deviceMemory=globalThis.navigator?.deviceMemory}={}){
@@ -63,7 +63,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   worker.terminate();workers.delete(worker);if(primary===worker)primary=null;
  };
  const spawn=()=>{
-  const worker=new Worker(new URL('./static-worker.js?v=f14ddb691f1b06d1',import.meta.url),{type:'module'});workers.add(worker);
+  const worker=new Worker(new URL('./static-worker.js?v=ae1ca1df6fda6df1',import.meta.url),{type:'module'});workers.add(worker);
   worker.onmessage=({data})=>{
    const task=pending.get(data.id);if(!task||task.worker!==worker)return;
    if(data.progress){task.onProgress?.(data.progress);return;}
@@ -130,7 +130,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   const pool=[],started=performance.now();
   const duration=(request.time_limit_seconds??30)*1000,end=Date.now()+duration;
   const deadline=end-Math.min(1500,Math.floor(duration/10));
-  let timer;
+  let timer,coordinator;
   try{
    const workerCount=Math.min(4,count);
    const plan=await send(main(),'exact-ordinary-plan',request,{workerCount});
@@ -166,11 +166,11 @@ export function createStaticClient({workerCount=searchWorkerCount(),
    };
    let result;
    if(staged){
-    const reports=[];
-    let next=await send(main(),'exact-ordinary-advance',request,{plan,reports});
+    coordinator=spawn();
+    let next=await send(coordinator,'exact-ordinary-start',request,{plan});
     while(next.phase){
-     reports.push(await runPass(next.phase));
-     next=await send(main(),'exact-ordinary-advance',request,{plan,reports});
+     const outputs=await runPass(next.phase);
+     next=await send(coordinator,'exact-ordinary-advance',request,{outputs});
     }
     result=next.result;
    }else{
@@ -181,6 +181,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
    return result;
   }finally{
    clearTimeout(timer);
+   if(workers.has(coordinator))retire(coordinator,abortError());
    for(const worker of pool)if(workers.has(worker))retire(worker,abortError());
    optimizing=false;
   }
@@ -233,6 +234,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
    action==='optimize'?await optimize(request,{signal,onProgress}):await send(main(),action,request,{onProgress});}
   finally{signal?.removeEventListener('abort',abort);}
  };
+ client.capabilities={exactBeta,exactOrdinaryLabel:exactOrdinary?'Exact ordinary search (preview)':null};
  client.exactBeta=exactBeta;
  client.exactOrdinary=exactOrdinary;
  return client;

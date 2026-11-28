@@ -1,16 +1,16 @@
-import {completeRiserOptics,fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=f14ddb691f1b06d1';
-import {timedRecoil} from './timed_recoil.mjs?v=f14ddb691f1b06d1';
-import {policy,statIds,shortfall,comparator,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=f14ddb691f1b06d1';
-import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=f14ddb691f1b06d1';
-import {presets} from './optimizer_presets.mjs?v=f14ddb691f1b06d1';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=f14ddb691f1b06d1';
+import {completeRiserOptics,fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=ae1ca1df6fda6df1';
+import {timedRecoil} from './timed_recoil.mjs?v=ae1ca1df6fda6df1';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=ae1ca1df6fda6df1';
+import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=ae1ca1df6fda6df1';
+import {presets} from './optimizer_presets.mjs?v=ae1ca1df6fda6df1';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=ae1ca1df6fda6df1';
 
 async function loadRuntime(directory) {
   const {pathToFileURL}=await import('node:url');
   const path=await import('node:path');
-  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=f14ddb691f1b06d1')));
-  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=f14ddb691f1b06d1')));
-  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=f14ddb691f1b06d1')));
+  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=ae1ca1df6fda6df1')));
+  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=ae1ca1df6fda6df1')));
+  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=ae1ca1df6fda6df1')));
   return {curves,kernel,calculate};
 }
 
@@ -39,10 +39,9 @@ export async function generatePasses(input, runtime) {
   const {raw,score,baseline,weights,objectives,objectiveNames,limitations,allowTargets=false}=presets[settings.preset].create({pack,request:r,kernel,resolve,mode,calculate,curves});
   if(objectives && !allowTargets && r.effectiveness_targets!==undefined)throw Error('This preset does not support custom effectiveness targets');
   const patternConstraint=createPatternConstraint({raw},resolve,r,settings.patternReduction);
-  const patternCap=patternConstraint?.maximum??null;
   const detailedStatsFor=createDetailedStatEvaluator(pack,mode,settings.detailedLimits,{calculate,kernel});
-  const eligible=c=>(!detailedStatsFor||c.detailedViolation===0)&&shortfall(c.stats,settings.minimums)<=1e-8 &&
-    (patternCap===null||c.components.pattern<=patternCap);
+  const constraints=candidateConstraints(settings,patternConstraint);
+  const {eligible}=constraints;
   const hidden=new Set(mode==='bd'?shop.hiddenItemIds:[]);
   const laserLimit=Math.max(1,fixed.filter(f=>kernel.l(pack,f.itemId,mode)).length);
   const timedModules={calculate,curves,kernel};
@@ -99,7 +98,7 @@ export async function generatePasses(input, runtime) {
   const search=(budget,seed,target=null,anchor=null)=>{
     const direction=target===null?'Max':seed?'Reduce cost':'Build from locks';
     const targetScore=target===null?null:targetLoss(anchor,target);
-    const better=comparator(settings.minimums,targetScore,patternCap);
+    const better=constraints.better(targetScore);
     let completed=0,incumbent;
     report(direction,0,budget,null,true);
     const evaluateSingle=(config,tunes={})=>{
