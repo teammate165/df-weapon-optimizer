@@ -48,6 +48,7 @@ async function run() {
     await page.locator('#mode').selectOption('sol');
     await idle();
     await page.locator('#optimizer-tab').click();
+    await page.locator('#optimizer-search-method').selectOption('anytime');
     await page.locator('#exact-ordinary').check();
     await page.locator('#budget-0').fill('0');
     await page.locator('#solver-time-limit').selectOption('5');
@@ -58,6 +59,7 @@ async function run() {
     const shards = jobs.filter(action => action === 'exact-ordinary-shard').length;
     assert(shards > 1 && shards <= 4);
     assert(jobs.includes(staged ? 'exact-ordinary-advance' : 'exact-ordinary-merge'));
+    if (staged) assert.equal(jobs.filter(action => action === 'exact-ordinary-start').length, 1);
     await page.locator('[data-apply]').click();
     await idle();
     assert.equal(await page.locator('#builder-tab').getAttribute('aria-selected'), 'true');
@@ -80,7 +82,6 @@ async function run() {
     await page.locator('#mode').selectOption('bd');
     await idle();
     await page.locator('#optimizer-tab').click();
-    await page.locator('#pattern-reduction').check();
     await page.locator('#generate').click();
     await page.locator('#cancel-generate').click();
     await idle();
@@ -88,7 +89,6 @@ async function run() {
     await page.locator('#generate').click();
     await idle();
     assert.doesNotMatch(await page.locator('#results').textContent(), /Proven optimal/);
-    assert.match(await page.locator('#pattern-constraint-result').textContent(), /cap/);
     let phaseProofs;
     if (staged) {
       await page.route('**/data/weapons/18010000001.json*', async route => {
@@ -111,6 +111,9 @@ async function run() {
           pattern_reduction_percent: 5};
         try {
           const complete = await client('optimize', request);
+          if (!complete.pattern_constraint || complete.results.some(row => row.components.pattern > complete.pattern_constraint.maximum)) {
+            throw Error('Staged search returned a build outside the requested pattern cap');
+          }
           window.failBalancedShard = true;
           const partial = await client('optimize', request);
           return {costs: complete.results.map(({label, cost}) => [label, cost]),

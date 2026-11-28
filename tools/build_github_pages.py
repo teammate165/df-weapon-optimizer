@@ -70,7 +70,7 @@ def build(destination, public=False):
         'calibration-engine-study.html', 'calibration-engine-study.js', 'calibration-engine-worker.js',
         'exact-dag-study.html', 'exact-dag-study.js', 'exact-dag-worker.js',
         'screening-study.html', 'screening-study.js',
-        'solver-diagnostics.html', 'solver-diagnostics.js',
+        'solver-diagnostics.html', 'solver-diagnostics.js', 'stat-limits-draft.html',
     }
     research_modules = {
         'optimized_exact_dag', 'exact_recoil_scorer', 'exact_dag_storage',
@@ -95,13 +95,7 @@ def build(destination, public=False):
             target = destination / source.relative_to(ROOT / 'builder')
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-    app = destination / 'app.js'
-    text = app.read_text('utf-8')
-    text = text.replace("import {createLocalClient} from './local-client.js';\n", '')
-    text = text.replace('const api=createLocalClient();', 'const api=createStaticClient();')
-    text = "import {createStaticClient} from './static-client.js';\n" + text
-    text = text.replace("const response=await fetch('/api/catalog');if(!response.ok)throw Error('Catalog unavailable');state.catalog=await response.json();", "state.catalog=await api('catalog');")
-    app.write_text(text, 'utf-8')
+    shutil.copyfile(ROOT / 'builder/pages-deployment.js', destination / 'deployment.js')
     index = destination / 'index.html'
     index.write_text(index.read_text('utf-8').replace('class="brand" href="/"', 'class="brand" href="./"'), 'utf-8')
     icons = (ROOT / 'builder/assets/slot-icons.js').read_text('utf-8')
@@ -182,7 +176,7 @@ prices and translations remain provisional. Both presets use parallel time-limit
 Ordinary builds, patch/laser completions and source-scored calibration share the total search budget.
 Each worker retains at most 256 ordinary and 512 complete builds; the merged pool is capped at 512.
 Workers share one compute deadline and can overlap in the builds explored. Legal combinations can remain unexplored.
-Results are best found, with no global-optimum claim. Lowest Recoil uses the experimental 40/30/30 proxy.
+Results are best found, with no global-optimum claim. Lowest Recoil uses the experimental 40/20/40 Recoil Pattern, Camera Stability and Gun Stability weights.
 Saved builds stay in this browser's cookies; JSON export provides a backup.
 
 Published with GitHub Actions to GitHub Pages. Local preview:

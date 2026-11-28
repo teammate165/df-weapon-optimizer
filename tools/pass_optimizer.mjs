@@ -1,6 +1,6 @@
 import {completeRiserOptics,fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs';
 import {timedRecoil} from './timed_recoil.mjs';
-import {policy,statIds,shortfall,comparator,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs';
 import {createDetailedStatEvaluator} from './detailed_stat_values.mjs';
 import {presets} from './optimizer_presets.mjs';
 import {selectCategories,cheapestGate} from './optimizer_selection.mjs';
@@ -39,10 +39,9 @@ export async function generatePasses(input, runtime) {
   const {raw,score,baseline,weights,objectives,objectiveNames,limitations,allowTargets=false}=presets[settings.preset].create({pack,request:r,kernel,resolve,mode,calculate,curves});
   if(objectives && !allowTargets && r.effectiveness_targets!==undefined)throw Error('This preset does not support custom effectiveness targets');
   const patternConstraint=createPatternConstraint({raw},resolve,r,settings.patternReduction);
-  const patternCap=patternConstraint?.maximum??null;
   const detailedStatsFor=createDetailedStatEvaluator(pack,mode,settings.detailedLimits,{calculate,kernel});
-  const eligible=c=>(!detailedStatsFor||c.detailedViolation===0)&&shortfall(c.stats,settings.minimums)<=1e-8 &&
-    (patternCap===null||c.components.pattern<=patternCap);
+  const constraints=candidateConstraints(settings,patternConstraint);
+  const {eligible}=constraints;
   const hidden=new Set(mode==='bd'?shop.hiddenItemIds:[]);
   const laserLimit=Math.max(1,fixed.filter(f=>kernel.l(pack,f.itemId,mode)).length);
   const timedModules={calculate,curves,kernel};
@@ -99,7 +98,7 @@ export async function generatePasses(input, runtime) {
   const search=(budget,seed,target=null,anchor=null)=>{
     const direction=target===null?'Max':seed?'Reduce cost':'Build from locks';
     const targetScore=target===null?null:targetLoss(anchor,target);
-    const better=comparator(settings.minimums,targetScore,patternCap);
+    const better=constraints.better(targetScore);
     let completed=0,incumbent;
     report(direction,0,budget,null,true);
     const evaluateSingle=(config,tunes={})=>{

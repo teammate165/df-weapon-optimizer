@@ -483,3 +483,9 @@ This is the persistent project backlog carried forward from the migration conver
 - [x] Made optimizer weights a shared 100-point total, defaulted to coordinate passes, and added red in-place cancellation and per-slot locks for equipped, default, and empty slots. [Builder browser checks](tests/preset_weights_browser.cjs).
 
 - [x] Verified weapon-selector pricing in all modes. Operations shows the market quote, Warfare shows no price, and Detonation shows the shop price and mod budget. [Builder](builder/app.js).
+
+The shared optimizer policy now checks publication eligibility for Anytime, Coordinate passes, and the browser worker merge. Reduced source-model checks cover combined limits, exact pattern-cap equality, and rejection of infeasible worker candidates. [Policy](tools/optimizer_policy.mjs) ? [Combined limits](tests/optimizer_constraints.mjs) ? [Threshold checks](tests/agility_optimizer.mjs).
+
+Generate snapshots the request, owns preflight and seed handoff, and shares its cancellation signal with the main search. Local and Pages entry points declare their search capabilities for the builder. Local Chrome verified catalog and build loading, cancellation and retry, and result retention through a mode change. [Generate run](builder/generate-run.mjs) ? [Lifecycle checks](tests/generate_run.mjs) ? [Pages entry](builder/pages-deployment.js).
+
+Staged exact ordinary search keeps phase state in a shared coordinator. Chrome and Node matched the three certified costs on a reduced Detonation fixture. Chrome exercised timed-out and missing shards, cancellation and restart, and an incomplete Balanced proof with the two earlier certificates retained. [Coordinator](tools/exact_ordinary.mjs) ? [Browser test](tests/exact_ordinary_browser.cjs) ? [Node test](tests/exact_ordinary_workers.mjs).

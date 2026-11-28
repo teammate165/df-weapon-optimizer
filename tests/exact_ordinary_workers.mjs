@@ -83,6 +83,21 @@ const expired = solveExactOrdinary(input, modules, {partition: partitions[0], co
 const expiredMerged = combineExactOrdinaryShards(partitions, [expired, ...shards.slice(1)], input, modules);
 const pooled = await runExactOrdinaryNodePool(input, modules, runtime);
 const queued = await runExactOrdinaryNodePool(input, modules, runtime, {workers: 2, jobs: 12});
+const reduced = JSON.parse(readFileSync(join(root, 'weapons/18010000001.json'), 'utf8'));
+const allowed = new Set(['13030000109', '13120000342', '13130000224', '13340000001']);
+for (const [id, display] of Object.entries(reduced.display.objects)) {
+  if (!allowed.has(id)) display.playerSelectable = false;
+}
+const staged = await runExactOrdinaryNodePool({
+  pack: reduced, shop, prices,
+  request: {mode:'bd', budget:shop.weapons[reduced.weaponId].gunsmithLimit, preset:'recoil',
+    search_method:'exact_ordinary_staged', time_limit_seconds:0,
+    fixed:[{slotPath:'2/6', itemId:'13130000224'}], minimum_stats:{control:20},
+    pattern_reduction_percent:5},
+}, modules, runtime, {workers:4, staged:true});
+assert.deepEqual(staged.results.map(({label, cost, proof}) => [label, cost, proof]),
+  [['Max', 260, 'Proven optimal'], ['Balanced', 200, 'Proven optimal'], ['Min', 160, 'Proven optimal']]);
+assert.deepEqual(staged.solver.proven, {maximum:true, minimum:true, balanced:true});
 const ranks = result => result.results.map(({label, proof, cost, loss, handling}) => [label, proof, cost, loss, handling]);
 assert.deepEqual(ranks(merged), ranks(serial));
 assert.deepEqual(ranks(pooled), ranks(serial));

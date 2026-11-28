@@ -62,3 +62,16 @@ export function comparator(minimums, targetScore=null, patternCap=null) {
     return order<0 || (order===0 && (a.cost??0)<(b.cost??0));
   };
 }
+
+export function candidateConstraints(settings, patternConstraint) {
+  const {minimums, detailedLimits} = settings;
+  const patternCap = patternConstraint?.maximum ?? null;
+  const hasDetailedLimits = Object.keys(detailedLimits).length > 0;
+  return {
+    patternCap,
+    eligible: row => (!hasDetailedLimits || row.detailedViolation === 0) &&
+      shortfall(row.stats, minimums) <= 1e-8 &&
+      (patternCap === null || row.components.pattern <= patternCap),
+    better: (targetScore = null) => comparator(minimums, targetScore, patternCap),
+  };
+}

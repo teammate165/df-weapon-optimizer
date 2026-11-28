@@ -13,6 +13,7 @@ async function loadJSON(path) {
 let catalog;
 const packs=new Map();
 const starts=new Map();
+let ordinaryCoordinator;
 // Serial execution bounds memory and preserves the local backend's arithmetic.
 let queue=Promise.resolve();
 self.onmessage=({data})=>{queue=queue.then(async()=>{
@@ -24,7 +25,7 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
     if(!['bd','mp','sol'].includes(request.mode))throw Error('Unknown mode');
     if(!Number.isInteger(request.shot_count??20)||(request.shot_count??20)<2||(request.shot_count??20)>200)throw Error('Shot count must be 2–200');
     if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json`));
-    const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-advance'].includes(action);
+    const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-start','exact-ordinary-advance'].includes(action);
     if(ordinarySearch&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const searching=['optimize','prepare-search','merge-search'].includes(action);
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
@@ -48,9 +49,17 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
       else if(action==='exact-ordinary-shard')result=exact.solveExactOrdinary(input,modules,{
         partition:data.partition,phase:data.phase,collectArchive:true,deadlineEpochMs:data.deadline});
       else{
-        result=action==='exact-ordinary-advance'?exact.advanceExactOrdinaryPhases(data.plan,data.reports,input,modules)
-          :exact.combineExactOrdinaryShards(data.plan,data.outputs,input,modules);
-        const final=action==='exact-ordinary-advance'?result.result:result;
+        if(action==='exact-ordinary-start'){
+          ordinaryCoordinator=exact.createExactOrdinaryCoordinator(data.plan,input,modules);
+          result=ordinaryCoordinator.current();
+        }else if(action==='exact-ordinary-advance'){
+          if(!ordinaryCoordinator)throw Error('No staged exact ordinary search is running');
+          result=ordinaryCoordinator.accept(data.outputs);
+        }else{
+          result=exact.combineExactOrdinaryShards(data.plan,data.outputs,input,modules);
+        }
+        const final=action==='exact-ordinary-merge'?result:result.result;
+        if(final&&action!=='exact-ordinary-merge')ordinaryCoordinator=undefined;
         for(const row of (final?.results??[]).filter(row=>row.status==='best_found')){
           const replay=await executeModel({...input,action:'evaluate',request:{...request,config:row.config,tunes:row.tunes}},modules);
           if(replay.cost!==row.cost||replay.missing.length||
