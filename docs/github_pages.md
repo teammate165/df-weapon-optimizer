@@ -1,5 +1,15 @@
 # GitHub Pages deployment
 
+## Pending Gun Stability display update
+
+The builder changes for Horizontal Recoil (20 shot), Vertical Recoil (20 shot), and horizontal/vertical Gun Stability RMS in DFTTK model units are implemented in the source checkout. Gun Stability comparison labels use `model units`, and static Exact ordinary defaults to 32 partitions. The public static export was regenerated at `.scratch/pages-live-release-20261130/` with:
+
+```powershell
+python tools/build_github_pages.py --public --output .scratch/pages-live-release-20261130
+```
+
+The export build completed for 69 weapons and contains 298 files. **It has not been published.** Building directly over the older Pages worktree `pages-live-release-20261130` produced 111 changed files, including unrelated pending source changes. Review the export diff against `origin/main` and isolate the intended builder changes before committing or pushing. The live deployment follows `main` on the generated Pages export, not pushes to `source`. Check the latest `origin/main` and the deployment workflow before publishing. The core implementation and validation are recorded in [source research](absolute_kick_and_sway_sources.md#builder-display).
+
 Live: https://teammate165.github.io/df-weapon-optimizer/
 Repository: https://github.com/teammate165/df-weapon-optimizer
 Initial deployment: https://github.com/teammate165/df-weapon-optimizer/actions/runs/43408180059
@@ -29,6 +39,20 @@ Output: `.scratch/github-pages-site/`. Only HTML/CSS/JavaScript, model modules,
 JSON data, README, and the Pages workflow are exported. No SQLite database,
 translation editor, image files, credentials, or research scratch files are copied.
 Weapon JSON is approximately 62 MB in total, loaded one weapon at a time.
+
+<a id="webgpu-testing"></a>
+
+## Hardware acceleration testing
+
+Select **Exact ordinary** directly in the Workshop search-method menu while using **Lowest Recoil**. **Hardware acceleration** is checked by default beside **Total search budget**. Uncheck it for a CPU control. The `webgpu=0` URL option also starts with the checkbox off. Both Workshop search methods accept detailed-stat limits. **Highest Agility** uses Coordinate passes. Anytime remains available to research scripts through the programmatic solver.
+
+Released the regular Exact ordinary option and proof status in Pages commit `23b4f805104ff9af3c8cde608bf68eddfc897774`, release `b5c679980eef862f`. The status shows closed partitions, Max loss gap, mount-bound cuts and the scoring rate across workers. The hardware checkbox remains square and is two-thirds the two-line label's height. [Deployment](https://github.com/teammate165/df-weapon-optimizer/actions/runs/46384371806)
+
+Published the preview and the exact solver's combo partition changes in Pages commit `01bf67194373de898f4bb94b7060dbae6c0cc3a4`, release `b2d11b1471cf753e`. Live Chrome checks passed for both normal presets, staged proof and Apply, hardware acceleration on NVIDIA, CPU fallback, and three partitions shared by two workers. The draft stat-limits page returned HTTP 404. [Deployment](https://github.com/teammate165/df-weapon-optimizer/actions/runs/46380465177) · [Live staged preview](https://teammate165.github.io/df-weapon-optimizer/?exact-ordinary=staged)
+
+The browser requests a hardware adapter through WebGPU in a dedicated worker. The shader uses standard compute features and accepts any compatible adapter the browser exposes, including AMD, Intel, NVIDIA and Apple hardware where supported. Browser, driver and OS support determine availability. CPU workers re-score the shortlist and produce the proof, and take over if hardware acceleration is unavailable. The search note reports the outcome. HTTPS Pages and localhost previews qualify as secure contexts.
+
+Run `node tests/exact_ordinary_webgpu_browser.cjs` with `STATIC_SITE_URL` pointing to an export served with JavaScript MIME types for `.mjs`. The check compares CPU, hardware acceleration, and a forced GPU worker failure on a reduced staged search. Chrome on NVIDIA hardware passed locally. Other vendor hardware remains to be tested.
 
 The external image URLs are preserved from dfttk's display data, including its
 Tencent playerhub URLs; the socket atlas loads from its original dfttk.com URL.
@@ -311,15 +335,16 @@ Detonation search with Insight 3/7 locked. The restarted run displayed
 configuration and tuning.
 [Live browser and artifact evidence](../data/optimizer_validation/exact_beta_pages_release_20261119.json).
 
-## Catalog exact ordinary preview
+<a id="catalog-exact-ordinary-preview"></a>
+
+## Catalog exact ordinary search
 
 Build an isolated local export with
 `python tools/build_github_pages.py --public --output .scratch/pages-catalog-exact`.
-Open the export with `?exact-ordinary=staged`, select **Lowest Recoil**, then
-enable **Exact ordinary search (preview)**. A separate checkbox enables the
-5% pattern cap. The earlier price-archive preview is available with
-`?exact-ordinary=1`. The staged flag also selects the staged solver in the
-local builder.
+Open the export, select **Lowest Recoil**, then select **Exact ordinary** in
+the search-method menu. The browser and local Workshop use the staged solver.
+The earlier price-archive traversal and programmatic pattern-cap requests
+remain available for solver tests.
 
 The preview assigns disjoint explicit socket choices to up to four Workers
 under one deadline. The staged solver first proves Max, then proves Min using

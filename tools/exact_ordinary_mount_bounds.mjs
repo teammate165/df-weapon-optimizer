@@ -1,4 +1,6 @@
 import {createBranchScoreBound} from './branch_score_bounds.mjs';
+import {isAsh12AimOffset} from './exact_ordinary_bounds.mjs';
+import {shortfall, statIds} from './optimizer_policy.mjs';
 
 const chartTargets = new Set(['GRecoil_H', 'GRecoil_V']);
 const kickTargets = ['GGunkickRandom', 'GGunkickSpring'];
@@ -6,7 +8,7 @@ const recoilTargets = new Set([...chartTargets, 'GRecoil_HShake', 'GRecoil_VShak
 const otherTargets = new Set(['GGunkickRandom', 'GGunkickSpring', 'GBreathScale', 'GAiming_ADSTime',
   'AimMoveGunSway', 'GBullet_Velocity', 'GMovement_ADSSpeed', 'ScopeCameraTuneDistance', 'ScopeZoomTuneRate']);
 
-function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets, captureKick) {
+function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets, captureKick, ignoredTargets = otherTargets) {
   const ranges = new Map();
   let kickValues;
   const mounted = {itemId: node.item, slotPath: node.path, socketId: Number(node.socketId),
@@ -14,12 +16,14 @@ function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets
   for (const id of pack.parts[node.item]?.tuneIds ?? []) {
     const control = curves.c(pack, mounted, id);
     if (!control || control.enabled === false) continue;
+    if (isAsh12AimOffset(pack, node.item, id, control.functions)) continue;
     const writers = new Set();
     for (const effect of control.functions ?? []) {
-      if (!boundedTargets.has(effect.target) && otherTargets.has(effect.target)) continue;
-      if (!boundedTargets.has(effect.target) || effect.modifier !== 'Mult_A' ||
+      if (!boundedTargets.has(effect.target) && ignoredTargets.has(effect.target)) continue;
+      const modifier = effect.target === 'GMovement_ADSSpeed' ? 'Addend' : 'Mult_A';
+      if (!boundedTargets.has(effect.target) || effect.modifier !== modifier ||
           ranges.has(effect.target) || writers.has(effect.target)) {
-        throw Error('Unsupported mount calibration write');
+        throw Error('Unsupported mount calibration write: ' + effect.target);
       }
       writers.add(effect.target);
       ranges.set(effect.target, [Infinity, -Infinity]);
@@ -42,7 +46,9 @@ function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets
       }
       for (const effect of boundedEffects) {
         if (!writers.has(effect.target) || effect.operation !== 'StaticAttributeModify' ||
-            effect.scope !== 'NONE' || effect.modifier !== 'Mult_A' || !Number.isFinite(effect.value)) {
+            effect.scope !== 'NONE' ||
+            effect.modifier !== (effect.target === 'GMovement_ADSSpeed' ? 'Addend' : 'Mult_A') ||
+            !Number.isFinite(effect.value)) {
           throw Error('Unexpected native mount calibration write');
         }
         const range = ranges.get(effect.target);
@@ -60,27 +66,142 @@ function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets
   return {ranges, kickValues};
 }
 
+const velocityTune = 'VelocityCalibrationMultiplier';
+
+function statFeasibilityFor(pack, request, modules) {
+  const {mode, minimum_stats: minimums = {}, stat_limits: limits = {}} = request;
+  const main = Object.keys(minimums).map(key => [key, 'WeaponMainAttribute.MainAttrValues.' + statIds[key]]);
+  const targets = new Set(main.map(([, target]) => target));
+  const checks = [];
+  const {curves, kernel, calculate} = modules;
+  const chart = calculate?.screeningChartContract;
+  const nativeDetails = chart?.version === 1 && chart.calculate === calculate && chart.kernel?.u === kernel.u;
+  if (nativeDetails) {
+    const behavior = pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
+    const scale = [behavior?.kickScales?.randomKickScale || 1, behavior?.kickScales?.springKickScale || 1];
+    const baseline = limits.horizontal !== undefined || limits.vertical !== undefined || limits.gunStability !== undefined
+      ? kernel.u(pack, curves.o(pack, []), {mode, tacticalEffective: false, tunes: {}}) : null;
+    const addCheck = (id, inputs, project, minimum = false) => {
+      if (limits[id] === undefined) return;
+      for (const target of inputs) targets.add(target);
+      checks.push(api => {
+        try {
+          const [lo, hi] = project(api);
+          return Number.isFinite(lo) && Number.isFinite(hi) && (minimum ? hi < limits[id] : lo > limits[id]);
+        } catch {
+          return false;
+        }
+      });
+    };
+    const ads = 'GAiming_ADSTime', speed = 'GMovement_ADSSpeed', walk = 'GMovement_WalkSpeed';
+    const movementRef = mode === 'mp' ? 'BattlefieldMovementSpeedId' : 'MovementSpeedId';
+    const bulletRef = mode === 'mp' ? 'BulletFlyingId_Breakthrough' : 'BulletFlyingId';
+    const hull = values => {
+      if (!values.every(Number.isFinite)) throw Error('Unsupported stat profile');
+      return [Math.min(...values), Math.max(...values)];
+    };
+    addCheck('adsTime', [ads], ({value, baseRefs, point}) =>
+      value(ads, point(pack.handling.aimingProfiles[baseRefs.aimingProfileId]?.adsOnTimeSeconds))
+        .map(value => Math.floor(Math.fround(value) * 1000)));
+    addCheck('adsSpeed', [speed, walk], ({value, references, baseRefs, point, add, mul}) => {
+      const profiles = [baseRefs.movementProfileId, ...references(movementRef)].map(id => pack.handling.movementProfiles[id]);
+      const baseWalk = hull(profiles.map(profile => profile?.walkSpeedCmPerSecond));
+      const baseAds = hull(profiles.map(profile => profile?.adsMovementModifier));
+      return mul(mul(value(walk, baseWalk), point(0.01)), add(point(1), value(speed, baseAds)));
+    }, true);
+    const [random, spring] = kickTargets;
+    const normalized = (range, denominator, widen) => denominator
+      ? widen(hull(range.map(value => value / denominator))) : [1, 1];
+    for (const [index, id] of ['randomKick', 'springKick'].entries()) {
+      const target = kickTargets[index];
+      addCheck(id, [target], ({value, point}) => value(target, point(scale[index])));
+    }
+    for (const [id, target] of [['horizontal', 'GRecoil_H'], ['vertical', 'GRecoil_V']]) {
+      addCheck(id, [target], ({value, point, widen}) =>
+        normalized(value(target, point(1)), baseline.value(target, 1), widen));
+    }
+    addCheck('gunStability', [random, spring], ({value, point, add, mul, widen}) =>
+      normalized(mul(add(value(random, point(scale[0])), value(spring, point(scale[1]))), point(0.5)),
+        (baseline.value(random, scale[0]) + baseline.value(spring, scale[1])) / 2, widen));
+    const sway = 'AimMoveGunSway', breath = 'GBreathScale', stand = 'WeaponAppearanceTable.HoldBreathId.StandBreathFactor';
+    addCheck('movementSway', [sway], ({value, point}) => value(sway, point(behavior?.movementScales?.cameraScale || 1)));
+    addCheck('breath', [breath, stand], ({value, point, mul}) =>
+      value(stand, mul(point(pack.weapon.sway.baseBreathRangeDegrees), value(breath, point(1)))));
+    const velocity = 'GBullet_Velocity';
+    // A non-neutral special-fire multiplier requires occurrence and ordering bounds.
+    const standardVelocity = Object.values(pack.combat?.specialFire?.itemOverrides ?? {})
+      .every(override => !(Number(override.baseStatModifiers?.muzzleVelocity) || 0));
+    if (standardVelocity && chart.kernel.s === kernel.s) {
+      addCheck('velocity', [velocity, velocityTune], ({value, references, baseRefs, point, mul}) => {
+        const profiles = [baseRefs.bulletProfileId, ...references(bulletRef)].map(id => pack.combat?.bulletProfiles?.[id]);
+        return mul(mul(value(velocity, hull(profiles.map(profile => profile?.initialSpeedCmPerSecond))),
+          value(velocityTune, point(1))), point(0.01));
+      }, true);
+    }
+    return targets.size ? {targets: [...targets], references: [movementRef, bulletRef],
+      fields: {[speed]: 'addend'}, rejects: api =>
+        shortfall(Object.fromEntries(main.map(([key, target]) => [key, api.widen(api.value(target))[1]])), minimums) > 1e-8 ||
+        checks.some(check => check(api))} : null;
+  }
+  return targets.size ? {targets: [...targets], rejects: ({value, widen}) =>
+    shortfall(Object.fromEntries(main.map(([key, target]) => [key, widen(value(target))[1]])), minimums) > 1e-8} : null;
+}
+
 // Each instance belongs to one enumeration. Its first call sees the branch
 // root after attachment restrictions, so every later node is a descendant.
 export function createExactOrdinaryMountBound({pack, request, compiled, modules, scorer, patternConstraint,
-  getIncumbentLoss, getPriceLoss, phaseCut, finiteKick = false}) {
+  getIncumbentLoss, getPriceLoss, phaseCut, getPriceCeiling, getPriceAtLoss, finiteKick = false, budgetMainStats = false, largerMountCache = false,
+  reserveMountCache, variableNormLower, diagnoseRootCuts = false}) {
   const {curves, kernel} = modules;
   const collector = kernel.u?.screeningStateContract;
   const chart = scorer.solverPlan.chartPattern;
   const usePattern = Boolean(patternConstraint && chart);
   const useLoss = !patternConstraint && request.mode === 'mp' && typeof getIncumbentLoss === 'function';
   const usePrices = Number.isSafeInteger(compiled.budget) && request.mode !== 'mp' && typeof getPriceLoss === 'function';
-  if ((!usePattern && !useLoss && !usePrices && !phaseCut) || collector?.version !== 1 || collector.evaluate !== kernel.u ||
+  const useStats = Object.keys(request.minimum_stats ?? {}).length || Object.keys(request.stat_limits ?? {}).length;
+  if ((!usePattern && !useLoss && !usePrices && !phaseCut && !useStats) || collector?.version !== 1 || collector.evaluate !== kernel.u ||
       request.firing === 'spam') return null;
 
-  let nodes, bound, priceBound;
+  let nodes, bound, priceBound, statBound, handlingBound, rootLowerLoss = 0;
   const stats = {status: 'uninitialized', cuts: 0, price_cuts: 0, phase_cuts: 0, envelopes: 0};
+  const cutsByDepth = diagnoseRootCuts ? {} : null;
   const priceStats = {};
-  function prepare(nodes, patternOnly, diagnostics) {
-    const envelopes = new Map(), kickTables = new Map(), kickTableIds = new Map();
-    const captureKick = finiteKick && !patternOnly && chart;
+  const handlingStats = {};
+  const useHandling = Boolean(phaseCut) && request.minimum_stats?.handling !== undefined;
+  let scoreEnvelopes;
+  const statDiagnostics = {cuts: 0};
+  function prepareStats() {
     try {
-      for (const node of nodes) {
+      const feasibility = statFeasibilityFor(pack, request, modules);
+      if (!feasibility) return null;
+      const boundedTargets = new Set(feasibility.targets);
+      const ignoredTargets = new Set([...otherTargets, ...recoilTargets]);
+      if (boundedTargets.has(velocityTune)) boundedTargets.add('GBullet_Velocity');
+      const envelopes = new Map(nodes.map(node => {
+        const {ranges} = calibrationEnvelope(pack, node, request.mode, curves, collector, boundedTargets, false, ignoredTargets);
+        if (ranges.has('GBullet_Velocity')) {
+          ranges.set(velocityTune, ranges.get('GBullet_Velocity'));
+          ranges.delete('GBullet_Velocity');
+        }
+        return [node, ranges];
+      }));
+      return createBranchScoreBound({pack, request, compiled: {...compiled, nodes}, ...modules,
+        preset: scorer, nativeStatIntervals: true, discreteStatCurves: true, budgetMainStats: true,
+        statFeasibility: feasibility, calibrationRanges: node => envelopes.get(node), maxEntries: 4096,
+        onUnsupported: reason => { statDiagnostics.reason = reason; }});
+    } catch (error) {
+      statDiagnostics.reason = error.message;
+      return null;
+    }
+  }
+  function prepare(nodes, patternOnly, diagnostics, jointHandling = false) {
+    const cached = patternOnly ? undefined : scoreEnvelopes;
+    const {envelopes,kickTables} = cached ?? {envelopes:new Map(),kickTables:new Map()};
+    const kickTableIds = new Map();
+    // Sight-kick calibration is independent of the recoil pattern's firing protocol.
+    const captureKick = finiteKick && !patternOnly;
+    try {
+      if(!cached)for (const node of nodes) {
         const {ranges, kickValues} = calibrationEnvelope(pack, node, request.mode, curves, collector,
           patternOnly ? chartTargets : recoilTargets, captureKick);
         if (ranges.size) envelopes.set(node, ranges);
@@ -91,31 +212,70 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
           kickTables.set(node, kickTableIds.get(key));
         }
       }
+      if(!patternOnly&&!cached)scoreEnvelopes={envelopes,kickTables};
     } catch (error) {
       diagnostics.status = 'unsupported_calibration';
       diagnostics.reason = error.message;
       return null;
     }
     diagnostics.envelopes = envelopes.size;
+    const expanded = largerMountCache && diagnostics === priceStats;
+    const maxEntries = expanded ? 32768 : 8192;
+    const maxKeyChars = (expanded ? 16 : 4) * 1024 * 1024;
+    if (expanded) diagnostics.cache_limits = {entries: maxEntries, key_chars: maxKeyChars};
     const prepared = createBranchScoreBound({pack, request, compiled: {...compiled, nodes}, ...modules,
       preset: scorer, calibrationRanges: node => envelopes.get(node), nativeChartIntervals: chart,
       kickCalibrationTable: captureKick ? node => kickTables.get(node) : null,
       nativeStatIntervals: true, discreteStatCurves: Boolean(phaseCut), nativeContexts: chart, patternOnly, portableScore: !patternOnly,
-      nativeTimingOrders: chart,
-      maxEntries: 8192, maxKeyChars: 4 * 1024 * 1024, refreshCache: true,
+      nativeTimingOrders: chart, budgetMainStats: budgetMainStats && !patternOnly, variableNormLower,
+      jointHandling,
+      maxEntries, maxKeyChars, refreshCache: true, diagnoseComponents: diagnoseRootCuts,
+      reserveMountCache: diagnostics === priceStats ? reserveMountCache : undefined,
       onUnsupported: reason => { diagnostics.reason = reason; }});
     diagnostics.status = prepared ? 'bounded' : 'unsupported_context';
     return prepared;
   }
   return {
     priceBudget: usePrices ? compiled.budget : undefined,
+    rootLowerLoss: () => rootLowerLoss,
+    cutCount: () => stats.cuts,
     prune(branch) {
       // Keep root coverage even when a witness only becomes available later.
+      const root = nodes === undefined;
       nodes ??= compiled.nodes.filter(node => branch.interval(node.active)[1]);
+      const checkHandling = useHandling && (root || (branch.depth <= 8 && branch.remaining >= 3));
+      let handlingIntervals;
+      const useMainStats = Object.keys(request.minimum_stats ?? {}).length > 0;
+      const checkMainStats = useMainStats && (root || (branch.depth <= 8 && branch.remaining >= 3));
+      if ((useHandling || checkMainStats) && handlingBound === undefined) {
+        handlingBound = prepare(nodes, false, handlingStats, true);
+      }
+      if (useMainStats && !checkMainStats && branch.activation &&
+          handlingBound?.statFeasible?.(branch.activation) === false) {
+        stats.stat_feasibility_cuts = (stats.stat_feasibility_cuts ?? 0) + 1;
+        stats.cuts++;
+        return true;
+      }
+      if (checkHandling) {
+        const conditioned = handlingBound?.handlingRestrictions?.(branch);
+        if (conditioned?.infeasible) {
+          stats.handling_cuts = (stats.handling_cuts ?? 0) + 1;
+          stats.cuts++;
+          return true;
+        }
+        handlingIntervals = conditioned?.intervals;
+      }
       let phaseLower;
       if (phaseCut) {
         if (priceBound === undefined) priceBound = prepare(nodes, false, priceStats);
-        phaseLower = priceBound?.lowerComponents(branch);
+        phaseLower = priceBound?.lowerComponents(branch, false, compiled.budget, handlingIntervals);
+        if (phaseLower?.infeasible) {
+          stats.handling_cuts = (stats.handling_cuts ?? 0) + 1;
+          stats.cuts++;
+          return true;
+        }
+        if (root && diagnoseRootCuts) stats.root_components = phaseLower;
+        if (root && Number.isFinite(phaseLower?.loss)) rootLowerLoss = Math.max(0, phaseLower.loss);
         if (phaseLower && usePattern) {
           stats.status = 'bounded';
           if (phaseLower.pattern > patternConstraint.maximum) {
@@ -135,10 +295,48 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
           }
         }
       }
-      if (phaseLower && phaseCut(phaseLower.loss, branch)) {
+      let phaseRejected = phaseLower && phaseCut(phaseLower.loss, branch);
+      let ceiling = Math.min(compiled.budget, getPriceCeiling?.() ?? Infinity);
+      if (!phaseRejected && phaseLower && getPriceAtLoss) {
+        const restricted = getPriceAtLoss(phaseLower.loss);
+        if (restricted < ceiling) {
+          ceiling = restricted;
+          if (branch.minimumCompletionCost > ceiling) {
+            stats.merit_price_cuts = (stats.merit_price_cuts ?? 0) + 1;
+            phaseRejected = true;
+          }
+        }
+      }
+      const remainingBudget = ceiling - branch.selectedCost;
+      // Most branches already fail the ordinary bound. Spend the extra work
+      // only on survivors where affordability can matter.
+      if (!phaseRejected && budgetMainStats &&
+          (root || (branch.remaining > 0 && remainingBudget <= 220))) {
+        const budgetLower = priceBound?.lowerComponents(branch, true, ceiling, handlingIntervals);
+        if (root && diagnoseRootCuts) stats.root_budget_components = budgetLower;
+        if (root && Number.isFinite(budgetLower?.loss)) {
+          rootLowerLoss = Math.max(rootLowerLoss, budgetLower.loss);
+        }
+        if (budgetLower && (budgetLower.infeasible || phaseCut(budgetLower.loss, branch))) {
+          stats.budget_cuts = (stats.budget_cuts ?? 0) + 1;
+          phaseRejected = true;
+        }
+      }
+      if (phaseRejected) {
+        if (cutsByDepth) cutsByDepth[branch.depth] = (cutsByDepth[branch.depth] ?? 0) + 1;
         stats.phase_cuts++;
         stats.cuts++;
         return true;
+      }
+      // The calibration bound is cheaper near the leaves. Spend this extra
+      // interval fold on branches with meaningful downstream search.
+      if (useStats && (root || (branch.depth <= 8 && branch.remaining >= 3))) {
+        if (statBound === undefined) statBound = prepareStats();
+        if (statBound?.lowerComponents(branch, remainingBudget <= 220, ceiling)?.infeasible) {
+          statDiagnostics.cuts++;
+          stats.cuts++;
+          return true;
+        }
       }
       if (!usePrices || !branch.suffixCosts) return false;
       let cutoff = -Infinity;
@@ -157,6 +355,9 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
       return true;
     },
     getStats: () => ({...stats, ...bound?.getStats(),
+      ...(useHandling ? {handling_bound: {...handlingStats, ...handlingBound?.getStats()}} : {}),
+      ...(useStats ? {stat_feasibility: {...statBound?.getStats(), ...statDiagnostics}} : {}),
+      ...(cutsByDepth ? {phase_cuts_by_depth: cutsByDepth} : {}),
       ...(usePrices || phaseCut ? {price_bound: {...priceStats, ...priceBound?.getStats()}} : {})}),
   };
 }

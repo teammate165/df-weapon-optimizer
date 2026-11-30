@@ -6,11 +6,21 @@ export const majorStatGroups=[
  {title:'Stability',key:'stability',detail:'stability',attribute:'6'},
  {title:'Accuracy',key:'waistAccuracy',detail:'waist',attribute:'4'},
 ];
+export const recoilSpanMetrics=[
+ ['adsHorizontalSpan','Horizontal Recoil (20 shot)','model units'],
+ ['adsVerticalSpan','Vertical Recoil (20 shot)','model units'],
+];
+export const gunStabilityMetrics=[
+ ['gunStabilityHorizontalRms','Horizontal Gun Stability','model units'],
+ ['gunStabilityVerticalRms','Vertical Gun Stability','model units'],
+];
 export const comparisonMetrics=[
  ...majorStatGroups.map(g=>['panel.'+g.key,g.title,'pts',1]),
- ['recoil.autoVertical','Auto vertical recoil','×',-1],['recoil.autoHorizontal','Auto horizontal recoil','×',-1],['recoil.singleVertical','Single vertical recoil','×',-1],['recoil.singleHorizontal','Single horizontal recoil','×',-1],['recoil.fireWeaponStability','Weapon kick','×',-1],['recoil.gunKickHorizontal','Horizontal kick','×',-1],['recoil.gunKickVertical','Vertical kick','×',-1],
+ ...recoilSpanMetrics.map(([key,label,unit])=>['recoil.'+key,label,unit,-1]),
+ ...gunStabilityMetrics.map(([key,label,unit])=>['recoil.'+key,label,unit,-1]),
+ ['recoil.autoVertical','Auto vertical recoil','×',-1],['recoil.autoHorizontal','Auto horizontal recoil','×',-1],['recoil.singleVertical','Single vertical recoil','×',-1],['recoil.singleHorizontal','Single horizontal recoil','×',-1],['recoil.fireWeaponStability','Gun Stability','×',-1],['recoil.gunKickHorizontal','Horizontal kick','×',-1],['recoil.gunKickVertical','Vertical kick','×',-1],
  ['handling.adsTimeMs','ADS time','ms',-1],['handling.sprintToFireMs','Sprint to fire','ms',-1],['handling.adsMoveSpeed','ADS move speed','m/s',1],['handling.walkSpeed','Walk speed','m/s',1],['handling.sprintSpeed','Sprint speed','m/s',1],['handling.reloadTime','Tactical reload','s',-1],['handling.emptyReloadTime','Empty reload','s',-1],['handling.holsterTime','Equip time (source)','s',-1],['handling.drawTime','Holster time (source)','s',-1],
- ['stability.breathRangeDeg','Breath sway','°',-1],['stability.holdBreathSeconds','Hold breath','s',1],['stability.holdBreathRecoilScale','Held recoil','×',-1],['stability.beHitScale','Hit sway','×',-1],['stability.moveStability','Movement sway multiplier','×',-1],['stability.fireCameraStability','Camera shake','×',-1],
+ ['stability.breathRangeDeg','Breath sway','°',-1],['stability.holdBreathSeconds','Hold breath','s',1],['stability.holdBreathRecoilScale','Held recoil','×',-1],['stability.beHitScale','Hit sway','×',-1],['stability.moveStability','Movement sway multiplier','×',-1],['stability.fireCameraStability','Camera Stability','×',-1],
  ['waist.hipSpreadDeg','Hip spread','°',-1],['waist.maxSpreadDeg','Maximum hip spread','°',-1],['waist.aimSpreadDeg','ADS spread','°',-1],['waist.aimMaxSpreadDeg','Maximum ADS spread','°',-1],['waist.uiFactor','UI scaling','×',0],
  ['weaponStats.validDamageRangeMeters','Effective range','m',1],['weaponStats.muzzleVelocityMps','Velocity','m/s',1],['weaponStats.fireRateRpm','Fire rate','rpm',0],['weaponStats.magazineCapacity','Magazine','rounds',1],
 ];
@@ -24,7 +34,10 @@ export function groupStatChanges(changes){
  return result.filter(group=>group.summary||group.details.length);
 }
 export function statChanges(before,after){
+ const absoluteKick=gunStabilityMetrics.every(([key])=>
+  Number.isFinite(before?.recoil?.[key])&&Number.isFinite(after?.recoil?.[key]));
  const changes=comparisonMetrics.flatMap(([path,label,unit,direction])=>{
+  if(absoluteKick&&path==='recoil.fireWeaponStability')return [];
   const a=valueAt(before,path),b=valueAt(after,path);
   if(!Number.isFinite(a)||!Number.isFinite(b)||Math.abs(b-a)<1e-7)return [];
   const delta=b-a;
@@ -37,6 +50,10 @@ export function statChanges(before,after){
   if(Math.abs(valueAt(before,auto)-valueAt(before,single))<1e-7&&Math.abs(valueAt(after,auto)-valueAt(after,single))<1e-7){
    const row=changes.find(c=>c.path===auto);if(row)row.label=axis+' recoil';
    const duplicate=changes.findIndex(c=>c.path===single);if(duplicate>=0)changes.splice(duplicate,1);
+  }
+  const span='recoil.ads'+axis+'Span';
+  if(Number.isFinite(valueAt(before,span))&&Number.isFinite(valueAt(after,span))){
+   const ratio=changes.findIndex(c=>c.path===auto);if(ratio>=0)changes.splice(ratio,1);
   }
  }
  return changes;
