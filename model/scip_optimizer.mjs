@@ -1,20 +1,20 @@
-import {rankingContract} from './screening_rank.mjs?v=491f2fdc55ce834b';
-import {compileMounts} from './scip_mount_model.mjs?v=491f2fdc55ce834b';
-import {compileStats} from './scip_stat_model.mjs?v=491f2fdc55ce834b';
-import {compileObjective} from './scip_objective_model.mjs?v=491f2fdc55ce834b';
-import {solveLinearModel} from './scip_runtime.mjs?v=491f2fdc55ce834b';
-import {presets} from './optimizer_presets.mjs?v=491f2fdc55ce834b';
-import {policy,statIds,shortfall,comparator,compareObjectives} from './optimizer_policy.mjs?v=491f2fdc55ce834b';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=491f2fdc55ce834b';
-import {fixedSlotSeed,retainsFixedSlots,completeRiserOptics,emptyRisers} from './optimizer_mounts.mjs?v=491f2fdc55ce834b';
-import {timedRecoil} from './timed_recoil.mjs?v=491f2fdc55ce834b';
-import {exhaustiveAttachmentGate,configKey,gateFraction} from './exhaustive_attachment_gate.mjs?v=491f2fdc55ce834b';
+import {rankingContract} from './screening_rank.mjs?v=cb79903ef2550005';
+import {compileMounts} from './scip_mount_model.mjs?v=cb79903ef2550005';
+import {compileStats} from './scip_stat_model.mjs?v=cb79903ef2550005';
+import {compileObjective} from './scip_objective_model.mjs?v=cb79903ef2550005';
+import {solveLinearModel} from './scip_runtime.mjs?v=cb79903ef2550005';
+import {presets} from './optimizer_presets.mjs?v=cb79903ef2550005';
+import {policy,statIds,shortfall,comparator,compareObjectives} from './optimizer_policy.mjs?v=cb79903ef2550005';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=cb79903ef2550005';
+import {fixedSlotSeed,retainsFixedSlots,completeRiserOptics,emptyRisers} from './optimizer_mounts.mjs?v=cb79903ef2550005';
+import {timedRecoil} from './timed_recoil.mjs?v=cb79903ef2550005';
+import {exhaustiveAttachmentGate,configKey,gateFraction} from './exhaustive_attachment_gate.mjs?v=cb79903ef2550005';
 
 let factoryPromise;
 async function runtimeModules(runtime){
  if(typeof runtime==='object')return runtime;
  const {pathToFileURL}=await import('node:url'),path=await import('node:path');
- const curves=await import(pathToFileURL(path.join(runtime,'curves.mjs?v=491f2fdc55ce834b'))),kernel=await import(pathToFileURL(path.join(runtime,'kernel.mjs?v=491f2fdc55ce834b'))),{t:calculate}=await import(pathToFileURL(path.join(runtime,'attributes.mjs?v=491f2fdc55ce834b')));
+ const curves=await import(pathToFileURL(path.join(runtime,'curves.mjs?v=cb79903ef2550005'))),kernel=await import(pathToFileURL(path.join(runtime,'kernel.mjs?v=cb79903ef2550005'))),{t:calculate}=await import(pathToFileURL(path.join(runtime,'attributes.mjs?v=cb79903ef2550005')));
  return {curves,kernel,calculate};
 }
 export async function generateSCIP(input,runtime){
@@ -35,7 +35,7 @@ export async function generateSCIP(input,runtime){
  const preset=presets[settings.preset].create({pack,request:r,kernel,curves,calculate,mode,resolve});
  if(!preset.solverPlan)throw Error('Preset does not declare a full SCIP objective');
  if(preset.objectives&&!preset.allowTargets&&r.effectiveness_targets!==undefined)throw Error('This preset does not support custom effectiveness targets');
- factoryPromise??=import('../vendor/scip-7e68f9ca/scip.js?v=491f2fdc55ce834b').then(m=>m.default);
+ factoryPromise??=import('../vendor/scip-7e68f9ca/scip.js?v=cb79903ef2550005').then(m=>m.default);
  const createRuntime=await factoryPromise,started=performance.now();
  let starts=input.solver_starts;
  if(!starts&&typeof process!=='undefined'&&process.versions?.node){try{const fs=await import('node:fs/promises');starts=JSON.parse(await fs.readFile(new URL('../data/solver_starts/'+pack.weaponId+'.json',import.meta.url),'utf8'));}catch{}}

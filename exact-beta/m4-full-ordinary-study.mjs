@@ -1,7 +1,7 @@
-import {assert} from './chart-fixture-runtime.mjs?v=491f2fdc55ce834b';
-import {runMountStream} from './m4-chart-mount-stream.mjs?v=491f2fdc55ce834b';
-import {createChartPreset, pack, resolve, shop, modules} from './m4-chart-axis-boxes.mjs?v=491f2fdc55ce834b';
-import {deterministicNorm} from './deterministic-norm.mjs?v=491f2fdc55ce834b';
+import {assert} from './chart-fixture-runtime.mjs?v=cb79903ef2550005';
+import {runMountStream} from './m4-chart-mount-stream.mjs?v=cb79903ef2550005';
+import {createChartPreset, pack, resolve, shop, modules} from './m4-chart-axis-boxes.mjs?v=cb79903ef2550005';
+import {deterministicNorm} from './deterministic-norm.mjs?v=cb79903ef2550005';
 
 export function runFullOrdinaryPhase(options) {
   return runMountStream({name: 'full-ordinary', fast: true, cachePreparation: true,
@@ -65,7 +65,7 @@ export function solveFullOrdinary({seedRows = [], deadlineMs = Infinity, progres
 
 if (import.meta.main) {
   const {readFileSync} = await import('node:fs');
-  const seedRows = ['m4-deterministic-norm-largest.json?v=491f2fdc55ce834b', 'm4-active-control-study.json?v=491f2fdc55ce834b']
+  const seedRows = ['m4-deterministic-norm-largest.json?v=cb79903ef2550005', 'm4-active-control-study.json?v=cb79903ef2550005']
     .flatMap(file => JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')).runs)
     .flatMap(run => Object.values(run.bounded.outputs));
   const limit = process.argv.find(arg => arg.startsWith('--deadline-ms='));

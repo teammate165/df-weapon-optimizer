@@ -1,4 +1,4 @@
-import {majorStatGroups} from './part-comparisons.js?v=491f2fdc55ce834b';
+import {majorStatGroups} from './part-comparisons.js?v=cb79903ef2550005';
 const titles=Object.fromEntries(majorStatGroups.map(g=>[g.attribute,g.title]));
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(v,d=3)=>Number.isFinite(v)?(Math.abs(v)<1e-12?0:v).toLocaleString(undefined,{maximumFractionDigits:d}):'—';

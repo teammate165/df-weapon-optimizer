@@ -1,15 +1,15 @@
-import {createGenerateRun, slotState} from './generate-run.mjs?v=491f2fdc55ce834b';
-import {createClient} from './deployment.js?v=491f2fdc55ce834b';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=491f2fdc55ce834b';
-import {createSavedBuildStore} from './saved-builds.js?v=491f2fdc55ce834b';
-import {slotIcons} from './assets/slot-icons.js?v=491f2fdc55ce834b';
-import {portraits} from './assets/portraits.js?v=491f2fdc55ce834b';
-import {statChanges,groupStatChanges,majorStatGroups,recoilSpanMetrics,gunStabilityMetrics,tacticalBenefits} from './part-comparisons.js?v=491f2fdc55ce834b';
-import {createStatResponseView} from './stat-response-view.js?v=491f2fdc55ce834b';
-import {createWeaponImage} from './weapon-layers.js?v=491f2fdc55ce834b';
-import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=491f2fdc55ce834b';
-import {detailedStats} from './detailed-stats.mjs?v=491f2fdc55ce834b';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=491f2fdc55ce834b';
+import {createGenerateRun, slotState} from './generate-run.mjs?v=cb79903ef2550005';
+import {createClient} from './deployment.js?v=cb79903ef2550005';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=cb79903ef2550005';
+import {createSavedBuildStore} from './saved-builds.js?v=cb79903ef2550005';
+import {slotIcons} from './assets/slot-icons.js?v=cb79903ef2550005';
+import {portraits} from './assets/portraits.js?v=cb79903ef2550005';
+import {statChanges,groupStatChanges,majorStatGroups,recoilSpanMetrics,gunStabilityMetrics,tacticalBenefits} from './part-comparisons.js?v=cb79903ef2550005';
+import {createStatResponseView} from './stat-response-view.js?v=cb79903ef2550005';
+import {createWeaponImage} from './weapon-layers.js?v=cb79903ef2550005';
+import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=cb79903ef2550005';
+import {detailedStats} from './detailed-stats.mjs?v=cb79903ef2550005';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=cb79903ef2550005';
 const $=id=>document.getElementById(id);
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();

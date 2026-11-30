@@ -1,16 +1,16 @@
-import {completeRiserOptics,fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=491f2fdc55ce834b';
-import {timedRecoil} from './timed_recoil.mjs?v=491f2fdc55ce834b';
-import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=491f2fdc55ce834b';
-import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=491f2fdc55ce834b';
-import {presets} from './optimizer_presets.mjs?v=491f2fdc55ce834b';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=491f2fdc55ce834b';
+import {fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=cb79903ef2550005';
+import {timedRecoil} from './timed_recoil.mjs?v=cb79903ef2550005';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=cb79903ef2550005';
+import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=cb79903ef2550005';
+import {presets} from './optimizer_presets.mjs?v=cb79903ef2550005';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=cb79903ef2550005';
 
 async function loadRuntime(directory) {
   const {pathToFileURL}=await import('node:url');
   const path=await import('node:path');
-  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=491f2fdc55ce834b')));
-  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=491f2fdc55ce834b')));
-  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=491f2fdc55ce834b')));
+  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=cb79903ef2550005')));
+  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=cb79903ef2550005')));
+  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=cb79903ef2550005')));
   return {curves,kernel,calculate};
 }
 
@@ -145,10 +145,10 @@ export async function generatePasses(input, runtime) {
       report(direction,Math.min(completed+1,passes),budget,incumbent);
       const resolved=resolve(config);
       if(config.some(c=>!resolved.config.some(n=>n.slotPath===c.slotPath&&n.itemId===c.itemId)))return null;
-      for(const completed of completeRiserOptics(pack,resolved,resolve,fixed)) {
-        const candidate=evaluateSingle(completed.config,tunes);
-        if(candidate&&(!best||better(candidate,best)))best=candidate;
-      }
+      // Score the resolver's actual mount state. Empty risers can be legal
+      // and can affect source stats, so don't require an optic during search.
+      const candidate=evaluateSingle(resolved.config,tunes);
+      if(candidate&&(!best||better(candidate,best)))best=candidate;
       return best;
     };
     const tune=(candidate,changedPath=null)=>{

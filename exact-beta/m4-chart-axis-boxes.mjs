@@ -1,17 +1,17 @@
-import {assert, readFixture} from './chart-fixture-runtime.mjs?v=491f2fdc55ce834b';
-import {nonObjectiveTargets} from './m4-active-controls.mjs?v=491f2fdc55ce834b';
-import {createOrderedAxisIntervals} from './ordered-axis-intervals.mjs?v=491f2fdc55ce834b';
-import {createNativeChartInterval} from '../model/branch_score_bounds.mjs?v=491f2fdc55ce834b';
-import {searchCategories} from './category-search.mjs?v=491f2fdc55ce834b';
-import {presets} from '../model/optimizer_presets.mjs?v=491f2fdc55ce834b';
-import {timedRecoil} from '../model/timed_recoil.mjs?v=491f2fdc55ce834b';
-import {fastestHorizontalSpeed, horizontalSpeedMultiplier} from '../model/horizontal_speed.mjs?v=491f2fdc55ce834b';
-import * as curves from '../runtime/curves.mjs?v=491f2fdc55ce834b';
-import * as kernel from '../runtime/kernel.mjs?v=491f2fdc55ce834b';
-import {t as calculate} from '../runtime/attributes.mjs?v=491f2fdc55ce834b';
+import {assert, readFixture} from './chart-fixture-runtime.mjs?v=cb79903ef2550005';
+import {nonObjectiveTargets} from './m4-active-controls.mjs?v=cb79903ef2550005';
+import {createOrderedAxisIntervals} from './ordered-axis-intervals.mjs?v=cb79903ef2550005';
+import {createNativeChartInterval} from '../model/branch_score_bounds.mjs?v=cb79903ef2550005';
+import {searchCategories} from './category-search.mjs?v=cb79903ef2550005';
+import {presets} from '../model/optimizer_presets.mjs?v=cb79903ef2550005';
+import {timedRecoil} from '../model/timed_recoil.mjs?v=cb79903ef2550005';
+import {fastestHorizontalSpeed, horizontalSpeedMultiplier} from '../model/horizontal_speed.mjs?v=cb79903ef2550005';
+import * as curves from '../runtime/curves.mjs?v=cb79903ef2550005';
+import * as kernel from '../runtime/kernel.mjs?v=cb79903ef2550005';
+import {t as calculate} from '../runtime/attributes.mjs?v=cb79903ef2550005';
 
-const [pack, {shop}] = await Promise.all([readFixture('weapons/18010000001.json?v=491f2fdc55ce834b'),
-  readFixture('catalog.json?v=491f2fdc55ce834b')]);
+const [pack, {shop}] = await Promise.all([readFixture('weapons/18010000001.json?v=cb79903ef2550005'),
+  readFixture('catalog.json?v=cb79903ef2550005')]);
 const mode = 'bd', budget = 200;
 const resolve = config => curves.o(pack, config, mode);
 const modules = {kernel, curves, calculate};
