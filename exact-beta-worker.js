@@ -1,9 +1,9 @@
 ﻿try {
-  const response = await fetch(new URL('./exact-beta/inputs.json?v=0b170dba483c83a5', import.meta.url));
+  const response = await fetch(new URL('./exact-beta/inputs.json?v=42e25f280c05d55f', import.meta.url));
   if (!response.ok) throw Error('Exact beta inputs unavailable.');
   const {enabled, seedRows} = await response.json();
   if (!enabled) throw Error('Exact beta proof inputs have changed.');
-  const {runFullOrdinaryPhase} = await import('./exact-beta/m4-full-ordinary-study.mjs?v=0b170dba483c83a5');
+  const {runFullOrdinaryPhase} = await import('./exact-beta/m4-full-ordinary-study.mjs?v=42e25f280c05d55f');
   self.onmessage = ({data}) => {
     try {
       if (data.partitionCount) {

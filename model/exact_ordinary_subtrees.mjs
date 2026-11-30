@@ -1,4 +1,6 @@
-// Collapse only the verified family of same-slot leaf rail covers in Max.
+import {exactMountPartitionRestrictions} from './exact_ordinary_partitions.mjs?v=42e25f280c05d55f';
+
+// Cheaper equivalent rail covers dominate for Maximum and Minimum.
 const covers = ['13160000007', '13160000008', '13160000016'];
 const hostedCoverSlots = ['4/19', '4/20'];
 const m250CoverSlots = ['19', '20'];
@@ -63,8 +65,9 @@ export function reuseEquivalentCoverSubtrees(input, compiled, modules, restricti
     }).sort());
 
   const slots = pack.weaponId === '18040000003' && mode === 'bd' ? m250CoverSlots : hostedCoverSlots;
+  const partitionPaths = new Set(exactMountPartitionRestrictions(partition).map(([path]) => path));
   for (const slot of slots) {
-    if ([partition?.path, partition?.secondary_path, partition?.tertiary_path].includes(slot)) continue;
+    if (partitionPaths.has(slot)) continue;
     const players = covers.map(id => compiled.players.get(slot+'|'+id))
       .filter(p => typeof p?.value === 'string' && !restrictions.has(p.value))
       .sort((a,b) => a.cost-b.cost || a.item.localeCompare(b.item));

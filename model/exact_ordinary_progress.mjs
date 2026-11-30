@@ -23,9 +23,12 @@ export function exactOrdinaryProgress(partitions, snapshots, phase, elapsedMs) {
   const counts = {closed_partitions: partitions.length - remaining.length, partitions: partitions.length};
   let proof;
   if (phase?.kind === 'maximum') {
-    const lower = Math.min(best, ...remaining.map(part => snapshots.get(part.id)?.root_lower_loss ?? 0));
-    proof = {...counts, incumbent_loss: bestLoss, lower_loss: Number.isFinite(lower) ? lower : null,
-      absolute_gap: bestLoss === null ? null : bestLoss - lower};
+    const bounds = remaining.map(part => snapshots.get(part.id)?.root_lower_loss);
+    const pending = bounds.filter(value => !Number.isFinite(value)).length;
+    const lower = pending ? null : Math.min(best, ...bounds);
+    proof = {...counts, pending_bounds: pending, incumbent_loss: bestLoss,
+      lower_loss: Number.isFinite(lower) ? lower : null,
+      absolute_gap: bestLoss === null || lower === null ? null : bestLoss - lower};
   }
   return {
     phase: 'exact_ordinary', category: phase?.kind,

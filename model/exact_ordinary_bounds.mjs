@@ -1,6 +1,7 @@
-import {createOrderedAxisIntervals} from '../exact-beta/ordered-axis-intervals.mjs?v=0b170dba483c83a5';
-import {createNativeChartInterval} from './branch_score_bounds.mjs?v=0b170dba483c83a5';
-import {timedRecoil} from './timed_recoil.mjs?v=0b170dba483c83a5';
+import {createOrderedAxisIntervals} from '../exact-beta/ordered-axis-intervals.mjs?v=42e25f280c05d55f';
+import {createNativeChartInterval} from './branch_score_bounds.mjs?v=42e25f280c05d55f';
+import {timedRecoil} from './timed_recoil.mjs?v=42e25f280c05d55f';
+import {shortfall, statIds} from './optimizer_policy.mjs?v=42e25f280c05d55f';
 
 const axes = ['GRecoil_H', 'GRecoil_V'];
 const kickTargets = ['GGunkickRandom', 'GGunkickSpring'];
@@ -9,7 +10,165 @@ const inertTargets = new Set(['GBreathScale', 'AimMoveGunSway', 'GBullet_Velocit
   'GMovement_ADSSpeed', ...opticTargets]);
 const otherTargets = new Set([...kickTargets, ...inertTargets, 'GAiming_ADSTime']);
 const adsTarget = 'GAiming_ADSTime';
+const adsSpeedTarget = 'GMovement_ADSSpeed';
 const numberKey = value => Object.is(value, -0) ? '-0' : String(value);
+// Only these detailed-stat inputs can occur in the objective-invariant or
+// handling-only controls eligible for position reduction.
+const reducibleStatInputs = {
+  adsTime: adsTarget, adsSpeed: adsSpeedTarget, velocity: 'GBullet_Velocity',
+  breath: 'GBreathScale', movementSway: 'AimMoveGunSway',
+};
+
+export function ordinaryConstrainedTuneTargets(limits) {
+  return new Set(Object.keys(limits).map(id => reducibleStatInputs[id]).filter(Boolean));
+}
+
+export function restrictOrdinaryScoreRanges(controls, statBound, rejects) {
+  if (!statBound) return null;
+  let offsets;
+  for (const control of controls) {
+    const {index, functions, positions} = control;
+    if (!statBound.indices.has(index) || positions.length < 2 ||
+        !functions.some(({target}) => axes.includes(target) || kickTargets.includes(target))) continue;
+    const end = positions.length - 1;
+    // A rejected prefix or suffix contains no feasible position for any
+    // setting of the other controls in their current ranges.
+    const excludedFromEdge = (size, rangeAt) => {
+      let lo = 0, hi = size - 1;
+      while (lo < hi) {
+        const middle = (lo + hi) >> 1;
+        statBound.ranges[index] = rangeAt(middle);
+        if (rejects()) lo = middle + 1;
+        else hi = middle;
+      }
+      return lo;
+    };
+    const first = excludedFromEdge(positions.length, i => [0, i]);
+    const last = end - excludedFromEdge(positions.length - first, i => [end - i, end]);
+    statBound.ranges[index] = [first, last];
+    if (first || last !== end) {
+      (offsets ??= new Map()).set(index, first);
+      control.positions = positions.slice(first, last + 1);
+    }
+  }
+  return offsets ?? null;
+}
+
+export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, limits, minimums,
+  baselineState, tableCache}) {
+  const {kernel, calculate} = modules;
+  const stateContract = kernel.u?.screeningStateContract;
+  const chartContract = calculate?.screeningChartContract;
+  if (stateContract?.version !== 1 || stateContract.evaluate !== kernel.u) return null;
+  // Unknown tuning writes can change the mapping, base speed or native profiles.
+  if (controls.some(({functions}) => functions.some(({target}) =>
+    !axes.includes(target) && !otherTargets.has(target)))) return null;
+  const indices = new Set();
+  const checks = [];
+  const ranges = controls.map(({positions}) => [0, positions.length - 1]);
+  const fixed = kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}});
+  const stats = Object.fromEntries(Object.keys(minimums).map(key => [key, fixed.numeric.mainAttr[statIds[key]]]));
+  if (shortfall(stats, minimums) > 1e-8) return {indices, ranges, rejects: () => true};
+  if (!Object.keys(limits).length) return null;
+  if (chartContract?.version !== 1 || chartContract.calculate !== calculate ||
+      chartContract.kernel?.u !== kernel.u) return null;
+  const allowedTargets = new Set([...axes, ...otherTargets]);
+  const intervalFor = (target, base, {tuneModifier = 'Mult_A', tuneAfterBase = false} = {}) => {
+    if (!Number.isFinite(base)) throw Error('Unknown native stat base');
+    const writers = controls.filter(({functions}) => functions.some(op => op.target === target));
+    if (!writers.length) {
+      const value = tuneAfterBase ? base : fixed.value(target, base);
+      const point = [value, value];
+      return {writers, range: () => point};
+    }
+    const interval = createOrderedAxisIntervals({pack, build, mode,
+      controls: writers.map(control => ({...control, slotPath: control.path})),
+      fixed, axes: [target], kernel, ignoredTargets: allowedTargets,
+      fallback: () => base, tuneModifier, tuneAfterBase, cache: tableCache});
+    const writerIndices = writers.map(({index}) => index);
+    let previous, result;
+    return {writers, range: () => {
+      const selected = writerIndices.map(index => ranges[index]);
+      if (!previous || selected.some(([lo, hi], i) => previous[i][0] !== lo || previous[i][1] !== hi)) {
+        result = interval(selected, 0);
+        previous = selected;
+      }
+      return result;
+    }};
+  };
+  const add = (id, targets, project, direction = 'max') => {
+    const limit = limits[id];
+    if (limit === undefined) return;
+    try {
+      const intervals = targets.map(target => intervalFor(...target));
+      let previous, feasibility;
+      checks.push(() => {
+        try {
+          const ranges = intervals.map(({range}) => range());
+          if (previous && ranges.every((range, i) => previous[i] === range)) return feasibility;
+          const projected = project(...ranges);
+          const lo = Math.min(...projected), hi = Math.max(...projected);
+          feasibility = !Number.isFinite(lo) || !Number.isFinite(hi) ? 0 : direction === 'min'
+            ? (hi < limit ? -1 : lo >= limit ? 1 : 0)
+            : (lo > limit ? -1 : hi <= limit ? 1 : 0);
+          previous = ranges;
+          return feasibility;
+        } catch {
+          return 0;
+        }
+      });
+      for (const {writers} of intervals) for (const {index} of writers) indices.add(index);
+    } catch {
+      // Unsupported native operations leave feasibility to candidate evaluation.
+    }
+  };
+  const aiming = pack.handling.aimingProfiles[fixed.references.aimingProfileId];
+  add('adsTime', [[adsTarget, aiming?.adsOnTimeSeconds]],
+    range => range.map(value => Math.floor(Math.fround(value) * 1000)));
+  const movement = pack.handling.movementProfiles[fixed.references.movementProfileId];
+  const walk = movement && fixed.value('GMovement_WalkSpeed', movement.walkSpeedCmPerSecond) / 100;
+  add('adsSpeed', [[adsSpeedTarget, movement?.adsMovementModifier, {tuneModifier: 'Addend'}]],
+    range => range.map(value => walk * (1 + value)), 'min');
+  const behavior = pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
+  add('movementSway', [['AimMoveGunSway', behavior?.movementScales?.cameraScale || 1]], range => range);
+  add('breath', [['GBreathScale', 1]], range => range.map(value =>
+    fixed.value('WeaponAppearanceTable.HoldBreathId.StandBreathFactor', pack.weapon.sway.baseBreathRangeDegrees * value)));
+  const random = [kickTargets[0], behavior?.kickScales?.randomKickScale || 1];
+  const spring = [kickTargets[1], behavior?.kickScales?.springKickScale || 1];
+  add('randomKick', [random], range => range);
+  add('springKick', [spring], range => range);
+  if (limits.horizontal !== undefined || limits.vertical !== undefined || limits.gunStability !== undefined) {
+    const base = baselineState();
+    const ratio = (value, denominator) => denominator ? value / denominator : 1;
+    const stability = (base.value(...random) + base.value(...spring)) / 2;
+    add('horizontal', [[axes[0], 1]], range => range.map(value => ratio(value, base.value(axes[0], 1))));
+    add('vertical', [[axes[1], 1]], range => range.map(value => ratio(value, base.value(axes[1], 1))));
+    add('gunStability', [random, spring], (a, b) => [
+      ratio((a[0] + b[0]) / 2, stability),
+      ratio((a[1] + b[1]) / 2, stability),
+    ]);
+  }
+  if (limits.velocity !== undefined && chartContract.kernel.s === kernel.s) {
+    const bullet = pack.combat?.bulletProfiles?.[fixed.references.bulletProfileId];
+    const base = bullet && fixed.value('GBullet_Velocity', bullet.initialSpeedCmPerSecond);
+    // The native kernel applies velocity calibration after fixed mappings.
+    const multiplier = kernel.s(pack, fixed.appliedParts).reduce((value, {override}) =>
+      value * (1 + (Number(override.baseStatModifiers?.muzzleVelocity) || 0)), 1);
+    add('velocity', [['GBullet_Velocity', base, {tuneAfterBase: true}]],
+      range => range.map(value => value * multiplier / 100), 'min');
+  }
+  // A contained range can reuse its parent's proof of feasibility.
+  const classify = () => {
+    let known = 1;
+    for (const check of checks) {
+      const feasibility = check();
+      if (feasibility < 0) return -1;
+      if (feasibility === 0) known = 0;
+    }
+    return known;
+  };
+  return checks.length ? {indices, ranges, classify, rejects: () => classify() < 0} : null;
+}
 
 // A union of singleton recoil-axis cells gives the lightest possible loss
 // floor among those cells. Each still allows all other tuning controls.
@@ -73,7 +232,7 @@ export function createOrdinaryChartMemo(pruning) {
 // A request fixes the pack, mode, tuning preference and native runtime. The
 // native control grid depends only on the mounted attachment context. Keep
 // each layout's mutable control wrappers separate from the cached domains.
-export function createOrdinaryControls(pack, request, curves, preservePositions = false) {
+export function createOrdinaryControls(pack, request, curves) {
   const cache = new Map();
   return (build, seedOnly, skipAimOffset = false) => {
     const controls = [];
@@ -94,7 +253,7 @@ export function createOrdinaryControls(pack, request, curves, preservePositions 
           const ordered = positions.includes(preferred)
             ? [preferred, ...positions.filter(value => value !== preferred)] : positions;
           const functions = control.functions ?? [];
-          const opticOnly = !preservePositions && functions.length > 0 && functions.every(({target}) => opticTargets.has(target));
+          const opticOnly = functions.length > 0 && functions.every(({target}) => opticTargets.has(target));
           entries.push({path: row.slotPath, id, functions, positions: opticOnly ? [ordered[0]] : ordered});
         }
         if (cache.size >= 2048) cache.clear();
@@ -111,12 +270,13 @@ export function createOrdinaryControls(pack, request, curves, preservePositions 
   };
 }
 
-function controlIntervals({pack, build, mode, controls, fixed, kernel, tableCache, targets, fallback}) {
+function controlIntervals({pack, build, mode, controls, fixed, kernel, tableCache, targets, fallback,
+  tuneModifier, verifyDeclaredTargets}) {
   const writers = controls.filter(({functions}) => functions.some(({target}) => targets.includes(target)));
   const box = writers.map(({positions}) => [0, positions.length - 1]);
   const intervals = createOrderedAxisIntervals({pack, build, mode, fixed, axes: targets,
     controls: writers.map(control => ({...control, slotPath: control.path})), kernel,
-    ignoredTargets: new Set([...axes, ...otherTargets]), cache: tableCache, fallback});
+    ignoredTargets: new Set([...axes, ...otherTargets]), cache: tableCache, fallback, tuneModifier, verifyDeclaredTargets});
   const tunes = {};
   for (const {path, id, positions} of writers) (tunes[path] ??= {})[id] = positions[0];
   const native = kernel.u(pack, build, {mode, tacticalEffective: true, tunes});
@@ -125,6 +285,51 @@ function controlIntervals({pack, build, mode, controls, fixed, kernel, tableCach
     throw Error('Ordered tuning model and native value disagree');
   }
   return {writers, box, intervals};
+}
+
+export function reduceOrdinaryStatControls({pack, build, mode, controls, modules, limits, constrainedTargets, tableCache}) {
+  if (limits.adsTime === undefined && limits.adsSpeed === undefined) return 0;
+  const {kernel, calculate} = modules;
+  const native = kernel.u?.screeningStateContract;
+  const chart = calculate?.screeningChartContract;
+  if (native?.version !== 1 || native.evaluate !== kernel.u || chart?.version !== 1 ||
+      chart.calculate !== calculate || chart.kernel?.u !== kernel.u ||
+      controls.some(({functions}) => functions.some(({target}) => !axes.includes(target) && !otherTargets.has(target)))) return 0;
+  const candidates = target => new Set(controls.filter(({functions, positions}) =>
+    positions.length > 1 && functions.some(effect => effect.target === target) &&
+    functions.every(effect => effect.target === target ||
+      (inertTargets.has(effect.target) && !constrainedTargets.has(effect.target)))));
+  const ads = limits.adsTime === undefined ? new Set() : candidates(adsTarget);
+  const speed = limits.adsSpeed === undefined ? new Set() : candidates(adsSpeedTarget);
+  if (!ads.size && !speed.size) return 0;
+  const fixed = kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}});
+  const reference = pack.handling.aimingProfiles[fixed.references.aimingProfileId];
+  const movement = pack.handling.movementProfiles[fixed.references.movementProfileId];
+  let reduced = 0;
+  const reduce = (selected, target, base, maximum, tuneModifier) => {
+    if (!selected.size || !Number.isFinite(base)) return;
+    try {
+      const {writers, box, intervals} = controlIntervals({pack, build, mode, controls, fixed, kernel, tableCache,
+        targets: [target], fallback: () => base, tuneModifier, verifyDeclaredTargets: true});
+      const positions = intervals.extremePositions(box, 0, maximum);
+      if (!positions) return;
+      writers.forEach((control, index) => {
+        if (!selected.has(control)) return;
+        control.positions = [control.positions[positions[index]]];
+        reduced++;
+      });
+    } catch {
+      // Keep the original grid when the native operation program is unsupported.
+    }
+  };
+  // Lower ADS time also improves the Handling tie-break. A speed-only
+  // control leaves Handling unchanged, so keep its highest feasible speed.
+  reduce(ads, adsTarget, reference?.adsOnTimeSeconds, false, 'Mult_A');
+  const walk = movement && fixed.value('GMovement_WalkSpeed', movement.walkSpeedCmPerSecond);
+  if (Number.isFinite(walk) && walk >= 0) {
+    reduce(speed, adsSpeedTarget, movement.adsMovementModifier, true, 'Addend');
+  }
+  return reduced;
 }
 
 function kickTree(context, scorer) {

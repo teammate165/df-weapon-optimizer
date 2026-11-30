@@ -1,16 +1,17 @@
 export const nativeTimingTargets = new Set(['FireInterval', 'GRateOfFire', 'FireRateMode', 'FireCD',
   'FireDelayTime', 'ChamberTime']);
 
-export function firingTimingSlotOrder(pack, mode, choices) {
+export function firingTimingChoices(pack, mode, choices) {
   const overrides = pack.combat?.specialFire?.itemOverrides ?? {};
   const scheduleItems = new Set();
   for (const [item, override] of Object.entries(overrides)) {
-    if (override.schedulePolicy !== 'replace' && !override.fireScheduleRules?.length) continue;
+    if (!['replace','clear'].includes(override.schedulePolicy) && !override.fireScheduleRules?.length &&
+        !override.supportedModes) continue;
     scheduleItems.add(item);
     for (const required of override.requiresItemIds ?? []) scheduleItems.add(required);
   }
-  const schedules = new Set();
-  const rates = new Set();
+  const schedules = new Map();
+  const rates = new Map();
   const classified = new Map();
   for (const {path, item} of choices) {
     if (!classified.has(item)) {
@@ -24,11 +25,19 @@ export function firingTimingSlotOrder(pack, mode, choices) {
         operations.some(({target}) => target === 'GRateOfFire' || target === 'FireInterval');
       classified.set(item, changesSchedule ? schedules : changesRate ? rates : null);
     }
-    classified.get(item)?.add(path);
+    const group = classified.get(item);
+    if (group) {
+      if (!group.has(path)) group.set(path,new Set());
+      group.get(path).add(item);
+    }
   }
+  return [schedules,rates];
+}
+
+export function firingTimingSlotOrder(pack, mode, choices) {
   const order = new Set();
-  for (const group of [schedules, rates]) {
-    for (const path of [...group].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))) {
+  for (const group of firingTimingChoices(pack,mode,choices)) {
+    for (const path of [...group.keys()].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))) {
       let parent = '';
       for (const slot of path.split('/')) {
         parent = parent ? parent + '/' + slot : slot;

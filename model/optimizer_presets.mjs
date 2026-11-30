@@ -1,7 +1,7 @@
-import {createTriggerPattern,timedRecoil} from './timed_recoil.mjs?v=0b170dba483c83a5';
-import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=0b170dba483c83a5';
-import {createRecoilScreeningBound} from './scoring_bounds.mjs?v=0b170dba483c83a5';
-import {defaultRecoilWeights,defaultAgilityWeights,validateWeights} from '../optimizer_weights.mjs?v=0b170dba483c83a5';
+import {createTriggerPattern,timedRecoil} from './timed_recoil.mjs?v=42e25f280c05d55f';
+import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=42e25f280c05d55f';
+import {createRecoilScreeningBound} from './scoring_bounds.mjs?v=42e25f280c05d55f';
+import {defaultRecoilWeights,defaultAgilityWeights,validateWeights} from '../optimizer_weights.mjs?v=42e25f280c05d55f';
 // Each preset supplies lower-is-better normalized loss plus diagnostic components.
 // The engine is independent of the particular game metrics being optimized.
 export const horizontalPatternLoss=(vertical,horizontal,speed)=>vertical+horizontalSpeedMultiplier(speed)*horizontal;

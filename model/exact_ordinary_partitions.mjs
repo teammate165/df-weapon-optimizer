@@ -1,11 +1,11 @@
 // Each explicit mount path has at most one selected item. A missing explicit
 // item (including a bundled/default mount at that path) is its own choice.
-export function partitionExactMounts(compiled, restrictions, workers, preferredPath, jobs = workers) {
+export function partitionExactMounts(compiled, restrictions, workers, preferredPath, jobs = workers, fixedPaths = new Set()) {
   if (!Number.isSafeInteger(workers) || workers < 1 || workers > 16) throw Error('Invalid worker count');
   if (!Number.isSafeInteger(jobs) || jobs < workers || jobs > 128) throw Error('Invalid partition count');
   const paths = new Map();
   for (const {path, item, value} of compiled.players.values()) {
-    if (path.includes('/') || typeof value !== 'string' || restrictions.get(value) === 0) continue;
+    if (path.includes('/') || fixedPaths.has(path) || typeof value !== 'string' || restrictions.get(value) === 0) continue;
     if (!paths.has(path)) paths.set(path, []);
     paths.get(path).push(item);
   }
@@ -47,7 +47,60 @@ export function exactMountPartitionRestrictions(partition) {
   const rows = [[partition.path, partition.choices]];
   if (partition.secondary_path !== undefined) rows.push([partition.secondary_path, partition.secondary_choices]);
   if (partition.tertiary_path !== undefined) rows.push([partition.tertiary_path, partition.tertiary_choices]);
+  if (partition.extra_dimensions !== undefined) rows.push(...partition.extra_dimensions);
   return rows;
+}
+
+export function withExactPartitionChoices(partition, path, choices) {
+  const dimensions = exactMountPartitionRestrictions(partition);
+  const existing = dimensions.findIndex(([slot]) => slot === path);
+  const index = existing < 0 ? dimensions.length : existing;
+  if (index === 0) return {...partition, path, choices};
+  if (index === 1) return {...partition, secondary_path:path, secondary_choices:choices};
+  if (index === 2) return {...partition, tertiary_path:path, tertiary_choices:choices};
+  const extra_dimensions = [...(partition.extra_dimensions ?? [])];
+  extra_dimensions[index - 3] = [path, choices];
+  return {...partition, extra_dimensions};
+}
+
+export function partitionExactIdentities(domains, rules, jobs, preferredPath) {
+  let leaves = [{partition:{id:0,path:null,choices:[]}, weight:1}];
+  const domain = (partition, path) => exactMountPartitionRestrictions(partition)
+    .find(([slot]) => slot === path)?.[1] ?? domains.get(path);
+  const split = (leaf, path, groups, size) => groups.map(choices => ({
+    partition:withExactPartitionChoices(leaf.partition,path,choices), weight:leaf.weight*choices.length/size,
+  }));
+  for (const [path, items] of rules) {
+    if (leaves.length >= jobs) break;
+    let capacity = jobs - leaves.length;
+    leaves = leaves.flatMap(leaf => {
+      const choices = domain(leaf.partition,path);
+      if (!capacity || choices.length < 2) return [leaf];
+      const separated = choices.filter(item => items.has(item)).slice(0,Math.min(capacity,choices.length-1));
+      if (!separated.length) return [leaf];
+      const other = choices.filter(item => !separated.includes(item));
+      capacity -= separated.length;
+      return split(leaf,path,[...separated.map(item=>[item]),other],choices.length);
+    });
+  }
+  if (leaves.length === 1) return null;
+
+  const roots = [...domains].filter(([path]) => !path.includes('/')).sort(([a,av],[b,bv]) =>
+    Number(b===preferredPath)-Number(a===preferredPath) || bv.length-av.length || a.localeCompare(b));
+  // Subdivide the largest remaining domains first without crossing identity boundaries.
+  while (leaves.length < jobs) {
+    let target, path, choices;
+    for (const leaf of leaves) {
+      if (target && leaf.weight <= target.weight) continue;
+      const slot = roots.find(([slot]) => domain(leaf.partition,slot).length > 1)?.[0];
+      if (!slot) continue;
+      target = leaf;path = slot;choices = domain(leaf.partition,slot);
+    }
+    if (!target) break;
+    const two = [choices.filter((_,i)=>i%2===0),choices.filter((_,i)=>i%2===1)];
+    leaves.splice(leaves.indexOf(target),1,...split(target,path,two,choices.length));
+  }
+  return leaves.map(({partition},id)=>({...partition,id}));
 }
 
 export function exactMountChoices(compiled, restrictions, path) {
@@ -74,11 +127,11 @@ export function excludeRootOccupancyConflicts(pack, compiled, restrictions, part
   return allowed;
 }
 
-export function splitExactComboPartition(pack, compiled, restrictions, partitions, resolve) {
+export function exactComboChoices(pack, compiled, restrictions, resolve, fixedPaths = new Set()) {
   const defaultSlots = resolve([]).slots.filter(slot => slot.options.length);
   const candidates = new Map();
   for (const {path, item, value, cost} of compiled.players.values()) {
-    if (path.includes('/') || typeof value !== 'string' || restrictions.get(value) === 0 ||
+    if (path.includes('/') || fixedPaths.has(path) || typeof value !== 'string' || restrictions.get(value) === 0 ||
         cost > compiled.budget) continue;
     const occupies = pack.assembly.extraOccupancy?.[item]?.occupiedSocketIds?.length;
     const build = resolve([{slotPath: path, itemId: item}]);
@@ -94,32 +147,14 @@ export function splitExactComboPartition(pack, compiled, restrictions, partition
   }
   const order = [...candidates.keys()].sort((a, b) =>
     candidates.get(b).affected - candidates.get(a).affected || a.localeCompare(b));
-  for (const path of order) {
-    const combos = candidates.get(path)?.items;
-    for (const parent of partitions) {
-      const dimensions = exactMountPartitionRestrictions(parent);
-      if (!dimensions.length || dimensions.some(([slot]) => slot === path)) continue;
-      const available = exactMountChoices(compiled, restrictions, path);
-      const compatible = new Set(exactMountChoices(compiled,
-        excludeRootOccupancyConflicts(pack, compiled, restrictions, parent), path));
-      const selected = available.filter(item => combos.includes(item) && compatible.has(item));
-      if (!selected.length) continue;
-      const other = available.filter(item => !selected.includes(item));
-      const dimension = dimensions.length === 1 ? 'secondary' : 'tertiary';
-      const nextId = Math.max(...partitions.map(row => row.id)) + 1;
-      return partitions.flatMap(row => row !== parent ? [row] : [
-        {...row, [dimension + '_path']: path, [dimension + '_choices']: selected},
-        {...row, id: nextId, [dimension + '_path']: path, [dimension + '_choices']: other},
-      ]);
-    }
-  }
-  return partitions;
+  return order.map(path=>[path,new Set(candidates.get(path).items)]);
 }
 
 export function validateExactMountPartitions(compiled, restrictions, partitions) {
   const ids = new Set(partitions.map(part => part.id));
   if (partitions.length === 1 && partitions[0].path === null && partitions[0].choices.length === 0 &&
-      partitions[0].secondary_path === undefined && partitions[0].tertiary_path === undefined) return;
+      partitions[0].secondary_path === undefined && partitions[0].tertiary_path === undefined &&
+      partitions[0].extra_dimensions === undefined) return;
   if (!partitions.length || ids.size !== partitions.length || partitions.some(part => !part.path ||
       part.tertiary_path !== undefined && part.secondary_path === undefined)) {
     throw Error('Expected disjoint exact ordinary partitions');
@@ -129,7 +164,7 @@ export function validateExactMountPartitions(compiled, restrictions, partitions)
   function cover(rows, depth, ancestors) {
     const path = rows[0][depth]?.[0];
     if (path === undefined) return rows.length === 1;
-    if (typeof path !== 'string' || !path || path.includes('/') || ancestors.includes(path)) return false;
+    if (typeof path !== 'string' || !path || ancestors.includes(path)) return false;
     if (!domains.has(path)) domains.set(path, exactMountChoices(compiled, restrictions, path));
     const available = domains.get(path);
     if (rows.some(row => {

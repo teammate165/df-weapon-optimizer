@@ -13,10 +13,10 @@ export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss, share
   const {kind, maximum, minimum} = phase;
   let incumbent = phase.incumbent;
   const merit = kind === 'balanced' ? ordinaryBalancedMerit(maximum, minimum) : null;
+  let incumbentMerit = merit && incumbent ? merit(incumbent.score, incumbent.cost) : -Infinity;
   const threshold = kind === 'minimum' ? 0.6 * maximum.score : minimum?.score;
   const minimumPrice = () => Math.min(incumbent?.cost ?? budget, sharedIncumbents?.lossAt(null) ?? Infinity);
-  const balancedCutoff = () => Math.max(incumbent ? merit(incumbent.score, incumbent.cost) : -Infinity,
-    sharedIncumbents?.bestMerit() ?? -Infinity);
+  const balancedCutoff = () => Math.max(incumbentMerit, sharedIncumbents?.bestMerit() ?? -Infinity);
   const eligibleCost = cost => kind === 'minimum' ? cost <= minimumPrice()
     : kind === 'balanced' ? cost > minimum.cost && cost < maximum.cost : true;
   const eligibleScore = score => kind === 'minimum' ? score >= threshold
@@ -46,29 +46,44 @@ export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss, share
     return undefined;
   };
   let priceCeilingCutoff, priceCeilingValue;
+  const integerBalancedPrices = kind === 'balanced' && Number.isSafeInteger(maximum.cost) && Number.isSafeInteger(minimum.cost);
+  const scorePriceCache = new Map();
+  function priceAtScore(score, cutoff, high) {
+    let low = minimum.cost;
+    // Merit decreases with price. Keep equal merit for the tie breakers.
+    while (low < high) {
+      const middle = low + Math.ceil((high - low) / 2);
+      if (merit(score, middle) >= cutoff) low = middle;
+      else high = middle - 1;
+    }
+    return low;
+  }
   function balancedPriceCeiling() {
     const cutoff = balancedCutoff();
     if (priceCeilingValue !== undefined && priceCeilingCutoff === cutoff) return priceCeilingValue;
     priceCeilingCutoff = cutoff;
-    let high = maximum.cost - 1;
-    if (Number.isFinite(cutoff)) {
-      let low = minimum.cost;
-      // The certified Max score is an upper bound at every completion price.
-      // Merit decreases with price, and equality must remain searchable.
-      while (low < high) {
-        const middle = low + Math.ceil((high - low) / 2);
-        if (merit(maximum.score, middle) >= cutoff) low = middle;
-        else high = middle - 1;
-      }
-    }
-    priceCeilingValue = high;
-    return high;
+    const high = maximum.cost - 1;
+    priceCeilingValue = Number.isFinite(cutoff) ? priceAtScore(maximum.score, cutoff, high) : high;
+    scorePriceCache.clear();
+    return priceCeilingValue;
+  }
+  function balancedPriceAtLoss(lower) {
+    const ceiling = balancedPriceCeiling();
+    const cutoff = priceCeilingCutoff;
+    const score = 100 - lower;
+    if (!Number.isFinite(cutoff) || !Number.isFinite(score) || score >= maximum.score) return ceiling;
+    if (scorePriceCache.has(score)) return scorePriceCache.get(score);
+    const price = priceAtScore(score, cutoff, ceiling);
+    if (scorePriceCache.size >= 2048) scorePriceCache.clear();
+    scorePriceCache.set(score, price);
+    return price;
   }
   return {
+    best: () => incumbent,
     priceBudget: kind === 'maximum' ? undefined : kind === 'balanced' ? Math.min(budget, maximum.cost) : budget,
     priceCeiling: kind === 'minimum' ? minimumPrice :
-      kind === 'balanced' && Number.isSafeInteger(maximum.cost) && Number.isSafeInteger(minimum.cost)
-        ? balancedPriceCeiling : undefined,
+      integerBalancedPrices ? balancedPriceCeiling : undefined,
+    priceAtLoss: integerBalancedPrices ? balancedPriceAtLoss : undefined,
     eligibleCost,
     eligibleScore,
     costCut: branch => {
@@ -90,7 +105,10 @@ export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss, share
       if (!prefer(row, incumbent)) return;
       incumbent = row;
       if (kind === 'minimum') sharedIncumbents?.publish(null, row.cost);
-      if (kind === 'balanced') sharedIncumbents?.publishMerit(merit(row.score, row.cost));
+      if (merit) {
+        incumbentMerit = merit(row.score, row.cost);
+        sharedIncumbents?.publishMerit(incumbentMerit);
+      }
     },
   };
 }

@@ -1,15 +1,15 @@
-import {createGenerateRun, slotState} from './generate-run.mjs?v=0b170dba483c83a5';
-import {createClient} from './deployment.js?v=0b170dba483c83a5';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=0b170dba483c83a5';
-import {createSavedBuildStore} from './saved-builds.js?v=0b170dba483c83a5';
-import {slotIcons} from './assets/slot-icons.js?v=0b170dba483c83a5';
-import {portraits} from './assets/portraits.js?v=0b170dba483c83a5';
-import {statChanges,groupStatChanges,majorStatGroups,tacticalBenefits} from './part-comparisons.js?v=0b170dba483c83a5';
-import {createStatResponseView} from './stat-response-view.js?v=0b170dba483c83a5';
-import {createWeaponImage} from './weapon-layers.js?v=0b170dba483c83a5';
-import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=0b170dba483c83a5';
-import {detailedStats} from './detailed-stats.mjs?v=0b170dba483c83a5';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=0b170dba483c83a5';
+import {createGenerateRun, slotState} from './generate-run.mjs?v=42e25f280c05d55f';
+import {createClient} from './deployment.js?v=42e25f280c05d55f';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=42e25f280c05d55f';
+import {createSavedBuildStore} from './saved-builds.js?v=42e25f280c05d55f';
+import {slotIcons} from './assets/slot-icons.js?v=42e25f280c05d55f';
+import {portraits} from './assets/portraits.js?v=42e25f280c05d55f';
+import {statChanges,groupStatChanges,majorStatGroups,recoilSpanMetrics,gunStabilityMetrics,tacticalBenefits} from './part-comparisons.js?v=42e25f280c05d55f';
+import {createStatResponseView} from './stat-response-view.js?v=42e25f280c05d55f';
+import {createWeaponImage} from './weapon-layers.js?v=42e25f280c05d55f';
+import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=42e25f280c05d55f';
+import {detailedStats} from './detailed-stats.mjs?v=42e25f280c05d55f';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=42e25f280c05d55f';
 const $=id=>document.getElementById(id);
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
@@ -290,10 +290,21 @@ async function pumpCalibration(){
 function renderCalibrationSummary(){
  if(!state.model)return;const {base,current}=state.model.stats;
  const metrics=[...([['Control','recoilControl'],['Handling','handling'],['Stability','stability'],['Accuracy','waistAccuracy']].map(([label,key])=>[label,current.panel[key],base.panel[key],''])),['ADS time',current.handling.adsTimeMs,base.handling.adsTimeMs,'ms'],['Vertical recoil',current.recoil.autoVertical,base.recoil.autoVertical,'x'],['Camera Stability',current.stability.fireCameraStability,base.stability.fireCameraStability,'x'],['Gun Stability',current.recoil.fireWeaponStability,base.recoil.fireWeaponStability,'x']];
+ const [key,label,unit]=recoilSpanMetrics[1];
+ if(Number.isFinite(current.recoil[key])&&Number.isFinite(base.recoil[key])){
+  const index=metrics.findIndex(([name])=>name==='Vertical recoil');
+  metrics[index]=[label,current.recoil[key],base.recoil[key],unit];
+ }
+ if(gunStabilityMetrics.every(([key])=>Number.isFinite(current.recoil[key]))){
+  const index=metrics.findIndex(([name])=>name==='Gun Stability');
+  metrics.splice(index,1,...gunStabilityMetrics.map(([key,label,unit])=>[label,current.recoil[key],base.recoil[key],unit]));
+ }
  $('calibration-stats').innerHTML=metrics.map(([label,value,baseline,unit])=>`<span>${label}<strong>${fmt(value,3)} ${unit}<small>${value-baseline>0?'+':''}${fmt(value-baseline,3)}</small></strong></span>`).join('');
 }
 const groups=majorStatGroups.map(g=>[g.title,g.key,g.detail]);
 const detailLabels={autoVertical:'Auto vertical ×',autoHorizontal:'Auto horizontal ×',singleVertical:'Single vertical ×',singleHorizontal:'Single horizontal ×',fireWeaponStability:'Gun Stability ratio',gunKickHorizontal:'Horizontal kick ×',gunKickVertical:'Vertical kick ×',adsTimeMs:'ADS time (ms)',sprintToFireMs:'Sprint to fire (ms)',adsMoveSpeed:'ADS speed (m/s)',walkSpeed:'Walk speed (m/s)',sprintSpeed:'Sprint speed (m/s)',reloadTime:'Tactical reload (s)',emptyReloadTime:'Empty reload (s)',holsterTime:'Equip time (s, source)',drawTime:'Holster time (s, source)',breathRangeDeg:'Breath sway (°)',holdBreathSeconds:'Hold breath (s)',holdBreathRecoilScale:'Held recoil ×',beHitScale:'Hit sway ×',moveStability:'Movement stability',fireCameraStability:'Camera Stability ratio',hipSpreadDeg:'Standing spread (°)',maxSpreadDeg:'Max hip spread (°)',aimSpreadDeg:'ADS spread (°)',aimMaxSpreadDeg:'Max ADS spread (°)',uiFactor:'UI scale ×'};
+for(const [key,label,unit] of gunStabilityMetrics)detailLabels[key]=`${label} (${unit})`;
+for(const [key,label] of recoilSpanMetrics)detailLabels[key]=label;
 function renderStats(){
  if(!state.model)return;const {base,current}=viewed().stats,eq=state.model.stats.current;
  const imageModel=viewed(),imageWeapon=state.catalog.weapons.find(w=>w.id===imageModel.stats.weaponId);
@@ -304,8 +315,15 @@ function renderStats(){
  $('stats').innerHTML=groups.map(([title,key,detail])=>{
   const value=current.panel[key],diff=value-(state.preview?eq:base).panel[key],defaults=Object.fromEntries(numericRows(base[detail]));
   const rows=numericRows(current[detail]);
+  if(detail==='recoil'&&gunStabilityMetrics.every(([key])=>Number.isFinite(current.recoil[key]))){
+   const index=rows.findIndex(([key])=>key==='fireWeaponStability');
+   if(index>=0)rows.splice(index,1);
+  }
   if(detail==='recoil')for(const axis of ['Vertical','Horizontal']){
    const a='auto'+axis,b='single'+axis;if(Math.abs(current.recoil[a]-current.recoil[b])<1e-7&&Math.abs(base.recoil[a]-base.recoil[b])<1e-7){const duplicate=rows.findIndex(([k])=>k===b);if(duplicate>=0)rows.splice(duplicate,1);}
+   const span='ads'+axis+'Span';
+   const index=rows.findIndex(([k])=>k===(!Number.isFinite(defaults[span])||!Number.isFinite(current.recoil[span])?span:a));
+   if(index>=0)rows.splice(index,1);
   }
   return `<article class="stat-overview" data-stat="${key}"><div class="overview-title"><div class="overview-name"><h3>${title}</h3><button class="stat-info" data-response="${{recoilControl:'3',handling:'5',stability:'6',waistAccuracy:'4'}[key]}" aria-label="${title} response curve" title="${title} response curve">i</button></div><strong>${fmt(value,0)}<span class="delta ${diff<0?'negative':''}">${diff>0?'+':''}${fmt(diff,0)}</span></strong></div><div class="meter"><i style="width:${Math.max(0,Math.min(100,value))}%"></i></div><dl>${rows.map(([k,v])=>`<dt title="${esc(detail==='recoil'&&k.startsWith('auto')&&!rows.some(([other])=>other===k.replace('auto','single'))?k.replace('auto','')+' recoil ×':detailLabels[k]??extraLabels[k]??k)}">${esc(detail==='recoil'&&k.startsWith('auto')&&!rows.some(([other])=>other===k.replace('auto','single'))?k.replace('auto','')+' recoil ×':detailLabels[k]??extraLabels[k]??k)}</dt><dd>${fmt(v,3)} <small>/ ${fmt(defaults[k],3)}</small></dd>`).join('')}</dl></article>`;
  }).join('');
@@ -466,9 +484,14 @@ $('generate').onclick=async()=>{
   const ordinaryStage=({maximum:'Proving Maximum',minimum:'Proving Minimum Acceptable',balanced:'Proving Balanced'})[p.category];
   const count=n=>Number(n??0).toLocaleString();
   const partitions=p.partitions===undefined?'':` ${count(p.closed_partitions)}/${count(p.partitions)} partitions closed.`;
-  const max=p.proof?` Best loss ${fmt(p.proof.incumbent_loss,4)}. Max loss gap ${fmt(p.proof.absolute_gap,4)}.`:'';
+  const max=p.proof?` Best loss ${fmt(p.proof.incumbent_loss,4)}. ${p.proof.pending_bounds
+   ?`Max loss gap pending (${count(p.proof.pending_bounds)} partitions awaiting bounds).`
+   :`Max loss gap ${fmt(p.proof.absolute_gap,4)}.`}`:'';
+  const workers=Number.isInteger(p.active_workers)?` ${count(p.active_workers)}/${count(p.workers)} workers active.`:'';
+  const tail=p.tail_partition;
+  const detail=tail?` Partition ${tail.id} / ${Math.floor(tail.elapsed_ms/1000)}s / ${count(tail.tree_nodes)} owner mount nodes${tail.calibration_ms===undefined?'':` / ${Math.round(tail.calibration_ms*100/Math.max(1,tail.elapsed_ms))}% owner layout and tuning`}${tail.helpers?` / ${count(tail.helper_nodes)} mount nodes across ${count(tail.helpers)} helpers`:''}.`:'';
   const price=p.price_ceiling_cuts?` ${count(p.price_ceiling_cuts)} price ceiling cuts.`:'';
-  return `${ordinaryStage??'Proving ordinary builds'} / ${clock}.${partitions}${max} ${count(p.tree_nodes)} mount nodes, ${count(p.mount_bound_cuts)} mount bound cuts.${price} ${count(p.evaluated)} builds scored (${count(Math.round(p.scored_per_second??0))}/s across workers).`;
+  return `${ordinaryStage??'Proving ordinary builds'} / ${clock}.${partitions}${workers}${max} ${count(p.tree_nodes)} mount nodes, ${count(p.mount_bound_cuts)} mount bound cuts.${price} ${count(p.evaluated)} builds scored (${count(Math.round(p.scored_per_second??0))}/s across workers).${detail}`;
  };
  const run=createGenerateRun((payload,options)=>api('optimize',payload,options));
  state.searchController=run;

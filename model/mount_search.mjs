@@ -83,8 +83,9 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
   }
   const choose=(depth,chosen)=>{let changed=false;for(const p of groups[depth]){const value=p===chosen?1:0;if(assigned[p.index]!==value){assigned[p.index]=value;changed=true;}}if(changed)invalidate(depth);};
   const restore=depth=>{let changed=false;for(const p of groups[depth]){const value=restrictions.get(p.value)??-1;if(assigned[p.index]!==value){assigned[p.index]=value;changed=true;}}if(changed)invalidate(depth);};
-  const interval=name=>{if(typeof name==='number')return [name,name];const i=index.get(name);if(i===undefined)throw Error('Unknown Boolean bound');bounds(i);return [low[i],high[i]];};
-  return {assigned,domains,skipTo,bounds,low,high,possible,choose,restore,interval,get epoch(){return epoch;},tick};
+  const activation=name=>{if(typeof name==='number')return 2*name;const i=index.get(name);if(i===undefined)throw Error('Unknown Boolean bound');bounds(i);return low[i]?2:high[i];};
+  const interval=name=>{if(typeof name==='number')return [name,name];const value=activation(name);return [Number(value===2),Number(value!==0)];};
+  return {assigned,domains,skipTo,bounds,low,high,possible,choose,restore,interval,activation,get epoch(){return epoch;},tick};
  }
 
  function* enumerate(restrictions=new Map(),tick=()=>{},{prune,stats={},priority,priceBudget,priceCeiling,pruneLeaves=false,
@@ -121,7 +122,7 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
   const config=[];
   const scoreFirst=incremental&&pruneBeforeFeasibility;
   function cut(depth,selectedCost){
-   if(!(pruneLeaves||depth<groups.length)||!prune?.({depth,remaining:remaining[depth],interval:s.interval,selectedCost,
+   if(!(pruneLeaves||depth<groups.length)||!prune?.({depth,remaining:remaining[depth],interval:s.interval,activation:s.activation,selectedCost,
     suffixCosts:suffixCosts[depth],minimumCompletionCost:minimumSuffixCost&&selectedCost+minimumSuffixCost[depth]}))return false;
    stats.pruned_branches=(stats.pruned_branches??0)+1;
    return true;

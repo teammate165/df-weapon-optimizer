@@ -1,6 +1,6 @@
-import {nativeTimingTargets,sourceChartCoefficients} from './timed_recoil.mjs?v=0b170dba483c83a5';
-import {createFiniteKickMinimum,fixedKickFactors,foldedAddGroups,foldedProductGroups,nativeCurveRange} from './branch_native_ranges.mjs?v=0b170dba483c83a5';
-import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=0b170dba483c83a5';
+import {nativeTimingTargets,sourceChartCoefficients} from './timed_recoil.mjs?v=42e25f280c05d55f';
+import {createFiniteKickMinimum,fixedKickFactors,foldedAddGroups,foldedProductGroups,nativeCurveRange} from './branch_native_ranges.mjs?v=42e25f280c05d55f';
+import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=42e25f280c05d55f';
 
 // Outward-enclosed real arithmetic, including an allowance for native fold
 // regrouping. Unknown/nonfinite source inputs decline pruning altogether.
@@ -13,6 +13,41 @@ const targets=['GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunki
 const main=['2','3','4','5','6'],stat=id=>'WeaponMainAttribute.MainAttrValues.'+id;
 const fields=['addend','multA','multC'];
 const fireTarget=/(?:FireCD|FireInterval|GRateOfFire|FireDelayTime|FireRateMode|GFiremode|DefaultFireMode|SuppportFireModes|bEnableVariableFireRate)/i;
+const handlingMain=stat('5');
+
+function exactMainAddend(atoms) {
+ if(!atoms)return 0;
+ if(atoms.multA.length||atoms.multC.length||atoms.initial.length||
+  atoms.addend.some(([lo,hi])=>lo!==hi||!Number.isSafeInteger(lo)||Math.abs(lo)>1e6))throw Error('Nonadditive main stat');
+ return atoms.addend.reduce((sum,[value])=>sum+value,0);
+}
+
+const noMainAddends={handling:0,values:[0,0]};
+function handlingConditionedMains(options,base,minimum,mains) {
+ for(const [axis,id] of ['3','6'].entries()){
+  if(!mains[id])continue;
+  let [lo,hi]=mains[id];
+  // For H >= minimum, C - kH + k*minimum <= C <= C + kH - k*minimum.
+  // Optimize those linear forms over a superset of legal, one-per-slot choices.
+  // Integer factors and contributions keep these relaxations exact.
+  for(const [factor,weight] of [[2,1],[1,1],[1,2]]){
+   let lower=factor*base.values[axis]-weight*(base.handling-minimum);
+   let upper=factor*base.values[axis]+weight*(base.handling-minimum);
+   for(const group of options){
+    let a=Infinity,b=-Infinity;
+    for(const row of group){
+     const value=factor*row.values[axis],handling=weight*row.handling;
+     a=Math.min(a,value-handling);b=Math.max(b,value+handling);
+    }
+    lower+=a;upper+=b;
+   }
+   lo=Math.max(lo,Math.ceil(lower/factor));hi=Math.min(hi,Math.floor(upper/factor));
+  }
+  if(lo>hi)return false;
+  if(lo!==mains[id][0]||hi!==mains[id][1])mains[id]=[lo,hi];
+ }
+ return true;
+}
 
 function curveRange(curve,input,curves){
  const points=[...curve.points??[]].sort((a,b)=>a.inputValue-b.inputValue);
@@ -176,12 +211,12 @@ function budgetedAddendRange(groups, allowance, original) {
  return lower<=upper?[lower,upper]:original;
 }
 
-export function createBranchScoreBound({pack,request,compiled,kernel,curves,calculate,preset,calibrationRanges=null,kickCalibrationTable=null,nativeChartIntervals=false,nativeStatIntervals=false,discreteStatCurves=false,nativeContexts=false,portableScore=false,budgetMainStats=false,variableNormLower=null,patternOnly=false,nativeTimingOrders=false,maxEntries=2048,maxKeyChars=256*1024,refreshCache=false,reserveMountCache,onUnsupported=null,diagnoseComponents=false}){
+export function createBranchScoreBound({pack,request,compiled,kernel,curves,calculate,preset,calibrationRanges=null,kickCalibrationTable=null,nativeChartIntervals=false,nativeStatIntervals=false,discreteStatCurves=false,nativeContexts=false,portableScore=false,budgetMainStats=false,variableNormLower=null,patternOnly=false,nativeTimingOrders=false,maxEntries=2048,maxKeyChars=256*1024,refreshCache=false,reserveMountCache,onUnsupported=null,diagnoseComponents=false,statFeasibility=null,jointHandling=false}){
  const certificate=preset.branchScoring,c=kernel.u?.screeningStateContract,chart=calculate?.screeningChartContract,plan=preset.solverPlan,mode=request.mode;
  if(c?.version!==1||c.evaluate!==kernel.u||certificate?.raw!==preset.raw||certificate?.score!==preset.score||certificate?.objectives!==preset.objectives||request.firing==='spam'||!['agility','recoil'].includes(plan?.kind))return null;
- if(plan.triggerPattern&&(!nativeStatIntervals||!portableScore||!preset.triggerPattern))return null;
- if(preset.normVersion&&preset.normVersion!=='native-math-hypot'&&!portableScore)return null;
- if(plan.kind==='recoil'&&plan.chartPattern&&(chart?.calculate!==calculate||chart.version!==1||!['s','r','n','t','d','u'].every(k=>chart.kernel?.[k]===kernel[k])))return null;
+ if(!statFeasibility&&plan.triggerPattern&&(!nativeStatIntervals||!portableScore||!preset.triggerPattern))return null;
+ if(!statFeasibility&&preset.normVersion&&preset.normVersion!=='native-math-hypot'&&!portableScore)return null;
+ if(!statFeasibility&&plan.kind==='recoil'&&plan.chartPattern&&(chart?.calculate!==calculate||chart.version!==1||!['s','r','n','t','d','u'].every(k=>chart.kernel?.[k]===kernel[k])))return null;
  if(patternOnly&&(!plan.chartPattern||!nativeChartIntervals||!nativeStatIntervals||!nativeContexts))return null;
  const stats={supported:true,evaluations:0,cache_hits:0,declined:0,entries_peak:0,key_chars_peak:0,saturated:false};
  if(discreteStatCurves)stats.discrete_norms=0;
@@ -195,14 +230,17 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
   if(nativeContexts&&(!nativeChartIntervals||!pack.weapon.fireControl.sdkTiming||request.ammoItemId))
    throw Error('Unsupported native timing contract');
   if(base.operations.some(op=>op.scope==='TacticalEffective'))throw Error('Conditional weapon operations');
-  const scoreTargets=patternOnly?targets.slice(0,2):plan.kind==='recoil'?targets.slice(0,6):targets,wanted=new Set(scoreTargets),items=new Map(),paths=new Map(),profiles=new Set([baseRefs.adsRecoilProfileId]),spreads=new Set([baseRefs.waistSpreadProfileId]);
+  const scoreTargets=statFeasibility?.targets??(patternOnly?targets.slice(0,2):plan.kind==='recoil'?targets.slice(0,6):targets),wanted=new Set(scoreTargets),items=new Map(),paths=new Map(),profiles=new Set([baseRefs.adsRecoilProfileId]),spreads=new Set([baseRefs.waistSpreadProfileId]);
+  const handlingFloor=request.minimum_stats?.handling;
+  const conditionHandling=jointHandling&&nativeStatIntervals&&calibrationRanges&&!statFeasibility&&!patternOnly&&Number.isFinite(handlingFloor);
+  if(conditionHandling)wanted.add(handlingMain);
   const mappings=[],mappingCounts=new Map();
   const aliasFanout=Math.max(3,...main.map(id=>((pack.attributeRules?.weaponOverrides?.[id]||pack.attributeRules?.defaults?.[id])?.directRuleTargets?.length??0)+3));
   if(aliasFanout>64)throw Error('Excessive numeric alias fanout');
   for(const id of main)for(const map of (pack.attributeRules?.weaponOverrides?.[id]||pack.attributeRules?.defaults?.[id])?.curveMappings??[]){
-   if(fireTarget.test(map.target)||(nativeContexts&&nativeTimingTargets.has(map.target)))throw Error('Stat-dependent firing schedule');
+   if(!statFeasibility&&(fireTarget.test(map.target)||(nativeContexts&&nativeTimingTargets.has(map.target))))throw Error('Stat-dependent firing schedule');
    if(scoreTargets.includes(map.target)&&pack.curves?.[map.curveIds?.[mode]]){
-    if(nativeStatIntervals&&!['DeltaMapping','DeltaMappingThenScale'].includes(map.mappingType))throw Error('Unproved native mapping');
+    if(!statFeasibility&&nativeStatIntervals&&!['DeltaMapping','DeltaMappingThenScale'].includes(map.mappingType))throw Error('Unproved native mapping');
     const curve=pack.curves[map.curveIds[mode]];
     const delta=map.mappingType.startsWith('Delta'),neutral=map.mappingType==='DeltaMapping'?0:1;
     const reference=delta&&!pack.weapon.attributes.independentCurve?[...curve.points??[]]
@@ -298,21 +336,23 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
      if(operations.some(writesTiming))featureItems.add(node.item);
      if(operations.some(op=>op.scope==='TacticalEffective'&&
       (writesTiming(op)||op.target==='AimingId.RecoilId')))throw Error('Conditional context writer');
-    }else if(operations.some(o=>fireTarget.test(o.target)))featureItems.add(node.item);
+    }else if(!statFeasibility&&operations.some(o=>fireTarget.test(o.target)))featureItems.add(node.item);
    }
    const ranges=calibrationRanges?.(node);
    const kickTable=finiteKick?kickCalibrationTable(node):undefined;
    if(ranges?.size){
     const buckets=new Map(data.buckets);
     for(const [target,range] of ranges){
+     const field=statFeasibility?.fields?.[target]??'multA';
      if(!wanted.has(target)||!scoreTargets.includes(target))throw Error('Unsupported calibration target');
      const previous=buckets.get(target)??{addend:point(0),multA:point(0),multC:point(1),initial:[]};
-     buckets.set(target,{...previous,multA:add(previous.multA,range)});
+     buckets.set(target,{...previous,[field]:add(previous[field],range)});
     }
     const atoms=nativeStatIntervals?new Map(data.atoms):null;
     if(atoms)for(const [target,range] of ranges){
+     const field=statFeasibility?.fields?.[target]??'multA';
      const old=atoms.get(target)??{addend:[],multA:[],multC:[],initial:[]};
-     atoms.set(target,{...old,multA:[...old.multA,range]});
+     atoms.set(target,{...old,[field]:[...old[field],range]});
     }
     const identity=JSON.stringify([nativeStatIntervals?[...atoms]:[...buckets],
      kickTable===null?'unsupported':kickTable?.id??null, data.kickFactors??null]);
@@ -328,10 +368,10 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
     ?compiled.players.get(node.path+'|'+node.item):null;
    paths.get(node.path).push({active:node.active,data,purchase});
   }
-  for(const [item,o] of Object.entries(pack.combat?.specialFire?.itemOverrides??{}))if(items.has(item)&&(['supportedModes','schedulePolicy','fireScheduleRules','triggerDelayModifierMs'].some(k=>o[k]!==undefined)||o.baseStatModifiers?.fireRate)){
+  for(const [item,o] of Object.entries(statFeasibility?{}:pack.combat?.specialFire?.itemOverrides??{}))if(items.has(item)&&(['supportedModes','schedulePolicy','fireScheduleRules','triggerDelayModifierMs'].some(k=>o[k]!==undefined)||o.baseStatModifiers?.fireRate)){
    featureItems.add(item);for(const id of o.requiresItemIds??[])if(items.has(id))featureItems.add(id);
   }
-  if(Object.keys(pack.combat?.specialFire?.explicitlyUnmodeled?.items??{}).some(id=>items.has(id)))throw Error('Unmodeled firing state');
+  if(!statFeasibility&&Object.keys(pack.combat?.specialFire?.explicitlyUnmodeled?.items??{}).some(id=>items.has(id)))throw Error('Unmodeled firing state');
   const timingNodes=compiled.nodes.filter(node=>node.active!==0&&featureItems.has(node.item));
   const occurrenceGroups=new Map();
   // Alternative hosts can expose the same item at the same path. The
@@ -354,7 +394,7 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
    ?nativeTimingVariantOrders(featurePaths.map(paths=>[...paths][0]),specialTiming?16384:64)
    :Array.from({length:2**features.length},(_,mask)=>({mask,order:features.flatMap((_,index)=>mask&(1<<index)?[index]:[])}));
   const timelines=[],timelineIds=new Map();
-  if(plan.kind==='recoil'&&plan.chartPattern)for(const variant of timingVariants){
+  if(!statFeasibility&&plan.kind==='recoil'&&plan.chartPattern)for(const variant of timingVariants){
    const mounted=variant.order.map(index=>{
     const node=featureGroups[index][0];
     return nativeContexts
@@ -395,7 +435,7 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
    return allowed;
   }
   const geometry=[];
-  if(plan.kind==='recoil'&&plan.chartPattern)for(const id of profiles){
+  if(!statFeasibility&&plan.kind==='recoil'&&plan.chartPattern)for(const id of profiles){
    const profile=pack.handling.recoilProfiles[id];if(!profile)throw Error('Missing branch recoil profile');
    const p=chart.trajectory(profile,1,1,false,20,true);if(p.length!==20||p.some(v=>!Number.isFinite(v.x)||!Number.isFinite(v.y)))throw Error('Invalid branch chart');
    const xs=p.map(v=>v.x),ys=p.map(v=>v.y),sum=p.reduce((v,row,i)=>v+Math.abs(row.x-(p[i-1]?.x??0))+Math.abs(row.y-(p[i-1]?.y??0)),0);
@@ -413,9 +453,83 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
    .filter(([target])=>target.startsWith('WeaponMainAttribute.'))
    .flatMap(([,plans])=>plans.flat()).filter(row=>Number.isSafeInteger(row.purchase?.cost)&&
     row.purchase.cost>0&&row.purchase.cost<=1e6))]:[];
-  const refRows=compiled.nodes.filter(n=>n.active!==0).flatMap(n=>items.get(n.item).operations.filter(op=>op.operation==='StaticAttributeReplace'&&['AimingId.RecoilId','WaistShootSpreadId'].includes(op.target)).map(op=>({active:n.active,target:op.target,id:String(op.value)})));
+  const referenceTargets=statFeasibility?.references??['AimingId.RecoilId','WaistShootSpreadId'];
+  const refRows=compiled.nodes.filter(n=>n.active!==0).flatMap(n=>items.get(n.item).operations.filter(op=>op.operation==='StaticAttributeReplace'&&referenceTargets.includes(op.target)).map(op=>({active:n.active,target:op.target,id:String(op.value)})));
   const featureRows=featureGroups.map(nodes=>nodes.map(node=>node.active));
   const relevant=[...new Set([...groups.flatMap(rows=>rows.map(row=>row.active)),...featureRows.flat(),...refRows.map(r=>r.active)])],indices=new Map(relevant.map((v,i)=>[v,i]));
+  let handlingRestrictions, statFeasible;
+  if(conditionHandling&&groups.length<=256&&Math.abs(handlingFloor)<=1e6){
+   try{
+    const h=handlingMain,ids=['3','6'];
+    const values=(atoms,withBase=false)=>[h,...ids.map(stat)].map(target=>{
+     const stock=withBase?pack.weapon.attributes.mainAttrValues[target.split('.').at(-1)]:0;
+     const value=stock+exactMainAddend(atoms.get(target));
+     if(!Number.isSafeInteger(value)||Math.abs(value)>1e6)throw Error('Unsupported Handling bound magnitude');
+     return value;
+    });
+    const [handling,...recoil]=values(baseAtoms,true);
+    const handlingBase={handling,values:recoil};
+    const handlingGroups=groups.map(group=>group.map(({active,data})=>{
+     const [handling,...recoil]=values(data.atoms);
+     return {active,handling,values:recoil};
+    }));
+    let handlingMinimum=Math.ceil(handlingFloor);
+    if(handlingFloor-(handlingMinimum-1)<=1e-8)handlingMinimum--;
+    const contributors=handlingGroups.filter(group=>group.some(row=>row.handling||row.values.some(Boolean)));
+    statFeasible=activation=>{
+     let maximum=handlingBase.handling;
+     for(const group of contributors){
+      let best=0;
+      for(const {active,handling} of group){
+       const code=activation(active);
+       if(code===2){best=handling;break;}
+       if(code===1&&handling>best)best=handling;
+      }
+      maximum+=best;
+     }
+     return maximum>=handlingMinimum;
+    };
+    handlingRestrictions=({activation,interval})=>{
+     stats.evaluations++;
+     let maximum=handlingBase.handling;
+     const options=[];
+     for(const group of contributors){
+      let best=0,choices=[noMainAddends];
+      for(const row of group){
+       const code=activation?activation(row.active):(interval(row.active)[0]?2:interval(row.active)[1]);
+       if(code===2){best=row.handling;choices=[row];break;}
+       if(code===1){best=Math.max(best,row.handling);choices.push(row);}
+      }
+      maximum+=best;options.push(choices);
+     }
+     if(maximum<handlingMinimum)return {infeasible:true};
+     const mains={};
+     for(const [axis,id] of ['3','6'].entries()){
+      let lo=handlingBase.values[axis],hi=lo;
+      for(const group of options){
+       let smallest=Infinity,largest=-Infinity;
+       for(const row of group){
+        smallest=Math.min(smallest,row.values[axis]);largest=Math.max(largest,row.values[axis]);
+       }
+       lo+=smallest;hi+=largest;
+      }
+      mains[id]=[lo,hi];
+     }
+     const {3:control,6:stability}=mains;
+     if(!handlingConditionedMains(options,handlingBase,handlingMinimum,mains))return {infeasible:true};
+     if(control===mains['3']&&stability===mains['6'])return null;
+     stats.handling_tightenings=(stats.handling_tightenings??0)+1;
+     return {intervals:mains};
+    };
+   }catch{
+    // Unknown numeric programs use the existing independent stat checks.
+    handlingRestrictions=undefined;
+   }
+  }
+  if(jointHandling){
+   if(!handlingRestrictions)throw Error('Unsupported joint Handling program');
+   return {handlingRestrictions,statFeasible,getStats:()=>({...stats})};
+  }
   // If a symbolic mounted node cannot be bundled for free, its explicit
   // purchase is necessary. Multiple host variants may share the same purchase.
   const requiredPurchases=new Map();
@@ -433,14 +547,24 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
   const pricedIndices=[...requiredPurchases].filter(([,p])=>p).sort((a,b)=>b[1].cost-a[1].cost);
   const signatureGroups=groups.map(rows=>rows.map(row=>[indices.get(row.active),
    bucketData(row.data).size?row.data.semantic:null]));
-  const signatureRefs=['AimingId.RecoilId','WaistShootSpreadId'].map(target=>refRows
+  const signatureRefs=referenceTargets.map(target=>refRows
    .filter(row=>row.target===target).map(row=>[indices.get(row.active),row.id]));
   const signatureFeatures=featureRows.map(rows=>rows.map(active=>indices.get(active)));
+  // Many mount decisions leave all score-relevant activations unchanged.
+  // Reuse the most recent unbudgeted result before rebuilding its semantic key.
+  const lastActivation = refreshCache ? new Uint8Array(relevant.length).fill(255) : null;
+  let lastUnbudgeted;
   // Only these bucket targets can affect the opted-in preset's score.
   const nativeContextManifest=nativeContexts?{
    profileIds:[...profiles], timingItems:features, timelines,
   }:null;
   let entryCap=maxEntries,keyCharCap=maxKeyChars,nextGrowthCheck=1024;
+  function cacheInfeasible(key,reuseActivation){
+   const result={infeasible:true,pattern:0,loss:0};
+   if(cache.size<entryCap&&chars+key.length<=keyCharCap){cache.set(key,result);chars+=key.length;}
+   if(reuseActivation)lastUnbudgeted=result;
+   return result;
+  }
   function considerCacheGrowth(key){
    if(!reserveMountCache||entryCap>=32768||stats.evictions<nextGrowthCheck||
     (cache.size<entryCap&&chars+key.length<=keyCharCap))return;
@@ -462,12 +586,28 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
    stats.cache_reserved_estimated_bytes=(stats.cache_reserved_estimated_bytes??0)+bytes;
    stats.cache_limits={entries:entryCap,key_chars:keyCharCap};
   }
-  function lowerComponents({interval,selectedCost,depth}, useBudget = false){
+  function lowerComponents({interval,activation,selectedCost,depth}, useBudget = false, budget = compiled.budget, mainIntervals=null){
    stats.evaluations++;
    try{
-    const allowance=compiled.budget-selectedCost;
+    const allowance=budget-selectedCost;
     const budgeted=useBudget&&Number.isSafeInteger(allowance)&&allowance>=0;
-    const bounds=relevant.map(interval),codes=[];
+    const reuseActivation=lastActivation&&activation&&!budgeted&&!mainIntervals;
+    if(reuseActivation){
+     let same=lastUnbudgeted!==undefined;
+     for(let index=0;index<relevant.length;index++){
+      const value=activation(relevant[index]);
+      if(lastActivation[index]!==value) same=false;
+      lastActivation[index]=value;
+     }
+     if(same){
+      stats.cache_hits++;
+      stats.activation_hits=(stats.activation_hits??0)+1;
+      return lastUnbudgeted;
+     }
+     lastUnbudgeted=undefined;
+    }
+    const bounds=reuseActivation?Array.from(lastActivation,value=>[Number(value===2),Number(value!==0)]):relevant.map(interval);
+    const codes=[];
     if(budgeted)for(const [index,purchase] of pricedIndices){
      if(purchase.cost<=allowance)break;
      if(bounds[index][1]&&!bounds[index][0]&&!interval(purchase.value)[0]){
@@ -506,16 +646,19 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
     const priceKey=priceCosts?.size?[allowance,
      pricedRows.map(row=>priceCosts.has(row)?1:0).join(''),
      bounds.map(([lo,hi])=>lo?2:hi?1:0).join('')]:null;
-    const key=JSON.stringify(priceKey?[codes.sort(),refCode,featureCode,priceKey]:[codes.sort(),refCode,featureCode]);
+    const key=JSON.stringify(mainIntervals?[codes.sort(),refCode,featureCode,priceKey,mainIntervals]:
+     priceKey?[codes.sort(),refCode,featureCode,priceKey]:[codes.sort(),refCode,featureCode]);
     if(cache.has(key)){
      stats.cache_hits++;
      const value=cache.get(key);
      if(refreshCache){cache.delete(key);cache.set(key,value);}
+     if(reuseActivation)lastUnbudgeted=value;
      return value;
     }
     const spreadRefs=refRows.filter(row=>row.target==='WaistShootSpreadId'&&bounds[indices.get(row.active)][1]),requiredSpread=spreadRefs.some(row=>bounds[indices.get(row.active)][0]);
     const spreadIds=[...(requiredSpread?[]:[baseRefs.waistSpreadProfileId]),...spreadRefs.map(row=>row.id)];
     const fallback=target=>{
+     if(target.startsWith('WeaponMainAttribute.MainAttrValues.'))return point(pack.weapon.attributes.mainAttrValues[target.split('.').at(-1)]);
      if(target==='GSpread_Hip')return widen([Math.min(...spreadIds.map(id=>pack.handling.spreadProfiles[id]?.baseSpreadDegrees?.horizontal)),Math.max(...spreadIds.map(id=>pack.handling.spreadProfiles[id]?.baseSpreadDegrees?.horizontal))]);
      if(discreteStatCurves){
       if(target==='GGunkickRandom')return point(behavior?.kickScales?.randomKickScale??1);
@@ -600,6 +743,11 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
      const b=numeric.get(target);return binaryMul(binaryMul(binaryAdd(b.hasInitial?hull(b.initial,baseValue):baseValue,b.addend),binaryAdd(point(1),b.multA)),b.multC);
     };
     const mains=Object.fromEntries([...new Set(mappings.map(m=>m.id))].map(id=>[id,value(stat(id),point(pack.weapon.attributes.mainAttrValues[id]))]));
+    if(mainIntervals)for(const [id,[lo,hi]] of Object.entries(mainIntervals)){
+     if(!mains[id])continue;
+     mains[id]=[Math.max(lo,mains[id][0]),Math.min(hi,mains[id][1])];
+     if(mains[id][0]>mains[id][1])return cacheInfeasible(key,reuseActivation);
+    }
     const finiteScales=discreteStatCurves&&portableScore?new Map():null;
     const singleton=range=>Object.is(range[0],range[1]);
     for(const {id,map,curve,delta,reference,values:curveValues} of mappings){
@@ -641,9 +789,20 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
      else if(map.mappingType==='DeltaMapping')b.addend=binaryAdd(b.addend,range);
      else if(map.mappingType==='AbsoluteMapping'){b.initial=range;b.hasInitial=true;}
      else if(map.mappingType==='AbsoluteMappingThenScale'){
-      const denominator=curves.r(curve,pack.weapon.attributes.mainAttrValues[id]);if(nativeStatIntervals&&map.mappingType==='AbsoluteMappingThenScale')throw Error('Unproved scaled absolute mapping');
+      const denominator=curves.r(curve,pack.weapon.attributes.mainAttrValues[id]);if(nativeStatIntervals)throw Error('Unproved scaled absolute mapping');
       range=mul(range,denominator?mul(fallback(map.target),point(1/denominator)):point(1));b.initial=range;b.hasInitial=true;
      }else throw Error('Unknown branch mapping');
+    }
+    if(statFeasibility){
+     const references=target=>refRows.filter(row=>row.target===target&&bounds[indices.get(row.active)][1]).map(row=>row.id);
+     const boundedValue=(target,baseValue)=>widen(value(target,baseValue));
+     const result={infeasible:statFeasibility.rejects({value:boundedValue,references,baseRefs,add,mul,widen,point})};
+     if(cache.size<entryCap&&chars+key.length<=keyCharCap){
+      cache.set(key,result);chars+=key.length;
+      stats.entries_peak=Math.max(stats.entries_peak,cache.size);
+      stats.key_chars_peak=Math.max(stats.key_chars_peak,chars);
+     }else stats.saturated=true;
+     return result;
     }
     const values=Object.fromEntries(scoreTargets.map(t=>[t,value(t)])),h=absoluteMin(values.GRecoil_H),v=absoluteMin(values.GRecoil_V);
     function norm(a,b){
@@ -752,6 +911,7 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
      }
     }
     const components=diagnoseComponents?{pattern,camera,kick,loss:lower}:{pattern,loss:lower};
+    if(reuseActivation)lastUnbudgeted=components;
     if(cache.size<entryCap&&chars+key.length<=keyCharCap){cache.set(key,components);chars+=key.length;stats.entries_peak=Math.max(stats.entries_peak,cache.size);stats.key_chars_peak=Math.max(stats.key_chars_peak,chars);}else stats.saturated=true;
     return components;
    }catch{stats.declined++;return null;}

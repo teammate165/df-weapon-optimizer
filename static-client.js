@@ -1,5 +1,6 @@
-import {exactBetaEligible, runExactBeta} from './exact-beta-client.js?v=0b170dba483c83a5';
-import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './model/exact_ordinary_progress.mjs?v=0b170dba483c83a5';
+import {exactBetaEligible, runExactBeta} from './exact-beta-client.js?v=42e25f280c05d55f';
+import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './model/exact_ordinary_progress.mjs?v=42e25f280c05d55f';
+import {createExactOrdinaryPhase} from './model/exact_ordinary_phase.mjs?v=42e25f280c05d55f';
 
 ﻿// Dedicated module workers require only ordinary static hosting and messages.
 export function searchWorkerCount({hardwareConcurrency=globalThis.navigator?.hardwareConcurrency,deviceMemory=globalThis.navigator?.deviceMemory}={}){
@@ -56,6 +57,9 @@ function calibrationCoordinator(count){
 export function createStaticClient({workerCount=searchWorkerCount(),
  exactBeta=new URLSearchParams(globalThis.location?.search).get('exact-beta')==='1',
  exactOrdinary=true,
+ exactOrdinaryJobs=Number(new URLSearchParams(globalThis.location?.search).get('exact-jobs'))||32,
+ exactOrdinaryTailDelayMs=3000,
+ shareExactIncumbents=true,
  gpuStarts=new URLSearchParams(globalThis.location?.search).get('webgpu')!=='0'}={}) {
  const count=Math.max(1,Math.min(8,Math.floor(workerCount)||1)),pending=new Map(),workers=new Set();
  let serial=0,primary,optimizing=false,exactSearch;
@@ -65,7 +69,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   worker.terminate();workers.delete(worker);if(primary===worker)primary=null;
  };
  const spawn=()=>{
-  const worker=new Worker(new URL('./static-worker.js?v=0b170dba483c83a5',import.meta.url),{type:'module'});workers.add(worker);
+  const worker=new Worker(new URL('./static-worker.js?v=42e25f280c05d55f',import.meta.url),{type:'module'});workers.add(worker);
   worker.onmessage=({data})=>{
    const task=pending.get(data.id);if(!task||task.worker!==worker)return;
    if(data.progress){task.onProgress?.(data.progress);return;}
@@ -135,7 +139,8 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   let timer,coordinator;
   try{
    const workerCount=Math.min(4,count);
-   const plan=await send(main(),'exact-ordinary-plan',request,{workerCount});
+   const jobCount=Number.isSafeInteger(exactOrdinaryJobs)?Math.max(workerCount,Math.min(128,exactOrdinaryJobs)):workerCount;
+   const plan=await send(main(),'exact-ordinary-plan',request,{workerCount,jobCount});
    signal?.throwIfAborted();
    const staged=request.search_method==='exact_ordinary_staged';
    let gpuReport, rankedStarts;
@@ -164,25 +169,144 @@ export function createStaticClient({workerCount=searchWorkerCount(),
    const runPass=async phase=>{
    if(phase&&Date.now()>=deadline)return [];
    const latest=new Map(),outputs=[],errors=[];
+   const sharedPhase=shareExactIncumbents&&phase?createExactOrdinaryPhase(phase,Infinity,()=>Infinity):null;
+   const incumbentBuffer=sharedPhase&&globalThis.crossOriginIsolated&&typeof SharedArrayBuffer==='function'
+    ?new SharedArrayBuffer(BigUint64Array.BYTES_PER_ELEMENT):undefined;
+   let activeWorkers=0;
+   let activeHelpers=0,tailTimer,planningTail=false;
+   const inFlight=new Set(),queuedHelpers=new Set();
+   const freeSlots=()=>workerCount-activeWorkers-activeHelpers;
+   const canAssist=Boolean(phase)&&workerCount>=2;
    const phaseStart=performance.now();
-   const publish=()=>onProgress?.({...exactOrdinaryProgress(plan,latest,phase,performance.now()-phaseStart),
-    workers:Math.min(workerCount,plan.length),gpu_starts:gpuReport});
+   const publish=()=>{
+    if(!onProgress)return;
+    const progress=exactOrdinaryProgress(plan,latest,phase,performance.now()-phaseStart);
+    const tail=progress.partitions-progress.closed_partitions===1
+     ?[...inFlight].find(job=>!job.tailHelper):undefined;
+    const liveHelpers=tail?[...inFlight].filter(job=>job.tailHelper&&job.rootId===tail.rootId):[];
+    onProgress({...progress,workers:canAssist?workerCount:Math.min(workerCount,plan.length),
+     active_workers:activeWorkers+activeHelpers,active_helpers:activeHelpers,gpu_starts:gpuReport,
+     tail_partition:tail?{id:tail.rootId,elapsed_ms:performance.now()-tail.dispatchedAt,
+      helpers:liveHelpers.length,helper_nodes:liveHelpers.reduce((sum,job)=>sum+(job.progress?.tree_nodes??0),0),
+      ...tail.progress}:undefined});
+   };
    publish();
    let cursor=0;
+   const scheduleTail=()=>{
+    if(!canAssist||cursor<plan.length||!inFlight.size||signal?.aborted||Date.now()>=deadline){
+     clearTimeout(tailTimer);tailTimer=undefined;return;
+    }
+    while(freeSlots()>0&&queuedHelpers.size)queuedHelpers.values().next().value.start();
+    const parent=[...inFlight].find(job=>!job.attempted);
+    if(!parent||freeSlots()<=0||planningTail||Date.now()+exactOrdinaryTailDelayMs+2000>=deadline){
+     clearTimeout(tailTimer);tailTimer=undefined;return;
+    }
+    if(!tailTimer)tailTimer=setTimeout(async()=>{
+     tailTimer=undefined;
+     const remaining=[...inFlight].find(job=>!job.attempted);
+     if(!remaining||freeSlots()<=0||signal?.aborted||Date.now()>=deadline)return;
+     planningTail=true;
+     try{await remaining.prepare(Math.max(2,freeSlots()));}
+     finally{planningTail=false;scheduleTail();}
+    },exactOrdinaryTailDelayMs);
+   };
+   const runShard=async(owner,partition,shardPhase,buffer,{rootId=partition.id,tailDepth=0,onProgress}={})=>{
+     const tailHelper=tailDepth>0;
+     const dispatchedAt=performance.now();
+     let finished=false;
+     let resolveAssisted;
+     const assisted=new Promise(resolve=>{resolveAssisted=resolve;});
+     const helperWorkers=new Set(),waiting=new Set();
+     const stopHelpers=()=>{
+      for(const job of waiting){
+       queuedHelpers.delete(job);job.reject(abortError());
+      }
+      waiting.clear();
+      for(const worker of helperWorkers){
+       helperWorkers.delete(worker);activeHelpers--;
+       if(workers.has(worker))retire(worker,abortError());
+      }
+     };
+     const last={
+      rootId,tailHelper,partition,dispatchedAt,
+      attempted:false,
+      async prepare(helpers){
+       if(finished||signal?.aborted)return;
+       last.attempted=true;
+       try{
+        const children=await send(coordinator,'exact-ordinary-tail-plan',request,{partition,helpers});
+        if(finished||signal?.aborted||Date.now()>=deadline||children.length<2)return;
+        const helperPhase={...phase,incumbent:sharedPhase?.best()??phase.incumbent};
+        // The parent can be cancelled only if helpers prove the whole domain
+        // using witnesses they retain. Isolate their live cutoffs from it.
+        const helperBuffer=incumbentBuffer?new SharedArrayBuffer(BigUint64Array.BYTES_PER_ELEMENT):undefined;
+        const reports=children.map(child=>new Promise((resolve,reject)=>{
+         const job={reject,async start(){
+          queuedHelpers.delete(job);waiting.delete(job);
+          let worker;
+          try{
+           worker=spawn();helperWorkers.add(worker);
+           activeHelpers++;publish();
+           resolve(await runShard(worker,child,helperPhase,helperBuffer,{rootId,tailDepth:tailDepth+1}));
+          }catch(error){reject(error);}
+          finally{
+           if(helperWorkers.delete(worker))activeHelpers--;
+           if(workers.has(worker))retire(worker,abortError());
+           if(!finished)publish();
+           scheduleTail();
+          }
+         }};
+         waiting.add(job);queuedHelpers.add(job);
+        }));
+        Promise.all(reports).then(async outputs=>{
+         if(finished||signal?.aborted)return;
+         const result=await send(coordinator,'exact-ordinary-tail-merge',request,{
+          partition,children,outputs,phase:phase.kind});
+         if(result&&!finished)resolveAssisted(result);
+        }).catch(()=>{stopHelpers();scheduleTail();});
+       }catch{
+        // The original search remains active and can still close the partition.
+        stopHelpers();
+       }
+      },
+     };
+     inFlight.add(last);scheduleTail();
+     try{
+      const original=send(owner,'exact-ordinary-shard',request,{
+       partition,deadline,phase:shardPhase,incumbentBuffer:buffer,tailHelper,tailDepth,
+       rankedStarts:!tailHelper&&phase?.kind==='maximum'?rankedStarts?.get(partition.id):undefined,
+       onProgress:p=>{last.progress=p;if(onProgress)onProgress(p);else publish();}});
+      const result=await (canAssist?Promise.race([original,assisted]):original);
+      if(result.solver.mount_pruning?.tail_jobs){
+       result.solver.elapsed_ms=performance.now()-dispatchedAt;
+       if(workers.has(owner))retire(owner,abortError());
+      }
+      return result;
+     }finally{
+      finished=true;
+      stopHelpers();
+      inFlight.delete(last);
+     }
+   };
    const jobs=Array.from({length:Math.min(workerCount,plan.length)},(_,index)=>Promise.resolve().then(async()=>{
     while(cursor<plan.length&&!signal?.aborted&&Date.now()<end){
      const partition=plan[cursor++];
+     activeWorkers++;
      try{
       if(!workers.has(pool[index]))pool[index]=spawn();
-      const result=await send(pool[index],'exact-ordinary-shard',request,{partition,deadline,phase,
-       rankedStarts:phase?.kind==='maximum'?rankedStarts?.get(partition.id):undefined,onProgress:p=>{
-        latest.set(partition.id,p);
-        publish();
-       }});
+      const shardPhase=sharedPhase?{...phase,incumbent:sharedPhase.best()}:phase;
+      const result=await runShard(pool[index],partition,shardPhase,incumbentBuffer,{onProgress:p=>{
+       latest.set(partition.id,p);publish();
+      }});
       outputs.push(result);
+      if(sharedPhase)for(const row of result.price_archive)sharedPhase.observe(row);
       latest.set(partition.id,exactOrdinaryShardProgress(result));
-      publish();
      }catch(error){errors.push(error);}
+     finally{
+      activeWorkers--;
+      scheduleTail();
+      publish();
+     }
     }
    }));
    const completed=Promise.allSettled(jobs);
@@ -190,6 +314,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
     timer=setTimeout(()=>resolve(null),Math.max(0,end-Date.now()));
    })]):completed);
    clearTimeout(timer);
+   clearTimeout(tailTimer);
    signal?.throwIfAborted();
    if(settled&&!outputs.length&&errors.length&&(!phase||phase.kind==='maximum'))throw errors[0];
    if(!settled)for(const worker of pool)if(workers.has(worker))retire(worker,Error('Exact ordinary worker reached its deadline.'));

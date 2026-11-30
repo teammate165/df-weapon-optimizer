@@ -1,4 +1,4 @@
-import {assert} from './chart-fixture-runtime.mjs?v=0b170dba483c83a5';
+import {assert} from './chart-fixture-runtime.mjs?v=42e25f280c05d55f';
 
 const point = value => [value, value];
 const staticTypes = new Set(['StaticAttributeModify', 'StaticAttributeReplace']);
@@ -28,7 +28,9 @@ function tableRange(table, axis, lo, hi, memoize) {
   return result;
 }
 
-export function createOrderedAxisIntervals({pack, build, mode, controls, fixed, axes, kernel, cache = null, ignoredTargets = ignoredTuneTargets, fallback = axis => fixed.baseTargets[axis]}) {
+export function createOrderedAxisIntervals({pack, build, mode, controls, fixed, axes, kernel, cache = null,
+  ignoredTargets = ignoredTuneTargets, fallback = axis => fixed.baseTargets[axis], tuneModifier = 'Mult_A',
+  tuneAfterBase = false, verifyDeclaredTargets = false}) {
   const collector = kernel.u.screeningStateContract;
   assert(collector?.evaluate === kernel.u);
   const collect = (mounted, tunes) => collector.collect(pack, {mounted},
@@ -36,20 +38,22 @@ export function createOrderedAxisIntervals({pack, build, mode, controls, fixed, 
 
   const ids = new Map();
   const tunes = {};
-  const tables = controls.map(({slotPath, id, positions}, index) => {
+  const tables = controls.map(({slotPath, id, positions, functions}, index) => {
     const mounted = build.mounted.find(row => row.slotPath === slotPath);
     assert(mounted && !ids.has(id));
     ids.set(id, {index, itemId: mounted.itemId});
+    const declaredTargets = verifyDeclaredTargets ? new Set(functions?.map(({target}) => target)) : null;
     const tableKey = cache ? JSON.stringify([mounted.itemId, mounted.slotPath, mounted.hostItemId,
-      mounted.socketId, id, axes, positions]) : null;
+      mounted.socketId, id, axes, positions, tuneModifier, declaredTargets && [...declaredTargets]]) : null;
     let rows = cache?.get(tableKey);
     if (!rows) rows = positions.map(position => {
       const operations = collect([mounted], {[slotPath]: {[id]: position}})
         .filter(op => op.sourceTuneId === id);
       for (const op of operations) {
         assert(op.operation === 'StaticAttributeModify' && op.scope === 'NONE' &&
+          (!declaredTargets || declaredTargets.has(op.target)) &&
           Number.isFinite(op.value) && (axes.includes(op.target)
-            ? op.modifier === 'Mult_A' : ignoredTargets.has(op.target)));
+            ? op.modifier === tuneModifier : ignoredTargets.has(op.target)));
       }
       return axes.map(axis => {
         const matches = operations.filter(op => op.target === axis);
@@ -78,12 +82,13 @@ export function createOrderedAxisIntervals({pack, build, mode, controls, fixed, 
     const program = [];
     const markers = new Set();
     for (const op of operations) {
+      if (tuneAfterBase && !op.sourceTuneId) continue;
       const count = writes(op, axis);
       if (!count) continue;
       const value = Number(op.value);
       if (op.sourceTuneId) {
         const control = ids.get(op.sourceTuneId);
-        assert(control?.itemId === op.sourceItemId && count === 1 && op.modifier === 'Mult_A');
+        assert(control?.itemId === op.sourceItemId && count === 1 && op.modifier === tuneModifier);
         assert(!markers.has(control.index) && value === tables[control.index][0][index]);
         markers.add(control.index);
         program.push({control: control.index, modifier: op.modifier});
@@ -100,36 +105,45 @@ export function createOrderedAxisIntervals({pack, build, mode, controls, fixed, 
     // The enabled tunings do not write any main attributes or references.
     // Consequently the already-computed native mapping is constant here.
     assert(mappings.length <= 1);
-    if (mappings.length) {
+    if (mappings.length && !tuneAfterBase) {
       const type = mappings[0].mappingType;
-      assert(type === 'DeltaMappingThenScale' || type === 'AbsoluteMapping');
+      const modifier = {
+        DeltaMappingThenScale: 'Mult_C', AbsoluteMapping: 'Initial',
+        AbsoluteMappingThenScale: 'Initial', DeltaMapping: 'Addend',
+      }[type];
+      assert(modifier);
       const value = fixed.mappedValues.get(axis);
       assert(Number.isFinite(value));
-      program.push({modifier: type === 'AbsoluteMapping' ? 'Initial' : 'Mult_C', value});
+      program.push({modifier, value});
     }
     return program;
   });
 
-  // Only Mult_A has variable writers. Fold the other buckets once without
-  // changing the source order of additions in the Mult_A bucket.
+  // Fold the fixed buckets once while retaining the source addition order
+  // in the bucket that contains tuning positions.
   const folds = plans.map((program, axis) => {
-    let initial = initialValues[axis], addend = 0, multC = 1, prefix = 0;
+    let initial = initialValues[axis], addend = 0, multA = 0, multC = 1, prefix = 0;
     const terms = [];
     for (const op of program) {
       switch (op.modifier) {
         case 'Initial': case 'final': initial = op.value; break;
-        case 'Addend': addend += op.value; break;
+        case 'Addend':
+          if (tuneModifier !== 'Addend') { addend += op.value; break; }
+          if (!terms.length && op.control === undefined) prefix += op.value;
+          else terms.push(op);
+          break;
         case 'Mult_A':
+          if (tuneModifier === 'Addend') { multA += op.value; break; }
           if (!terms.length && op.control === undefined) prefix += op.value;
           else terms.push(op);
           break;
         case 'Mult_C': multC *= op.value; break;
       }
     }
-    return {base: initial + addend, multC, prefix, terms};
+    return {base: tuneModifier === 'Addend' ? initial : initial + addend, multA: 1 + multA, multC, prefix, terms};
   });
   function orderedAxisRange(box, axis) {
-    const {base, multC, prefix, terms} = folds[axis];
+    const {base, multA, multC, prefix, terms} = folds[axis];
     let lower = prefix, upper = prefix;
     for (const {control, value} of terms) {
       if (control === undefined) {
@@ -142,17 +156,22 @@ export function createOrderedAxisIntervals({pack, build, mode, controls, fixed, 
         upper += range[1];
       }
     }
-    const a = (base * (1 + lower)) * multC;
-    const b = (base * (1 + upper)) * multC;
+    const project = tuneModifier === 'Addend'
+      ? value => ((base + value) * multA) * multC
+      : value => (base * (1 + value)) * multC;
+    const a = project(lower), b = project(upper);
     assert(Number.isFinite(a) && Number.isFinite(b));
     return [Math.min(a, b), Math.max(a, b)];
   }
-  orderedAxisRange.minimizingPositions = (box, axis) => {
-    const {base, multC} = folds[axis];
-    if (base < 0 || multC < 0 || !orderedAxisRange(box, axis).every(Number.isFinite)) return null;
+  orderedAxisRange.extremePositions = (box, axis, maximum = false) => {
+    const {base, multA, multC} = folds[axis];
+    if ((tuneModifier === 'Addend' ? multA : base) < 0 || multC < 0 ||
+        !orderedAxisRange(box, axis).every(Number.isFinite)) return null;
+    const sign = maximum ? -1 : 1;
     return tables.map(rows => rows.reduce((best, row, index) =>
-      row[axis] < rows[best][axis] ? index : best, 0));
+      sign * row[axis] < sign * rows[best][axis] ? index : best, 0));
   };
+  orderedAxisRange.minimizingPositions = (box, axis) => orderedAxisRange.extremePositions(box, axis);
   // Encode the entire immutable ordered program, including the native
   // position tables and the sign of zero in the program's operands.
   orderedAxisRange.inputKey = () => JSON.stringify([initialValues, plans, tables],
