@@ -1,10 +1,10 @@
-import {executeModel} from './model/builder_model.mjs?v=42e25f280c05d55f';
-import * as curves from './runtime/curves.mjs?v=42e25f280c05d55f';
-import * as kernel from './runtime/kernel.mjs?v=42e25f280c05d55f';
-import {t as calculate} from './runtime/attributes.mjs?v=42e25f280c05d55f';
-import {mergeAnytimeResults} from './model/anytime_optimizer.mjs?v=42e25f280c05d55f';
-import {screeningPlan,studyCount,screenPartition} from './model/exhaustive_screening_study.mjs?v=42e25f280c05d55f';
-import {sharedExactIncumbents} from './model/exact_ordinary_incumbents.mjs?v=42e25f280c05d55f';
+import {executeModel} from './model/builder_model.mjs?v=491f2fdc55ce834b';
+import * as curves from './runtime/curves.mjs?v=491f2fdc55ce834b';
+import * as kernel from './runtime/kernel.mjs?v=491f2fdc55ce834b';
+import {t as calculate} from './runtime/attributes.mjs?v=491f2fdc55ce834b';
+import {mergeAnytimeResults} from './model/anytime_optimizer.mjs?v=491f2fdc55ce834b';
+import {screeningPlan,studyCount,screenPartition} from './model/exhaustive_screening_study.mjs?v=491f2fdc55ce834b';
+import {sharedExactIncumbents} from './model/exact_ordinary_incumbents.mjs?v=491f2fdc55ce834b';
 const modules={curves,kernel,calculate};
 async function loadJSON(path) {
   const response=await fetch(new URL(path,import.meta.url));
@@ -20,18 +20,18 @@ let queue=Promise.resolve();
 self.onmessage=({data})=>{queue=queue.then(async()=>{
   const {id,action,request}=data;
   try {
-    catalog??=await loadJSON('./data/catalog.json?v=42e25f280c05d55f');
+    catalog??=await loadJSON('./data/catalog.json?v=491f2fdc55ce834b');
     if(action==='catalog'){self.postMessage({id,result:catalog});return;}
     if(!catalog.weapons.some(w=>w.id===request.weapon_id))throw Error('Unknown weapon');
     if(!['bd','mp','sol'].includes(request.mode))throw Error('Unknown mode');
     if(!Number.isInteger(request.shot_count??20)||(request.shot_count??20)<2||(request.shot_count??20)>200)throw Error('Shot count must be 2–200');
-    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=42e25f280c05d55f`));
+    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=491f2fdc55ce834b`));
     const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-start','exact-ordinary-advance','exact-ordinary-gpu-starts','exact-ordinary-tail-plan','exact-ordinary-tail-merge'].includes(action);
     if(ordinarySearch&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const searching=['optimize','prepare-search','merge-search'].includes(action);
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const ordinaryStarts=ordinarySearch&&request.search_method==='exact_ordinary_staged'&&request.weapon_id==='18010000038'&&request.mode==='bd';
-    if((searching||ordinaryStarts)&&!starts.has(request.weapon_id)){try{starts.set(request.weapon_id,await loadJSON(`./data/solver-starts/${request.weapon_id}.json?v=42e25f280c05d55f`));}catch{starts.set(request.weapon_id,{starts:[]});}}
+    if((searching||ordinaryStarts)&&!starts.has(request.weapon_id)){try{starts.set(request.weapon_id,await loadJSON(`./data/solver-starts/${request.weapon_id}.json?v=491f2fdc55ce834b`));}catch{starts.set(request.weapon_id,{starts:[]});}}
     if(action==='prepare-search'){self.postMessage({id,result:{ready:true}});return;}
     const input={action,request,pack:packs.get(request.weapon_id),solver_starts:starts.get(request.weapon_id),shop:catalog.shop,prices:catalog.prices,provenance:catalog.provenance,onProgress:progress=>self.postMessage({id,progress}),search_variant:data.search?.variant,search_deadline:data.search?.deadline,collect_candidates:data.search?.collect,search_worker_index:data.search?.index,search_worker_count:data.search?.count};
     const port=data.calibrationPort;
@@ -45,7 +45,7 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
     let result;
     if(ordinarySearch){
       input.portableLegacyNorm=true;
-      const exact=await import('./model/exact_ordinary.mjs?v=42e25f280c05d55f');
+      const exact=await import('./model/exact_ordinary.mjs?v=491f2fdc55ce834b');
       if(action==='exact-ordinary-plan')result=exact.planExactOrdinaryPartitions(input,modules,{
         workers:data.workerCount,jobs:data.jobCount,staged:request.search_method==='exact_ordinary_staged'});
       else if(action==='exact-ordinary-tail-plan')result=exact.planExactOrdinaryTail(input,modules,data.partition,data.helpers);
@@ -55,7 +55,7 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
         if(!navigator.gpu)result={byPartition:new Map(),report:{status:'fallback',candidates:0,shortlisted:0,reason:'Hardware acceleration is unavailable'}};
         else{
           const [{rankGpuStarts},{gpuPatternScores}]=await Promise.all([
-            import('./model/ordinary_gpu_rank.mjs?v=42e25f280c05d55f'),import('./model/ordinary_gpu_pattern.mjs?v=42e25f280c05d55f')]);
+            import('./model/ordinary_gpu_rank.mjs?v=491f2fdc55ce834b'),import('./model/ordinary_gpu_pattern.mjs?v=491f2fdc55ce834b')]);
           result=await rankGpuStarts(input,modules,data.plan,data.deadline,rows=>gpuPatternScores(navigator.gpu,rows));
         }
       }

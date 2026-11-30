@@ -1,9 +1,9 @@
-import {addKickDetails} from './detailed_stat_values.mjs?v=42e25f280c05d55f';
-import {generate} from './optimizer_engine.mjs?v=42e25f280c05d55f';
-import {statResponse} from './builder_stat_response.mjs?v=42e25f280c05d55f';
-import {statIds} from './optimizer_policy.mjs?v=42e25f280c05d55f';
-import {presets} from './optimizer_presets.mjs?v=42e25f280c05d55f';
-import {addGunStability} from './gun_stability.mjs?v=42e25f280c05d55f';
+import {addKickDetails} from './detailed_stat_values.mjs?v=491f2fdc55ce834b';
+import {generate} from './optimizer_engine.mjs?v=491f2fdc55ce834b';
+import {statResponse} from './builder_stat_response.mjs?v=491f2fdc55ce834b';
+import {statIds} from './optimizer_policy.mjs?v=491f2fdc55ce834b';
+import {presets} from './optimizer_presets.mjs?v=491f2fdc55ce834b';
+import {addGunStability} from './gun_stability.mjs?v=491f2fdc55ce834b';
 
 const recoilSpanShots = 20;
 

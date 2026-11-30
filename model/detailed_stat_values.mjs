@@ -1,4 +1,4 @@
-﻿import {detailedStats,detailedValue} from '../detailed-stats.mjs?v=42e25f280c05d55f';
+﻿import {detailedStats,detailedValue} from '../detailed-stats.mjs?v=491f2fdc55ce834b';
 
 export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel}){
   const entries=Object.entries(limits);

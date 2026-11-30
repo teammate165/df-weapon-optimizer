@@ -1,15 +1,15 @@
-import {createGenerateRun, slotState} from './generate-run.mjs?v=42e25f280c05d55f';
-import {createClient} from './deployment.js?v=42e25f280c05d55f';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=42e25f280c05d55f';
-import {createSavedBuildStore} from './saved-builds.js?v=42e25f280c05d55f';
-import {slotIcons} from './assets/slot-icons.js?v=42e25f280c05d55f';
-import {portraits} from './assets/portraits.js?v=42e25f280c05d55f';
-import {statChanges,groupStatChanges,majorStatGroups,recoilSpanMetrics,gunStabilityMetrics,tacticalBenefits} from './part-comparisons.js?v=42e25f280c05d55f';
-import {createStatResponseView} from './stat-response-view.js?v=42e25f280c05d55f';
-import {createWeaponImage} from './weapon-layers.js?v=42e25f280c05d55f';
-import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=42e25f280c05d55f';
-import {detailedStats} from './detailed-stats.mjs?v=42e25f280c05d55f';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=42e25f280c05d55f';
+import {createGenerateRun, slotState} from './generate-run.mjs?v=491f2fdc55ce834b';
+import {createClient} from './deployment.js?v=491f2fdc55ce834b';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=491f2fdc55ce834b';
+import {createSavedBuildStore} from './saved-builds.js?v=491f2fdc55ce834b';
+import {slotIcons} from './assets/slot-icons.js?v=491f2fdc55ce834b';
+import {portraits} from './assets/portraits.js?v=491f2fdc55ce834b';
+import {statChanges,groupStatChanges,majorStatGroups,recoilSpanMetrics,gunStabilityMetrics,tacticalBenefits} from './part-comparisons.js?v=491f2fdc55ce834b';
+import {createStatResponseView} from './stat-response-view.js?v=491f2fdc55ce834b';
+import {createWeaponImage} from './weapon-layers.js?v=491f2fdc55ce834b';
+import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=491f2fdc55ce834b';
+import {detailedStats} from './detailed-stats.mjs?v=491f2fdc55ce834b';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=491f2fdc55ce834b';
 const $=id=>document.getElementById(id);
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
@@ -339,16 +339,16 @@ function drawGraph(){
  if(!state.model)return;
  const key=$('view').value,model=viewed(),{base,current}=model.stats;
  const previewing=model!==state.model;
- const reference=previewing?state.model.stats.current:base;
+ const reference=base;
  const a=reference.recoil[key]??[],b=current.recoil[key]??[],all=[{x:0,y:0},...a,...b];
- $('recoil-reference').textContent=previewing?'Equipped':'Default';
+ $('recoil-reference').textContent='Default';
  $('recoil-current').textContent=previewing?'Preview':'Equipped';
- $('graph').setAttribute('aria-label',previewing?'Equipped and preview recoil paths':'Default and equipped recoil paths');
+ $('graph').setAttribute('aria-label',previewing?'Default and preview recoil paths':'Default and equipped recoil paths');
  const minX=Math.min(...all.map(p=>p.x)),maxX=Math.max(...all.map(p=>p.x)),minY=Math.min(...all.map(p=>p.y)),maxY=Math.max(...all.map(p=>p.y));const scale=Math.min(360/Math.max(maxX-minX,1),210/Math.max(maxY-minY,1));
  const x=v=>220+(v-(minX+maxX)/2)*scale,y=v=>135+(v-(minY+maxY)/2)*scale;
  const line=(points,color,dash='')=>`<polyline points="${[{x:0,y:0},...points].map(p=>`${x(p.x)},${y(p.y)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="2" ${dash?'stroke-dasharray="5 4"':''}/>`;
  const verticalSpan=points=>Math.max(0,...points.map(p=>p.y))-Math.min(0,...points.map(p=>p.y));
- const summary=`${b.length} shots · Vertical span ${fmt(verticalSpan(a),2)} → ${fmt(verticalSpan(b),2)} model units`;
+ const summary=`${b.length} shots · Vertical span ${fmt(verticalSpan(a),2)} → ${fmt(verticalSpan(b),2)} units`;
  $('graph').innerHTML=Array.from({length:9},(_,i)=>`<line x1="${i*55}" y1="0" x2="${i*55}" y2="270" stroke="#202a32"/>`).join('')+Array.from({length:6},(_,i)=>`<line x1="0" y1="${i*54}" x2="440" y2="${i*54}" stroke="#202a32"/>`).join('')+line(a,'#71818c','dash')+line(b,'#b7ed72')+b.map(p=>`<circle cx="${x(p.x)}" cy="${y(p.y)}" r="2.3" fill="#b7ed72"/>`).join('')+`<text x="12" y="254" fill="#8a9aa6" font-size="10">${esc(summary)}</text>`;
 }
 // Presets share controls, constraints and solution rendering; add display metadata here.
