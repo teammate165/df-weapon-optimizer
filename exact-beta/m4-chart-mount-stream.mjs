@@ -1,16 +1,16 @@
-import {assert} from './chart-fixture-runtime.mjs?v=b2d11b1471cf753e';
-import {compileMounts} from '../model/scip_mount_model.mjs?v=b2d11b1471cf753e';
-import {createMountSearch} from '../model/mount_search.mjs?v=b2d11b1471cf753e';
-import {timedRecoil} from '../model/timed_recoil.mjs?v=b2d11b1471cf753e';
-import {isOptic} from '../model/optimizer_mounts.mjs?v=b2d11b1471cf753e';
-import {createChoiceGroups} from '../model/choice_groups.mjs?v=b2d11b1471cf753e';
-import {activeControls, kickAxes, minimizeKick} from './m4-active-controls.mjs?v=b2d11b1471cf753e';
-import {searchCategories} from './category-search.mjs?v=b2d11b1471cf753e';
-import {deterministicNorm, deterministicNormFloor} from './deterministic-norm.mjs?v=b2d11b1471cf753e';
-import {v8NormFloorFor} from './v8-norm-floor.mjs?v=b2d11b1471cf753e';
-import {createCalibratedMountBound} from './m4-calibrated-mount-bound.mjs?v=b2d11b1471cf753e';
+import {assert} from './chart-fixture-runtime.mjs?v=b5c679980eef862f';
+import {compileMounts} from '../model/scip_mount_model.mjs?v=b5c679980eef862f';
+import {createMountSearch} from '../model/mount_search.mjs?v=b5c679980eef862f';
+import {timedRecoil} from '../model/timed_recoil.mjs?v=b5c679980eef862f';
+import {isOptic} from '../model/optimizer_mounts.mjs?v=b5c679980eef862f';
+import {createChoiceGroups} from '../model/choice_groups.mjs?v=b5c679980eef862f';
+import {activeControls, kickAxes, minimizeKick} from './m4-active-controls.mjs?v=b5c679980eef862f';
+import {searchCategories} from './category-search.mjs?v=b5c679980eef862f';
+import {deterministicNorm, deterministicNormFloor} from './deterministic-norm.mjs?v=b5c679980eef862f';
+import {v8NormFloorFor} from './v8-norm-floor.mjs?v=b5c679980eef862f';
+import {createCalibratedMountBound} from './m4-calibrated-mount-bound.mjs?v=b5c679980eef862f';
 import {pack, shop, mode, resolve, modules, preset, stock, createChartPreset,
-  split, createAxisContext} from './m4-chart-axis-boxes.mjs?v=b2d11b1471cf753e';
+  split, createAxisContext} from './m4-chart-axis-boxes.mjs?v=b5c679980eef862f';
 
 const paths = ['1', '3', '4/8', '2', '2/6'];
 const tunedPaths = paths.slice(0, 3);

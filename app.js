@@ -1,15 +1,15 @@
-import {createGenerateRun, exactOrdinarySelected, slotState} from './generate-run.mjs?v=b2d11b1471cf753e';
-import {createClient} from './deployment.js?v=b2d11b1471cf753e';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=b2d11b1471cf753e';
-import {createSavedBuildStore} from './saved-builds.js?v=b2d11b1471cf753e';
-import {slotIcons} from './assets/slot-icons.js?v=b2d11b1471cf753e';
-import {portraits} from './assets/portraits.js?v=b2d11b1471cf753e';
-import {statChanges,groupStatChanges,majorStatGroups,tacticalBenefits} from './part-comparisons.js?v=b2d11b1471cf753e';
-import {createStatResponseView} from './stat-response-view.js?v=b2d11b1471cf753e';
-import {createWeaponImage} from './weapon-layers.js?v=b2d11b1471cf753e';
-import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=b2d11b1471cf753e';
-import {detailedStats} from './detailed-stats.mjs?v=b2d11b1471cf753e';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=b2d11b1471cf753e';
+import {createGenerateRun, slotState} from './generate-run.mjs?v=b5c679980eef862f';
+import {createClient} from './deployment.js?v=b5c679980eef862f';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=b5c679980eef862f';
+import {createSavedBuildStore} from './saved-builds.js?v=b5c679980eef862f';
+import {slotIcons} from './assets/slot-icons.js?v=b5c679980eef862f';
+import {portraits} from './assets/portraits.js?v=b5c679980eef862f';
+import {statChanges,groupStatChanges,majorStatGroups,tacticalBenefits} from './part-comparisons.js?v=b5c679980eef862f';
+import {createStatResponseView} from './stat-response-view.js?v=b5c679980eef862f';
+import {createWeaponImage} from './weapon-layers.js?v=b5c679980eef862f';
+import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=b5c679980eef862f';
+import {detailedStats} from './detailed-stats.mjs?v=b5c679980eef862f';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=b5c679980eef862f';
 const $=id=>document.getElementById(id);
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
@@ -34,19 +34,9 @@ const viewed=()=>state.preview?.model??(state.tab==='optimizer'?state.solutionPr
 const showStatResponse=createStatResponseView({load:r=>api('evaluate',r),getContext:()=>{const model=viewed();return{weapon_id:model.stats.weaponId,weapon_name:state.catalog.weapons.find(w=>w.id===model.stats.weaponId)?.name??model.stats.weaponId,mode:model.stats.mode,config:model.build.config,tunes:model.tunes};}});
 function status(message,error=false){$('status').textContent=message;$('status').title=message;$('status').classList.toggle('error',error);}
 const api=createClient();
-const {defaultTimeLimit,exactOrdinaryLabel,exactBeta,hardwareAcceleration}=api.capabilities;
-const stagedExactPreview=new URLSearchParams(location.search).get('exact-ordinary')==='staged';
-if(hardwareAcceleration!==undefined&&stagedExactPreview){
- $('hardware-acceleration-option').hidden=false;
- $('hardware-acceleration').checked=hardwareAcceleration;
-}
+const {defaultTimeLimit,hardwareAcceleration}=api.capabilities;
+if(hardwareAcceleration!==undefined)$('hardware-acceleration').checked=hardwareAcceleration;
 if(defaultTimeLimit!==undefined)$('solver-time-limit').value=defaultTimeLimit;
-if(exactOrdinaryLabel){
- const option=document.createElement('div'),label=document.createElement('label'),checkbox=document.createElement('input');
- checkbox.id='exact-ordinary';checkbox.type='checkbox';
- label.append(checkbox,' '+exactOrdinaryLabel);option.append(label);$('exact-ordinary-option').append(option);
-}
-if(exactBeta)$('solver-time-limit').add(new Option('300s / Exact ordinary M4A1 beta','300'));
 function setBusy(value){state.busy=value;document.querySelectorAll('button,input,select').forEach(el=>el.disabled=value);$('generate').hidden=Boolean(state.searchController);$('cancel-generate').hidden=!state.searchController;$('cancel-generate').disabled=!state.searchController||state.searchController.signal.aborted;document.body.setAttribute('aria-busy',String(value));if(!value){detailedLimits.refreshPicker();updateActions();}}
 function updateLimitFeedback(message){
  $('detailed-limit-status').textContent=message??(detailedLimits.valid()
@@ -358,7 +348,8 @@ function objectiveRequest(r){
  return {preset,[template.field]:{...(r[template.field]??template.defaults)},
   ...(preset==='agility'&&r.weights?{weights:{...r.weights}}:{}),
   ...(r.firing?{firing:r.firing}:{}),
-  ...(r.search_method==='coordinate_passes'?{search_method:r.search_method,passes:r.passes}:r.search_method?{search_method:'anytime'}:{})};
+  ...(r.search_method?{search_method:['exact_ordinary','exact_ordinary_staged'].includes(r.search_method)?'exact_ordinary_staged':'coordinate_passes',
+   ...(r.search_method==='coordinate_passes'?{passes:r.passes}:{})}:{})};
 }
 const currentObjective=()=>objectiveRequest({preset:selectedPreset(),[presetTemplates[selectedPreset()].field]:weightSelections[selectedPreset()]});
 let redistribution;
@@ -427,7 +418,6 @@ $('reset-optimizer-weights').onclick=()=>{
 function updatePreset(){
  const preset=presetTemplates[$('optimizer-preset').value],agility=$('optimizer-preset').value==='agility',box=document.querySelector('.objective');
  updateWeightControls();
- $('exact-ordinary-option').hidden=agility;
  syncSearchMethod();
  $('optimizer-panel').dataset.preset=$('optimizer-preset').value;
  box.querySelector('strong').textContent=preset.title;
@@ -444,40 +434,25 @@ const coordinatePasses=()=>$('optimizer-search-method').value==='coordinate_pass
 function updateSearchNote(){
  $('optimizer-search-note').textContent=coordinatePasses()
   ?'Each search direction stops when a pass finds no improvement or reaches the pass limit. Builds appear after all directions finish.'
-  :'Time-limited attachment search and calibration / Best found';
+  :'Exact search over ordinary attachments and legal tuning. Unfinished phases report best found.';
 }
 function syncSearchMethod(){
+ const select=$('optimizer-search-method');
+ const exact=select.querySelector('option[value="exact_ordinary_staged"]');
+ exact.disabled=selectedPreset()!=='recoil'||detailedLimits.active();
+ if(!select.value||(exact.disabled&&select.value===exact.value))select.value='coordinate_passes';
  const coordinate=coordinatePasses();
  $('optimizer-time-options').hidden=coordinate;
  $('optimizer-pass-options').hidden=!coordinate;
- const exact=$('exact-ordinary');
- if(exact)exact.closest('div').hidden=coordinate||detailedLimits.active();
- syncExactTimeLimit();
+ $('hardware-acceleration-option').hidden=coordinate||hardwareAcceleration===undefined;
 }
 $('optimizer-search-method').onchange=()=>{syncSearchMethod();updateSearchNote();};
-const exactSelected=()=>exactOrdinarySelected({
- method:$('optimizer-search-method').value,preset:$('optimizer-preset').value,
- hasLimits:detailedLimits.active(),enabled:$('exact-ordinary')?.checked,
-});
-function syncExactTimeLimit(){
- const limit=$('solver-time-limit'),enabled=exactSelected();
- if(enabled&&!Array.from(limit.options).some(option=>option.value==='300')){
-  const option=new Option('300s / Exact ordinary','300');
-  option.id='exact-ordinary-time-limit';limit.add(option);
- }else if(!enabled){
-  if($('exact-ordinary-time-limit')?.selected)limit.value='30';
-  $('exact-ordinary-time-limit')?.remove();
- }
- const unlimited=limit.querySelector('option[value="0"]');
- if(unlimited)unlimited.disabled=enabled;
- if(enabled&&limit.value==='0')limit.value='30';
-}
-if($('exact-ordinary'))$('exact-ordinary').onchange=syncExactTimeLimit;
+
 $('generate').onclick=async()=>{
  if(state.busy||!state.model)return;
- const coordinate=coordinatePasses(),exactOrdinary=exactSelected();
+ const coordinate=coordinatePasses();
  const timeLimit=Number($('solver-time-limit').value);
- let started=Date.now(),progress,searchProgress=null,checkingLimits=false;
+ let started=Date.now(),progress,searchProgress=null;
  const progressText=()=>{
   const p=searchProgress,elapsed=Math.floor((Date.now()-started)/1000);
   if(coordinate){
@@ -487,11 +462,13 @@ $('generate').onclick=async()=>{
   }
   const budget=timeLimit;
   const clock=budget===0?`${elapsed}s elapsed / no time limit`:`${elapsed}s of ${budget}s`;
-  if(!p)return `Starting attachment search... ${clock}.`;
+  if(!p)return `Preparing exact search... ${clock}.`;
   const ordinaryStage=({maximum:'Proving Maximum',minimum:'Proving Minimum Acceptable',balanced:'Proving Balanced'})[p.category];
-  const stage=({exact_ordinary:ordinaryStage??'Enumerating ordinary layouts and tuning',calibration:'Calibrating shortlist',search_tactical:'Searching patches and lasers',search_attachments:'Searching ordinary attachments'})[p.phase]??p.phase;
   const count=n=>Number(n??0).toLocaleString();
-  return `${stage} / ${clock}. ${count(p.evaluated)} builds scored (${Number(p.scored_per_second??0).toFixed(0)}/s); ${count(p.tree_nodes)} tree nodes; ${count(p.pruned_branches)} pruned branches; ${count(p.invalid)} rejected; ${count(p.source_errors)} source errors. Retained: ${count(p.ordinary_retained)} ordinary / ${count(p.candidates)} complete. Tactical bases: ${count(p.base_index)}. Calibration evaluations: ${count(p.calibration_evaluations)}. Best loss: ${p.best_loss==null?'pending':Number(p.best_loss).toFixed(4)}. Ordinary traversal: ${p.ordinary_tree_exhausted?'finished':'in progress'}. Total completion: unknown.`;
+  const partitions=p.partitions===undefined?'':` ${count(p.closed_partitions)}/${count(p.partitions)} partitions closed.`;
+  const max=p.proof?` Best loss ${fmt(p.proof.incumbent_loss,4)}. Max loss gap ${fmt(p.proof.absolute_gap,4)}.`:'';
+  const price=p.price_ceiling_cuts?` ${count(p.price_ceiling_cuts)} price ceiling cuts.`:'';
+  return `${ordinaryStage??'Proving ordinary builds'} / ${clock}.${partitions}${max} ${count(p.tree_nodes)} mount nodes, ${count(p.mount_bound_cuts)} mount bound cuts.${price} ${count(p.evaluated)} builds scored (${count(Math.round(p.scored_per_second??0))}/s across workers).`;
  };
  const run=createGenerateRun((payload,options)=>api('optimize',payload,options));
  state.searchController=run;
@@ -501,9 +478,9 @@ $('generate').onclick=async()=>{
   $('cancel-generate').focus();
   const input={...request(),...currentObjective(),
    ...(coordinate?{search_method:'coordinate_passes',passes:Number($('optimizer-passes').value)}:{
-    search_method:exactOrdinary?(stagedExactPreview?'exact_ordinary_staged':'exact_ordinary'):'anytime',
+    search_method:'exact_ordinary_staged',
     time_limit_seconds:timeLimit,
-    ...(exactOrdinary&&stagedExactPreview&&!$('hardware-acceleration-option').hidden?
+    ...(!$('hardware-acceleration-option').hidden?
       {hardware_acceleration:$('hardware-acceleration').checked}:{}),
    }),
    minimum_stats:Object.fromEntries(['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').map(k=>[k,Number($('minimum-'+k).value)])),
@@ -512,19 +489,9 @@ $('generate').onclick=async()=>{
   if(input.mode==='sol')input.budget=Number($('budget-0').value);
   const costs=input.mode==='bd'?state.catalog.shop.partCosts:state.catalog.prices;
   const {result,request:r}=await run.execute(input,{build:state.model.build,locks:state.locks,forbiddenParts,costs,name},{
-   onCheck(){
-    checkingLimits=true;
-    updateLimitFeedback('Checking the active limits together...');
-    status('Checking detailed stat limits...');
-    feedback('Checking limits before generation...');
-   },
-   onChecked(match){
-    updateLimitFeedback(match?'A build meets all active limits.':'Quick check found no match. Continuing the search.');
-    checkingLimits=false;
-   },
    onSearch(){
     started=Date.now();
-    status(coordinate?'Searching attachment and calibration passes...':exactOrdinary?'Enumerating ordinary layouts and tuning...':'Searching attachments and calibrating a bounded shortlist...');
+    status(coordinate?'Searching attachment and calibration passes...':'Enumerating ordinary layouts and tuning...');
     feedback(progressText());
     progress=setInterval(()=>feedback(progressText()),1000);
    },
@@ -545,7 +512,7 @@ $('generate').onclick=async()=>{
    :` / CPU search (${gpu.reason??'no eligible GPU shortlist'})`;
   status(r.stat_limits&&!result.results.some(row=>row.status==='best_found')?'No matching build found within the search budget.':incomplete?'Search incomplete. See each build for its proof status.':
    result.proof_scope?'Search complete. See each build for its proof status.':'Search complete - Best builds found.');
- }catch(error){clearInterval(progress);const cancelled=error.name==='AbortError';feedback(cancelled?'Search cancelled. Your equipped build is unchanged.':error.message,!cancelled);if(checkingLimits)updateLimitFeedback(cancelled?'Limit check cancelled.':'Limit check failed.');status(cancelled?'Search cancelled.':error.message,!cancelled);}
+ }catch(error){clearInterval(progress);const cancelled=error.name==='AbortError';feedback(cancelled?'Search cancelled. Your equipped build is unchanged.':error.message,!cancelled);status(cancelled?'Search cancelled.':error.message,!cancelled);}
  finally{clearInterval(progress);const restoreFocus=document.activeElement===$('cancel-generate');state.searchController=null;$('cancel-generate').textContent='Cancel generation';$('cancel-generate').removeAttribute('aria-disabled');setBusy(false);if(restoreFocus)$('generate').focus();}
 };
 $('cancel-generate').onclick=()=>{const cancel=$('cancel-generate');if(state.searchController?.signal.aborted)return;cancel.textContent='Cancelling?';cancel.setAttribute('aria-disabled','true');state.searchController?.abort();};
@@ -673,7 +640,7 @@ async function loadSavedBuild(id){
   if(state.appliedObjective){
    const {preset}=state.appliedObjective,field=presetTemplates[preset].field;
    $('optimizer-preset').value=preset;
-   $('optimizer-search-method').value=build.search_method??'coordinate_passes';
+   $('optimizer-search-method').value=state.appliedObjective.search_method??'coordinate_passes';
    if(build.search_method==='coordinate_passes'&&['6','12','20'].includes(String(build.passes)))$('optimizer-passes').value=String(build.passes);
    syncSearchMethod();
    redistribution=undefined;

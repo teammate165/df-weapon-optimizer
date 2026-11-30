@@ -1,4 +1,5 @@
-import {exactBetaEligible, runExactBeta} from './exact-beta-client.js?v=b2d11b1471cf753e';
+import {exactBetaEligible, runExactBeta} from './exact-beta-client.js?v=b5c679980eef862f';
+import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './model/exact_ordinary_progress.mjs?v=b5c679980eef862f';
 
 ﻿// Dedicated module workers require only ordinary static hosting and messages.
 export function searchWorkerCount({hardwareConcurrency=globalThis.navigator?.hardwareConcurrency,deviceMemory=globalThis.navigator?.deviceMemory}={}){
@@ -54,7 +55,7 @@ function calibrationCoordinator(count){
 }
 export function createStaticClient({workerCount=searchWorkerCount(),
  exactBeta=new URLSearchParams(globalThis.location?.search).get('exact-beta')==='1',
- exactOrdinary=['1','staged'].includes(new URLSearchParams(globalThis.location?.search).get('exact-ordinary')),
+ exactOrdinary=true,
  gpuStarts=new URLSearchParams(globalThis.location?.search).get('webgpu')!=='0'}={}) {
  const count=Math.max(1,Math.min(8,Math.floor(workerCount)||1)),pending=new Map(),workers=new Set();
  let serial=0,primary,optimizing=false,exactSearch;
@@ -64,7 +65,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   worker.terminate();workers.delete(worker);if(primary===worker)primary=null;
  };
  const spawn=()=>{
-  const worker=new Worker(new URL('./static-worker.js?v=b2d11b1471cf753e',import.meta.url),{type:'module'});workers.add(worker);
+  const worker=new Worker(new URL('./static-worker.js?v=b5c679980eef862f',import.meta.url),{type:'module'});workers.add(worker);
   worker.onmessage=({data})=>{
    const task=pending.get(data.id);if(!task||task.worker!==worker)return;
    if(data.progress){task.onProgress?.(data.progress);return;}
@@ -159,11 +160,14 @@ export function createStaticClient({workerCount=searchWorkerCount(),
       if(workers.has(gpuWorker))retire(gpuWorker,abortError());
      }
     }
-    onProgress?.({phase:'exact_ordinary',category:'maximum',gpu_starts:gpuReport});
    }
    const runPass=async phase=>{
    if(phase&&Date.now()>=deadline)return [];
    const latest=new Map(),outputs=[],errors=[];
+   const phaseStart=performance.now();
+   const publish=()=>onProgress?.({...exactOrdinaryProgress(plan,latest,phase,performance.now()-phaseStart),
+    workers:Math.min(workerCount,plan.length),gpu_starts:gpuReport});
+   publish();
    let cursor=0;
    const jobs=Array.from({length:Math.min(workerCount,plan.length)},(_,index)=>Promise.resolve().then(async()=>{
     while(cursor<plan.length&&!signal?.aborted&&Date.now()<end){
@@ -171,14 +175,13 @@ export function createStaticClient({workerCount=searchWorkerCount(),
      try{
       if(!workers.has(pool[index]))pool[index]=spawn();
       const result=await send(pool[index],'exact-ordinary-shard',request,{partition,deadline,phase,
-     rankedStarts:phase?.kind==='maximum'?rankedStarts?.get(partition.id):undefined,onProgress:p=>{
-     latest.set(partition.id,p);
-     const events=[...latest.values()];
-     const totals=Object.fromEntries(['evaluated','tree_nodes','pruned_branches','calibration_evaluations'].map(key=>
-      [key,events.reduce((sum,event)=>sum+(event[key]??0),0)]));
-     onProgress?.({...p,...totals,workers:pool.length,elapsed_ms:performance.now()-started});
-      }});
+       rankedStarts:phase?.kind==='maximum'?rankedStarts?.get(partition.id):undefined,onProgress:p=>{
+        latest.set(partition.id,p);
+        publish();
+       }});
       outputs.push(result);
+      latest.set(partition.id,exactOrdinaryShardProgress(result));
+      publish();
      }catch(error){errors.push(error);}
     }
    }));
@@ -269,7 +272,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
    action==='optimize'?await optimize(request,{signal,onProgress}):await send(main(),action,request,{onProgress});}
   finally{signal?.removeEventListener('abort',abort);}
  };
- client.capabilities={exactBeta,hardwareAcceleration:gpuStarts,exactOrdinaryLabel:exactOrdinary?'Exact ordinary search (preview)':null};
+ client.capabilities={exactBeta,hardwareAcceleration:gpuStarts};
  client.exactBeta=exactBeta;
  client.exactOrdinary=exactOrdinary;
  return client;

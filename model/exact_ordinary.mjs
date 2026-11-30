@@ -1,19 +1,19 @@
-import {createCalibrationStatEvaluator} from './shared_stats.mjs?v=b2d11b1471cf753e';
-import {retainsFixedSlots} from './optimizer_mounts.mjs?v=b2d11b1471cf753e';
-import {compileMounts} from './scip_mount_model.mjs?v=b2d11b1471cf753e';
-import {createMountSearch} from './mount_search.mjs?v=b2d11b1471cf753e';
-import {createChoiceGroups} from './choice_groups.mjs?v=b2d11b1471cf753e';
-import {configKey} from './exhaustive_attachment_gate.mjs?v=b2d11b1471cf753e';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=b2d11b1471cf753e';
-import {presets} from './optimizer_presets.mjs?v=b2d11b1471cf753e';
-import {firingTimingSlotOrder, timedRecoil} from './timed_recoil.mjs?v=b2d11b1471cf753e';
-import {createOrdinaryChartMemo, createOrdinaryControls, cutsSmallLegacyGrid, prepareOrdinaryBound} from './exact_ordinary_bounds.mjs?v=b2d11b1471cf753e';
-import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=b2d11b1471cf753e';
-import {createExactOrdinaryPhase, ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=b2d11b1471cf753e';
+import {createCalibrationStatEvaluator} from './shared_stats.mjs?v=b5c679980eef862f';
+import {retainsFixedSlots} from './optimizer_mounts.mjs?v=b5c679980eef862f';
+import {compileMounts} from './scip_mount_model.mjs?v=b5c679980eef862f';
+import {createMountSearch} from './mount_search.mjs?v=b5c679980eef862f';
+import {createChoiceGroups} from './choice_groups.mjs?v=b5c679980eef862f';
+import {configKey} from './exhaustive_attachment_gate.mjs?v=b5c679980eef862f';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=b5c679980eef862f';
+import {presets} from './optimizer_presets.mjs?v=b5c679980eef862f';
+import {firingTimingSlotOrder, timedRecoil} from './timed_recoil.mjs?v=b5c679980eef862f';
+import {createOrdinaryChartMemo, createOrdinaryControls, cutsSmallLegacyGrid, prepareOrdinaryBound} from './exact_ordinary_bounds.mjs?v=b5c679980eef862f';
+import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=b5c679980eef862f';
+import {createExactOrdinaryPhase, ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=b5c679980eef862f';
 import {partitionExactMounts, restrictExactMountPartition, exactMountPartitionContains,
   exactMountPartitionRestrictions, excludeRootOccupancyConflicts, splitExactComboPartition,
-  validateExactMountPartitions} from './exact_ordinary_partitions.mjs?v=b2d11b1471cf753e';
-import {reuseEquivalentCoverSubtrees} from './exact_ordinary_subtrees.mjs?v=b2d11b1471cf753e';
+  validateExactMountPartitions} from './exact_ordinary_partitions.mjs?v=b5c679980eef862f';
+import {reuseEquivalentCoverSubtrees} from './exact_ordinary_subtrees.mjs?v=b5c679980eef862f';
 
 const m250Monolith = 'local-m250-monolith-magazine';
 const m250MagazineSplitStocks = new Set(['13040000184', '13040000185']);
@@ -485,6 +485,7 @@ export function solveExactOrdinary(input, modules, {
     lastProgress = now;
     input.onProgress?.({phase: 'exact_ordinary', category: phase?.kind, evaluated, tree_nodes: nodes, layouts, candidates: archive.size,
       calibration_evaluations: evaluated, best_loss: maximumPhase ? maximumLoss() : maximum?.loss,
+      mount_bound_cuts: mountBound?.cutCount() ?? 0, price_ceiling_cuts: pruning.price_ceiling_cuts ?? 0,
       root_lower_loss: maximumPhase ? mountBound?.rootLowerLoss() ?? 0 : undefined,
       scored_per_second: evaluated * 1000 / (now - start)});
   };

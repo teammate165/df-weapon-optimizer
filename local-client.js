@@ -18,6 +18,7 @@ export function createLocalClient(){
    consume(buffer);if(!result)throw Error('Search ended before exhaustive screening and calibration completed.');return result;
   }finally{reader.releaseLock();}
  };
- client.capabilities={defaultTimeLimit:'0',exactOrdinaryLabel:'Exact ordinary search (local)'};
+ client.capabilities={defaultTimeLimit:'0',hardwareAcceleration:
+  new URLSearchParams(globalThis.location?.search).get('webgpu')!=='0'};
  return client;
 }

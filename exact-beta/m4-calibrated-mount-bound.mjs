@@ -1,7 +1,7 @@
-import {assert} from './chart-fixture-runtime.mjs?v=b2d11b1471cf753e';
-import {createBranchScoreBound} from '../model/branch_score_bounds.mjs?v=b2d11b1471cf753e';
-import {activeControls, nonObjectiveTargets} from './m4-active-controls.mjs?v=b2d11b1471cf753e';
-import {pack, mode, modules, preset, axes, axisControlFor} from './m4-chart-axis-boxes.mjs?v=b2d11b1471cf753e';
+import {assert} from './chart-fixture-runtime.mjs?v=b5c679980eef862f';
+import {createBranchScoreBound} from '../model/branch_score_bounds.mjs?v=b5c679980eef862f';
+import {activeControls, nonObjectiveTargets} from './m4-active-controls.mjs?v=b5c679980eef862f';
+import {pack, mode, modules, preset, axes, axisControlFor} from './m4-chart-axis-boxes.mjs?v=b5c679980eef862f';
 
 // Optional, restricted to the shared-axis tuning fixture. All positions are
 // passed through the native collector with their actual provider context.

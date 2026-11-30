@@ -1,5 +1,5 @@
-import {createBranchScoreBound} from './branch_score_bounds.mjs?v=b2d11b1471cf753e';
-import {isAsh12AimOffset} from './exact_ordinary_bounds.mjs?v=b2d11b1471cf753e';
+import {createBranchScoreBound} from './branch_score_bounds.mjs?v=b5c679980eef862f';
+import {isAsh12AimOffset} from './exact_ordinary_bounds.mjs?v=b5c679980eef862f';
 
 const chartTargets = new Set(['GRecoil_H', 'GRecoil_V']);
 const kickTargets = ['GGunkickRandom', 'GGunkickSpring'];
@@ -120,6 +120,7 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
   return {
     priceBudget: usePrices ? compiled.budget : undefined,
     rootLowerLoss: () => rootLowerLoss,
+    cutCount: () => stats.cuts,
     prune(branch) {
       // Keep root coverage even when a witness only becomes available later.
       const root = nodes === undefined;
