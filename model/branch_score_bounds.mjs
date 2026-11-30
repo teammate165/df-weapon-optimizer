@@ -1,6 +1,6 @@
-import {nativeTimingTargets,sourceChartCoefficients} from './timed_recoil.mjs?v=b5c679980eef862f';
-import {createFiniteKickMinimum,fixedKickFactors,foldedAddGroups,foldedProductGroups,nativeCurveRange} from './branch_native_ranges.mjs?v=b5c679980eef862f';
-import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=b5c679980eef862f';
+import {nativeTimingTargets,sourceChartCoefficients} from './timed_recoil.mjs?v=0b170dba483c83a5';
+import {createFiniteKickMinimum,fixedKickFactors,foldedAddGroups,foldedProductGroups,nativeCurveRange} from './branch_native_ranges.mjs?v=0b170dba483c83a5';
+import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=0b170dba483c83a5';
 
 // Outward-enclosed real arithmetic, including an allowance for native fold
 // regrouping. Unknown/nonfinite source inputs decline pruning altogether.

@@ -1,6 +1,6 @@
-import {createOrderedAxisIntervals} from '../exact-beta/ordered-axis-intervals.mjs?v=b5c679980eef862f';
-import {createNativeChartInterval} from './branch_score_bounds.mjs?v=b5c679980eef862f';
-import {timedRecoil} from './timed_recoil.mjs?v=b5c679980eef862f';
+import {createOrderedAxisIntervals} from '../exact-beta/ordered-axis-intervals.mjs?v=0b170dba483c83a5';
+import {createNativeChartInterval} from './branch_score_bounds.mjs?v=0b170dba483c83a5';
+import {timedRecoil} from './timed_recoil.mjs?v=0b170dba483c83a5';
 
 const axes = ['GRecoil_H', 'GRecoil_V'];
 const kickTargets = ['GGunkickRandom', 'GGunkickSpring'];
@@ -73,7 +73,7 @@ export function createOrdinaryChartMemo(pruning) {
 // A request fixes the pack, mode, tuning preference and native runtime. The
 // native control grid depends only on the mounted attachment context. Keep
 // each layout's mutable control wrappers separate from the cached domains.
-export function createOrdinaryControls(pack, request, curves) {
+export function createOrdinaryControls(pack, request, curves, preservePositions = false) {
   const cache = new Map();
   return (build, seedOnly, skipAimOffset = false) => {
     const controls = [];
@@ -94,7 +94,7 @@ export function createOrdinaryControls(pack, request, curves) {
           const ordered = positions.includes(preferred)
             ? [preferred, ...positions.filter(value => value !== preferred)] : positions;
           const functions = control.functions ?? [];
-          const opticOnly = functions.length > 0 && functions.every(({target}) => opticTargets.has(target));
+          const opticOnly = !preservePositions && functions.length > 0 && functions.every(({target}) => opticTargets.has(target));
           entries.push({path: row.slotPath, id, functions, positions: opticOnly ? [ordered[0]] : ordered});
         }
         if (cache.size >= 2048) cache.clear();

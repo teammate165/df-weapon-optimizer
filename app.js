@@ -1,15 +1,15 @@
-import {createGenerateRun, slotState} from './generate-run.mjs?v=b5c679980eef862f';
-import {createClient} from './deployment.js?v=b5c679980eef862f';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=b5c679980eef862f';
-import {createSavedBuildStore} from './saved-builds.js?v=b5c679980eef862f';
-import {slotIcons} from './assets/slot-icons.js?v=b5c679980eef862f';
-import {portraits} from './assets/portraits.js?v=b5c679980eef862f';
-import {statChanges,groupStatChanges,majorStatGroups,tacticalBenefits} from './part-comparisons.js?v=b5c679980eef862f';
-import {createStatResponseView} from './stat-response-view.js?v=b5c679980eef862f';
-import {createWeaponImage} from './weapon-layers.js?v=b5c679980eef862f';
-import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=b5c679980eef862f';
-import {detailedStats} from './detailed-stats.mjs?v=b5c679980eef862f';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=b5c679980eef862f';
+import {createGenerateRun, slotState} from './generate-run.mjs?v=0b170dba483c83a5';
+import {createClient} from './deployment.js?v=0b170dba483c83a5';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=0b170dba483c83a5';
+import {createSavedBuildStore} from './saved-builds.js?v=0b170dba483c83a5';
+import {slotIcons} from './assets/slot-icons.js?v=0b170dba483c83a5';
+import {portraits} from './assets/portraits.js?v=0b170dba483c83a5';
+import {statChanges,groupStatChanges,majorStatGroups,tacticalBenefits} from './part-comparisons.js?v=0b170dba483c83a5';
+import {createStatResponseView} from './stat-response-view.js?v=0b170dba483c83a5';
+import {createWeaponImage} from './weapon-layers.js?v=0b170dba483c83a5';
+import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=0b170dba483c83a5';
+import {detailedStats} from './detailed-stats.mjs?v=0b170dba483c83a5';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=0b170dba483c83a5';
 const $=id=>document.getElementById(id);
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
@@ -439,7 +439,7 @@ function updateSearchNote(){
 function syncSearchMethod(){
  const select=$('optimizer-search-method');
  const exact=select.querySelector('option[value="exact_ordinary_staged"]');
- exact.disabled=selectedPreset()!=='recoil'||detailedLimits.active();
+ exact.disabled=selectedPreset()!=='recoil';
  if(!select.value||(exact.disabled&&select.value===exact.value))select.value='coordinate_passes';
  const coordinate=coordinatePasses();
  $('optimizer-time-options').hidden=coordinate;
@@ -498,8 +498,9 @@ $('generate').onclick=async()=>{
    onProgress(p){searchProgress=p;feedback(progressText());},
   });
   const match=result.results.find(row=>row.status==='best_found');
+  const noMatch=result.solver?.infeasible?'No ordinary build meets all active limits.':'No matching build found within the search budget.';
   if(r.stat_limits){
-   updateLimitFeedback(match?'A build meets all active limits.':'No matching build found within the search budget.');
+   updateLimitFeedback(match?'A build meets all active limits.':noMatch);
   }
   state.results={...result,request:r};state.resultIndex=0;
   clearInterval(progress);renderResults();
@@ -510,7 +511,7 @@ $('generate').onclick=async()=>{
   if(gpu)$('optimizer-search-note').textContent+=gpu.status==='ranked'
    ?` / Hardware acceleration shortlisted ${gpu.shortlisted} of ${gpu.candidates} starts`
    :` / CPU search (${gpu.reason??'no eligible GPU shortlist'})`;
-  status(r.stat_limits&&!result.results.some(row=>row.status==='best_found')?'No matching build found within the search budget.':incomplete?'Search incomplete. See each build for its proof status.':
+  status(r.stat_limits&&!match?noMatch:incomplete?'Search incomplete. See each build for its proof status.':
    result.proof_scope?'Search complete. See each build for its proof status.':'Search complete - Best builds found.');
  }catch(error){clearInterval(progress);const cancelled=error.name==='AbortError';feedback(cancelled?'Search cancelled. Your equipped build is unchanged.':error.message,!cancelled);status(cancelled?'Search cancelled.':error.message,!cancelled);}
  finally{clearInterval(progress);const restoreFocus=document.activeElement===$('cancel-generate');state.searchController=null;$('cancel-generate').textContent='Cancel generation';$('cancel-generate').removeAttribute('aria-disabled');setBusy(false);if(restoreFocus)$('generate').focus();}

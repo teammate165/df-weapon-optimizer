@@ -1,6 +1,6 @@
 // Presets own objective semantics; the search owns mounting, tuning and costs.
-import {detailedStats} from '../detailed-stats.mjs?v=b5c679980eef862f';
-import {presets} from './optimizer_presets.mjs?v=b5c679980eef862f';
+import {detailedStats} from '../detailed-stats.mjs?v=0b170dba483c83a5';
+import {presets} from './optimizer_presets.mjs?v=0b170dba483c83a5';
 export const statIds = {control:'3', handling:'5', stability:'6', accuracy:'4'};
 export function policy(request) {
   const forbidden = request.forbidden_item_ids ?? [];
@@ -19,8 +19,9 @@ export function policy(request) {
     Object.entries(detailedLimits).some(([id,value])=>!Object.hasOwn(detailedStats,id)||!Number.isFinite(value)||value<0)){
     throw Error('stat_limits requires known detailed stats and finite nonnegative values');
   }
-  if(Object.keys(detailedLimits).length && request.search_method!==undefined && !['anytime','coordinate_passes'].includes(request.search_method)){
-    throw Error('Detailed stat limits require Anytime or Coordinate passes');
+  if(Object.keys(detailedLimits).length && request.search_method!==undefined &&
+    !['anytime','coordinate_passes','exact_ordinary','exact_ordinary_staged'].includes(request.search_method)){
+    throw Error('Detailed stat limits require Exact ordinary, Anytime or Coordinate passes');
   }
   const automatic=request.effectiveness_targets===undefined;
   const targets=request.effectiveness_targets??[50,60,70,80,90];
