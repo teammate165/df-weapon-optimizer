@@ -1,20 +1,30 @@
-import {retainsFixedSlots} from './optimizer_mounts.mjs?v=ae1ca1df6fda6df1';
-import {compileMounts} from './scip_mount_model.mjs?v=ae1ca1df6fda6df1';
-import {createMountSearch} from './mount_search.mjs?v=ae1ca1df6fda6df1';
-import {createChoiceGroups} from './choice_groups.mjs?v=ae1ca1df6fda6df1';
-import {configKey} from './exhaustive_attachment_gate.mjs?v=ae1ca1df6fda6df1';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=ae1ca1df6fda6df1';
-import {presets} from './optimizer_presets.mjs?v=ae1ca1df6fda6df1';
-import {timedRecoil} from './timed_recoil.mjs?v=ae1ca1df6fda6df1';
-import {createOrdinaryChartMemo, createOrdinaryControls, prepareOrdinaryBound} from './exact_ordinary_bounds.mjs?v=ae1ca1df6fda6df1';
-import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=ae1ca1df6fda6df1';
-import {createExactOrdinaryPhase, ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=ae1ca1df6fda6df1';
-import {partitionExactMounts, restrictExactMountPartition, exactMountPartitionContains, validateExactMountPartitions} from './exact_ordinary_partitions.mjs?v=ae1ca1df6fda6df1';
+import {createCalibrationStatEvaluator} from './shared_stats.mjs?v=b2d11b1471cf753e';
+import {retainsFixedSlots} from './optimizer_mounts.mjs?v=b2d11b1471cf753e';
+import {compileMounts} from './scip_mount_model.mjs?v=b2d11b1471cf753e';
+import {createMountSearch} from './mount_search.mjs?v=b2d11b1471cf753e';
+import {createChoiceGroups} from './choice_groups.mjs?v=b2d11b1471cf753e';
+import {configKey} from './exhaustive_attachment_gate.mjs?v=b2d11b1471cf753e';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=b2d11b1471cf753e';
+import {presets} from './optimizer_presets.mjs?v=b2d11b1471cf753e';
+import {firingTimingSlotOrder, timedRecoil} from './timed_recoil.mjs?v=b2d11b1471cf753e';
+import {createOrdinaryChartMemo, createOrdinaryControls, cutsSmallLegacyGrid, prepareOrdinaryBound} from './exact_ordinary_bounds.mjs?v=b2d11b1471cf753e';
+import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=b2d11b1471cf753e';
+import {createExactOrdinaryPhase, ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=b2d11b1471cf753e';
+import {partitionExactMounts, restrictExactMountPartition, exactMountPartitionContains,
+  exactMountPartitionRestrictions, excludeRootOccupancyConflicts, splitExactComboPartition,
+  validateExactMountPartitions} from './exact_ordinary_partitions.mjs?v=b2d11b1471cf753e';
+import {reuseEquivalentCoverSubtrees} from './exact_ordinary_subtrees.mjs?v=b2d11b1471cf753e';
 
+const m250Monolith = 'local-m250-monolith-magazine';
+const m250MagazineSplitStocks = new Set(['13040000184', '13040000185']);
 function stronger(a, b) {
   if (a.loss !== b.loss) return a.loss < b.loss;
   if (a.handling !== b.handling) return a.handling < b.handling;
   return (a.cost ?? 0) < (b.cost ?? 0);
+}
+
+function ordinaryStats(state) {
+  return Object.fromEntries(Object.entries(statIds).map(([key, id]) => [key, state.numeric.mainAttr[id]]));
 }
 
 function categories(archive, maximum) {
@@ -67,11 +77,93 @@ function prepareExactOrdinary(input, modules, groupEquivalentPrices = false) {
 }
 
 export function planExactOrdinaryPartitions(input, modules, {workers = 4, jobs = workers, staged = false} = {}) {
-  const {compiled, restrictions, patternConstraint} = prepareExactOrdinary(input, modules, staged);
-  // Uncapped CI-19 has a disproportionately expensive barrel. Splitting by
-  // stock spreads that barrel's work across the existing worker pool.
-  const splitByStock = staged && !patternConstraint && input.pack.weaponId === '18010000038' && input.request.mode === 'bd';
-  return partitionExactMounts(compiled, restrictions, workers, splitByStock ? '3' : undefined, jobs);
+  const {compiled, restrictions, patternConstraint, resolve} = prepareExactOrdinary(input, modules, staged);
+  const {mode} = input.request;
+  const splitByStock = staged && !patternConstraint && mode === 'bd';
+  let partitions = partitionExactMounts(compiled, restrictions, workers, splitByStock ? '3' : undefined, jobs);
+  const initialCount = partitions.length;
+  if (staged && jobs > workers && mode === 'sol' && partitions[0].path === '11') {
+    partitions = partitionExactMounts(compiled, restrictions, workers, '11', Math.max(jobs, 64));
+    // Start the optics with the largest downstream mount domains first.
+    const descendants = new Map();
+    for (const group of compiled.groups) {
+      if (group.path !== '11') continue;
+      descendants.set(group.host, group.slots.reduce((count, slot) => count + slot.options.length, 0));
+    }
+    const workload = part => part.choices.reduce((count, item) => count + 1 + (descendants.get(item) ?? 0), 0);
+    partitions.sort((a, b) => workload(b) - workload(a));
+  }
+  if (splitByStock && jobs > 1 && input.pack.weaponId === '18040000003') {
+    const magazines = [...compiled.players.values()].filter(({path, value}) =>
+      path === '5' && typeof value === 'string' && restrictions.get(value) !== 0).map(({item}) => item);
+    if (magazines.includes(m250Monolith)) {
+      const choices = [m250Monolith, null, ...magazines.filter(item => item !== m250Monolith).sort()];
+      let nextId = partitions.length;
+      partitions = partitions.flatMap(partition => {
+        if (partition.path !== '3' || partition.secondary_path !== undefined ||
+            partition.choices.length !== 1 || !m250MagazineSplitStocks.has(partition.choices[0]) ||
+            nextId + choices.length - 1 > 128) return [partition];
+        return choices.map((item, index) => ({...partition, id: index === 0 ? partition.id : nextId++,
+          secondary_path: '5', secondary_choices: [item]}));
+      });
+    }
+  }
+  if (splitByStock && jobs > 1 && partitions.length === initialCount && partitions.length < 128) {
+    partitions = splitExactComboPartition(input.pack, compiled, restrictions, partitions, resolve);
+  }
+  validateExactMountPartitions(compiled, restrictions, partitions);
+  return partitions;
+}
+
+// Prepare legal mount layouts for heuristic ranking before the CPU Max pass.
+export function sampleOrdinaryGpuStarts(input, modules, partitions, rowsPerPartition, expired) {
+  const {pack, request} = input;
+  const {kernel, curves} = modules;
+  const {mode, settings, resolve, scorer, compiled, restrictions} = prepareExactOrdinary(input, modules, true);
+  const candidates = [];
+  if (!scorer.solverPlan.chartPattern || !scorer.weights.pattern) return {candidates};
+  const checkpoint = () => { if (expired()) throw stopped; };
+  const stopped = Symbol('GPU sample complete');
+  const controlsFor = createOrdinaryControls(pack, maximumOrderingRequest(input), curves);
+  const iterators = partitions.map(partition => {
+    // Partition constraints are local to each sampler's mount model.
+    const model = Object.assign(Object.create(Object.getPrototypeOf(compiled.model)), compiled.model,
+      {constraints: compiled.model.constraints.slice()});
+    const shard = {...compiled, model};
+    const restricted = excludeRootOccupancyConflicts(pack, shard,
+      restrictExactMountPartition(shard, restrictions, partition), partition);
+    return createMountSearch(shard).enumerate(restricted, checkpoint);
+  });
+  try {
+    for (let round = 0; round < rowsPerPartition && iterators.some(Boolean); round++) {
+      for (let index = 0; index < iterators.length; index++) {
+        if (!iterators[index]) continue;
+        checkpoint();
+        const {value: config, done} = iterators[index].next();
+        if (done) {
+          iterators[index] = null;
+          continue;
+        }
+        const build = resolve(config);
+        const tunes = {};
+        for (const {path, id, positions} of controlsFor(build, true)) {
+          (tunes[path] ??= {})[id] = positions[0];
+        }
+        const state = kernel.u(pack, build, {mode, tacticalEffective: true, tunes});
+        if (Object.entries(settings.minimums).some(([key, minimum]) =>
+          minimum - state.numeric.mainAttr[statIds[key]] > 1e-8)) continue;
+        const chart = timedRecoil(pack, build, tunes, {...request, shot_count: 20}, modules,
+          {abstractProfile: true, pointsOnly: true, state});
+        if (chart.status !== 'modeled' || chart.points.length !== 20 ||
+            chart.points.at(-1).time_ms - chart.points[0].time_ms < 200) continue;
+        candidates.push({config, partitionId: partitions[index].id, points: chart.points,
+          components: scorer.otherComponents(state)});
+      }
+    }
+  } catch (error) {
+    if (error !== stopped) throw error;
+  }
+  return {candidates, objectives: scorer.objectives};
 }
 
 function ordinaryResult({input, modules, archive, maximum, scorer, patternConstraint, budget, solver, certified}) {
@@ -141,26 +233,47 @@ export function combineExactOrdinaryShards(partitions, shards, input, modules) {
     scorer, patternConstraint, budget: compiled.budget});
 }
 
-function useCI19Starts(input) {
+function useStoredOrdinaryStarts(input) {
   const {pack, request, solver_starts: starts} = input;
-  return pack.weaponId === '18010000038' && request.mode === 'bd' &&
-    starts?.weapon_id === pack.weaponId && Array.isArray(starts.ordinary_starts) &&
+  return request.mode === 'bd' &&
+    starts?.weapon_id === pack.weaponId &&
+    (Array.isArray(starts.ordinary_starts) || Array.isArray(starts.starts)) &&
     !request.config?.length && !request.fixed?.length && !request.ammoItemId &&
     request.pattern_reduction_percent === undefined && !Object.keys(request.minimum_stats ?? {}).length;
 }
 
-function replayOrdinaryStarts(input, modules, compiled, restrictions, scorer) {
-  if (!useCI19Starts(input)) return [];
-  const {pack, request, shop, solver_starts} = input;
+function storedRecoilStarts(input) {
+  const {request, solver_starts: catalog} = input;
+  if (!useStoredOrdinaryStarts(input) || !Array.isArray(catalog.starts)) return [];
+  return catalog.starts.filter(row => row?.preset === 'recoil' && row.source_mode === request.mode &&
+    Array.isArray(row.config) && row.tunes && typeof row.tunes === 'object');
+}
+
+function maximumOrderingRequest(input) {
+  const {request} = input;
+  const start = storedRecoilStarts(input)
+    .reduce((best, row) => (!best || row.config.length > best.config.length) ? row : best, null);
+  return start ? {...request, config: start.config, tunes: start.tunes} : request;
+}
+
+function replayOrdinaryStarts(input, modules, compiled, restrictions, scorer, patternConstraint) {
+  const {pack, request, shop, prices, solver_starts, ordinary_starts = []} = input;
+  const curated = useStoredOrdinaryStarts(input) && Array.isArray(solver_starts.ordinary_starts)
+    ? solver_starts.ordinary_starts : storedRecoilStarts(input);
+  const starts = [...curated, ...ordinary_starts];
+  if (!starts.length) return [];
   const {curves, kernel} = modules;
-  const {mode} = request;
+  const {mode, fixed = []} = request;
+  const {minimums} = policy(request);
+  const costs = mode === 'bd' ? shop.partCosts : prices;
   const search = createMountSearch(compiled);
   const decisions = [...compiled.players.values()].filter(player => typeof player.value === 'string');
   const result = [];
-  for (const {config, tunes} of solver_starts.ordinary_starts) {
+  for (const start of starts) {
     try {
+      const {config, tunes} = start;
       const build = curves.o(pack, config, mode);
-      if (configKey(build.config) !== configKey(config) || !retainsFixedSlots(build, request.fixed ?? [])) continue;
+      if (configKey(build.config) !== configKey(config) || !retainsFixedSlots(build, fixed)) continue;
       const selected = new Set(config.map(row => row.slotPath + '|' + row.itemId));
       if (decisions.filter(player => selected.has(player.path + '|' + player.item)).length !== selected.size) continue;
       const candidate = new Map(restrictions);
@@ -184,14 +297,16 @@ function replayOrdinaryStarts(input, modules, compiled, restrictions, scorer) {
           }
         }
       }
-      const cost = build.mounted.filter(row => row.source === 'equipped')
-        .reduce((sum, row) => sum + shop.partCosts[row.itemId], 0);
-      if (!Number.isFinite(cost) || cost > compiled.budget) continue;
+      const cost = mode === 'mp' ? null : build.mounted.filter(row => row.source === 'equipped')
+        .reduce((sum, row) => sum + costs[row.itemId], 0);
+      if (cost !== null && (!Number.isFinite(cost) || cost > compiled.budget)) continue;
       const state = kernel.u(pack, build, {mode, tacticalEffective: true, tunes});
+      const stats = ordinaryStats(state);
+      if (shortfall(stats, minimums) > 1e-8) continue;
       const components = scorer.raw(build, tunes, state);
+      if (patternConstraint && components.pattern > patternConstraint.maximum) continue;
       const [loss, handling] = scorer.objectives(components);
       if (!Number.isFinite(loss) || !Number.isFinite(handling)) continue;
-      const stats = Object.fromEntries(Object.entries(statIds).map(([key, id]) => [key, state.numeric.mainAttr[id]]));
       result.push({cost, loss, handling, score: 100 - loss, components, stats,
         config: build.config, tunes, mounted: build.mounted});
     } catch {
@@ -208,7 +323,7 @@ function* exactOrdinaryPhases(partitions, input, modules) {
   const certified = new Set();
   const phases = [];
   let maximum;
-  for (const row of replayOrdinaryStarts(input, modules, compiled, restrictions, scorer)) {
+  for (const row of replayOrdinaryStarts(input, modules, compiled, restrictions, scorer, patternConstraint)) {
     if (!archive.has(row.cost) || stronger(row, archive.get(row.cost))) archive.set(row.cost, row);
     if (!maximum || stronger(row, maximum)) maximum = row;
   }
@@ -280,7 +395,7 @@ export function advanceExactOrdinaryPhases(partitions, reports, input, modules) 
 
 export function solveExactOrdinary(input, modules, {
   pruneCalibration = true, pruneMounts = pruneCalibration, partition = null, collectArchive = false, deadlineEpochMs,
-  sharedIncumbents, phase, diagnoseRootCuts = false,
+  sharedIncumbents, phase, diagnoseRootCuts = false, rankedStarts = [], variableNormLower, reserveMountCache,
 } = {}) {
   if (phase && !collectArchive) throw Error('An ordinary phase requires a shard archive');
   const start = performance.now();
@@ -288,16 +403,23 @@ export function solveExactOrdinary(input, modules, {
   const {curves, kernel} = modules;
   const {settings, mode, fixed, limit, resolve, scorer, patternConstraint, compiled, restrictions: baseRestrictions, locked} =
     prepareExactOrdinary(input, modules, Boolean(phase));
-  const restrictions = restrictExactMountPartition(compiled, baseRestrictions, partition);
-  const priorityPaths = [partition?.path, partition?.secondary_path].filter(Boolean);
-  if (mode === 'bd' && !patternConstraint) {
-    const ci19 = pack.weaponId === '18010000038';
-    const aks74 = pack.weaponId === '18010000010';
-    // Prioritize the high-impact recoil mounts before the optics choices.
-    if ((phase?.kind === 'maximum' && (ci19 || aks74)) || (phase?.kind === 'balanced' && ci19)) {
-      for (const path of ['2', '2/6', '1', '4/8', ci19 ? '2/47' : '1/43', '11']) {
-        if (!priorityPaths.includes(path)) priorityPaths.push(path);
-      }
+  const hasStatFloors = Object.keys(settings.minimums).length > 0;
+  const restrictions = excludeRootOccupancyConflicts(pack, compiled,
+    restrictExactMountPartition(compiled, baseRestrictions, partition), partition);
+  const coverReuse = phase?.kind === 'maximum' && pruneMounts
+    ? reuseEquivalentCoverSubtrees(input, compiled, modules, restrictions, partition, scorer) : null;
+  const priorityPaths = exactMountPartitionRestrictions(partition).map(([path]) => path);
+  if (scorer.solverPlan.chartPattern && (!phase || ['maximum','balanced'].includes(phase.kind))) {
+    const choices = [...compiled.players.values()]
+      .filter(({value}) => typeof value === 'string' && restrictions.get(value) !== 0);
+    for (const path of firingTimingSlotOrder(pack, mode, choices)) {
+      if (!priorityPaths.includes(path)) priorityPaths.push(path);
+    }
+  }
+  if (mode === 'bd' && !patternConstraint && ['maximum','balanced'].includes(phase?.kind)) {
+    // Try common recoil-changing mounts before less relevant choices.
+    for (const path of ['2', '2/6', '1', '4/8', '2/47', '1/43', '11']) {
+      if (!priorityPaths.includes(path)) priorityPaths.push(path);
     }
   }
   if (phase) {
@@ -325,37 +447,46 @@ export function solveExactOrdinary(input, modules, {
     : performance.now() + (deadlineEpochMs - Date.now());
   const timeout = Symbol('exact ordinary deadline');
   const tableCache = new Map();
-  const orderingStart = phase?.kind === 'maximum' && useCI19Starts(input)
-    ? input.solver_starts.starts?.filter(row => row.preset === 'recoil' && row.source_mode === mode)
-      .reduce((best, row) => (!best || row.config.length > best.config.length) ? row : best, null)
-    : null;
-  const orderingRequest = orderingStart ? {...request, config: orderingStart.config, tunes: orderingStart.tunes} : request;
+  const orderingRequest = phase?.kind === 'maximum' ? maximumOrderingRequest(input) : request;
   const controlsFor = createOrdinaryControls(pack, orderingRequest, curves);
   const pruning = {bounded_layouts: 0, fallback_layouts: 0, pattern_cuts: 0, loss_cuts: 0,
     root_pattern_cuts: 0, root_loss_cuts: 0,
     invariant_controls: 0, handling_controls: 0, chart_memo_hits: 0, chart_memo_misses: 0,
-    pattern_program_cuts: 0, max_program_cuts: 0};
+    pattern_program_cuts: 0, max_program_cuts: 0, selective_legacy_checks: 0, selective_legacy_cuts: 0,
+    equivalent_cover_choices: coverReuse?.excluded_choices ?? 0};
   if (diagnoseRootCuts) pruning.root_loss_cuts_without_kick = 0;
   const memoChart = phase ? createOrdinaryChartMemo(pruning) : undefined;
+  const projectedCharts = phase && scorer.solverPlan.chartPattern ? new Map() : undefined;
   const rejectedPatterns = new Set();
   const rejectedMaximum = new Map();
   let calibrationMs = 0;
   let maximum, evaluated = 0, layouts = 0, nodes = 0, lastProgress = start, exhausted = false;
   const maximumPhase = phase?.kind === 'maximum';
-  const maximumLoss = () => Math.min(maximum?.loss ?? Infinity, sharedIncumbents?.lossAt(null) ?? Infinity);
+  const maximumLoss = () => Math.min(maximum?.loss ?? Infinity, sharedIncumbents?.lossAt(null) ?? Infinity,
+    maximumPhase ? phase.incumbent?.loss ?? Infinity : Infinity);
   const lossAt = cost => Math.min(archive.get(cost)?.loss ?? Infinity, sharedIncumbents?.lossAt(cost) ?? Infinity);
-  const stage = phase && createExactOrdinaryPhase(phase, compiled.budget, () => sharedIncumbents?.lossAt(null) ?? Infinity);
+  const stage = phase && createExactOrdinaryPhase(phase, compiled.budget,
+    () => sharedIncumbents?.lossAt(null) ?? Infinity, sharedIncumbents);
+  const legacyNormLower = scorer.solverPlan.chartPattern || scorer.triggerPattern ? undefined : variableNormLower;
+  // A branch rejected by its conservative score bound needs no legality check.
+  const scoreFirst = maximumPhase && !patternConstraint && ['bd','sol'].includes(mode);
+  const largerMountCache = !reserveMountCache && maximumPhase && mode === 'bd';
+  // Mount bounds also enclose camera and kick for automatic and single-trigger patterns.
   const mountBound = pruneMounts ? createExactOrdinaryMountBound({pack, request, compiled, modules, scorer, patternConstraint,
     getIncumbentLoss: stage ? undefined : () => lossAt(null), getPriceLoss: stage ? undefined : lossAt,
-    phaseCut: stage?.mountCut, finiteKick: maximumPhase || (phase?.kind === 'balanced' && !patternConstraint)}) : null;
+    phaseCut: stage?.mountCut, finiteKick: maximumPhase || (phase?.kind === 'balanced' && !patternConstraint),
+    budgetMainStats: maximumPhase && mode === 'bd', largerMountCache, reserveMountCache, variableNormLower,
+    diagnoseRootCuts}) : null;
   const checkpoint = () => {
     input.signal?.throwIfAborted();
     const now = performance.now();
     if (now >= deadline) throw timeout;
     if (now - lastProgress < 250) return;
     lastProgress = now;
-    input.onProgress?.({phase: 'exact_ordinary', category: phase?.kind, evaluated, tree_nodes: nodes, candidates: archive.size,
-      calibration_evaluations: evaluated, best_loss: maximum?.loss, scored_per_second: evaluated * 1000 / (now - start)});
+    input.onProgress?.({phase: 'exact_ordinary', category: phase?.kind, evaluated, tree_nodes: nodes, layouts, candidates: archive.size,
+      calibration_evaluations: evaluated, best_loss: maximumPhase ? maximumLoss() : maximum?.loss,
+      root_lower_loss: maximumPhase ? mountBound?.rootLowerLoss() ?? 0 : undefined,
+      scored_per_second: evaluated * 1000 / (now - start)});
   };
   const referenceConfig = new Map((orderingRequest.config ?? []).map(row => [row.slotPath, row.itemId]));
   const seed = new Map();
@@ -364,6 +495,7 @@ export function solveExactOrdinary(input, modules, {
     seed.set(player.value, Number(restrictions.get(player.value) !== 0 &&
       (locked(player.path, player.item) || referenceConfig.get(player.path) === player.item)));
   }
+  const calibrationStats = createCalibrationStatEvaluator(pack,kernel,mode);
   const scoreLayout = (config, seedOnly = false) => {
     const build = resolve(config);
     if (configKey(config) !== configKey(build.config) || !retainsFixedSlots(build, fixed)) {
@@ -375,11 +507,11 @@ export function solveExactOrdinary(input, modules, {
       throw Error('Ordinary mount model and native price disagree');
     }
     if (stage && !stage.eligibleCost(cost)) return;
-    const controls = controlsFor(build, seedOnly);
+    const controls = controlsFor(build, seedOnly, pruneCalibration);
     if (tableCache.size >= 2048) tableCache.clear();
     let bound = !seedOnly && controls.length && pruneCalibration
       ? prepareOrdinaryBound({pack, build, mode, controls, modules, scorer, tableCache, memoChart,
-        firing: request.firing}) : null;
+        projectedCharts, firing: request.firing, variableNormLower: legacyNormLower}) : null;
     if (bound) pruning.bounded_layouts++;
     else if (!seedOnly && controls.length) pruning.fallback_layouts++;
     const cut = (kickNode, root = false) => {
@@ -394,7 +526,7 @@ export function solveExactOrdinary(input, modules, {
         }
         const incumbent = maximumPhase ? maximumLoss() : lossAt(cost);
         if (stage || Number.isFinite(incumbent)) {
-          const lower = bound.lossLower(pattern, kickNode?.minimum);
+        const lower = bound.lossLower(pattern, kickNode?.minimum);
           if (lower > incumbent || stage?.layoutCut(lower, cost)) {
             pruning.loss_cuts++;
             if (root) {
@@ -415,6 +547,14 @@ export function solveExactOrdinary(input, modules, {
       return false;
     };
     if (cut(undefined, true)) return;
+    if (bound && maximumPhase && !scorer.solverPlan.chartPattern && !scorer.triggerPattern && !legacyNormLower) {
+      const gridCut = cutsSmallLegacyGrid(bound, maximumLoss(), patternConstraint?.maximum);
+      if (gridCut !== null) pruning.selective_legacy_checks++;
+      if (gridCut) {
+        pruning.selective_legacy_cuts++;
+        return;
+      }
+    }
     const patternProgram = phase && patternConstraint && bound ? bound.patternProgramKey() : undefined;
     if (patternProgram !== undefined && rejectedPatterns.has(patternProgram)) {
       pruning.pattern_program_cuts++;
@@ -438,12 +578,15 @@ export function solveExactOrdinary(input, modules, {
       }
     }
     const tunes = {};
+    let scoredLayout = false;
     const score = () => {
       checkpoint();
       evaluated++;
-      const state = kernel.u(pack, build, {mode, tacticalEffective: true, tunes});
-      const stats = Object.fromEntries(Object.entries(statIds).map(([key, id]) => [key, state.numeric.mainAttr[id]]));
-      if (shortfall(stats, settings.minimums) > 1e-8) return;
+      const state = scoredLayout && Object.keys(tunes).length
+        ? calibrationStats.evaluate(build,tunes) : kernel.u(pack,build,{mode,tacticalEffective:true,tunes});
+      scoredLayout = true;
+      const stats = hasStatFloors ? ordinaryStats(state) : undefined;
+      if (stats && shortfall(stats, settings.minimums) > 1e-8) return;
       const components = scorer.raw(build, tunes, state, bound?.project);
       if (patternConstraint && components.pattern > patternConstraint.maximum) return;
       const [loss, handling] = scorer.objectives(components);
@@ -451,7 +594,7 @@ export function solveExactOrdinary(input, modules, {
       const row = {cost, loss, handling, score: 100 - loss};
       if (stage && !stage.eligibleScore(row.score)) return;
       if (archive.has(cost) && !stronger(row, archive.get(cost))) return;
-      Object.assign(row, {stats, components, config: build.config, tunes: structuredClone(tunes),
+      Object.assign(row, {stats: stats ?? ordinaryStats(state), components, config: build.config, tunes: structuredClone(tunes),
         mounted: build.mounted});
       archive.set(cost, row);
       stage?.observe(row);
@@ -514,6 +657,9 @@ export function solveExactOrdinary(input, modules, {
   };
   const tick = () => { nodes++; checkpoint(); };
   try {
+    if (maximumPhase) for (const config of rankedStarts) {
+      if (exactMountPartitionContains(partition, config)) scoreLayout(config, true);
+    }
     for (const config of search.enumerate(seed, tick)) {
       if (exactMountPartitionContains(partition, config)) scoreLayout(config, true);
     }
@@ -524,6 +670,7 @@ export function solveExactOrdinary(input, modules, {
       priceCeiling: stage?.priceCeiling,
       stats: stage?.priceCeiling ? pruning : undefined,
       pruneLeaves: Boolean(stage),
+      pruneBeforeFeasibility: scoreFirst,
     })) {
       const layoutStart = performance.now();
       try {
@@ -541,6 +688,10 @@ export function solveExactOrdinary(input, modules, {
   const mountPruning = mountBound?.getStats();
   const solver = {name: 'Exact ordinary', exhausted, layouts, evaluated, nodes, pruning,
     mount_pruning: mountPruning, calibration_ms: calibrationMs, elapsed_ms: performance.now() - start};
+  if (maximumPhase) {
+    solver.root_lower_loss = mountBound?.rootLowerLoss() ?? 0;
+    solver.best_loss = Number.isFinite(maximumLoss()) ? maximumLoss() : null;
+  }
   if (collectArchive) return {partition_id: partition?.id ?? 0, price_archive: [...archive.values()], solver,
     ...(phase ? {phase: phase.kind} : {})};
   return ordinaryResult({input, modules, archive, maximum, scorer,

@@ -99,3 +99,89 @@ export function createSharedStatEvaluator(pack,kernel,{mode,tacticalEffective=tr
  }
  return {supported,evaluate,getStats:()=>({...stats})};
 }
+
+/** Reuse the fixed native operations of a mounted layout during calibration. */
+export function createCalibrationStatEvaluator(pack,kernel,mode){
+ const native=kernel.u?.screeningStateContract;
+ const supported=native?.version===1&&native.evaluate===kernel.u&&
+  native.policy==='strongest_per_stat_v1'&&['bd','mp','sol'].includes(mode)&&
+  ['collect','references','numeric','targets','mapped','value','selectOperations'].every(key=>typeof native[key]==='function');
+ const defaults={mode,tacticalEffective:true,includeAmmo:false,ammoItemId:null,tunes:{}};
+ const layouts=new WeakMap(),empty=new Map();
+ let base;
+ const counters={requests:0,prepared_layouts:0,reused_blocks:0,native_fallbacks:0};
+
+ function prepare(build){
+  const paths=new Set();
+  let boundAmmo=0;
+  for(const node of build.mounted){
+   if(typeof node.slotPath!=='string'||typeof node.itemId!=='string'||paths.has(node.slotPath))return null;
+   paths.add(node.slotPath);
+   if(pack.parts?.[node.itemId]?.boundAmmoByMode?.[mode])boundAmmo++;
+  }
+  if(boundAmmo>1)return null;
+  base??=native.collect(pack,{mounted:[]},defaults).operations;
+  const blocks=build.mounted.map(node=>({
+   node,
+   ordinary:native.collect(pack,{mounted:[node]},defaults).operations.slice(base.length),
+   key:'{}',tuned:[],numericTunes:[],velocity:[],
+  }));
+  const selected=new Set(native.selectOperations([...base,...blocks.flatMap(block=>block.ordinary)]));
+  const prefix=base.filter(op=>selected.has(op));
+  for(const block of blocks)block.fixed=block.ordinary.filter(op=>selected.has(op));
+  const fixed=prefix.concat(...blocks.map(block=>block.fixed));
+  const references=native.references(pack,mode,fixed,null);
+  counters.prepared_layouts++;
+  return {prefix,baseCount:base.length,blocks,references,baseTargets:native.targets(pack,references),
+   appliedParts:build.mounted.map(node=>node.itemId)};
+ }
+
+ function evaluate(build,tunes){
+  counters.requests++;
+  const fallback=()=>{
+   counters.native_fallbacks++;
+   return kernel.u(pack,build,{...defaults,tunes});
+  };
+  if(!supported)return fallback();
+  try{
+   if(!layouts.has(build))layouts.set(build,prepare(build));
+   const layout=layouts.get(build);
+   if(layout){
+    const operations=[...layout.prefix],numericOperations=[...layout.prefix],velocity=[];
+    let supportedTunes=true;
+    for(const block of layout.blocks){
+     const values=tunes?.[block.node.slotPath]??{};
+     const key=JSON.stringify(values);
+     if(key!==block.key){
+      const collected=native.collect(pack,{mounted:[block.node]},{...defaults,tunes:{[block.node.slotPath]:values}});
+      const tuned=collected.operations.slice(layout.baseCount+block.ordinary.length);
+      if(tuned.some(op=>!op.sourceTuneId||op.operation!=='StaticAttributeModify')){
+       supportedTunes=false;break;
+      }
+      block.key=key;
+      block.tuned=tuned;
+      block.numericTunes=tuned.filter(op=>op.target!=='GBullet_Velocity');
+      block.velocity=tuned.filter(op=>op.target==='GBullet_Velocity');
+     }else counters.reused_blocks++;
+     operations.push(...block.fixed,...block.tuned);
+     numericOperations.push(...block.fixed,...block.numericTunes);
+     velocity.push(...block.velocity);
+    }
+    if(supportedTunes){
+     const {references,baseTargets,appliedParts}=layout;
+     const numeric=native.numeric(pack,numericOperations);
+     const mappedValues=native.mapped(pack,mode,numeric,baseTargets);
+     // The source folds velocity tuning separately, after mapped base stats.
+     const velocityBuckets=velocity.length?native.numeric(pack,velocity).buckets:empty;
+     const value=(target,fallback=baseTargets[target]||0)=>native.value(velocityBuckets,target,native.value(numeric.buckets,target,fallback));
+     return {mode,operations,appliedParts,ammo:null,references,numeric,baseTargets,mappedValues,value};
+    }
+   }
+  }catch{
+   // Retain native error handling for unsupported or malformed source contexts.
+  }
+  return fallback();
+ }
+
+ return {evaluate,getStats:()=>({...counters,supported})};
+}

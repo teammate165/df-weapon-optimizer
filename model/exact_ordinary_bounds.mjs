@@ -1,17 +1,55 @@
-import {createOrderedAxisIntervals} from '../exact-beta/ordered-axis-intervals.mjs?v=ae1ca1df6fda6df1';
-import {createNativeChartInterval} from './branch_score_bounds.mjs?v=ae1ca1df6fda6df1';
-import {timedRecoil} from './timed_recoil.mjs?v=ae1ca1df6fda6df1';
+import {createOrderedAxisIntervals} from '../exact-beta/ordered-axis-intervals.mjs?v=b2d11b1471cf753e';
+import {createNativeChartInterval} from './branch_score_bounds.mjs?v=b2d11b1471cf753e';
+import {timedRecoil} from './timed_recoil.mjs?v=b2d11b1471cf753e';
 
 const axes = ['GRecoil_H', 'GRecoil_V'];
 const kickTargets = ['GGunkickRandom', 'GGunkickSpring'];
+const opticTargets = new Set(['ScopeCameraTuneDistance', 'ScopeZoomTuneRate']);
 const inertTargets = new Set(['GBreathScale', 'AimMoveGunSway', 'GBullet_Velocity',
-  'GMovement_ADSSpeed', 'ScopeCameraTuneDistance', 'ScopeZoomTuneRate']);
+  'GMovement_ADSSpeed', ...opticTargets]);
 const otherTargets = new Set([...kickTargets, ...inertTargets, 'GAiming_ADSTime']);
 const adsTarget = 'GAiming_ADSTime';
+const numberKey = value => Object.is(value, -0) ? '-0' : String(value);
+
+// A union of singleton recoil-axis cells gives the lightest possible loss
+// floor among those cells. Each still allows all other tuning controls.
+export function cutsSmallLegacyGrid(bound, cutoff, patternCap) {
+  const {box} = bound;
+  const size = box.reduce((count, [lo, hi]) => count * (hi - lo + 1), 1);
+  if (size < 2 || size > 27 || !Number.isFinite(cutoff)) return null;
+  function rejected(depth) {
+    if (depth === box.length) {
+      const pattern = bound.patternLower();
+      return (patternCap !== undefined && pattern > patternCap) || bound.lossLower(pattern) > cutoff;
+    }
+    const original = box[depth];
+    try {
+      for (let position = original[0]; position <= original[1]; position++) {
+        box[depth] = [position, position];
+        if (!rejected(depth + 1)) return false;
+      }
+      return true;
+    } finally {
+      box[depth] = original;
+    }
+  }
+  try {
+    return rejected(0);
+  } catch {
+    return false;
+  }
+}
+
+// This native slider offsets bullet aim without changing the modeled recoil,
+// handling or main stats. Keep the exemption scoped to Ash-12's exact control.
+export function isAsh12AimOffset(pack, item, id, functions) {
+  return pack.weaponId === '18010000012' && item === '13020000603' &&
+    id === 'authoring:part:13020000603:tune:tune1:0' && functions?.length === 1 &&
+    functions[0].target === 'ParallelBulletAimOffsetCm' && functions[0].modifier === 'Addend';
+}
 
 export function createOrdinaryChartMemo(pruning) {
   const values = new Map();
-  const numberKey = value => Object.is(value, -0) ? '-0' : String(value);
   let serial = 0;
   return chart => {
     const id = serial++;
@@ -37,7 +75,7 @@ export function createOrdinaryChartMemo(pruning) {
 // each layout's mutable control wrappers separate from the cached domains.
 export function createOrdinaryControls(pack, request, curves) {
   const cache = new Map();
-  return (build, seedOnly) => {
+  return (build, seedOnly, skipAimOffset = false) => {
     const controls = [];
     for (const row of build.mounted) {
       const ids = pack.parts[row.itemId]?.tuneIds;
@@ -55,14 +93,18 @@ export function createOrdinaryControls(pack, request, curves) {
           const preferred = positions.includes(requested) ? requested : control.range.defaultValue;
           const ordered = positions.includes(preferred)
             ? [preferred, ...positions.filter(value => value !== preferred)] : positions;
-          entries.push({path: row.slotPath, id, functions: control.functions ?? [], positions: ordered});
+          const functions = control.functions ?? [];
+          const opticOnly = functions.length > 0 && functions.every(({target}) => opticTargets.has(target));
+          entries.push({path: row.slotPath, id, functions, positions: opticOnly ? [ordered[0]] : ordered});
         }
         if (cache.size >= 2048) cache.clear();
         cache.set(key, entries);
       }
       for (const entry of entries) {
+        const skip = skipAimOffset && isAsh12AimOffset(pack, row.itemId, entry.id, entry.functions);
         controls.push({...entry, index: controls.length,
-          positions: seedOnly ? [entry.positions[0]] : entry.positions});
+          functions: skip ? [] : entry.functions,
+          positions: seedOnly || skip ? [entry.positions[0]] : entry.positions});
       }
     }
     return controls;
@@ -204,11 +246,13 @@ function handlingDominance(context) {
 
 // The allowed writes leave the chart profile, timing, and main-stat mappings
 // fixed. Unknown writes and unproved native contexts use the direct scorer.
-export function prepareOrdinaryBound({pack, build, mode, controls, modules, scorer, tableCache, memoChart, firing}) {
+export function prepareOrdinaryBound({pack, build, mode, controls, modules, scorer, tableCache, memoChart,
+  projectedCharts, firing, variableNormLower}) {
   const {kernel, calculate} = modules;
   const stateContract = kernel.u?.screeningStateContract;
   const chartContract = calculate?.screeningChartContract;
   const chartPattern = scorer.solverPlan.chartPattern;
+  const triggerPattern = scorer.triggerPattern;
   if (stateContract?.version !== 1 || stateContract.evaluate !== kernel.u || firing === 'spam') return null;
   if (chartPattern && (chartContract?.version !== 1 || chartContract.calculate !== calculate ||
       !['s', 'r', 'n', 't', 'd', 'u'].every(key => chartContract.kernel?.[key] === kernel[key]))) return null;
@@ -224,7 +268,12 @@ export function prepareOrdinaryBound({pack, build, mode, controls, modules, scor
   try {
     const fixed = kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}});
     let patternKey = 'legacy', project, patternBound, raw;
-    if (chartPattern) {
+    if (triggerPattern) {
+      const id = fixed.references.adsRecoilProfileId;
+      patternKey = triggerPattern.kind + ':' + id;
+      raw = scorer.raw(build, {}, fixed);
+      patternBound = (horizontal, vertical) => triggerPattern.lower(id, horizontal, vertical);
+    } else if (chartPattern) {
       const profile = pack.handling.recoilProfiles[fixed.references.adsRecoilProfileId];
       const path = timedRecoil(pack, build, {}, {mode, shot_count: 20}, modules,
         {abstractProfile: true, state: fixed, pointsOnly: true});
@@ -244,16 +293,42 @@ export function prepareOrdinaryBound({pack, build, mode, controls, modules, scor
       if (points.length !== path.points.length || points.some((point, index) =>
         point.x !== path.points[index].x || point.y !== path.points[index].y)) return null;
       if (patternBound(...values.map(value => [value, value])) > raw.pattern) return null;
+      let previousAxes, previousPath;
+      const geometryPrefix = pack.weaponId === '18040000004' && projectedCharts
+        ? 'geometry:' + fixed.references.adsRecoilProfileId : null;
+      const rememberProjection = (key, value) => {
+        if (!projectedCharts) return;
+        if (projectedCharts.size >= 1024) projectedCharts.delete(projectedCharts.keys().next().value);
+        projectedCharts.set(key, value);
+      };
       project = state => {
         if (state.references.adsRecoilProfileId !== fixed.references.adsRecoilProfileId) return null;
-        return {status: 'modeled', points: chartContract.trajectory(
-          profile, state.value(axes[0], 1), state.value(axes[1], 1), false, 20
-        ).map((point, index) => ({...point, time_ms: times[index]}))};
+        const horizontal = state.value(axes[0], 1), vertical = state.value(axes[1], 1);
+        if (previousAxes && Object.is(previousAxes[0], horizontal) && Object.is(previousAxes[1], vertical)) {
+          return previousPath;
+        }
+        const key = projectedCharts && patternKey + ':' + numberKey(horizontal) + ':' + numberKey(vertical);
+        let chart = projectedCharts?.get(key);
+        if (!chart) {
+          const geometryKey = geometryPrefix && geometryPrefix + ':' + numberKey(horizontal) + ':' + numberKey(vertical);
+          let geometry = geometryKey ? projectedCharts.get(geometryKey) : undefined;
+          if (!geometry) {
+            geometry = chartContract.trajectory(profile, horizontal, vertical, false, 20);
+            if (geometryKey) rememberProjection(geometryKey, geometry);
+          }
+          chart = {status: 'modeled', points: geometry.map((point, index) => ({...point, time_ms: times[index]}))};
+          rememberProjection(key, chart);
+        }
+        previousAxes = [horizontal, vertical];
+        previousPath = chart;
+        return previousPath;
       };
     } else {
       raw = scorer.raw(build, {}, fixed);
-      // Only call the native norm at an exact pair. Zero encloses a varying pair.
-      patternBound = (h, v) => h[0] === h[1] && v[0] === v[1] ? scorer.norm(h[0], v[0]) : 0;
+      // Only call the native norm at an exact pair. Varying pairs need an
+      // audited runtime floor or the portable nonnegative floor.
+      patternBound = (h, v) => h[0] === h[1] && v[0] === v[1]
+        ? scorer.norm(h[0], v[0]) : variableNormLower?.(h, v) ?? 0;
     }
     const intervals = createOrderedAxisIntervals({pack, build, mode, controls: chartControls,
       fixed, axes, kernel, ignoredTargets: otherTargets, cache: tableCache});
@@ -288,7 +363,7 @@ export function prepareOrdinaryBound({pack, build, mode, controls, modules, scor
           kick ? kick.programKey() : (variableKick ? 0 : raw.kick)]);
       },
       lossLower(pattern, minimumKick = getKick()?.root.minimum ?? (variableKick ? 0 : raw.kick)) {
-        return scorer.score({...raw, pattern, kick: minimumKick});
+        return scorer.score({pattern, camera: raw.camera, kick: minimumKick});
       },
     };
   } catch {

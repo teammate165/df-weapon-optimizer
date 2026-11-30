@@ -1,17 +1,17 @@
-import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=ae1ca1df6fda6df1';
-import {presets} from './optimizer_presets.mjs?v=ae1ca1df6fda6df1';
-import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=ae1ca1df6fda6df1';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=ae1ca1df6fda6df1';
-import {fixedSlotSeed,retainsFixedSlots,completeRiserOptics,emptyRisers} from './optimizer_mounts.mjs?v=ae1ca1df6fda6df1';
-import {configKey,tacticalChoice} from './exhaustive_attachment_gate.mjs?v=ae1ca1df6fda6df1';
-import {compileMounts} from './scip_mount_model.mjs?v=ae1ca1df6fda6df1';
-import {createMountSearch} from './mount_search.mjs?v=ae1ca1df6fda6df1';
-import {createSharedStatEvaluator} from './shared_stats.mjs?v=ae1ca1df6fda6df1';
-import {createBranchScoreBound} from './branch_score_bounds.mjs?v=ae1ca1df6fda6df1';
-import {boundCannotBeat} from './scoring_bounds.mjs?v=ae1ca1df6fda6df1';
-import {timedRecoil} from './timed_recoil.mjs?v=ae1ca1df6fda6df1';
-import {createChoiceGroups} from './choice_groups.mjs?v=ae1ca1df6fda6df1';
-import {partitionExactMounts,restrictExactMountPartition} from './exact_ordinary_partitions.mjs?v=ae1ca1df6fda6df1';
+import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=b2d11b1471cf753e';
+import {presets} from './optimizer_presets.mjs?v=b2d11b1471cf753e';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=b2d11b1471cf753e';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=b2d11b1471cf753e';
+import {fixedSlotSeed,retainsFixedSlots,completeRiserOptics,emptyRisers} from './optimizer_mounts.mjs?v=b2d11b1471cf753e';
+import {configKey,tacticalChoice} from './exhaustive_attachment_gate.mjs?v=b2d11b1471cf753e';
+import {compileMounts} from './scip_mount_model.mjs?v=b2d11b1471cf753e';
+import {createMountSearch} from './mount_search.mjs?v=b2d11b1471cf753e';
+import {createSharedStatEvaluator,createCalibrationStatEvaluator} from './shared_stats.mjs?v=b2d11b1471cf753e';
+import {createBranchScoreBound} from './branch_score_bounds.mjs?v=b2d11b1471cf753e';
+import {boundCannotBeat} from './scoring_bounds.mjs?v=b2d11b1471cf753e';
+import {timedRecoil} from './timed_recoil.mjs?v=b2d11b1471cf753e';
+import {createChoiceGroups} from './choice_groups.mjs?v=b2d11b1471cf753e';
+import {partitionExactMounts,restrictExactMountPartition} from './exact_ordinary_partitions.mjs?v=b2d11b1471cf753e';
 
 export const shortlistLimits=Object.freeze({ordinary:256,tactical_per_base:16,complete:512});
 
@@ -51,7 +51,7 @@ export class Shortlist {
 
 async function loadRuntime(directory){
  const [{pathToFileURL},path]=await Promise.all([import('node:url'),import('node:path')]);
- const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=ae1ca1df6fda6df1'))),kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=ae1ca1df6fda6df1'))),{t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=ae1ca1df6fda6df1')));
+ const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=b2d11b1471cf753e'))),kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=b2d11b1471cf753e'))),{t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=b2d11b1471cf753e')));
  return {curves,kernel,calculate};
 }
 
@@ -88,6 +88,7 @@ export async function generateAnytime(input,runtime){
   const sliceStart=budgetIndex?performance.now():started,sliceEnd=started+(deadline-started)*(budgetIndex+1)/budgets.length,duration=Math.max(0,sliceEnd-sliceStart);
   const ordinary=new Shortlist(256,compare,64),complete=new Shortlist(512,compare,128),cache=new Map(),controlCache=new Map(),tuneControls=new WeakMap(),expanded=new Set(),tacticalVisited=new Set(),hints=new Map();
   const shared=preset.stateReuse?.raw===preset.raw?createSharedStatEvaluator(pack,kernel,{mode}):null;
+  const calibrationStats=shared?createCalibrationStatEvaluator(pack,kernel,mode):null;
   const groups=createChoiceGroups({pack,mode,shop,prices,kernel,curves,preset,fixed,forbiddenItems:settings.forbiddenItems}),tactical=(path,id)=>groups.enabled?groups.isTactical(path,id):tacticalChoice(pack,kernel,mode,path,id);
   const d={budget,screening:'anytime_top_k',complete:false,limits:{...shortlistLimits},evaluation_attempts:0,cache_hits:0,evaluated:0,invalid:0,source_errors:0,calibration_evaluations:0,ordinary_evaluated:0,tactical_evaluated:0,tree_nodes:0,pruned_branches:0,ordinary_retained:0,candidate_count:0,cache_peak:0,ordinary_storage_peak:0,complete_storage_peak:0,phases:[]};
   let phase='search_attachments',phaseDeadline=sliceEnd,currentBase=0;
@@ -129,10 +130,10 @@ export async function generateAnytime(input,runtime){
      if(budget!==null&&cost>budget+1e-8){d.invalid++;return null;}
     }
     const clean=cleanTunes(build,tunes),cacheKey=JSON.stringify([key,clean]);if(cache.has(cacheKey)){d.cache_hits++;return cache.get(cacheKey);}
-    const tuned=Object.keys(clean).length>0,state=!tuned&&shared?shared.evaluate(build):kernel.u(pack,build,{mode,tacticalEffective:true,tunes:clean}),components=preset.raw(build,clean,state),score=preset.score(components),stats=Object.fromEntries(Object.entries(statIds).map(([name,id])=>[name,state.numeric.mainAttr[id]]));
+    const tuned=Object.keys(clean).length>0,state=tuned&&validated&&calibrationStats?calibrationStats.evaluate(build,clean):!tuned&&shared?shared.evaluate(build):kernel.u(pack,build,{mode,tacticalEffective:true,tunes:clean}),components=preset.raw(build,clean,state),objectives=preset.objectives?.(components)??[preset.score(components)],score=objectives[0],stats=Object.fromEntries(Object.entries(statIds).map(([name,id])=>[name,state.numeric.mainAttr[id]]));
     if(!Number.isFinite(score))return null;
     d.evaluated++;if(phase==='calibration')d.calibration_evaluations++;if(phase==='search_tactical')d.tactical_evaluated++;
-    const row={...detailedStatsFor?.(build,clean),key,config:build.config,tunes:clean,build,components,score,stats,objectives:preset.objectives?.(components)??[score],cost,signature:cacheKey};
+    const row={...detailedStatsFor?.(build,clean,state),key,config:build.config,tunes:clean,build,components,score,stats,objectives,cost,signature:cacheKey};
     if(cache.size>=2048)cache.delete(cache.keys().next().value);cache.set(cacheKey,row);d.cache_peak=Math.max(d.cache_peak,cache.size);return row;
    }catch(error){if(error===stop||error.name==='AbortError')throw error;d.source_errors++;return null;}
   };
@@ -335,7 +336,7 @@ export async function generateAnytime(input,runtime){
   });
   runPhase('search_tactical',.92,searchTactical);
   await runCalibration(1,1);
-  d.ordinary_retained=ordinary.rows().length;d.candidate_count=complete.rows().length;d.ordinary_storage_peak=ordinary.peak;d.complete_storage_peak=complete.peak;d.stat_reuse=shared?.getStats()??{supported:false};d.branch_scoring=branch?.getStats()??{supported:false};d.choice_groups=groups.getStats();d.elapsed_ms=performance.now()-sliceStart;reports.push(d);
+  d.ordinary_retained=ordinary.rows().length;d.candidate_count=complete.rows().length;d.ordinary_storage_peak=ordinary.peak;d.complete_storage_peak=complete.peak;d.stat_reuse=shared?.getStats()??{supported:false};d.branch_scoring=branch?.getStats()??{supported:false};d.choice_groups=groups.getStats();d.elapsed_ms=performance.now()-sliceStart;d.calibration_stat_reuse=calibrationStats?.getStats();reports.push(d);
   const rows=complete.rows().filter(eligible);
   if(input.collect_candidates)candidatePools.push({budget,rows:rows.map(({build,...row})=>row)});
   results.push(...publishAnytimeRows(rows,{pack,r,modules,mode,settings,budget,budgetIndex,budgetCount:budgets.length,resolve}));

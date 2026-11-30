@@ -9,12 +9,15 @@ export function ordinaryBalancedMerit(maximum, minimum) {
   return (score, cost) => score - minimum.score - slope * (cost - minimum.cost);
 }
 
-export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss) {
+export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss, sharedIncumbents) {
   const {kind, maximum, minimum} = phase;
   let incumbent = phase.incumbent;
   const merit = kind === 'balanced' ? ordinaryBalancedMerit(maximum, minimum) : null;
   const threshold = kind === 'minimum' ? 0.6 * maximum.score : minimum?.score;
-  const eligibleCost = cost => kind === 'minimum' ? cost <= (incumbent?.cost ?? budget)
+  const minimumPrice = () => Math.min(incumbent?.cost ?? budget, sharedIncumbents?.lossAt(null) ?? Infinity);
+  const balancedCutoff = () => Math.max(incumbent ? merit(incumbent.score, incumbent.cost) : -Infinity,
+    sharedIncumbents?.bestMerit() ?? -Infinity);
+  const eligibleCost = cost => kind === 'minimum' ? cost <= minimumPrice()
     : kind === 'balanced' ? cost > minimum.cost && cost < maximum.cost : true;
   const eligibleScore = score => kind === 'minimum' ? score >= threshold
     : kind === 'balanced' ? score > threshold : true;
@@ -32,7 +35,7 @@ export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss) {
     const upper = 100 - lower;
     if (!eligibleScore(upper)) return true;
     if (kind === 'minimum') return Boolean(incumbent && cost === incumbent.cost && lower > incumbent.loss);
-    return incumbent && cost !== undefined && merit(upper, cost) < merit(incumbent.score, incumbent.cost);
+    return cost !== undefined && merit(upper, cost) < balancedCutoff();
   };
   const eligibleSuffix = branch => {
     for (const suffix of branch.suffixCosts) {
@@ -42,14 +45,14 @@ export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss) {
     }
     return undefined;
   };
-  let priceCeilingIncumbent, priceCeilingValue;
+  let priceCeilingCutoff, priceCeilingValue;
   function balancedPriceCeiling() {
-    if (priceCeilingValue !== undefined && priceCeilingIncumbent === incumbent) return priceCeilingValue;
-    priceCeilingIncumbent = incumbent;
+    const cutoff = balancedCutoff();
+    if (priceCeilingValue !== undefined && priceCeilingCutoff === cutoff) return priceCeilingValue;
+    priceCeilingCutoff = cutoff;
     let high = maximum.cost - 1;
-    if (incumbent) {
+    if (Number.isFinite(cutoff)) {
       let low = minimum.cost;
-      const cutoff = merit(incumbent.score, incumbent.cost);
       // The certified Max score is an upper bound at every completion price.
       // Merit decreases with price, and equality must remain searchable.
       while (low < high) {
@@ -63,7 +66,7 @@ export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss) {
   }
   return {
     priceBudget: kind === 'maximum' ? undefined : kind === 'balanced' ? Math.min(budget, maximum.cost) : budget,
-    priceCeiling: kind === 'minimum' ? () => incumbent?.cost ?? budget :
+    priceCeiling: kind === 'minimum' ? minimumPrice :
       kind === 'balanced' && Number.isSafeInteger(maximum.cost) && Number.isSafeInteger(minimum.cost)
         ? balancedPriceCeiling : undefined,
     eligibleCost,
@@ -71,8 +74,8 @@ export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss) {
     costCut: branch => {
       if (!branch.suffixCosts) return false;
       const cost = eligibleSuffix(branch);
-      return cost === undefined || (kind === 'balanced' && incumbent &&
-        merit(maximum.score, cost) < merit(incumbent.score, incumbent.cost));
+      return cost === undefined || (kind === 'balanced' &&
+        merit(maximum.score, cost) < balancedCutoff());
     },
     layoutCut: cut,
     mountCut: (lower, branch) => {
@@ -84,7 +87,10 @@ export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss) {
       return cut(lower, cost);
     },
     observe(row) {
-      if (prefer(row, incumbent)) incumbent = row;
+      if (!prefer(row, incumbent)) return;
+      incumbent = row;
+      if (kind === 'minimum') sharedIncumbents?.publish(null, row.cost);
+      if (kind === 'balanced') sharedIncumbents?.publishMerit(merit(row.score, row.cost));
     },
   };
 }

@@ -1,4 +1,5 @@
-import {createBranchScoreBound} from './branch_score_bounds.mjs?v=ae1ca1df6fda6df1';
+import {createBranchScoreBound} from './branch_score_bounds.mjs?v=b2d11b1471cf753e';
+import {isAsh12AimOffset} from './exact_ordinary_bounds.mjs?v=b2d11b1471cf753e';
 
 const chartTargets = new Set(['GRecoil_H', 'GRecoil_V']);
 const kickTargets = ['GGunkickRandom', 'GGunkickSpring'];
@@ -14,6 +15,7 @@ function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets
   for (const id of pack.parts[node.item]?.tuneIds ?? []) {
     const control = curves.c(pack, mounted, id);
     if (!control || control.enabled === false) continue;
+    if (isAsh12AimOffset(pack, node.item, id, control.functions)) continue;
     const writers = new Set();
     for (const effect of control.functions ?? []) {
       if (!boundedTargets.has(effect.target) && otherTargets.has(effect.target)) continue;
@@ -63,7 +65,8 @@ function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets
 // Each instance belongs to one enumeration. Its first call sees the branch
 // root after attachment restrictions, so every later node is a descendant.
 export function createExactOrdinaryMountBound({pack, request, compiled, modules, scorer, patternConstraint,
-  getIncumbentLoss, getPriceLoss, phaseCut, finiteKick = false}) {
+  getIncumbentLoss, getPriceLoss, phaseCut, finiteKick = false, budgetMainStats = false, largerMountCache = false,
+  reserveMountCache, variableNormLower, diagnoseRootCuts = false}) {
   const {curves, kernel} = modules;
   const collector = kernel.u?.screeningStateContract;
   const chart = scorer.solverPlan.chartPattern;
@@ -73,12 +76,14 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
   if ((!usePattern && !useLoss && !usePrices && !phaseCut) || collector?.version !== 1 || collector.evaluate !== kernel.u ||
       request.firing === 'spam') return null;
 
-  let nodes, bound, priceBound;
+  let nodes, bound, priceBound, rootLowerLoss = 0;
   const stats = {status: 'uninitialized', cuts: 0, price_cuts: 0, phase_cuts: 0, envelopes: 0};
+  const cutsByDepth = diagnoseRootCuts ? {} : null;
   const priceStats = {};
   function prepare(nodes, patternOnly, diagnostics) {
     const envelopes = new Map(), kickTables = new Map(), kickTableIds = new Map();
-    const captureKick = finiteKick && !patternOnly && chart;
+    // Sight-kick calibration is independent of the recoil pattern's firing protocol.
+    const captureKick = finiteKick && !patternOnly;
     try {
       for (const node of nodes) {
         const {ranges, kickValues} = calibrationEnvelope(pack, node, request.mode, curves, collector,
@@ -97,25 +102,34 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
       return null;
     }
     diagnostics.envelopes = envelopes.size;
+    const expanded = largerMountCache && diagnostics === priceStats;
+    const maxEntries = expanded ? 32768 : 8192;
+    const maxKeyChars = (expanded ? 16 : 4) * 1024 * 1024;
+    if (expanded) diagnostics.cache_limits = {entries: maxEntries, key_chars: maxKeyChars};
     const prepared = createBranchScoreBound({pack, request, compiled: {...compiled, nodes}, ...modules,
       preset: scorer, calibrationRanges: node => envelopes.get(node), nativeChartIntervals: chart,
       kickCalibrationTable: captureKick ? node => kickTables.get(node) : null,
       nativeStatIntervals: true, discreteStatCurves: Boolean(phaseCut), nativeContexts: chart, patternOnly, portableScore: !patternOnly,
-      nativeTimingOrders: chart,
-      maxEntries: 8192, maxKeyChars: 4 * 1024 * 1024, refreshCache: true,
+      nativeTimingOrders: chart, budgetMainStats: budgetMainStats && !patternOnly, variableNormLower,
+      maxEntries, maxKeyChars, refreshCache: true, diagnoseComponents: diagnoseRootCuts,
+      reserveMountCache: diagnostics === priceStats ? reserveMountCache : undefined,
       onUnsupported: reason => { diagnostics.reason = reason; }});
     diagnostics.status = prepared ? 'bounded' : 'unsupported_context';
     return prepared;
   }
   return {
     priceBudget: usePrices ? compiled.budget : undefined,
+    rootLowerLoss: () => rootLowerLoss,
     prune(branch) {
       // Keep root coverage even when a witness only becomes available later.
+      const root = nodes === undefined;
       nodes ??= compiled.nodes.filter(node => branch.interval(node.active)[1]);
       let phaseLower;
       if (phaseCut) {
         if (priceBound === undefined) priceBound = prepare(nodes, false, priceStats);
         phaseLower = priceBound?.lowerComponents(branch);
+        if (root && diagnoseRootCuts) stats.root_components = phaseLower;
+        if (root && Number.isFinite(phaseLower?.loss)) rootLowerLoss = Math.max(0, phaseLower.loss);
         if (phaseLower && usePattern) {
           stats.status = 'bounded';
           if (phaseLower.pattern > patternConstraint.maximum) {
@@ -135,7 +149,24 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
           }
         }
       }
-      if (phaseLower && phaseCut(phaseLower.loss, branch)) {
+      let phaseRejected = phaseLower && phaseCut(phaseLower.loss, branch);
+      const remainingBudget = compiled.budget - branch.selectedCost;
+      // Most branches already fail the ordinary bound. Spend the extra work
+      // only on survivors where affordability can matter.
+      if (!phaseRejected && budgetMainStats &&
+          (root || (branch.remaining > 0 && remainingBudget <= 220))) {
+        const budgetLower = priceBound?.lowerComponents(branch, true);
+        if (root && diagnoseRootCuts) stats.root_budget_components = budgetLower;
+        if (root && Number.isFinite(budgetLower?.loss)) {
+          rootLowerLoss = Math.max(rootLowerLoss, budgetLower.loss);
+        }
+        if (budgetLower && phaseCut(budgetLower.loss, branch)) {
+          stats.budget_cuts = (stats.budget_cuts ?? 0) + 1;
+          phaseRejected = true;
+        }
+      }
+      if (phaseRejected) {
+        if (cutsByDepth) cutsByDepth[branch.depth] = (cutsByDepth[branch.depth] ?? 0) + 1;
         stats.phase_cuts++;
         stats.cuts++;
         return true;
@@ -157,6 +188,7 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
       return true;
     },
     getStats: () => ({...stats, ...bound?.getStats(),
+      ...(cutsByDepth ? {phase_cuts_by_depth: cutsByDepth} : {}),
       ...(usePrices || phaseCut ? {price_bound: {...priceStats, ...priceBound?.getStats()}} : {})}),
   };
 }

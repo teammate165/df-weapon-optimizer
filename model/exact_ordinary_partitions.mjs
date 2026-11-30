@@ -42,35 +42,109 @@ export function partitionExactMounts(compiled, restrictions, workers, preferredP
   return partitions;
 }
 
+export function exactMountPartitionRestrictions(partition) {
+  if (!partition || partition.path === null) return [];
+  const rows = [[partition.path, partition.choices]];
+  if (partition.secondary_path !== undefined) rows.push([partition.secondary_path, partition.secondary_choices]);
+  if (partition.tertiary_path !== undefined) rows.push([partition.tertiary_path, partition.tertiary_choices]);
+  return rows;
+}
+
+export function exactMountChoices(compiled, restrictions, path) {
+  return [null, ...[...compiled.players.values()]
+    .filter(player => player.path === path && typeof player.value === 'string' && restrictions.get(player.value) !== 0)
+    .map(player => player.item).sort()];
+}
+
+export function excludeRootOccupancyConflicts(pack, compiled, restrictions, partition) {
+  const root = compiled.groups.find(group => group.path === '' && group.host === pack.weaponId);
+  if (!root) return restrictions;
+  const slots = new Map(root.slots.map(({path, socket}) => [path, String(socket.socketId)]));
+  const required = exactMountPartitionRestrictions(partition)
+    .filter(([path, items]) => slots.has(path) && !items.includes(null));
+  if (!required.length) return restrictions;
+  const occupies = (item, socket) => pack.assembly.extraOccupancy?.[item]?.occupiedSocketIds
+    ?.some(id => String(id) === socket);
+  const allowed = new Map(restrictions);
+  for (const {path, item, value} of compiled.players.values()) {
+    if (!slots.has(path) || typeof value !== 'string' || allowed.has(value)) continue;
+    if (required.some(([other, items]) => other !== path && (occupies(item, slots.get(other)) ||
+        items.every(requiredItem => occupies(requiredItem, slots.get(path)))))) allowed.set(value, 0);
+  }
+  return allowed;
+}
+
+export function splitExactComboPartition(pack, compiled, restrictions, partitions, resolve) {
+  const defaultSlots = resolve([]).slots.filter(slot => slot.options.length);
+  const candidates = new Map();
+  for (const {path, item, value, cost} of compiled.players.values()) {
+    if (path.includes('/') || typeof value !== 'string' || restrictions.get(value) === 0 ||
+        cost > compiled.budget) continue;
+    const occupies = pack.assembly.extraOccupancy?.[item]?.occupiedSocketIds?.length;
+    const build = resolve([{slotPath: path, itemId: item}]);
+    if (!build.config.some(row => row.slotPath === path && row.itemId === item)) continue;
+    const visible = new Set(build.slots.map(slot => slot.slotPath));
+    const removed = defaultSlots.filter(({slotPath}) =>
+      slotPath !== path && !slotPath.startsWith(path + '/') && !visible.has(slotPath));
+    if (!occupies && !removed.length) continue;
+    const group = candidates.get(path) ?? {items: [], affected: 0};
+    group.items.push(item);
+    group.affected = Math.max(group.affected, occupies ?? 0, removed.reduce((sum, slot) => sum + slot.options.length, 0));
+    candidates.set(path, group);
+  }
+  const order = [...candidates.keys()].sort((a, b) =>
+    candidates.get(b).affected - candidates.get(a).affected || a.localeCompare(b));
+  for (const path of order) {
+    const combos = candidates.get(path)?.items;
+    for (const parent of partitions) {
+      const dimensions = exactMountPartitionRestrictions(parent);
+      if (!dimensions.length || dimensions.some(([slot]) => slot === path)) continue;
+      const available = exactMountChoices(compiled, restrictions, path);
+      const compatible = new Set(exactMountChoices(compiled,
+        excludeRootOccupancyConflicts(pack, compiled, restrictions, parent), path));
+      const selected = available.filter(item => combos.includes(item) && compatible.has(item));
+      if (!selected.length) continue;
+      const other = available.filter(item => !selected.includes(item));
+      const dimension = dimensions.length === 1 ? 'secondary' : 'tertiary';
+      const nextId = Math.max(...partitions.map(row => row.id)) + 1;
+      return partitions.flatMap(row => row !== parent ? [row] : [
+        {...row, [dimension + '_path']: path, [dimension + '_choices']: selected},
+        {...row, id: nextId, [dimension + '_path']: path, [dimension + '_choices']: other},
+      ]);
+    }
+  }
+  return partitions;
+}
+
 export function validateExactMountPartitions(compiled, restrictions, partitions) {
-  const path = partitions[0]?.path;
   const ids = new Set(partitions.map(part => part.id));
-  if (path === null && partitions.length === 1 && partitions[0].choices.length === 0) return;
-  if (!path || path.includes('/') || ids.size !== partitions.length ||
-      partitions.some(part => part.path !== path || !part.choices.length)) {
+  if (partitions.length === 1 && partitions[0].path === null && partitions[0].choices.length === 0 &&
+      partitions[0].secondary_path === undefined && partitions[0].tertiary_path === undefined) return;
+  if (!partitions.length || ids.size !== partitions.length || partitions.some(part => !part.path ||
+      part.tertiary_path !== undefined && part.secondary_path === undefined)) {
     throw Error('Expected disjoint exact ordinary partitions');
   }
-  const options = path => [null, ...[...compiled.players.values()]
-    .filter(player => player.path === path && typeof player.value === 'string' && restrictions.get(player.value) !== 0)
-    .map(player => player.item)];
-  const cover = (available, listed) => listed.length === available.length && new Set(listed).size === available.length &&
-      available.every(item => listed.includes(item));
-  const subdivided = partitions.filter(part => part.secondary_path !== undefined);
-  const listed = partitions.filter(part => part.secondary_path === undefined).flatMap(part => part.choices);
-  if (subdivided.length) {
-    const secondary = subdivided[0].secondary_path;
-    if (secondary === path || secondary.includes('/') || subdivided.some(part =>
-      part.secondary_path !== secondary || part.choices.length !== 1 || !part.secondary_choices?.length)) {
-      throw Error('Incomplete exact ordinary subdivision coverage');
-    }
-    const secondaryOptions = options(secondary);
-    for (const choice of new Set(subdivided.map(part => part.choices[0]))) {
-      if (!cover(secondaryOptions, subdivided.filter(part => part.choices[0] === choice)
-        .flatMap(part => part.secondary_choices))) throw Error('Incomplete exact ordinary subdivision coverage');
-      listed.push(choice);
-    }
+
+  const domains = new Map();
+  function cover(rows, depth, ancestors) {
+    const path = rows[0][depth]?.[0];
+    if (path === undefined) return rows.length === 1;
+    if (typeof path !== 'string' || !path || path.includes('/') || ancestors.includes(path)) return false;
+    if (!domains.has(path)) domains.set(path, exactMountChoices(compiled, restrictions, path));
+    const available = domains.get(path);
+    if (rows.some(row => {
+      const [current, items] = row[depth] ?? [];
+      return current !== path || !Array.isArray(items) || !items.length ||
+        new Set(items).size !== items.length || items.some(item => !available.includes(item));
+    })) return false;
+    return available.every(item => {
+      const children = rows.filter(row => row[depth][1].includes(item));
+      return children.length && cover(children, depth + 1, [...ancestors, path]);
+    });
   }
-  if (!cover(options(path), listed)) throw Error('Incomplete exact ordinary partition coverage');
+  if (!cover(partitions.map(exactMountPartitionRestrictions), 0, [])) {
+    throw Error('Incomplete exact ordinary subdivision coverage');
+  }
 }
 
 function restrictPath(compiled, restrictions, path, items) {
@@ -91,15 +165,11 @@ function restrictPath(compiled, restrictions, path, items) {
 }
 
 export function restrictExactMountPartition(compiled, restrictions, partition) {
-  if (!partition || partition.path === null) return restrictions;
-  const primary = restrictPath(compiled, restrictions, partition.path, partition.choices);
-  return partition.secondary_path === undefined ? primary :
-    restrictPath(compiled, primary, partition.secondary_path, partition.secondary_choices);
+  return exactMountPartitionRestrictions(partition).reduce(
+    (allowed, [path, items]) => restrictPath(compiled, allowed, path, items), restrictions);
 }
 
 export function exactMountPartitionContains(partition, config) {
-  if (!partition || partition.path === null) return true;
-  const itemAt = path => config.find(row => row.slotPath === path)?.itemId ?? null;
-  return partition.choices.includes(itemAt(partition.path)) && (partition.secondary_path === undefined ||
-    partition.secondary_choices.includes(itemAt(partition.secondary_path)));
+  return exactMountPartitionRestrictions(partition).every(([path, items]) =>
+    items.includes(config.find(row => row.slotPath === path)?.itemId ?? null));
 }

@@ -8,8 +8,10 @@ export function nodeNormRuntime(process) {
 }
 export function v8NormFloorFor(runtime) {
   if (!runtime?.jitless || runtime.platform !== 'win32' || runtime.arch !== 'x64') return null;
-  const auditedNode = runtime.engine === 'node' && runtime.version === 'v24.22.0' &&
-    runtime.v8 === '13.6.233.17-node.57';
+  const auditedNode = runtime.engine === 'node' && (
+    (runtime.version === 'v24.22.0' && runtime.v8 === '13.6.233.17-node.57') ||
+    (runtime.version === 'v24.18.0' && runtime.v8 === '13.6.233.17-node.50')
+  );
   const auditedChrome = runtime.engine === 'chrome' && runtime.version === 'Chrome/157.0.8103.79' &&
     runtime.v8 === '15.7.112.43' && runtime.revision === '@6dc9bc3bdaea5c35ed6d41fceab2f7a3a2227c4f';
   return auditedNode || auditedChrome ? lowerV8Hypot : null;

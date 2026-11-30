@@ -257,4 +257,9 @@ header{grid-template-columns:1fr auto 1fr auto}#open-source-notes{font-size:12px
 #detailed-limit-status { margin-top: 6px; }
 .detailed-limit-results { margin: 6px 0; padding-left: 16px; }
 
+.optimizer-selectors #optimizer-time-options{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px}
+#optimizer-time-options>label:first-child{flex:1 1 110px}
+#optimizer-time-options #hardware-acceleration-option{display:flex;align-items:center;gap:5px;min-height:38px;cursor:pointer}
+#hardware-acceleration{width:auto;min-height:0;margin:0;accent-color:var(--accent)}
+
 .default-slot-icon,.slot-tile.active .default-slot-icon{background-color:transparent;opacity:.8}

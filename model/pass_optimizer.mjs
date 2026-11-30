@@ -1,16 +1,16 @@
-import {completeRiserOptics,fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=ae1ca1df6fda6df1';
-import {timedRecoil} from './timed_recoil.mjs?v=ae1ca1df6fda6df1';
-import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=ae1ca1df6fda6df1';
-import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=ae1ca1df6fda6df1';
-import {presets} from './optimizer_presets.mjs?v=ae1ca1df6fda6df1';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=ae1ca1df6fda6df1';
+import {completeRiserOptics,fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=b2d11b1471cf753e';
+import {timedRecoil} from './timed_recoil.mjs?v=b2d11b1471cf753e';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=b2d11b1471cf753e';
+import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=b2d11b1471cf753e';
+import {presets} from './optimizer_presets.mjs?v=b2d11b1471cf753e';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=b2d11b1471cf753e';
 
 async function loadRuntime(directory) {
   const {pathToFileURL}=await import('node:url');
   const path=await import('node:path');
-  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=ae1ca1df6fda6df1')));
-  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=ae1ca1df6fda6df1')));
-  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=ae1ca1df6fda6df1')));
+  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=b2d11b1471cf753e')));
+  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=b2d11b1471cf753e')));
+  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=b2d11b1471cf753e')));
   return {curves,kernel,calculate};
 }
 
@@ -70,6 +70,7 @@ export async function generatePasses(input, runtime) {
   if (mode==='mp') budgets=[null];
   const passes=r.passes??12;
   if (!Number.isInteger(passes)||passes<1||passes>20) throw Error('passes must be 1..20');
+  const noImprovementLimit = passes <= 6 ? 1 : passes <= 12 ? 2 : 3;
   const results=[];
   const cache=new Map();
   let frontier=[],evaluated=0,lastProgress=-Infinity;
@@ -118,8 +119,9 @@ export async function generatePasses(input, runtime) {
         const state=kernel.u(pack,build,{tacticalEffective:true,mode,tunes});
         const components=raw(build,tunes,state);
         const numeric=state.numeric;
-        metrics={...detailedStatsFor?.(build,tunes),components,score:score(components),stats:Object.fromEntries(Object.entries(statIds).map(([k,id])=>[k,numeric.mainAttr[id]]))};
-        if(objectives)metrics.objectives=objectives(components);
+        const ranking=objectives?.(components);
+        metrics={...detailedStatsFor?.(build,tunes,state),components,score:ranking?.[0]??score(components),stats:Object.fromEntries(Object.entries(statIds).map(([k,id])=>[k,numeric.mainAttr[id]]))};
+        if(ranking)metrics.objectives=ranking;
         if(!Number.isFinite(metrics.score)||metrics.objectives?.some(v=>!Number.isFinite(v)))throw Error('Non-finite optimizer objective');
         evaluated++;
         if(cache.size>=20000)cache.delete(cache.keys().next().value);
@@ -182,6 +184,7 @@ export async function generatePasses(input, runtime) {
       return null;
     }
     let converged=false;
+    let passesWithoutImprovement=0;
     for(let pass=0;pass<passes;pass++) {
       let changed=false;
       for (const slot of best.build.slots) {
@@ -208,7 +211,8 @@ export async function generatePasses(input, runtime) {
       completed=pass+1;
       incumbent=best;
       report(direction,completed,budget,best,true);
-      if(!changed){converged=true;break;}
+      passesWithoutImprovement=changed?0:passesWithoutImprovement+1;
+      if(passesWithoutImprovement>=noImprovementLimit){converged=true;break;}
     }
     runs.push({direction,target_effectiveness_percent:target,budget,completed_passes:completed,converged});
     return {...best,converged};

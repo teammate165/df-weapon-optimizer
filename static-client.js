@@ -1,4 +1,4 @@
-import {exactBetaEligible, runExactBeta} from './exact-beta-client.js?v=ae1ca1df6fda6df1';
+import {exactBetaEligible, runExactBeta} from './exact-beta-client.js?v=b2d11b1471cf753e';
 
 ﻿// Dedicated module workers require only ordinary static hosting and messages.
 export function searchWorkerCount({hardwareConcurrency=globalThis.navigator?.hardwareConcurrency,deviceMemory=globalThis.navigator?.deviceMemory}={}){
@@ -54,7 +54,8 @@ function calibrationCoordinator(count){
 }
 export function createStaticClient({workerCount=searchWorkerCount(),
  exactBeta=new URLSearchParams(globalThis.location?.search).get('exact-beta')==='1',
- exactOrdinary=['1','staged'].includes(new URLSearchParams(globalThis.location?.search).get('exact-ordinary'))}={}) {
+ exactOrdinary=['1','staged'].includes(new URLSearchParams(globalThis.location?.search).get('exact-ordinary')),
+ gpuStarts=new URLSearchParams(globalThis.location?.search).get('webgpu')!=='0'}={}) {
  const count=Math.max(1,Math.min(8,Math.floor(workerCount)||1)),pending=new Map(),workers=new Set();
  let serial=0,primary,optimizing=false,exactSearch;
  const abortError=()=>new DOMException('Search cancelled.','AbortError');
@@ -63,7 +64,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   worker.terminate();workers.delete(worker);if(primary===worker)primary=null;
  };
  const spawn=()=>{
-  const worker=new Worker(new URL('./static-worker.js?v=ae1ca1df6fda6df1',import.meta.url),{type:'module'});workers.add(worker);
+  const worker=new Worker(new URL('./static-worker.js?v=b2d11b1471cf753e',import.meta.url),{type:'module'});workers.add(worker);
   worker.onmessage=({data})=>{
    const task=pending.get(data.id);if(!task||task.worker!==worker)return;
    if(data.progress){task.onProgress?.(data.progress);return;}
@@ -128,7 +129,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   if(optimizing)throw Error('A search is already running.');
   optimizing=true;
   const pool=[],started=performance.now();
-  const duration=(request.time_limit_seconds??30)*1000,end=Date.now()+duration;
+  const duration=(request.time_limit_seconds??30)*1000,end=duration===0?Infinity:Date.now()+duration;
   const deadline=end-Math.min(1500,Math.floor(duration/10));
   let timer,coordinator;
   try{
@@ -136,31 +137,58 @@ export function createStaticClient({workerCount=searchWorkerCount(),
    const plan=await send(main(),'exact-ordinary-plan',request,{workerCount});
    signal?.throwIfAborted();
    const staged=request.search_method==='exact_ordinary_staged';
-   const byPartition=new Map();
+   let gpuReport, rankedStarts;
+   if(staged&&(request.hardware_acceleration??gpuStarts)){
+    const timeout=Math.min(2500,(deadline-Date.now())/4);
+    gpuReport={status:'skipped',candidates:0,shortlisted:0,reason:'Insufficient search time'};
+    if(timeout>=150){
+     let gpuWorker,gpuTimer;
+     try{
+      gpuWorker=spawn();
+      const result=await Promise.race([
+       send(gpuWorker,'exact-ordinary-gpu-starts',request,{plan,deadline}),
+       new Promise((_,reject)=>{gpuTimer=setTimeout(()=>reject(Error('Hardware-accelerated shortlist timed out')),timeout);}),
+      ]);
+      rankedStarts=result.byPartition;
+      gpuReport=result.report;
+     }catch(error){
+      signal?.throwIfAborted();
+      gpuReport={status:'fallback',candidates:0,shortlisted:0,reason:error.message};
+     }finally{
+      clearTimeout(gpuTimer);
+      if(workers.has(gpuWorker))retire(gpuWorker,abortError());
+     }
+    }
+    onProgress?.({phase:'exact_ordinary',category:'maximum',gpu_starts:gpuReport});
+   }
    const runPass=async phase=>{
    if(phase&&Date.now()>=deadline)return [];
-   const latest=new Map(),outputs=[];
-   const jobs=plan.map(partition=>Promise.resolve().then(()=>{
-    let worker=byPartition.get(partition.id);
-    if(!workers.has(worker)){
-     worker=spawn();
-     pool.push(worker);
-     byPartition.set(partition.id,worker);
-    }
-    return send(worker,'exact-ordinary-shard',request,{partition,deadline,phase,onProgress:p=>{
+   const latest=new Map(),outputs=[],errors=[];
+   let cursor=0;
+   const jobs=Array.from({length:Math.min(workerCount,plan.length)},(_,index)=>Promise.resolve().then(async()=>{
+    while(cursor<plan.length&&!signal?.aborted&&Date.now()<end){
+     const partition=plan[cursor++];
+     try{
+      if(!workers.has(pool[index]))pool[index]=spawn();
+      const result=await send(pool[index],'exact-ordinary-shard',request,{partition,deadline,phase,
+     rankedStarts:phase?.kind==='maximum'?rankedStarts?.get(partition.id):undefined,onProgress:p=>{
      latest.set(partition.id,p);
      const events=[...latest.values()];
      const totals=Object.fromEntries(['evaluated','tree_nodes','pruned_branches','calibration_evaluations'].map(key=>
       [key,events.reduce((sum,event)=>sum+(event[key]??0),0)]));
      onProgress?.({...p,...totals,workers:pool.length,elapsed_ms:performance.now()-started});
-    }});
-   }).then(result=>outputs.push(result)));
-   const settled=await Promise.race([Promise.allSettled(jobs),new Promise(resolve=>{
+      }});
+      outputs.push(result);
+     }catch(error){errors.push(error);}
+    }
+   }));
+   const completed=Promise.allSettled(jobs);
+   const settled=await (Number.isFinite(end)?Promise.race([completed,new Promise(resolve=>{
     timer=setTimeout(()=>resolve(null),Math.max(0,end-Date.now()));
-   })]);
+   })]):completed);
    clearTimeout(timer);
    signal?.throwIfAborted();
-   if(settled&&!outputs.length&&(!phase||phase.kind==='maximum'))throw settled[0]?.reason??Error('Exact ordinary search had no partitions.');
+   if(settled&&!outputs.length&&errors.length&&(!phase||phase.kind==='maximum'))throw errors[0];
    if(!settled)for(const worker of pool)if(workers.has(worker))retire(worker,Error('Exact ordinary worker reached its deadline.'));
    return outputs;
    };
@@ -178,6 +206,13 @@ export function createStaticClient({workerCount=searchWorkerCount(),
     result=await send(main(),'exact-ordinary-merge',request,{plan,outputs});
    }
    result.solver.elapsed_ms=performance.now()-started;
+   result.solver.workers=pool.length;
+   result.solver.partition_count=plan.length;
+   for(const pass of result.solver.phases??[]){
+    pass.workers=pool.length;
+    pass.partition_count=plan.length;
+   }
+   if(gpuReport)result.solver.gpu_starts=gpuReport;
    return result;
   }finally{
    clearTimeout(timer);
@@ -234,7 +269,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
    action==='optimize'?await optimize(request,{signal,onProgress}):await send(main(),action,request,{onProgress});}
   finally{signal?.removeEventListener('abort',abort);}
  };
- client.capabilities={exactBeta,exactOrdinaryLabel:exactOrdinary?'Exact ordinary search (preview)':null};
+ client.capabilities={exactBeta,hardwareAcceleration:gpuStarts,exactOrdinaryLabel:exactOrdinary?'Exact ordinary search (preview)':null};
  client.exactBeta=exactBeta;
  client.exactOrdinary=exactOrdinary;
  return client;

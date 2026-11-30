@@ -1,15 +1,15 @@
-import {createGenerateRun, exactOrdinarySelected, slotState} from './generate-run.mjs?v=ae1ca1df6fda6df1';
-import {createClient} from './deployment.js?v=ae1ca1df6fda6df1';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=ae1ca1df6fda6df1';
-import {createSavedBuildStore} from './saved-builds.js?v=ae1ca1df6fda6df1';
-import {slotIcons} from './assets/slot-icons.js?v=ae1ca1df6fda6df1';
-import {portraits} from './assets/portraits.js?v=ae1ca1df6fda6df1';
-import {statChanges,groupStatChanges,majorStatGroups,tacticalBenefits} from './part-comparisons.js?v=ae1ca1df6fda6df1';
-import {createStatResponseView} from './stat-response-view.js?v=ae1ca1df6fda6df1';
-import {createWeaponImage} from './weapon-layers.js?v=ae1ca1df6fda6df1';
-import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=ae1ca1df6fda6df1';
-import {detailedStats} from './detailed-stats.mjs?v=ae1ca1df6fda6df1';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=ae1ca1df6fda6df1';
+import {createGenerateRun, exactOrdinarySelected, slotState} from './generate-run.mjs?v=b2d11b1471cf753e';
+import {createClient} from './deployment.js?v=b2d11b1471cf753e';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=b2d11b1471cf753e';
+import {createSavedBuildStore} from './saved-builds.js?v=b2d11b1471cf753e';
+import {slotIcons} from './assets/slot-icons.js?v=b2d11b1471cf753e';
+import {portraits} from './assets/portraits.js?v=b2d11b1471cf753e';
+import {statChanges,groupStatChanges,majorStatGroups,tacticalBenefits} from './part-comparisons.js?v=b2d11b1471cf753e';
+import {createStatResponseView} from './stat-response-view.js?v=b2d11b1471cf753e';
+import {createWeaponImage} from './weapon-layers.js?v=b2d11b1471cf753e';
+import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=b2d11b1471cf753e';
+import {detailedStats} from './detailed-stats.mjs?v=b2d11b1471cf753e';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=b2d11b1471cf753e';
 const $=id=>document.getElementById(id);
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
@@ -34,7 +34,12 @@ const viewed=()=>state.preview?.model??(state.tab==='optimizer'?state.solutionPr
 const showStatResponse=createStatResponseView({load:r=>api('evaluate',r),getContext:()=>{const model=viewed();return{weapon_id:model.stats.weaponId,weapon_name:state.catalog.weapons.find(w=>w.id===model.stats.weaponId)?.name??model.stats.weaponId,mode:model.stats.mode,config:model.build.config,tunes:model.tunes};}});
 function status(message,error=false){$('status').textContent=message;$('status').title=message;$('status').classList.toggle('error',error);}
 const api=createClient();
-const {defaultTimeLimit,exactOrdinaryLabel,exactBeta}=api.capabilities;
+const {defaultTimeLimit,exactOrdinaryLabel,exactBeta,hardwareAcceleration}=api.capabilities;
+const stagedExactPreview=new URLSearchParams(location.search).get('exact-ordinary')==='staged';
+if(hardwareAcceleration!==undefined&&stagedExactPreview){
+ $('hardware-acceleration-option').hidden=false;
+ $('hardware-acceleration').checked=hardwareAcceleration;
+}
 if(defaultTimeLimit!==undefined)$('solver-time-limit').value=defaultTimeLimit;
 if(exactOrdinaryLabel){
  const option=document.createElement('div'),label=document.createElement('label'),checkbox=document.createElement('input');
@@ -74,7 +79,7 @@ function adopt(model){
  const old=state.model;
  // Context changes also enter here through saved builds. Invalidate pending
  // solution requests before the new model can render an old workspace preview.
- if(old&&(old.stats.weaponId!==model.stats.weaponId)){clearPreview();clearResults();}
+ if(old&&old.stats.weaponId!==model.stats.weaponId){clearPreview();clearResults();}
  state.model=model;state.config=structuredClone(model.build.config);state.tunes=structuredClone(model.tunes);
  state.locks=new Set([...state.locks].filter(path=>model.build.slots.some(s=>s.slotPath===path)&&
   (!old||slotState(model.build,path).itemId===slotState(old.build,path).itemId&&slotState(model.build,path).keepDefault===slotState(old.build,path).keepDefault)));
@@ -210,9 +215,6 @@ function cancelPreview(){clearPreview();renderParts();renderStats();drawGraph();
 function equipPreview(){cancelLiveCalibration();if(!state.preview||state.previewLoading)return;const model=state.preview.model;clearPreview();adopt(model);$('parts-list').scrollTop=0;status('Attachment equipped · Stats and calibration updated.');}
 function updateActions(){
  const keep=$('keep-slot'),locked=state.locks.has(state.slot);
- keep.disabled=state.busy||!selectedSlot();
- keep.setAttribute('aria-pressed',String(locked));
- keep.textContent=locked?'Allow optimizer to change this slot':'Keep this slot as-is';
  const itemId=state.preview?.id??equippedId();
  const forbid=$('forbid-part'),clearForbidden=$('clear-forbidden-parts');
  const forbidden=forbiddenParts.has(itemId);
@@ -224,6 +226,9 @@ function updateActions(){
  clearForbidden.disabled=state.busy;
  clearForbidden.textContent=`Clear exclusions (${forbiddenParts.size})`;
  clearForbidden.title=[...forbiddenParts].map(name).join(', ');
+ keep.disabled=state.busy||!selectedSlot();
+ keep.setAttribute('aria-pressed',String(locked));
+ keep.textContent=locked?'Allow optimizer to change this slot':'Keep this slot as-is';
  const part=mounted(state.slot),allLocked=state.config.length>0&&state.config.every(x=>state.locks.has(x.slotPath));$('lock').disabled=state.busy||!state.config.length;$('lock').setAttribute('aria-pressed',String(allLocked));$('lock').textContent=allLocked?'Unlock selected attachments':'Lock selected attachments';
  $('generate').disabled=state.busy||!validWeightSelection()||!detailedLimits.valid();
  $('equip').disabled=state.busy||state.previewLoading||!state.preview;$('equip').textContent=state.previewLoading?'Comparing…':state.preview?'Equip attachment':'Equipped';$('cancel-preview').hidden=!state.preview&&!state.previewLoading;
@@ -376,7 +381,7 @@ function normalizeWeights(weights){
  for(const [index,metric] of Object.keys(weights).entries())weights[metric]=points[index]/100;
 }
 function refreshWeightPreview(){
- renderStats();drawGraph();
+ hideAccuracyInfo();renderStats();drawGraph();
 }
 function updateWeightControls(editedInput){
  const key=selectedPreset(),preset=presetTemplates[key],weights=weightSelections[key],sliders=$('optimizer-weight-sliders');
@@ -417,7 +422,7 @@ weightLimit.onchange=()=>{
 $('reset-optimizer-weights').onclick=()=>{
  redistribution=undefined;
  Object.assign(weightSelections[selectedPreset()],presetTemplates[selectedPreset()].defaults);
- updateWeightControls();renderStats();drawGraph();
+ updateWeightControls();refreshWeightPreview();
 };
 function updatePreset(){
  const preset=presetTemplates[$('optimizer-preset').value],agility=$('optimizer-preset').value==='agility',box=document.querySelector('.objective');
@@ -434,7 +439,7 @@ function updatePreset(){
  $('category-info').textContent='Max / Balanced / Min. Cheaper choices retain at least 60% of best improvement. No duplicate builds.';
  $('optimizer-model-note').textContent=agility?'Handling averages normalized ADS and sprint-to-fire times. Hip-fire accuracy uses idle spread. Airborne ADS uses shared scaling. The search reports the best build found within its budget.':'The recoil score combines Recoil Pattern, Camera Stability and Gun Stability. Handling breaks equal recoil scores. Automatic pattern weights horizontal distance by the fastest 200 ms horizontal speed. Unsupported firing protocols use the multiplier proxy.';
 }
-$('optimizer-preset').onchange=()=>{redistribution=undefined;updatePreset();renderStats();drawGraph();};
+$('optimizer-preset').onchange=()=>{redistribution=undefined;updatePreset();refreshWeightPreview();};
 const coordinatePasses=()=>$('optimizer-search-method').value==='coordinate_passes';
 function updateSearchNote(){
  $('optimizer-search-note').textContent=coordinatePasses()
@@ -496,8 +501,10 @@ $('generate').onclick=async()=>{
   $('cancel-generate').focus();
   const input={...request(),...currentObjective(),
    ...(coordinate?{search_method:'coordinate_passes',passes:Number($('optimizer-passes').value)}:{
-    search_method:exactOrdinary?(new URLSearchParams(location.search).get('exact-ordinary')==='staged'?'exact_ordinary_staged':'exact_ordinary'):'anytime',
+    search_method:exactOrdinary?(stagedExactPreview?'exact_ordinary_staged':'exact_ordinary'):'anytime',
     time_limit_seconds:timeLimit,
+    ...(exactOrdinary&&stagedExactPreview&&!$('hardware-acceleration-option').hidden?
+      {hardware_acceleration:$('hardware-acceleration').checked}:{}),
    }),
    minimum_stats:Object.fromEntries(['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').map(k=>[k,Number($('minimum-'+k).value)])),
   };
@@ -532,6 +539,10 @@ $('generate').onclick=async()=>{
   const incomplete=result.solver?.exhausted===false;
   $('optimizer-search-note').textContent=result.proof_scope
    ?result.proof_scope+(incomplete?' / Search incomplete':''):coordinate?'Best found in coordinate passes':'Best found within search budget / Global optimum unproven';
+  const gpu=result.solver?.gpu_starts;
+  if(gpu)$('optimizer-search-note').textContent+=gpu.status==='ranked'
+   ?` / Hardware acceleration shortlisted ${gpu.shortlisted} of ${gpu.candidates} starts`
+   :` / CPU search (${gpu.reason??'no eligible GPU shortlist'})`;
   status(r.stat_limits&&!result.results.some(row=>row.status==='best_found')?'No matching build found within the search budget.':incomplete?'Search incomplete. See each build for its proof status.':
    result.proof_scope?'Search complete. See each build for its proof status.':'Search complete - Best builds found.');
  }catch(error){clearInterval(progress);const cancelled=error.name==='AbortError';feedback(cancelled?'Search cancelled. Your equipped build is unchanged.':error.message,!cancelled);if(checkingLimits)updateLimitFeedback(cancelled?'Limit check cancelled.':'Limit check failed.');status(cancelled?'Search cancelled.':error.message,!cancelled);}

@@ -1,4 +1,4 @@
-import {assert} from './chart-fixture-runtime.mjs?v=ae1ca1df6fda6df1';
+import {assert} from './chart-fixture-runtime.mjs?v=b2d11b1471cf753e';
 
 const point = value => [value, value];
 const staticTypes = new Set(['StaticAttributeModify', 'StaticAttributeReplace']);

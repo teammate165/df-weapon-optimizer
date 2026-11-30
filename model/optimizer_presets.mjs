@@ -1,7 +1,7 @@
-import {timedRecoil} from './timed_recoil.mjs?v=ae1ca1df6fda6df1';
-import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=ae1ca1df6fda6df1';
-import {createRecoilScreeningBound} from './scoring_bounds.mjs?v=ae1ca1df6fda6df1';
-import {defaultRecoilWeights,defaultAgilityWeights,validateWeights} from '../optimizer_weights.mjs?v=ae1ca1df6fda6df1';
+import {createTriggerPattern,timedRecoil} from './timed_recoil.mjs?v=b2d11b1471cf753e';
+import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=b2d11b1471cf753e';
+import {createRecoilScreeningBound} from './scoring_bounds.mjs?v=b2d11b1471cf753e';
+import {defaultRecoilWeights,defaultAgilityWeights,validateWeights} from '../optimizer_weights.mjs?v=b2d11b1471cf753e';
 // Each preset supplies lower-is-better normalized loss plus diagnostic components.
 // The engine is independent of the particular game metrics being optimized.
 export const horizontalPatternLoss=(vertical,horizontal,speed)=>vertical+horizontalSpeedMultiplier(speed)*horizontal;
@@ -18,12 +18,11 @@ export const presets = {
       const recoil=presets.recoil.create({...context,legacyRecoil:true});
       const raw=(build,tunes,state=kernel.u(pack,build,{tacticalEffective:true,mode,tunes}))=>{
         const spread=pack.handling.spreadProfiles[state.references.waistSpreadProfileId];
-        const aiming=pack.handling.aimingProfiles[state.references.aimingProfileId];
         const standing=state.value('GSpread_Hip',spread.baseSpreadDegrees.horizontal);
         const adsRecoil=recoil.raw(build,tunes,state);
         return {accuracy:standing,
-          ads_seconds:state.value('GAiming_ADSTime',aiming.adsOnTimeSeconds),
-          sprint_to_fire_seconds:state.value('GSprintToFireTime',pack.weapon.timings.sprintToFireSeconds),
+          ads_seconds:adsRecoil.ads_seconds,
+          sprint_to_fire_seconds:adsRecoil.sprint_to_fire_seconds,
           recoil:recoil.score(adsRecoil),ads_pattern:adsRecoil.pattern,ads_camera:adsRecoil.camera,ads_kick:adsRecoil.kick};
       };
       const baseline=raw(resolve([]),{});
@@ -44,27 +43,52 @@ export const presets = {
   },
   recoil: {
     label:'Lowest Recoil',
-    description:'Strict ADS recoil then Handling. Automatic pattern: V + multiplier * H over 20 ADS source-chart points; H=max(abs(x)) from pre-fire origin. Candidate fastest 200ms net horizontal speed selects multiplier: 1 up to 3, 4 above 3, 6 above 4, 10 above 5 model units/s. Exact piecewise-linear maximum; no P90. Default Recoil Pattern, Camera Stability and Gun Stability weights are 40/20/40. Components are default-normalized. Unsupported base firing protocols retain the legacy multiplier proxy. Experimental, not client-validated.',
+    description:'Automatic fire scores the 20-point ADS Recoil Pattern, Camera Stability and Gun Stability, then breaks recoil ties by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
     create({pack,request:r,kernel,resolve,mode,calculate,curves,legacyRecoil=false,recoilNorm=null}) {
       const norm = recoilNorm?.evaluate ?? Math.hypot;
       const normVersion = recoilNorm?.version ?? 'native-math-hypot';
+      const stock=resolve([]);
+      const basePath=!legacyRecoil&&calculate&&curves
+        ?timedRecoil(pack,stock,{},{mode,firing:r.firing,shot_count:20},{calculate,curves,kernel},{abstractProfile:true}):null;
+      const fireControl=basePath?.fire_control;
+      const triggerPattern=['Burst','Single'].includes(fireControl?.selectedFireMode)
+        ?createTriggerPattern(pack,kernel.u(pack,stock,{mode,tacticalEffective:true,tunes:{}}),
+          fireControl,calculate,kernel,norm):null;
       const weights = r.weights ?? defaultRecoilWeights;
       const total = validateWeights(weights,defaultRecoilWeights);
-      const basePath=!legacyRecoil&&calculate&&curves
-        ?timedRecoil(pack,resolve([]),{},{mode,firing:r.firing,shot_count:20},{calculate,curves,kernel}):null;
+      const weighted = Object.entries(weights).filter(([, weight]) => weight !== 0);
       // Freeze protocol eligibility per weapon/run; never reward a candidate for
       // switching to a different scoring formula or reducing magazine capacity.
-      const chartPattern=basePath?.status==='modeled';
-      const patternModel=chartPattern?'ads-chart-speed-tier-v2':'legacy-multiplier-v1';
+      // A legal attachment can remove Auto from an otherwise automatic weapon.
+      // Use one objective for the whole search space, including stock.
+      const mixedFireModes=basePath?.status==='modeled'&&Object.entries(pack.combat?.specialFire?.itemOverrides??{})
+        .some(([id,override])=>pack.parts?.[id]&&Array.isArray(override.supportedModes)&&!override.supportedModes.includes('Auto'));
+      const chartPattern=basePath?.status==='modeled'&&!mixedFireModes;
+      const patternModel=triggerPattern?.kind??(chartPattern?'ads-chart-speed-tier-v2':'legacy-multiplier-v1');
+      const otherComponents = s => {
+        const behavior=pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
+        const aiming=pack.handling.aimingProfiles[s.references.aimingProfileId];
+        return {
+          camera:norm(s.value('GRecoil_HShake',1),s.value('GRecoil_VShake',1)),
+          kick:norm(s.value('GGunkickRandom',behavior?.kickScales?.randomKickScale??1),s.value('GGunkickSpring',behavior?.kickScales?.springKickScale??1)),
+          ads_seconds:s.value('GAiming_ADSTime',aiming.adsOnTimeSeconds),
+          sprint_to_fire_seconds:s.value('GSprintToFireTime',pack.weapon.timings.sprintToFireSeconds),
+        };
+      };
 
+      const preparedPatterns = new WeakMap();
       const raw = (build,tunes,s=kernel.u(pack,build,{tacticalEffective:true,mode,tunes}),preparedChart=null) => {
         const single=r.firing==='spam';
         const recoil=axis=>single?kernel.j(s.numeric.buckets,`GRecoil_${axis}`,`GRecoil_${axis}_singleorburst`,1):s.value(`GRecoil_${axis}`,1);
-        const behavior=pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
-        const aiming=pack.handling.aimingProfiles[s.references.aimingProfileId];
-        let pattern= norm(recoil('H'),recoil('V')),diagnostics={pattern_model:patternModel};
-        if(chartPattern){
-          const path=preparedChart?.(s)??timedRecoil(pack,build,tunes,{mode,firing:r.firing,shot_count:20},{calculate,curves,kernel},{abstractProfile:true});
+        let pattern,diagnostics={pattern_model:patternModel};
+        if(triggerPattern){
+          pattern=triggerPattern.score(s);
+          diagnostics={pattern_model:patternModel,pattern_shots:triggerPattern.shots};
+        }else if(chartPattern){
+          const prepared=preparedChart?.(s);
+          const cached=prepared && preparedPatterns.get(prepared);
+          if(cached)return {...cached,...otherComponents(s)};
+          const path=prepared??timedRecoil(pack,build,tunes,{mode,firing:r.firing,shot_count:20},{calculate,curves,kernel},{abstractProfile:true,state:s,pointsOnly:true});
           if(path.status!=='modeled')throw Error(`Candidate scoring protocol unavailable: ${path.reason}`);
           const points=path.points;
           if(points.length!==20)throw Error('Recoil scoring requires 20 source-chart points');
@@ -78,24 +102,27 @@ export const presets = {
             horizontal_speed:peak.speed,horizontal_multiplier:horizontalSpeedMultiplier(peak.speed),
             horizontal_speed_window_ms:200,horizontal_speed_start_ms:peak.start_ms,
             horizontal_speed_end_ms:peak.end_ms,pattern_shots:20};
-        }
-        return {...diagnostics,pattern,
-          camera:norm(s.value('GRecoil_HShake',1),s.value('GRecoil_VShake',1)),
-          kick:norm(s.value('GGunkickRandom',behavior?.kickScales?.randomKickScale??1),s.value('GGunkickSpring',behavior?.kickScales?.springKickScale??1)),
-          ads_seconds:s.value('GAiming_ADSTime',aiming.adsOnTimeSeconds),
-          sprint_to_fire_seconds:s.value('GSprintToFireTime',pack.weapon.timings.sprintToFireSeconds)};
+          if(prepared)preparedPatterns.set(prepared,{...diagnostics,pattern});
+        }else pattern=norm(recoil('H'),recoil('V'));
+        return {...diagnostics,pattern,...otherComponents(s)};
       };
-      const baseline=raw(resolve([]),{});
-      const score=components=>100*Object.entries(weights).reduce((sum,[key,w])=> {
-        if (baseline[key]===0 && w>0) throw Error('Cannot normalize zero baseline');
-        return sum+(w===0?0:w*components[key]/baseline[key]);
-      },0)/total;
+      const baseline=raw(stock,{});
+      for(const [key] of weighted)if(baseline[key]===0)throw Error('Cannot normalize zero baseline');
+      const terms=weighted.map(([key,weight])=>[key,weight,baseline[key]]);
+      const score=components=>{
+        let sum=0;
+        for(const [key,weight,base] of terms)sum+=weight*components[key]/base;
+        return 100*sum/total;
+      };
       const objectives=c=>[score(c),handlingLoss(c,baseline)];
       const screeningBound=recoilNorm?undefined:createRecoilScreeningBound({pack,request:r,kernel,curves,calculate,raw,score,objectives,chartPattern});
-      return {raw,score,baseline,weights,norm,normVersion,screeningBound,stateReuse:{raw},branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,weights,baseline},calibrationPriorities:[['GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunkickRandom','GGunkickSpring'],['GAiming_ADSTime','GSprintToFireTime']],objectives,
+      return {raw,score,baseline,weights,norm,normVersion,triggerPattern,screeningBound,otherComponents,stateReuse:{raw},branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline},calibrationPriorities:[['GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunkickRandom','GGunkickSpring'],['GAiming_ADSTime','GSprintToFireTime']],objectives,
         objectiveNames:['ads_recoil','handling'],allowTargets:true,
-        limitations:chartPattern?['Pattern uses 20 post-shot source-chart points; not measured angular recoil. The scoring window is fixed independently of graph shot count. For candidate magazines below 20, this is an abstract profile comparison, not a continuous firing claim.']:
-          [`Legacy recoil multiplier proxy retained: ${legacyRecoil?'Highest Agility keeps its existing recoil component':basePath?.reason??'source chart runtime unavailable'}. No horizontal-speed tiers applied.`]};
+        limitations:triggerPattern?[triggerPattern.kind.endsWith('-chart-v1')
+          ?'The pattern uses native post-shot displacements for one trigger pull, with no horizontal-speed tier or between-trigger recovery.'
+          :'The source profile has no usable trigger trace. Pattern scoring uses the native horizontal and vertical recoil multipliers.']:
+          chartPattern?['Pattern uses 20 post-shot source-chart points; angular motion is unverified. When the stock or candidate magazine holds fewer than 20 rounds, the trace is an abstract profile.']:
+          [`Legacy recoil multiplier proxy retained: ${legacyRecoil?'Highest Agility keeps its existing recoil component':mixedFireModes?'selectable attachments can change the firing protocol':basePath?.reason??'source chart runtime unavailable'}. No horizontal-speed tiers applied.`]};
     },
   },
 };
