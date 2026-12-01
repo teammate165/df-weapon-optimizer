@@ -1,4 +1,4 @@
-import {completeRiserOptics,fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs';
+import {fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs';
 import {timedRecoil} from './timed_recoil.mjs';
 import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs';
 import {createDetailedStatEvaluator} from './detailed_stat_values.mjs';
@@ -39,7 +39,7 @@ export async function generatePasses(input, runtime) {
   const {raw,score,baseline,weights,objectives,objectiveNames,limitations,allowTargets=false}=presets[settings.preset].create({pack,request:r,kernel,resolve,mode,calculate,curves});
   if(objectives && !allowTargets && r.effectiveness_targets!==undefined)throw Error('This preset does not support custom effectiveness targets');
   const patternConstraint=createPatternConstraint({raw},resolve,r,settings.patternReduction);
-  const detailedStatsFor=createDetailedStatEvaluator(pack,mode,settings.detailedLimits,{calculate,kernel});
+  const detailedStatsFor=createDetailedStatEvaluator(pack,mode,settings.detailedLimits,{calculate,kernel,curves});
   const constraints=candidateConstraints(settings,patternConstraint);
   const {eligible}=constraints;
   const hidden=new Set(mode==='bd'?shop.hiddenItemIds:[]);
@@ -70,6 +70,7 @@ export async function generatePasses(input, runtime) {
   if (mode==='mp') budgets=[null];
   const passes=r.passes??12;
   if (!Number.isInteger(passes)||passes<1||passes>20) throw Error('passes must be 1..20');
+  const noImprovementLimit = passes <= 6 ? 1 : passes <= 12 ? 2 : 3;
   const results=[];
   const cache=new Map();
   let frontier=[],evaluated=0,lastProgress=-Infinity;
@@ -118,8 +119,9 @@ export async function generatePasses(input, runtime) {
         const state=kernel.u(pack,build,{tacticalEffective:true,mode,tunes});
         const components=raw(build,tunes,state);
         const numeric=state.numeric;
-        metrics={...detailedStatsFor?.(build,tunes),components,score:score(components),stats:Object.fromEntries(Object.entries(statIds).map(([k,id])=>[k,numeric.mainAttr[id]]))};
-        if(objectives)metrics.objectives=objectives(components);
+        const ranking=objectives?.(components);
+        metrics={...detailedStatsFor?.(build,tunes,state),components,score:ranking?.[0]??score(components),stats:Object.fromEntries(Object.entries(statIds).map(([k,id])=>[k,numeric.mainAttr[id]]))};
+        if(ranking)metrics.objectives=ranking;
         if(!Number.isFinite(metrics.score)||metrics.objectives?.some(v=>!Number.isFinite(v)))throw Error('Non-finite optimizer objective');
         evaluated++;
         if(cache.size>=20000)cache.delete(cache.keys().next().value);
@@ -143,10 +145,11 @@ export async function generatePasses(input, runtime) {
       report(direction,Math.min(completed+1,passes),budget,incumbent);
       const resolved=resolve(config);
       if(config.some(c=>!resolved.config.some(n=>n.slotPath===c.slotPath&&n.itemId===c.itemId)))return null;
-      for(const completed of completeRiserOptics(pack,resolved,resolve,fixed)) {
-        const candidate=evaluateSingle(completed.config,tunes);
-        if(candidate&&(!best||better(candidate,best)))best=candidate;
-      }
+      // Score the resolver's actual mount state. An empty riser can change
+      // source stats, so requiring an optic here would silently remove legal
+      // attachment combinations from Coordinate passes.
+      const candidate=evaluateSingle(resolved.config,tunes);
+      if(candidate&&(!best||better(candidate,best)))best=candidate;
       return best;
     };
     const tune=(candidate,changedPath=null)=>{
@@ -182,6 +185,7 @@ export async function generatePasses(input, runtime) {
       return null;
     }
     let converged=false;
+    let passesWithoutImprovement=0;
     for(let pass=0;pass<passes;pass++) {
       let changed=false;
       for (const slot of best.build.slots) {
@@ -208,7 +212,8 @@ export async function generatePasses(input, runtime) {
       completed=pass+1;
       incumbent=best;
       report(direction,completed,budget,best,true);
-      if(!changed){converged=true;break;}
+      passesWithoutImprovement=changed?0:passesWithoutImprovement+1;
+      if(passesWithoutImprovement>=noImprovementLimit){converged=true;break;}
     }
     runs.push({direction,target_effectiveness_percent:target,budget,completed_passes:completed,converged});
     return {...best,converged};

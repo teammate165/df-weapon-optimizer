@@ -8,9 +8,9 @@ See [deployment and validation](../docs/github_pages.md).
 
 For the separate no-deadline M4A1 exhaustive-screening experiment, open `exact-dag-study.html` in the static export. It uses **8 workers**, the optimized custom DAG, exact global top-0.5% selection, temporary IndexedDB provenance and uncached native replay. See the [implementation and validation report](../docs/optimized_exact_dag.md). Production Generate retains its own search contract below.
 
-Generate defaults to [Coordinate passes](../docs/recoil_generator.md#coordinate-passes) for both presets. Choose **Anytime** under **Search method** for [time-limited top-K search](../docs/anytime_top_k_optimizer.md). Its budget covers ordinary attachments, patches, lasers and calibration. Each preset shares 100 weight points across its sliders. Editing one weight redistributes the remaining points proportionally.
+Generate defaults to [Coordinate passes](../docs/recoil_generator.md#coordinate-passes) for both presets. By default each preset shares 100 points, and editing one weight redistributes the remaining points proportionally. Turn off **Limit total to 100 points** to edit each weight independently. The generator scores each entry as a share of the total.
 
-Detailed stat limits are optional and work with or without the four effective-stat minimums. Add one or more limits in Optimize, then generate. Detailed limits work with Anytime and Coordinate passes. Generate automatically starts with a three-second Anytime check for a build that meets the active limits, budget, and locks. A matching build seeds the full search, which also runs when the quick check finds no match. Results show the resolved value for each limit met.
+Detailed stat limits are optional and work with or without the four effective-stat minimums. Add one or more limits in Optimize, then generate with either search method. Results show the resolved value for each limit met. Exact ordinary certifies whether a qualifying build exists when the traversal completes.
 
 Run from the project root with Python 3 and Node.js:
 
@@ -20,19 +20,21 @@ python tools/builder_server.py
 
 Open http://127.0.0.1:8766. Stop with Ctrl+C. No Python or frontend packages need installing. The model modules in `.scratch/calibration-check/` must exist; prepare them with `python tools/verify_calibration_reference.py` if missing.
 
-For **Lowest Recoil**, select **Exact ordinary search (local)** to enumerate
+For **Lowest Recoil**, select **Exact ordinary** to enumerate
 concrete ordinary attachment configurations and their legal calibration tuples.
 The optional 5% pattern reduction is measured against the equipped configuration
 and tuning when Generate starts. Weapons that lack a supported continuous
 20-shot chart use the existing recoil pattern proxy for the cap. Exact ordinary
-preserves explicit locks and excludes unlocked tactical choices. It uses the
-shared mount constraints, guarded calibration bounds, and direct native scoring
-for contexts outside the guard. A completed traversal certifies the modeled results.
+preserves explicit locks and searches eligible laser and patch attachments along
+with ordinary mounts. It also permits an empty riser when the native resolver
+accepts that mount. The solver uses shared mount constraints, guarded calibration
+bounds, and direct native scoring for contexts outside the guard. A completed
+traversal certifies results within the modeled search domain.
 At the deadline, the builder labels qualifying results **Best found** or
 reports that the search is incomplete. Full-budget completion can take much
 longer than the default 30-second local run.
 
-Builder provides mode/weapon selection, compatible contextual sockets, attachment locks, source calibration positions, live four-panel stats and details, default/current ADS and hip paths, shot count, and JSON export. Optimizer searches the real existing model and opens a result in Builder with tuning retained. Select a slot and click **Keep this slot as-is** to preserve its equipped part, bundled default, or empty state during optimization. Required equipped parents are included automatically. Compatible child slots and calibration remain adjustable. Mode and weapon changes reset the build and locks. The last optimizer run remains available through same-context build edits, calibration and applying outputs; weapon/mode changes and resets invalidate it. Applying a saved result restores its original weapon/mode and tuning. The selected result category is preserved.
+Builder provides mode/weapon selection, compatible contextual sockets, attachment locks, source calibration positions, live four-panel stats and details, default/current ADS and hip paths, shot count, and JSON export. Optimizer searches the real existing model and opens a result in Builder with tuning retained. Select a slot and click **Keep this slot as-is** to preserve its equipped part, bundled default, or empty state during optimization. Required equipped parents are included automatically. Compatible child slots and calibration remain adjustable. Mode and weapon changes reset the build and locks. The last optimizer run remains available through mode changes, build edits, calibration, and applying outputs for the same weapon. Changing weapons or starting a new Generate run clears it. Applying a saved result restores its original weapon/mode and tuning. The selected result category is preserved.
 
 The gunsmith supports attachment preview/equip/cancel, contextual sockets, calibration and live detailed stats. The workbench composes installed attachments from source layers; see [weapon composition, fallback behavior and provenance](../docs/weapon_composition.md). [Image loading](../docs/weapon_composition.md#image-loading) documents placeholders and caching, and the [portrait audit](../docs/weapon_composition.md#portrait-audit) covers catalog thumbnails.
 
@@ -40,7 +42,7 @@ The parts list, optimizer results and weapon gallery scroll. Narrow screens prov
 
 Part rows keep their original 76px height and show a compact named stat-delta summary alongside the existing price. Hover or keyboard-focus a part to see equipped/current values, candidate values, signed changes and units in a separate tooltip, with the delta inline after the candidate value, e.g. `60 (+2)`. Matching single/auto vertical and horizontal recoil values share one row per axis; genuinely different values remain separate. No color legend is shown. Green means a modeled benefit and red a trade-off (for example, fewer ADS milliseconds is a green negative). Neutral fields such as fire rate/UI scaling are not assigned an assumed benefit. Hover details are grouped beneath their major stat total: Recoil, Handling, Stability and Accuracy, with Range/Weapon groups for remaining weapon properties. Major labels come from one shared definition. The local server sends `Cache-Control: no-store` for preview assets to avoid stale imported labels. The tooltip compares the actual equipped build with replacing that socket; replacement parts and dependent sockets use default calibration while other valid tuning remains. The current equipped option retains its tuning. Source socket resolution accounts for displaced/coupled parts. Hover does not equip or change the main overview. All changed supported panel, recoil, handling, stability, spread and weapon-stat fields are listed; row summaries show only the four major panel-stat changes (Recoil, Handling, Stability and Accuracy); detailed effects remain in the 400px-wide hover card. Parts with only detailed effects are labeled accordingly. Comparisons are batched per socket and cached by weapon, mode, build, tuning and shot count.
 
-The interaction references the [dfttk builder](https://dfttk.com/demolition/builder); this is an independent local interface, not a modification of the hosted dfttk page. Source: pinned model `20261108-an94-bd-shop.1`. Default/current paths use identical chart scales in model units. The 40/30/30 multiplier proxy remains experimental and within-weapon only. Spam fire uses single/burst proxy modifiers, not measured cadence dynamics. Global/Garena equivalence, final perceived-recoil scoring and prices remain unverified.
+The interaction references the [dfttk builder](https://dfttk.com/demolition/builder); this is an independent local interface, not a modification of the hosted dfttk page. Source: pinned model `20261108-an94-bd-shop.1`. Default/current paths use identical chart scales in model units. The 40/20/40 recoil pattern, camera stability, and gun stability proxy remains experimental and within-weapon only. Spam fire uses single/burst proxy modifiers, not measured cadence dynamics. Global/Garena equivalence, final perceived-recoil scoring and prices remain unverified.
 
 The weapon picker and current build share a generated canonical portrait map, including source-hosted overrides. [Full portrait audit](../docs/weapon_composition.md#portrait-audit): 69 weapon portraits and 581 attachment portraits decode successfully; two special-ammo entries have no available image and intentionally use ammo socket icons. Regenerate the map with `python tools/prepare_portrait_audit.py`.
 
@@ -60,7 +62,7 @@ Validation: `python -m unittest discover -s tests -p test_builder_server.py` now
 
 Cost-target validation: `node .scratch/browser-qa/optimizer-targets.cjs`; [report](../.scratch/browser-qa/optimizer-targets-report.json) covers automatic selection, the 50% gate, handling floor, real result application, desktop/tablet/mobile reachability, and Warfare/Operations inputs.
 
-Solution overview and result lifecycle follow the [shared preview standard](../docs/solution_preview.md), including score direction, synchronized performance cards and stale-response rejection. Weapon/mode changes and resets clear previous results; same-context edits and tab switches retain them.
+Solution overview and result lifecycle follow the [shared preview standard](../docs/solution_preview.md), including score direction, synchronized performance cards and stale-response rejection. Changing weapons or starting a new Generate run clears previous results. Mode changes, edits, and tab switches retain them.
 
 Saved builds: **Saved builds** in the toolbar opens the cookie library. Name and save the equipped weapon, or use **Save this build** on an optimizer output without equipping it. Each save includes weapon, mode, attachments, calibration, attachment locks and shot count. The library supports **Load**, **Replace** (using the build shown at the top of the dialog), and **Delete**. Loading restores the weapon/mode and validates the build against the current catalog before applying it; unsupported builds stay saved with an error. Saving retains the previous optimizer run; loading a different weapon/mode invalidates it.
 

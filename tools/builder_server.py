@@ -17,6 +17,9 @@ from prepare_project_runtime import prepare
 REFERENCE = ROOT / '.scratch/calibration-check'
 prepare(REFERENCE)
 MANIFEST = load('manifest.json')
+FIRING_KICK_PROFILES = json.loads(
+    (ROOT / 'data/dfttk_firing_kick_profiles.json').read_text('utf-8')
+)['profiles']
 M250_ID = '18040000003'
 MONOLITH_ID = 'local-m250-monolith-magazine'
 MONOLITH_NAME = 'HVK Monolith Magazine'
@@ -67,6 +70,8 @@ def add_m250_monolith(weapon):
 @lru_cache(maxsize=69)
 def pack(weapon_id):
     weapon = assemble(MANIFEST['weaponPacks'][weapon_id])
+    if weapon_id in FIRING_KICK_PROFILES:
+        weapon['firingKickProfile'] = FIRING_KICK_PROFILES[weapon_id]
     if weapon_id == M250_ID:
         add_m250_monolith(weapon)
     if weapon_id == '18010000052':

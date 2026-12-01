@@ -7,12 +7,12 @@ export const majorStatGroups=[
  {title:'Accuracy',key:'waistAccuracy',detail:'waist',attribute:'4'},
 ];
 export const recoilSpanMetrics=[
- ['adsHorizontalSpan','Horizontal Recoil (20 shot)','model units'],
- ['adsVerticalSpan','Vertical Recoil (20 shot)','model units'],
+ ['adsHorizontalSpan','Horizontal Recoil (20 shot)','units'],
+ ['adsVerticalSpan','Vertical Recoil (20 shot)','units'],
 ];
 export const gunStabilityMetrics=[
- ['gunStabilityHorizontalRms','Horizontal Gun Stability','model units'],
- ['gunStabilityVerticalRms','Vertical Gun Stability','model units'],
+ ['gunStabilityHorizontalRms','Horizontal Gun Stability','units'],
+ ['gunStabilityVerticalRms','Vertical Gun Stability','units'],
 ];
 export const comparisonMetrics=[
  ...majorStatGroups.map(g=>['panel.'+g.key,g.title,'pts',1]),

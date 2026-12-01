@@ -6,7 +6,7 @@ import {fixedSlotSeed,retainsFixedSlots,completeRiserOptics,emptyRisers} from '.
 import {configKey,tacticalChoice} from './exhaustive_attachment_gate.mjs';
 import {compileMounts} from './scip_mount_model.mjs';
 import {createMountSearch} from './mount_search.mjs';
-import {createSharedStatEvaluator} from './shared_stats.mjs';
+import {createSharedStatEvaluator,createCalibrationStatEvaluator} from './shared_stats.mjs';
 import {createBranchScoreBound} from './branch_score_bounds.mjs';
 import {boundCannotBeat} from './scoring_bounds.mjs';
 import {timedRecoil} from './timed_recoil.mjs';
@@ -88,6 +88,7 @@ export async function generateAnytime(input,runtime){
   const sliceStart=budgetIndex?performance.now():started,sliceEnd=started+(deadline-started)*(budgetIndex+1)/budgets.length,duration=Math.max(0,sliceEnd-sliceStart);
   const ordinary=new Shortlist(256,compare,64),complete=new Shortlist(512,compare,128),cache=new Map(),controlCache=new Map(),tuneControls=new WeakMap(),expanded=new Set(),tacticalVisited=new Set(),hints=new Map();
   const shared=preset.stateReuse?.raw===preset.raw?createSharedStatEvaluator(pack,kernel,{mode}):null;
+  const calibrationStats=shared?createCalibrationStatEvaluator(pack,kernel,mode):null;
   const groups=createChoiceGroups({pack,mode,shop,prices,kernel,curves,preset,fixed,forbiddenItems:settings.forbiddenItems}),tactical=(path,id)=>groups.enabled?groups.isTactical(path,id):tacticalChoice(pack,kernel,mode,path,id);
   const d={budget,screening:'anytime_top_k',complete:false,limits:{...shortlistLimits},evaluation_attempts:0,cache_hits:0,evaluated:0,invalid:0,source_errors:0,calibration_evaluations:0,ordinary_evaluated:0,tactical_evaluated:0,tree_nodes:0,pruned_branches:0,ordinary_retained:0,candidate_count:0,cache_peak:0,ordinary_storage_peak:0,complete_storage_peak:0,phases:[]};
   let phase='search_attachments',phaseDeadline=sliceEnd,currentBase=0;
@@ -129,10 +130,10 @@ export async function generateAnytime(input,runtime){
      if(budget!==null&&cost>budget+1e-8){d.invalid++;return null;}
     }
     const clean=cleanTunes(build,tunes),cacheKey=JSON.stringify([key,clean]);if(cache.has(cacheKey)){d.cache_hits++;return cache.get(cacheKey);}
-    const tuned=Object.keys(clean).length>0,state=!tuned&&shared?shared.evaluate(build):kernel.u(pack,build,{mode,tacticalEffective:true,tunes:clean}),components=preset.raw(build,clean,state),score=preset.score(components),stats=Object.fromEntries(Object.entries(statIds).map(([name,id])=>[name,state.numeric.mainAttr[id]]));
+    const tuned=Object.keys(clean).length>0,state=tuned&&validated&&calibrationStats?calibrationStats.evaluate(build,clean):!tuned&&shared?shared.evaluate(build):kernel.u(pack,build,{mode,tacticalEffective:true,tunes:clean}),components=preset.raw(build,clean,state),objectives=preset.objectives?.(components)??[preset.score(components)],score=objectives[0],stats=Object.fromEntries(Object.entries(statIds).map(([name,id])=>[name,state.numeric.mainAttr[id]]));
     if(!Number.isFinite(score))return null;
     d.evaluated++;if(phase==='calibration')d.calibration_evaluations++;if(phase==='search_tactical')d.tactical_evaluated++;
-    const row={...detailedStatsFor?.(build,clean),key,config:build.config,tunes:clean,build,components,score,stats,objectives:preset.objectives?.(components)??[score],cost,signature:cacheKey};
+    const row={...detailedStatsFor?.(build,clean,state),key,config:build.config,tunes:clean,build,components,score,stats,objectives,cost,signature:cacheKey};
     if(cache.size>=2048)cache.delete(cache.keys().next().value);cache.set(cacheKey,row);d.cache_peak=Math.max(d.cache_peak,cache.size);return row;
    }catch(error){if(error===stop||error.name==='AbortError')throw error;d.source_errors++;return null;}
   };
@@ -309,7 +310,7 @@ export async function generateAnytime(input,runtime){
    runPhase('calibration',fraction,()=>calibrate(queue,shared));
   };
   // Seeds are hints only: all mounting, prices, effects and tuning are replayed.
-  runPhase('search_attachments',.35,()=>{
+  runPhase('search_attachments',.8,()=>{
    const witness=r.feasibility_seed;
    if(hasLimits&&Array.isArray(witness?.config)){
     keepComplete(evaluate(witness.config,witness.tunes));
@@ -320,29 +321,17 @@ export async function generateAnytime(input,runtime){
     for(const build of completions(resolve(config))){keepComplete(evaluate(build.config,seed.tunes));keepOrdinary(build.config);}
    }
    searchOrdinary();
+   searchTactical();
   });
-  runPhase('search_tactical',.5,searchTactical);
-  await runCalibration(0,.8);
-  runPhase('search_attachments',.88,()=>{
-   // Calibrated incumbents seed a second attachment round; the source scorer
-   // rechecks all proposals and the complete pool retains the best tuned row.
-   const now=performance.now(),feedbackEnd=now+Math.max(0,phaseDeadline-now)*.5;
-   feedback:for(const seed of complete.rows().slice(0,8))for(const build of neighbors(seed,false)){
-    if(performance.now()>=feedbackEnd)break feedback;
-    keepComplete(evaluate(build.config,seed.tunes));keepOrdinary(build.config);
-   }
-   searchOrdinary();
-  });
-  runPhase('search_tactical',.92,searchTactical);
   await runCalibration(1,1);
-  d.ordinary_retained=ordinary.rows().length;d.candidate_count=complete.rows().length;d.ordinary_storage_peak=ordinary.peak;d.complete_storage_peak=complete.peak;d.stat_reuse=shared?.getStats()??{supported:false};d.branch_scoring=branch?.getStats()??{supported:false};d.choice_groups=groups.getStats();d.elapsed_ms=performance.now()-sliceStart;reports.push(d);
+  d.ordinary_retained=ordinary.rows().length;d.candidate_count=complete.rows().length;d.ordinary_storage_peak=ordinary.peak;d.complete_storage_peak=complete.peak;d.stat_reuse=shared?.getStats()??{supported:false};d.branch_scoring=branch?.getStats()??{supported:false};d.choice_groups=groups.getStats();d.elapsed_ms=performance.now()-sliceStart;d.calibration_stat_reuse=calibrationStats?.getStats();reports.push(d);
   const rows=complete.rows().filter(eligible);
   if(input.collect_candidates)candidatePools.push({budget,rows:rows.map(({build,...row})=>row)});
   results.push(...publishAnytimeRows(rows,{pack,r,modules,mode,settings,budget,budgetIndex,budgetCount:budgets.length,resolve}));
  }
  deduplicateResults(results,settings);
  const baseline=kernel.u(pack,resolve([]),{mode,tacticalEffective:true,tunes:{}});solver.elapsed_ms=performance.now()-started;
- const output={...(patternConstraint?{pattern_constraint:patternConstraint}:{}),weapon_id:pack.weaponId,mode,preset:settings.preset,output_standard:settings.automatic?'max_balanced_min':'custom_targets',recoil_context:'ads',selection:settings.automatic?(preset.objectiveNames?.length>1?'lexicographic':'weighted'):'custom_targets',objective_names:preset.objectiveNames,minimum_stats:settings.minimums,...(hasLimits?{stat_limits:settings.detailedLimits}:{}),baseline:preset.baseline,baseline_stats:Object.fromEntries(Object.entries(statIds).map(([name,id])=>[name,baseline.numeric.mainAttr[id]])),baseline_recoil_path:timedRecoil(pack,resolve([]),{},r,modules),baseline_score:0,baseline_loss:100,score_direction:'higher',weights:preset.weights,tier,cheapest_gate_percent:mode==='mp'?null:cheapestGate,experimental:true,method:'Anytime bounded top-K ordinary and tactical search, source-calculator calibration with feedback',score_model:presets[settings.preset].description,limitations:[...preset.limitations,'Time-limited best-found search. Legal combinations can remain unexplored; shortlists are not proven global top-K. The time budget covers attachment search, tactical search and calibration. Calibration uses legal-position source-scored coordinate refinement, not a global calibration proof.'],attachment_gate:{fraction:null,complete:false,screening:'anytime_top_k',limits:{...shortlistLimits},budgets:reports,global_optimality:false},solver,provenance:input.provenance,results};
+ const output={...(patternConstraint?{pattern_constraint:patternConstraint}:{}),weapon_id:pack.weaponId,mode,preset:settings.preset,output_standard:settings.automatic?'max_balanced_min':'custom_targets',recoil_context:'ads',selection:settings.automatic?(preset.objectiveNames?.length>1?'lexicographic':'weighted'):'custom_targets',objective_names:preset.objectiveNames,minimum_stats:settings.minimums,...(hasLimits?{stat_limits:settings.detailedLimits}:{}),baseline:preset.baseline,baseline_stats:Object.fromEntries(Object.entries(statIds).map(([name,id])=>[name,baseline.numeric.mainAttr[id]])),baseline_recoil_path:timedRecoil(pack,resolve([]),{},r,modules),baseline_score:0,baseline_loss:100,score_direction:'higher',weights:preset.weights,tier,cheapest_gate_percent:mode==='mp'?null:cheapestGate,experimental:true,method:'Anytime bounded attachment search including tactical attachments, then source-calculator calibration',score_model:presets[settings.preset].description,limitations:[...preset.limitations,'Time-limited best-found search. Legal combinations can remain unexplored; shortlists are not proven global top-K. The time budget covers attachment search followed by calibration. Calibration uses legal-position source-scored coordinate refinement, not a global calibration proof.'],attachment_gate:{fraction:null,complete:false,screening:'anytime_top_k',limits:{...shortlistLimits},budgets:reports,global_optimality:false},solver,provenance:input.provenance,results};
  if(input.collect_candidates)output.search_candidates=candidatePools;
  return output;
 }

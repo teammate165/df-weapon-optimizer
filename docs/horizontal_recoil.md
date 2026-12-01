@@ -12,7 +12,7 @@ Reproduce both reports and JSON: `python tools/calculate_horizontal_recoil.py`. 
 
 [First-10-bullet report](horizontal_recoil_first_10.md) | [All-mode data and trajectories](../data/horizontal_recoil.json)
 
-The earlier audit reproduced all 207 weapon/mode statuses and old available spans. Switching to origin distance changed 30 of 36 ranks. The old span threshold is obsolete. Lowest Recoil now uses pattern = V + multiplier * H, with H equal to origin distance and candidate fastest-200ms speed selecting multiplier 1 (<=3), 2 (>3), 3 (>4), or 5 (>5) model units/s. Default normalization and 40/30/30 component weights remain. See [current optimizer contract](recoil_generator.md#current-horizontal-speed-tiers-2026-11-15). This table ranks base horizontal distance, not combined scores.
+The earlier audit reproduced all 207 weapon/mode statuses and old available spans. Switching to origin distance changed 30 of 36 ranks. The old span threshold is obsolete. Lowest Recoil now uses pattern = V + multiplier * H, with H equal to origin distance and candidate fastest-200ms speed selecting multiplier 1 (<=3), 2 (>3), 3 (>4), or 5 (>5) model units/s. Components are normalized to the default build. See [current optimizer contract](recoil_generator.md#current-horizontal-speed-tiers-2026-11-15). This table ranks base horizontal distance, not combined scores.
 
 | Rank | Weapon | Weapon ID | Horizontal distance | Min x | Max x |
 | ---: | --- | --- | ---: | ---: | ---: |

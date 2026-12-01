@@ -3,10 +3,6 @@ export function slotState(build,slotPath){
  return {slotPath,itemId:part?.itemId??'',...(part?.source==='equipped'?{}:{keepDefault:true})};
 }
 
-export function exactOrdinarySelected({method,preset,hasLimits,enabled}) {
-  return Boolean(enabled && method !== 'coordinate_passes' && preset === 'recoil' && !hasLimits);
-}
-
 function prepareRequest(input, {build, locks, forbiddenParts, costs, name}) {
   const locked_slots = [...locks];
   const fixed = input.config.filter(row => locked_slots.some(path =>
@@ -37,17 +33,9 @@ export function createGenerateRun(optimize) {
   return {
     signal,
     abort: () => controller.abort(),
-    async execute(input, context, {onCheck, onChecked, onSearch, onProgress} = {}) {
+    async execute(input, context, {onSearch, onProgress} = {}) {
       signal.throwIfAborted();
       const request = prepareRequest(input, context);
-      if (request.stat_limits) {
-        onCheck?.();
-        const check = await optimize({...request, search_method:'anytime', time_limit_seconds:3}, {signal});
-        signal.throwIfAborted();
-        const match = check.results?.find(row => row.status === 'best_found');
-        if (match) request.feasibility_seed = {config:match.config, tunes:match.tunes};
-        onChecked?.(Boolean(match));
-      }
       onSearch?.();
       signal.throwIfAborted();
       const result = await optimize(request, {signal, onProgress});

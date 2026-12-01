@@ -1,3 +1,53 @@
+export const nativeTimingTargets = new Set(['FireInterval', 'GRateOfFire', 'FireRateMode', 'FireCD',
+  'FireDelayTime', 'ChamberTime']);
+
+export function firingTimingChoices(pack, mode, choices) {
+  const overrides = pack.combat?.specialFire?.itemOverrides ?? {};
+  const scheduleItems = new Set();
+  for (const [item, override] of Object.entries(overrides)) {
+    if (!['replace','clear'].includes(override.schedulePolicy) && !override.fireScheduleRules?.length &&
+        !override.supportedModes) continue;
+    scheduleItems.add(item);
+    for (const required of override.requiresItemIds ?? []) scheduleItems.add(required);
+  }
+  const schedules = new Map();
+  const rates = new Map();
+  const classified = new Map();
+  for (const {path, item} of choices) {
+    if (!classified.has(item)) {
+      const part = pack.parts[item];
+      const operations = pack.effectsByItemId?.[item]?.[mode] ??
+        pack.effectSets?.[part?.effectSetIds?.[mode]]?.operations ?? [];
+      // Trigger delay shifts the trace without changing its inter-shot gaps.
+      const changesSchedule = scheduleItems.has(item) ||
+        operations.some(({target}) => ['FireRateMode', 'FireCD', 'ChamberTime'].includes(target));
+      const changesRate = overrides[item]?.baseStatModifiers?.fireRate ||
+        operations.some(({target}) => target === 'GRateOfFire' || target === 'FireInterval');
+      classified.set(item, changesSchedule ? schedules : changesRate ? rates : null);
+    }
+    const group = classified.get(item);
+    if (group) {
+      if (!group.has(path)) group.set(path,new Set());
+      group.get(path).add(item);
+    }
+  }
+  return [schedules,rates];
+}
+
+export function firingTimingSlotOrder(pack, mode, choices) {
+  const order = new Set();
+  for (const group of firingTimingChoices(pack,mode,choices)) {
+    for (const path of [...group.keys()].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))) {
+      let parent = '';
+      for (const slot of path.split('/')) {
+        parent = parent ? parent + '/' + slot : slot;
+        order.add(parent);
+      }
+    }
+  }
+  return [...order];
+}
+
 // Source-chart coordinates with source fire schedules; no synthetic jitter,
 // player compensation, recoil recovery, or guessed AN94 tightness coefficient.
 export function summarizePath(points) {
@@ -49,6 +99,83 @@ function projectedCurrent(pack, state, count, kernel, calculate) {
       magazineCapacity: Math.floor(value('GMagCapacity', weapon.ammunition.clipCapacity)),
     },
     recoil: {adsTrajectory: chart.trajectory(profile, value('GRecoil_H', 1), value('GRecoil_V', 1), single, count)},
+  };
+}
+
+export function sourceChartCoefficients(profile, count, axis, single = false) {
+  const continuous = profile.continuousFire;
+  const active = continuous?.horizontalValues?.length || continuous?.verticalValues?.length;
+  const opening = single && profile.singleShot ? profile.singleShot : active ? continuous : {...profile.singleShot,
+    horizontalValues: profile.singleShot?.horizontalValues?.slice(0, 1),
+    verticalValues: profile.singleShot?.verticalValues?.slice(0, 1)};
+  const loop = profile.loop;
+  const field = axis + 'Values', scale = axis + 'Scale';
+  const initial = opening?.[field] ?? [], repeat = loop?.[field] ?? [];
+  const openingCount = Math.max(opening?.horizontalValues?.length ?? 0, opening?.verticalValues?.length ?? 0);
+  const loopCount = loop?.verticalValues?.length || loop?.horizontalValues?.length || 1;
+  return Array.from({length: count}, (_, index) => {
+    const repeating = index >= openingCount && repeat.length > 0;
+    const values = repeating ? repeat : initial;
+    const at = repeating ? (index - openingCount) % loopCount : index;
+    const coefficient = (values[at] ?? values.at(-1) ?? 0) * ((repeating ? loop : opening)?.[scale] || 1);
+    if (!Number.isFinite(coefficient)) throw Error('Nonfinite chart coefficient');
+    return coefficient;
+  });
+}
+
+// Score the native post-shot trace for one trigger pull, starting at settled aim.
+export function createTriggerPattern(pack, stockState, fireControl, calculate, kernel, norm) {
+  const chart = calculate?.screeningChartContract;
+  const profiles = pack.handling.recoilProfiles;
+  const single = fireControl.selectedFireMode === 'Single';
+  const shots = single ? 1 : fireControl.burstCount;
+  const stockProfile = profiles[stockState.references.adsRecoilProfileId];
+  const trajectory = (profile, horizontal, vertical) => {
+    if (!profile) throw Error('Missing trigger recoil profile');
+    return chart.trajectory(profile, horizontal, vertical, single, shots);
+  };
+  const usesChart = Number.isInteger(shots) && shots >= 1 && shots <= 200 &&
+    chart?.version === 1 && chart.calculate === calculate && chart.kernel?.u === kernel.u && stockProfile &&
+    trajectory(stockProfile, stockState.value('GRecoil_H', 1), stockState.value('GRecoil_V', 1))
+      .some(({x, y}) => x !== 0 || y !== 0);
+  const coefficients = new Map();
+  const round = value => Math.round((value + 2 ** -52) * 1e5) / 1e5;
+  const absoluteMin = (lo, hi) => lo <= 0 && hi >= 0 ? 0 : Math.min(Math.abs(lo), Math.abs(hi));
+  function displacementFloor(values, range, direction) {
+    let lo = 0, hi = 0, floor = 0;
+    for (const value of values) {
+      const a = value * range[0] / 10, b = value * range[1] / 10;
+      const lower = Math.min(a, b), upper = Math.max(a, b);
+      lo = direction === 1 ? lo + lower : lo - upper;
+      hi = direction === 1 ? hi + upper : hi - lower;
+      floor = Math.max(floor, absoluteMin(round(lo), round(hi)));
+    }
+    return Number.isFinite(floor) ? floor : 0;
+  }
+  return {
+    kind: (single ? 'single' : 'burst') + (usesChart ? '-trigger-chart-v1' : '-trigger-multiplier-v1'),
+    shots: Number.isInteger(shots) && shots > 0 ? shots : null,
+    score(state) {
+      const horizontal = state.value('GRecoil_H', 1), vertical = state.value('GRecoil_V', 1);
+      if (!usesChart) return norm(horizontal, vertical);
+      const points = trajectory(profiles[state.references.adsRecoilProfileId], horizontal, vertical);
+      return Math.max(0, ...points.map(({x}) => Math.abs(x))) +
+        Math.max(0, ...points.map(({y}) => y)) - Math.min(0, ...points.map(({y}) => y));
+    },
+    lower(profileId, horizontal, vertical) {
+      if (!usesChart) {
+        return horizontal[0] === horizontal[1] && vertical[0] === vertical[1]
+          ? norm(horizontal[0], vertical[0]) : 0;
+      }
+      if (!profiles[profileId]) return 0;
+      if (!coefficients.has(profileId)) {
+        coefficients.set(profileId, ['horizontal', 'vertical']
+          .map(axis => sourceChartCoefficients(profiles[profileId], shots, axis, single)));
+      }
+      const [x, y] = coefficients.get(profileId);
+      const lower = displacementFloor(x, horizontal, 1) + displacementFloor(y, vertical, -1);
+      return Math.max(0, lower - 1e-12 * Math.max(1, lower));
+    },
   };
 }
 

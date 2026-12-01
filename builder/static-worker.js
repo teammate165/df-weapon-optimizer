@@ -4,6 +4,7 @@ import * as kernel from './runtime/kernel.mjs';
 import {t as calculate} from './runtime/attributes.mjs';
 import {mergeAnytimeResults} from './model/anytime_optimizer.mjs';
 import {screeningPlan,studyCount,screenPartition} from './model/exhaustive_screening_study.mjs';
+import {sharedExactIncumbents} from './model/exact_ordinary_incumbents.mjs';
 const modules={curves,kernel,calculate};
 async function loadJSON(path) {
   const response=await fetch(new URL(path,import.meta.url));
@@ -25,7 +26,7 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
     if(!['bd','mp','sol'].includes(request.mode))throw Error('Unknown mode');
     if(!Number.isInteger(request.shot_count??20)||(request.shot_count??20)<2||(request.shot_count??20)>200)throw Error('Shot count must be 2–200');
     if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json`));
-    const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-start','exact-ordinary-advance'].includes(action);
+    const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-start','exact-ordinary-advance','exact-ordinary-gpu-starts','exact-ordinary-tail-plan','exact-ordinary-tail-merge'].includes(action);
     if(ordinarySearch&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const searching=['optimize','prepare-search','merge-search'].includes(action);
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
@@ -43,11 +44,24 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
     });
     let result;
     if(ordinarySearch){
+      input.portableLegacyNorm=true;
       const exact=await import('./model/exact_ordinary.mjs');
       if(action==='exact-ordinary-plan')result=exact.planExactOrdinaryPartitions(input,modules,{
-        workers:data.workerCount,staged:request.search_method==='exact_ordinary_staged'});
+        workers:data.workerCount,jobs:data.jobCount,staged:request.search_method==='exact_ordinary_staged'});
+      else if(action==='exact-ordinary-tail-plan')result=exact.planExactOrdinaryTail(input,modules,data.partition,data.helpers);
+      else if(action==='exact-ordinary-tail-merge')result=exact.combineExactOrdinaryTail(
+        input,modules,data.partition,data.children,data.outputs,data.phase);
+      else if(action==='exact-ordinary-gpu-starts'){
+        if(!navigator.gpu)result={byPartition:new Map(),report:{status:'fallback',candidates:0,shortlisted:0,reason:'Hardware acceleration is unavailable'}};
+        else{
+          const [{rankGpuStarts},{gpuPatternScores}]=await Promise.all([
+            import('./model/ordinary_gpu_rank.mjs'),import('./model/ordinary_gpu_pattern.mjs')]);
+          result=await rankGpuStarts(input,modules,data.plan,data.deadline,rows=>gpuPatternScores(navigator.gpu,rows));
+        }
+      }
       else if(action==='exact-ordinary-shard')result=exact.solveExactOrdinary(input,modules,{
-        partition:data.partition,phase:data.phase,collectArchive:true,deadlineEpochMs:data.deadline});
+        partition:data.partition,phase:data.phase,collectArchive:true,deadlineEpochMs:data.deadline,rankedStarts:data.rankedStarts,
+        sharedIncumbents:data.incumbentBuffer?sharedExactIncumbents(data.incumbentBuffer):undefined});
       else{
         if(action==='exact-ordinary-start'){
           ordinaryCoordinator=exact.createExactOrdinaryCoordinator(data.plan,input,modules);

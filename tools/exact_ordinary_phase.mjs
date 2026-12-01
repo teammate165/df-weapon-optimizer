@@ -9,12 +9,15 @@ export function ordinaryBalancedMerit(maximum, minimum) {
   return (score, cost) => score - minimum.score - slope * (cost - minimum.cost);
 }
 
-export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss) {
+export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss, sharedIncumbents) {
   const {kind, maximum, minimum} = phase;
   let incumbent = phase.incumbent;
   const merit = kind === 'balanced' ? ordinaryBalancedMerit(maximum, minimum) : null;
+  let incumbentMerit = merit && incumbent ? merit(incumbent.score, incumbent.cost) : -Infinity;
   const threshold = kind === 'minimum' ? 0.6 * maximum.score : minimum?.score;
-  const eligibleCost = cost => kind === 'minimum' ? cost <= (incumbent?.cost ?? budget)
+  const minimumPrice = () => Math.min(incumbent?.cost ?? budget, sharedIncumbents?.lossAt(null) ?? Infinity);
+  const balancedCutoff = () => Math.max(incumbentMerit, sharedIncumbents?.bestMerit() ?? -Infinity);
+  const eligibleCost = cost => kind === 'minimum' ? cost <= minimumPrice()
     : kind === 'balanced' ? cost > minimum.cost && cost < maximum.cost : true;
   const eligibleScore = score => kind === 'minimum' ? score >= threshold
     : kind === 'balanced' ? score > threshold : true;
@@ -32,7 +35,7 @@ export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss) {
     const upper = 100 - lower;
     if (!eligibleScore(upper)) return true;
     if (kind === 'minimum') return Boolean(incumbent && cost === incumbent.cost && lower > incumbent.loss);
-    return incumbent && cost !== undefined && merit(upper, cost) < merit(incumbent.score, incumbent.cost);
+    return cost !== undefined && merit(upper, cost) < balancedCutoff();
   };
   const eligibleSuffix = branch => {
     for (const suffix of branch.suffixCosts) {
@@ -42,37 +45,52 @@ export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss) {
     }
     return undefined;
   };
-  let priceCeilingIncumbent, priceCeilingValue;
-  function balancedPriceCeiling() {
-    if (priceCeilingValue !== undefined && priceCeilingIncumbent === incumbent) return priceCeilingValue;
-    priceCeilingIncumbent = incumbent;
-    let high = maximum.cost - 1;
-    if (incumbent) {
-      let low = minimum.cost;
-      const cutoff = merit(incumbent.score, incumbent.cost);
-      // The certified Max score is an upper bound at every completion price.
-      // Merit decreases with price, and equality must remain searchable.
-      while (low < high) {
-        const middle = low + Math.ceil((high - low) / 2);
-        if (merit(maximum.score, middle) >= cutoff) low = middle;
-        else high = middle - 1;
-      }
+  let priceCeilingCutoff, priceCeilingValue;
+  const integerBalancedPrices = kind === 'balanced' && Number.isSafeInteger(maximum.cost) && Number.isSafeInteger(minimum.cost);
+  const scorePriceCache = new Map();
+  function priceAtScore(score, cutoff, high) {
+    let low = minimum.cost;
+    // Merit decreases with price. Keep equal merit for the tie breakers.
+    while (low < high) {
+      const middle = low + Math.ceil((high - low) / 2);
+      if (merit(score, middle) >= cutoff) low = middle;
+      else high = middle - 1;
     }
-    priceCeilingValue = high;
-    return high;
+    return low;
+  }
+  function balancedPriceCeiling() {
+    const cutoff = balancedCutoff();
+    if (priceCeilingValue !== undefined && priceCeilingCutoff === cutoff) return priceCeilingValue;
+    priceCeilingCutoff = cutoff;
+    const high = maximum.cost - 1;
+    priceCeilingValue = Number.isFinite(cutoff) ? priceAtScore(maximum.score, cutoff, high) : high;
+    scorePriceCache.clear();
+    return priceCeilingValue;
+  }
+  function balancedPriceAtLoss(lower) {
+    const ceiling = balancedPriceCeiling();
+    const cutoff = priceCeilingCutoff;
+    const score = 100 - lower;
+    if (!Number.isFinite(cutoff) || !Number.isFinite(score) || score >= maximum.score) return ceiling;
+    if (scorePriceCache.has(score)) return scorePriceCache.get(score);
+    const price = priceAtScore(score, cutoff, ceiling);
+    if (scorePriceCache.size >= 2048) scorePriceCache.clear();
+    scorePriceCache.set(score, price);
+    return price;
   }
   return {
+    best: () => incumbent,
     priceBudget: kind === 'maximum' ? undefined : kind === 'balanced' ? Math.min(budget, maximum.cost) : budget,
-    priceCeiling: kind === 'minimum' ? () => incumbent?.cost ?? budget :
-      kind === 'balanced' && Number.isSafeInteger(maximum.cost) && Number.isSafeInteger(minimum.cost)
-        ? balancedPriceCeiling : undefined,
+    priceCeiling: kind === 'minimum' ? minimumPrice :
+      integerBalancedPrices ? balancedPriceCeiling : undefined,
+    priceAtLoss: integerBalancedPrices ? balancedPriceAtLoss : undefined,
     eligibleCost,
     eligibleScore,
     costCut: branch => {
       if (!branch.suffixCosts) return false;
       const cost = eligibleSuffix(branch);
-      return cost === undefined || (kind === 'balanced' && incumbent &&
-        merit(maximum.score, cost) < merit(incumbent.score, incumbent.cost));
+      return cost === undefined || (kind === 'balanced' &&
+        merit(maximum.score, cost) < balancedCutoff());
     },
     layoutCut: cut,
     mountCut: (lower, branch) => {
@@ -84,7 +102,13 @@ export function createExactOrdinaryPhase(phase, budget, globalMaximumLoss) {
       return cut(lower, cost);
     },
     observe(row) {
-      if (prefer(row, incumbent)) incumbent = row;
+      if (!prefer(row, incumbent)) return;
+      incumbent = row;
+      if (kind === 'minimum') sharedIncumbents?.publish(null, row.cost);
+      if (merit) {
+        incumbentMerit = merit(row.score, row.cost);
+        sharedIncumbents?.publishMerit(incumbentMerit);
+      }
     },
   };
 }

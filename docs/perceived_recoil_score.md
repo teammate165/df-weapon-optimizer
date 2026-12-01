@@ -100,4 +100,4 @@ The Lowest Recoil proxy now replaces multiplier-norm pattern loss with `V + H + 
 
 The current experimental Lowest Recoil pattern is `V + multiplier(speed) * H`, using maximum horizontal distance from origin H and fastest complete 200 ms net horizontal speed over 20 post-shot ADS points. Candidate speed selects 1x at <=3, 2x at >3 through 4, 3x at >4 through 5, and 5x at >5 model units/s. This supersedes the span hinge in the preceding historical revision. Default normalization and 30/40/30 weights remain; these are model heuristics, not validated angular climb or perceived-motion measurements. See [implementation contract](recoil_generator.md#current-horizontal-speed-tiers-2026-11-15).
 
-Current implementation weights (2026-11-16): pattern/camera/kick defaults are now **40/30/30**. Earlier weight statements above are historical; the source-model and perceptual-validation limitations remain.
+Current implementation weights are **40/20/40** for Recoil Pattern, Camera Stability, and Gun Stability. Earlier weight statements above are historical; the source-model and perceptual-validation limitations remain.

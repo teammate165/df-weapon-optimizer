@@ -7,13 +7,6 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[],wasm=[];
   page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().endsWith('.wasm'))wasm.push(r.url());});
   await page.goto(url);await page.waitForFunction(()=>document.body.getAttribute('aria-busy')==='false'&&document.querySelector('.slot-tile'),null,{timeout:60000});
-  await page.click('#choose-weapon');await page.click('[data-weapon="18010000001"]');await page.waitForFunction(()=>document.body.getAttribute('aria-busy')==='false');await page.click('#optimizer-tab');
-  assert.match(await page.locator('#optimizer-search-note').innerText(),/Time-limited/);assert.match(await page.locator('#solver-time-limit').locator('..').innerText(),/Total search budget/);
-  await page.selectOption('#solver-time-limit','5');await page.click('#generate');await page.waitForFunction(()=>/builds scored/.test(document.querySelector('#results').innerText),null,{timeout:15000});
-  const progress=await page.locator('#results').innerText();assert(!/trillion|counted|all legal|ranking .* of/i.test(progress));
-  await page.click('#cancel-generate');await page.waitForFunction(()=>document.body.getAttribute('aria-busy')==='false');assert.match(await page.locator('#results').innerText(),/cancelled/);
-  const started=Date.now();await page.click('#generate');await page.waitForFunction(()=>!document.querySelector('#generate').disabled,null,{timeout:15000});const uiMs=Date.now()-started;
-  assert(uiMs<12000);assert(await page.locator('[data-apply]').count()>0,await page.locator('#results').innerText());assert.match(await page.locator('#optimizer-search-note').innerText(),/Global optimum unproven/);
   const checked=await page.evaluate(async local=>{
    let client,release=null;
    if(local){const {createLocalClient}=await import('./local-client.js');client=createLocalClient();}
@@ -31,14 +24,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   assert(checked.aborted);assert.equal(checked.weapons,69);
   for(const run of checked.runs){
    assert(run.elapsed_ms<12000);assert.equal(run.result.solver.name,'Anytime');assert.equal(run.result.solver.time_limit_scope,'total_search');assert(!run.result.attachment_gate.complete);
-   assert.deepEqual(run.phases,['search_attachments','search_tactical','calibration']);
+   assert.deepEqual(run.phases,['search_attachments','calibration']);
    const d=run.result.attachment_gate.budgets[0];assert.equal(d.budget,800);assert(d.ordinary_storage_peak<=256);assert(d.complete_storage_peak<=512);assert(d.tactical_evaluated>0);assert(d.calibration_evaluations>0);assert(d.choice_groups.enabled);assert(d.choice_groups.options_after<d.choice_groups.options_before);assert(d.choice_groups.grouped_tactical_configs>0);
    const rows=run.result.results.filter(r=>r.status==='best_found');assert(rows.length);rows.forEach((row,i)=>{assert.equal(row.cost,run.replays[i].cost);assert.deepEqual(row.stats,run.replays[i].stats);assert(row.cost<=800);assert(!row.converged);});
   }
-  await page.click('[data-apply]');await page.waitForFunction(()=>document.body.getAttribute('aria-busy')==='false');
   for(const [width,height] of [[1440,900],[390,844]]){await page.setViewportSize({width,height});assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth));}
   assert.deepEqual(errors,[]);assert.deepEqual(wasm,[]);
-  const report={passed:true,url,local,ui_ms:uiMs,progress,...checked,errors,wasm};fs.mkdirSync('.scratch/anytime-top-k',{recursive:true});fs.writeFileSync('.scratch/anytime-top-k/browser-'+(local?'local':'static')+'.json',JSON.stringify(report,null,2));
-  console.log(JSON.stringify({passed:true,url,release:checked.release,ui_ms:uiMs,checks:['Full-cap M4A1 Generate in total budget','both presets and exact source replay','bounded ordinary/tactical pools and calibration','cancel, recovery and Apply','honest best-found UI and mobile layout']}));
+  const report={passed:true,url,local,...checked,errors,wasm};fs.mkdirSync('.scratch/anytime-top-k',{recursive:true});fs.writeFileSync('.scratch/anytime-top-k/browser-'+(local?'local':'static')+'.json',JSON.stringify(report,null,2));
+  console.log(JSON.stringify({passed:true,url,release:checked.release,checks:['Full-cap M4A1 research solver in total budget','both presets and exact source replay','bounded ordinary/tactical pools and calibration','programmatic cancellation']}));
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

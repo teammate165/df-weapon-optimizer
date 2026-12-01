@@ -1,0 +1,46 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Solver monitor</title>
+  <link rel="stylesheet" href="/monitor.css">
+  <script type="module" src="/monitor.mjs"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">≋</span><strong>Solver monitor</strong></div>
+    <div class="live-controls"><span id="connection" role="status">Connecting</span><button id="pause">Pause refresh</button><button id="refresh">Refresh</button></div>
+  </header>
+  <main>
+    <div class="heading"><div><h1>Sweep progress</h1><p id="sweep">Loading sweep status</p></div><time id="asof"></time></div>
+    <div id="summary" class="summary"></div>
+    <div class="workspace">
+      <section class="panel cases">
+        <div class="panel-head"><h2>Cases</h2><span id="case-count"></span></div>
+        <div class="filters">
+          <label class="sr" for="search">Search cases</label><input id="search" type="search" placeholder="Search weapon or mode">
+          <label class="sr" for="filter">Case status</label><select id="filter"><option value="">All statuses</option><option value="active">Active</option><option value="queued">Queued</option><option value="certified">Certified</option><option value="skipped">Skipped</option><option value="other">Other</option></select>
+        </div>
+        <div id="case-list"></div>
+      </section>
+      <section class="panel detail" aria-labelledby="selected-name">
+        <div class="panel-head"><div><p class="mode" id="selected-mode"></p><h2 id="selected-name">Select a case</h2></div><span id="selected-state"></span></div>
+        <div id="detail-content" hidden>
+          <div id="phases" class="phases"></div>
+          <div id="metrics" class="metrics"></div>
+          <section class="section activity">
+            <div class="section-head"><h3>Search activity</h3><select id="metric" aria-label="Chart metric"><option value="nodes">Mount nodes</option><option value="evaluated">Full scores</option><option value="nodeRate">Mount nodes / sec</option><option value="scoreRate">Full scores / sec</option><option value="absolute_gap">Max loss gap</option><option value="closed_partitions">Closed Max partitions</option></select></div>
+            <div class="plot"><canvas id="chart" aria-label="Solver activity over elapsed time" role="img"></canvas><div id="chart-tip" hidden></div></div>
+            <p class="note" id="chart-note"></p>
+          </section>
+          <section class="section"><h3>Case details</h3><dl id="metadata"></dl></section>
+          <section class="section" id="proof-section" hidden><h3>Proof report</h3><div id="proof"></div></section>
+          <details class="section" id="log-section" open><summary>Solver log</summary><div class="log-actions"><a id="log-link" target="_blank" rel="noopener">Open full log</a><a id="report-link" target="_blank" rel="noopener" hidden>Open report</a></div><pre id="log"></pre></details>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

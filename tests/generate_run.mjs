@@ -11,29 +11,20 @@ const run = createGenerateRun(async (request,{signal}) => {
   return {results:[seed]};
 });
 const mutable = structuredClone(input);
-const result = await run.execute(mutable,context,{onCheck(){mutable.config.length=0;}});
+const result = await run.execute(mutable,context,{onSearch(){mutable.config.length=0;}});
 assert.deepEqual(result.request.fixed.map(row=>row.slotPath),['2/6','2']);
 assert.equal(result.request.config.length,1);
-assert.deepEqual(result.request.feasibility_seed,{config:[],tunes:{}});
-assert.equal(calls[0].request.time_limit_seconds,3);
-assert.equal(calls[0].signal,calls[1].signal);
+assert.equal(calls.length,1);
+assert.equal(calls[0].signal,run.signal);
+assert.deepEqual(calls[0].request.stat_limits,input.stat_limits);
 
-let searches = 0;
-const missed = createGenerateRun(async () => ({results:++searches===1?[]:[seed]}));
-assert.equal((await missed.execute(input,context)).request.feasibility_seed,undefined);
-assert.equal(searches,2);
-
-for (const stage of [1,2]) {
-  let count=0;
-  const cancelled = createGenerateRun(async () => {
-    if (++count===stage) cancelled.abort();
-    return {results:[seed]};
-  });
-  await assert.rejects(cancelled.execute(input,context),{name:'AbortError'});
-  assert.equal(count,stage);
-}
+const cancelled = createGenerateRun(async () => {
+  cancelled.abort();
+  return {results:[seed]};
+});
+await assert.rejects(cancelled.execute(input,context),{name:'AbortError'});
 
 const invalid = createGenerateRun(() => assert.fail('Invalid requests must not reach the adapter'));
 await assert.rejects(invalid.execute(input,{...context,costs:{}}),/locked and has no Detonation mod cost/);
 await assert.rejects(invalid.execute(input,{...context,forbiddenParts:new Set(['part'])}),/both locked and excluded/);
-console.log('Generate snapshot, preflight, seed and cancellation checks passed');
+console.log('Generate snapshot, validation and cancellation checks passed');

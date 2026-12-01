@@ -44,7 +44,7 @@ function coefficientBounds(pack,compiled,contract,curves){
 
 function strictPatternCertificate(pack,compiled,contract,chart,preset){
  const weightSum=Object.values(preset.weights??{}).reduce((a,b)=>a+b,0);
- if(preset.weights?.pattern!==.4*weightSum||preset.weights?.camera!==.3*weightSum||preset.weights?.kick!==.3*weightSum)return {supported:false,reason:'Strict-primary profile supports the default 40/30/30 weights'};
+ if(preset.weights?.pattern!==.4*weightSum||preset.weights?.camera!==.3*weightSum||preset.weights?.kick!==.3*weightSum)return {supported:false,reason:'Strict-primary profile supports the original 40/30/30 research weights'};
  try{
   const options={mode:'bd',tacticalEffective:true,tunes:{},includeAmmo:false,ammoItemId:null},base=contract.collect(pack,{mounted:[]},options).operations,profiles=new Set();
   const inputs=[base,...compiled.nodes.filter(n=>n.active!==0).map(n=>contract.collect(pack,{mounted:[{itemId:n.item,slotPath:n.path,hostItemId:n.host,socketId:n.socketId}]},options).operations)];

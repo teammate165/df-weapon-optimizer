@@ -37,6 +37,8 @@ Open this map first. Pick the smallest set of files and symbols relevant to the 
 
 ## Recoil anchors and project database
 
+- M250 (`18040000003`) magazine paths reverified at upstream commit `137d4585d7cfc1c5f2301b03aba5d0f6d79783d8`. Its [weapon table](https://github.com/AVA-2568/delta-gun-tierlist/blob/137d4585d7cfc1c5f2301b03aba5d0f6d79783d8/data/tables/weapons/18040000003.json) lists stock `13120000309` and the 75-round belt `13120000332` on socket `5`. See the [magazine parts table](https://github.com/AVA-2568/delta-gun-tierlist/blob/137d4585d7cfc1c5f2301b03aba5d0f6d79783d8/data/tables/parts/magazine.json).
+
 - M4A1 weapon ID `18010000001`. Its attribute 3 maps to `GRecoil_H`, `GRecoil_V` and gun-kick targets. Attribute 6 maps to `GRecoil_HShake` and `GRecoil_VShake`, among other sway-related targets. Check each weapon's own rules.
 - Muzzle part `13130000167` (堡垒水平补偿器) has separate `GRecoil_H`, `GRecoil_HShake`, and `GGunkickH` effects. Keep those targets distinct when validating perceived recoil.
 - [delta_force_weapons.sqlite](https://chatgpt.com/library?file_id=libfile_7d6782785f20819195d5ca52207099ea&account_id=personal) contains the pinned catalog and November 11, 2026 price snapshot. Start with `weapons_with_prices`, `parts_with_prices`, `part_effects`, `part_tune_functions`, `weapon_socket_options`, `profiles`, and `mechanism_curves`. Weapon stats are catalog inputs before loadout resolution.

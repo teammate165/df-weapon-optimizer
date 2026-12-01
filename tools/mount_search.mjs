@@ -83,11 +83,13 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
   }
   const choose=(depth,chosen)=>{let changed=false;for(const p of groups[depth]){const value=p===chosen?1:0;if(assigned[p.index]!==value){assigned[p.index]=value;changed=true;}}if(changed)invalidate(depth);};
   const restore=depth=>{let changed=false;for(const p of groups[depth]){const value=restrictions.get(p.value)??-1;if(assigned[p.index]!==value){assigned[p.index]=value;changed=true;}}if(changed)invalidate(depth);};
-  const interval=name=>{if(typeof name==='number')return [name,name];const i=index.get(name);if(i===undefined)throw Error('Unknown Boolean bound');bounds(i);return [low[i],high[i]];};
-  return {assigned,domains,skipTo,bounds,low,high,possible,choose,restore,interval,get epoch(){return epoch;},tick};
+  const activation=name=>{if(typeof name==='number')return 2*name;const i=index.get(name);if(i===undefined)throw Error('Unknown Boolean bound');bounds(i);return low[i]?2:high[i];};
+  const interval=name=>{if(typeof name==='number')return [name,name];const value=activation(name);return [Number(value===2),Number(value!==0)];};
+  return {assigned,domains,skipTo,bounds,low,high,possible,choose,restore,interval,activation,get epoch(){return epoch;},tick};
  }
 
- function* enumerate(restrictions=new Map(),tick=()=>{},{prune,stats={},priority,priceBudget,priceCeiling,pruneLeaves=false,pause}={}){
+ function* enumerate(restrictions=new Map(),tick=()=>{},{prune,stats={},priority,priceBudget,priceCeiling,pruneLeaves=false,
+  pruneBeforeFeasibility=false,pause}={}){
   const s=session(restrictions,tick,stats);
   if(priority)for(let i=0;i<groups.length;i++)s.domains[i].sort((a,b)=>priority(groups[i][0].path,a?.item??null)-priority(groups[i][0].path,b?.item??null));
   const suffixCosts=new Array(groups.length+1);
@@ -117,10 +119,17 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
    }
   }
   const remaining=new Uint16Array(groups.length+1);for(let i=groups.length-1;i>=0;i--)remaining[i]=remaining[i+1]+(s.domains[i].length>1?1:0);
-  function* walk(depth,config,selectedCost){
-   const end=s.skipTo[depth],fixed=[];
-   for(;depth<end;depth++){const chosen=s.domains[depth][0];if(chosen){fixed.push({slotPath:chosen.path,itemId:chosen.item});selectedCost+=chosen.cost;}}
-   if(fixed.length)config=[...config,...fixed];
+  const config=[];
+  const scoreFirst=incremental&&pruneBeforeFeasibility;
+  function cut(depth,selectedCost){
+   if(!(pruneLeaves||depth<groups.length)||!prune?.({depth,remaining:remaining[depth],interval:s.interval,activation:s.activation,selectedCost,
+    suffixCosts:suffixCosts[depth],minimumCompletionCost:minimumSuffixCost&&selectedCost+minimumSuffixCost[depth]}))return false;
+   stats.pruned_branches=(stats.pruned_branches??0)+1;
+   return true;
+  }
+  function* walk(depth,selectedCost){
+   const end=s.skipTo[depth];
+   for(;depth<end;depth++){const chosen=s.domains[depth][0];if(chosen){config.push({slotPath:chosen.path,itemId:chosen.item});selectedCost+=chosen.cost;}}
    tick();
    // A pause preserves stack and constraint state even between legal leaves.
    if(pause?.())yield null;
@@ -128,12 +137,11 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
     stats.price_ceiling_cuts=(stats.price_ceiling_cuts??0)+1;
     return;
    }
+   if(scoreFirst&&cut(depth,selectedCost))return;
    if(!s.possible())return;
-   if((pruneLeaves||depth<groups.length)&&prune?.({depth,remaining:remaining[depth],interval:s.interval,selectedCost,
-    suffixCosts:suffixCosts[depth],minimumCompletionCost:minimumSuffixCost&&selectedCost+minimumSuffixCost[depth]})){
-    stats.pruned_branches=(stats.pruned_branches??0)+1;return;
-   }
-   if(depth===groups.length){yield config;return;}
+   if(!scoreFirst&&cut(depth,selectedCost))return;
+   if(depth===groups.length){yield config.slice();return;}
+   const parentLength=config.length;
    for(const chosen of s.domains[depth]){
     const childCost=selectedCost+(chosen?.cost??0);
     if(minimumSuffixCost&&childCost+minimumSuffixCost[depth+1]>priceCeiling()){
@@ -141,11 +149,13 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
      continue;
     }
     s.choose(depth,chosen);
-    yield* walk(depth+1,chosen?[...config,{slotPath:chosen.path,itemId:chosen.item}]:config,childCost);
+    if(chosen)config.push({slotPath:chosen.path,itemId:chosen.item});
+    yield* walk(depth+1,childCost);
+    config.length=parentLength;
    }
    s.restore(depth);
   }
-  yield* walk(0,[],0);
+  yield* walk(0,0);
  }
 
  function count(restrictions=new Map(),{tick=()=>{},onCount=()=>{},maxEntries=20000,maxKeyChars=4*1024*1024,maxInternEntries=50000,maxInternChars=4*1024*1024}={}){
