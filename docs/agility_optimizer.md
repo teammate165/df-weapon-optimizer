@@ -8,7 +8,7 @@ As of 2026-11-16, agility minimizes one weighted, default-normalized loss:
 
 - Handling: 50 times the sum of build/default ADS and sprint-to-fire duration ratios.
 - Hip spread: 100 times build/default idle hip-fire spread. Maximum spread is excluded.
-- Recoil: existing legacy ADS-only pattern/camera/kick proxy, default-normalized with internal weights 40/30/30.
+- Recoil: existing legacy ADS-only pattern/camera/kick proxy, default-normalized with internal weights 40/20/40.
 
 Each component is 100 at default. Improvements can compensate for regressions in another component; there are no strict component priorities. Cost breaks equal weighted-loss ties. Public score and improvement_percent equal `100 - loss`; objectives contains only weighted_agility. Returned weights.objectives records 50/30/20. Explicit recoil weight overrides affect only the internal recoil proxy.
 

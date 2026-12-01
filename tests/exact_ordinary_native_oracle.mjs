@@ -7,13 +7,22 @@ import { t as calculate } from '../.scratch/calibration-check/attributes.mjs';
 import { combineExactOrdinaryShards, planExactOrdinaryPartitions, runExactOrdinaryPhases,
   solveExactOrdinary } from '../tools/exact_ordinary.mjs';
 import { runExactOrdinaryNodePool } from '../tools/exact_ordinary_node_pool.mjs';
+import { createBranchScoreBound } from '../tools/branch_score_bounds.mjs';
+import { compileMounts } from '../tools/scip_mount_model.mjs';
+import { timedRecoil } from '../tools/timed_recoil.mjs';
 import { presets } from '../tools/optimizer_presets.mjs';
+import { detailedStats, detailedValue } from '../builder/detailed-stats.mjs';
+import { addGunStability } from '../tools/gun_stability.mjs';
+import { createExactOrdinaryPhase, ordinaryBalancedMerit } from '../tools/exact_ordinary_phase.mjs';
+import { deterministicNorm } from '../docs/optimization/deterministic-norm.mjs';
+import { nodeNormRuntime, v8NormFloorFor } from '../docs/optimization/v8-norm-floor.mjs';
 
 const [data, ...options] = process.argv.slice(2);
 if (!data) throw Error('Pass a local Pages export data directory, optionally with --catalog or --full-budget-catalog');
 const reportPath = options.find(option => !option.startsWith('--'));
 const optionValue = (name, fallback) => options.find(option => option.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const runtime = new URL('../.scratch/calibration-check/', import.meta.url);
+const variableNormLower = v8NormFloorFor(nodeNormRuntime(process));
 
 function read(path) {
   const bytes = readFileSync(path);
@@ -27,14 +36,27 @@ const modules = { curves, kernel, calculate };
 const targets = { control: '3', handling: '5', stability: '6', accuracy: '4' };
 const compare = (a, b) => a.loss - b.loss || a.handling - b.handling || a.cost - b.cost;
 
+{
+  const maximum = {score: 60, cost: 600};
+  const minimum = {score: 36, cost: 200};
+  const incumbent = {score: 55, cost: 400};
+  const stage = createExactOrdinaryPhase({kind: 'balanced', maximum, minimum, incumbent}, 800, () => Infinity);
+  const merit = ordinaryBalancedMerit(maximum, minimum);
+  const ceiling = stage.priceAtLoss(48);
+  assert(ceiling < stage.priceCeiling());
+  assert(merit(52, ceiling) >= merit(incumbent.score, incumbent.cost));
+  assert(merit(52, ceiling + 1) < merit(incumbent.score, incumbent.cost));
+}
+
 function equipmentKey(config) {
   return JSON.stringify(config.map(({ slotPath, itemId }) => [slotPath, itemId]).sort());
 }
 
-function native(pack, request) {
+function native(pack, request, portableLegacyNorm) {
   const mode = request.mode;
   const resolve = config => curves.o(pack, config, mode);
-  const scorer = presets.recoil.create({ pack, request, ...modules, mode, resolve });
+  const scorer = presets.recoil.create({ pack, request, ...modules, mode, resolve,
+    recoilNorm: portableLegacyNorm ? deterministicNorm : undefined });
   const reference = scorer.raw(resolve(request.config ?? []), request.tunes ?? {}).pattern;
   const cap = request.pattern_reduction_percent === undefined
     ? Infinity : reference * (1 - request.pattern_reduction_percent / 100);
@@ -64,8 +86,26 @@ function native(pack, request) {
     const [loss, handling] = scorer.objectives(components);
     const shortfall = Object.entries(request.minimum_stats ?? {})
       .reduce((sum, [key, minimum]) => sum + Math.max(0, minimum - stats[key]), 0);
-    return { cost, loss, handling, gain: 100 - loss, components, stats,
-      eligible: (cost === null || cost <= request.budget + 1e-8) && shortfall <= 1e-8 && components.pattern <= cap };
+    const limits = Object.entries(request.stat_limits ?? {});
+    const detailedValues = {};
+    if (limits.length) {
+      const {current} = calculate(pack, {mode, tacticalEffective: true, tunes, resolvedLoadout: build,
+        preservePrecision: true, trajectoryShotCount: 2});
+      if (limits.some(([id]) => id === 'gunStabilityHorizontalRms' || id === 'gunStabilityVerticalRms')) {
+        addGunStability(pack, current, state, {curves, kernel});
+      }
+      const scales = pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId]?.kickScales;
+      for (const [id] of limits) {
+        detailedValues[id] = id === 'randomKick' ? state.value('GGunkickRandom', scales?.randomKickScale || 1)
+          : id === 'springKick' ? state.value('GGunkickSpring', scales?.springKickScale || 1)
+          : detailedValue(current, id);
+      }
+    }
+    const meetsLimits = limits.every(([id, limit]) => Number.isFinite(detailedValues[id]) &&
+      (detailedStats[id].direction === 'min' ? detailedValues[id] >= limit : detailedValues[id] <= limit));
+    return { cost, loss, handling, gain: 100 - loss, components, stats, detailedValues,
+      eligible: (cost === null || cost <= request.budget + 1e-8) && shortfall <= 1e-8 &&
+        components.pattern <= cap && meetsLimits };
   }
   return { resolve, score, reference, cap };
 }
@@ -128,6 +168,7 @@ function replay(row, model) {
     [exact.cost, exact.loss, exact.handling, exact.gain]);
   assert.deepEqual(row.stats, exact.stats);
   assert.deepEqual(row.components, exact.components);
+  if (row.detailedValues) assert.deepEqual(row.detailedValues, exact.detailedValues);
 }
 
 function verifyCertificate(result) {
@@ -169,8 +210,63 @@ function verifyCertificate(result) {
 
 const fixtures = [
   {
+    id: '18010000037', mode: 'bd', budget: 800,
+    sockets: [['2', '13020000561']], portableLegacyNorm: true,
+    fixed: [{slotPath: '2', itemId:'13020000561'}],
+  },
+  {
+    id: '18010000001', mode: 'bd', budget: 800,
+    sockets: [['1','13030000109'], ['2','13020000347']],
+    minimum_stats: {handling:60}, verifyHandlingBound: true,
+  },
+  {
+    id: '18010000052', mode: 'bd', budget: 800,
+    sockets: [['11', '13110000042']],
+    fixed: [{slotPath: '11', itemId: '13110000042'}],
+    stat_limits: {adsTime: 1000, adsSpeed: 1},
+    verifyOpticReduction: true,
+    feasible: true,
+  },
+  ...['horizontal', 'vertical', 'randomKick', 'springKick', 'gunStabilityHorizontalRms', 'gunStabilityVerticalRms', 'breath', 'movementSway', 'velocity']
+    .map(metric => {
+      const [slotPath, itemId] = metric === 'velocity' ? ['2', '13020000347']
+        : metric === 'movementSway' ? ['1', '13030000109'] : ['3', '13040000104'];
+      return {id: '18010000001', mode: 'bd', budget: 800, sockets: [[slotPath, itemId]],
+        fixed: [{slotPath, itemId}], stat_limits: {[metric]: 0}, deriveLimit: metric, feasible: true};
+    }),
+  ...Object.keys(targets).map(stat => ({
+    id: '18010000001', mode: 'bd', budget: 800,
+    sockets: [['1', '13030000109']],
+    fixed: [{slotPath: '1', itemId: '13030000109'}],
+    minimum_stats: {[stat]: 1000},
+    verifyStatCuts: true,
+  })),
+  {
+    id: '18010000001', mode: 'bd', budget: 800,
+    sockets: [['1', '13030000109'], ['4/8', '13140000021']],
+    fixed: [{slotPath: '1', itemId: '13030000109'}, {slotPath: '4/8', itemId: '13140000021'}],
+    stat_limits: {adsTime: 1000, adsSpeed: 0},
+    minimum_stats: {control: 20, handling: 20},
+    deriveAdsLimits: true,
+    feasible: true,
+  },
+  ...[true, false].map(feasible => ({
+    id: '18010000001', mode: 'bd', budget: 280,
+    sockets: [['1', '13030000109']],
+    fixed: [{ slotPath: '1', itemId: '13030000109' }],
+    stat_limits: {movementSway: feasible ? 0.99 : 0, adsSpeed: 1},
+    feasible,
+  })),
+  {
+    id: '18010000037', mode: 'bd', budget: 800,
+    sockets: [['2', '13020000561']],
+  },
+
+  {
     id: '18010000038', mode: 'bd', budget: 2000, cap: 5,
-    sockets: [['1', '13030000189'], ['3', '13040000110'], ['4/8', '13140000042']],
+    sockets: [['1', '13030000189'], ['3', '13040000110'], ['4/8', '13140000042'],
+      ['4/19', '13160000007', '13160000008', '13160000016']],
+    verifyBalancedCovers: true,
   },
   {
     id: '18010000001', mode: 'bd', budget: 280,
@@ -190,18 +286,100 @@ const fixtures = [
     id: '18040000003', mode: 'bd', cap: 5, budget: 40,
     sockets: [['1', '13030000109']],
   },
+  {
+    id: '18040000003', mode: 'bd', budget: 800,
+    sockets: [['1', '13030000109'], ['3', '13040000112']],
+  },
+  {
+    id: '18040000003', mode: 'bd', budget: 2000,
+    sockets: [['1', '13030000109'], ['3', '13040000112'], ['5', 'local-m250-monolith-magazine']],
+  },
+  {
+    id: '18040000003', mode: 'bd', budget: 1200,
+    stat_limits: {adsTime: 1000, adsSpeed: 1},
+    feasible: true, nonBindingLimits: true,
+    sockets: [
+      ['17', '13160000007', '13160000008', '13160000016'],
+      ['19', '13160000007', '13160000008', '13160000016'],
+      ['20', '13160000007', '13160000008', '13160000016'],
+    ],
+  },
+  {
+    id: '18010000001', mode: 'bd', budget: 800,
+    sockets: [['3', '13040000114'], ['38', '13030000115', '13030000178']],
+  },
+  {
+    id: '18040000004', mode: 'bd', budget: 800,
+    sockets: [['2', '13020000529'], ['5', '13120000380'], ['2/6', '13130000169'],
+      ['4/47', '13390000006', '13390000007'], ['72/6', '13130000169'],
+      ['72/47', '13390000006', '13390000007']],
+  },
+  {
+    id: '18050000004', mode: 'bd', budget: 180,
+    sockets: [['1', '13030000124', '13030000184'], ['2', '13020000402'],
+      ['11', '13110000070', '13210000013']],
+  },
 ];
 
 const report = [];
 async function verifyFixture(fixture) {
-  const { id, mode, budget, cap, sockets, fixed = [], minimum_stats } = fixture;
+  const { id, mode, budget, cap, sockets, fixed = [], minimum_stats, stat_limits, feasible } = fixture;
   const pack = loadPack(id);
+  const firingKickProfiles = JSON.parse(readFileSync('data/dfttk_firing_kick_profiles.json', 'utf8')).profiles;
+  if (firingKickProfiles[id]) pack.firingKickProfile = firingKickProfiles[id];
   const allowed = new Set(sockets.flatMap(([, ...choices]) => choices));
   for (const [item, display] of Object.entries(pack.display.objects)) {
     if (!allowed.has(item)) display.playerSelectable = false;
   }
-  const request = { mode, budget, time_limit_seconds: 0, fixed, minimum_stats, pattern_reduction_percent: cap };
-  const model = native(pack, request);
+  if (fixture.verifyBalancedCovers) {
+    const covers = sockets.at(-1).slice(1);
+    for (const provider of Object.values(pack.assembly.socketProviders)) {
+      for (const socket of provider.sockets ?? []) {
+        if (Number(socket.socketId) !== 19) {
+          socket.optionItemIds = socket.optionItemIds?.filter(item => !covers.includes(item));
+        }
+      }
+    }
+  }
+  const request = { mode, budget, time_limit_seconds: 0, fixed, minimum_stats, stat_limits,
+    pattern_reduction_percent: cap, ...(stat_limits && {search_method: 'exact_ordinary_staged'}) };
+  const model = native(pack, request, fixture.portableLegacyNorm);
+  if (fixture.deriveAdsLimits || fixture.deriveLimit) {
+    const build = model.resolve(fixed);
+    const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(id => {
+      const control = curves.c(pack, row, id);
+      return control && control.enabled !== false ? [{ path: row.slotPath, id, control }] : [];
+    }));
+    let fastest = Infinity, quickest = -Infinity, extreme = -Infinity;
+    const metric = fixture.deriveLimit;
+    const sign = detailedStats[metric]?.direction === 'max' ? -1 : 1;
+    for (const tunes of tuneGrid(controls)) {
+      const {detailedValues} = model.score(fixed, tunes);
+      if (metric) extreme = Math.max(extreme, sign * detailedValues[metric]);
+      if (detailedValues.adsTime < fastest ||
+          (detailedValues.adsTime === fastest && detailedValues.adsSpeed > quickest)) {
+        fastest = detailedValues.adsTime;
+        quickest = detailedValues.adsSpeed;
+      }
+    }
+    if (metric) stat_limits[metric] = sign * extreme;
+    else Object.assign(stat_limits, {adsTime: fastest, adsSpeed: quickest});
+  }
+  let schedules;
+  if (allowed.has('local-m250-monolith-magazine') || (id === '18040000004' && allowed.has('13120000380'))) {
+    if (id === '18040000003') {
+      assert(pack.combat?.specialFire?.itemOverrides?.['local-m250-monolith-magazine'],
+        'M250 schedule fixture requires the Monolith special-fire override; use a source export containing that override');
+    }
+    const compiled = compileMounts({pack, request, shop, prices}, kernel);
+    const preset = presets.recoil.create({pack, request, mode, resolve: model.resolve, ...modules});
+    const bound = createBranchScoreBound({pack, request, compiled, preset, ...modules,
+      nativeContexts: true, nativeTimingOrders: true, nativeChartIntervals: true,
+      nativeStatIntervals: true, discreteStatCurves: true, portableScore: true});
+    assert(bound, 'Special schedules must retain mount bounds');
+    schedules = new Set(bound.nativeContextManifest.timelines.map(times => times.join(',')));
+    assert(schedules.size > 1);
+  }
   const rows = [];
   let layouts = 0;
   let evaluations = 0;
@@ -215,6 +393,11 @@ async function verifyFixture(fixture) {
     }
     if (equipmentKey(config) !== equipmentKey(build.config)) continue;
     if (fixed.some(lock => !build.mounted.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId))) continue;
+    if (schedules) {
+      const chart = timedRecoil(pack, build, {}, {mode, shot_count: 20}, modules, {abstractProfile: true});
+      assert.equal(chart.status, 'modeled');
+      assert(schedules.has(chart.points.map(point => point.time_ms).join(',')), 'Missing native timing context');
+    }
     layouts++;
     const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(id => {
       const control = curves.c(pack, row, id);
@@ -227,10 +410,23 @@ async function verifyFixture(fixture) {
     }
   }
   const expected = oracleCategories(rows);
-  const input = { pack, request, shop, prices };
+  if (stat_limits) {
+    assert.equal(rows.length > 0, feasible);
+    if (!fixture.verifyOpticReduction && !fixture.nonBindingLimits) {
+      assert(rows.length < evaluations, 'The limits must reject a legal tuning position');
+    }
+  }
+  const input = { pack, request, shop, prices, portableLegacyNorm:fixture.portableLegacyNorm };
+  if (stat_limits) {
+    // Supply an otherwise legal, infeasible start to the staged coordinator.
+    const tunes = {};
+    if (!model.score(fixed, tunes).eligible) input.ordinary_starts = [{config: fixed, tunes}];
+  }
   const runtime = { ...modules, curves: { ...curves, n: positions } };
   function verifyResult(result) {
     assert(result.solver.exhausted);
+    if (fixture.portableLegacyNorm) assert.equal(result.recoil_norm, deterministicNorm.version);
+    if (stat_limits) assert.deepEqual(result.stat_limits, stat_limits);
     const present = result.results.filter(row => row.status === 'best_found');
     assert.equal(present.length, expected.size,
       JSON.stringify({ id, mode, sockets, got: result.results, oracle: [...expected.entries()] }));
@@ -241,15 +437,54 @@ async function verifyFixture(fixture) {
       assert.deepEqual([row.cost, row.loss, row.handling], [optimum.cost, optimum.loss, optimum.handling]);
       replay(row, model);
     }
-    if (!expected.size) assert.equal(result.results[0].status, 'not_found');
+    if (!expected.size) {
+      assert.equal(result.results[0].status, 'not_found');
+      assert(result.solver.infeasible);
+    }
   }
-  verifyResult(solveExactOrdinary(input, runtime));
+  const direct = solveExactOrdinary(input, runtime);
+  verifyResult(direct);
+  if (fixture.verifyOpticReduction) assert(direct.solver.evaluated < evaluations);
+  if (fixture.deriveAdsLimits) assert(direct.solver.pruning.stat_restricted_score_controls > 0);
+  if (fixture.deriveAdsLimits || fixture.deriveLimit || fixture.verifyStatCuts) {
+    const calibrationOnly = solveExactOrdinary(input, runtime, {pruneMounts: false});
+    const unpruned = solveExactOrdinary(input, runtime, {pruneCalibration: false});
+    verifyResult(calibrationOnly);
+    verifyResult(unpruned);
+    if (fixture.deriveLimit?.startsWith('gunStability')) {
+      assert.equal(calibrationOnly.solver.pruning.stat_limit_cuts, 0,
+        'Unsupported RMS intervals must bypass preflight pruning');
+    } else {
+      assert(calibrationOnly.solver.pruning.stat_limit_cuts > 0, fixture.deriveLimit);
+      assert(calibrationOnly.solver.evaluated < unpruned.solver.evaluated);
+    }
+    for (const id of fixture.deriveAdsLimits ? ['adsTime', 'adsSpeed'] : [fixture.deriveLimit]) {
+      const impossible = fixture.verifyStatCuts ? input : {...input, request: {...request, stat_limits: {
+        [id]: detailedStats[id].direction === 'min' ? 1e6 : 0,
+      }}};
+      const result = solveExactOrdinary(impossible, runtime);
+      assert(result.solver.infeasible);
+      const stats = result.solver.mount_pruning.stat_feasibility;
+      if (id?.startsWith('gunStability')) assert.equal(stats?.cuts ?? 0, 0);
+      else assert(stats?.cuts > 0, JSON.stringify({id, stats}));
+    }
+  }
   if (options.includes('--staged-reduced')) {
-    const partitions = planExactOrdinaryPartitions(input, runtime, { workers: 4, staged: true });
+    const partitions = planExactOrdinaryPartitions(input, runtime, { workers: fixture.verifyHandlingBound ? 1 : 4, staged: true });
     const result = await runExactOrdinaryPhases(partitions, phase => partitions.map(partition =>
-      solveExactOrdinary(input, runtime, { phase, partition, collectArchive: true })), input, runtime);
+      solveExactOrdinary(input, runtime, { phase, partition, collectArchive: true, variableNormLower })), input, runtime);
     verifyCertificate(result);
     verifyResult(result);
+    if (id === '18040000003' && allowed.has('13160000008')) {
+      assert(result.solver.pruning.equivalent_cover_choices > 0);
+    }
+    if (fixture.verifyBalancedCovers) {
+      const balanced = result.solver.phases.find(pass => pass.phase === 'balanced');
+      assert(balanced?.exhausted && balanced.pruning.equivalent_cover_choices > 0);
+    }
+    if (fixture.verifyHandlingBound) {
+      assert(result.solver.phases[0].partitions.some(part => part.mount_pruning?.handling_bound?.handling_tightenings > 0));
+    }
   }
   if (options.includes('--partitions')) {
     const parts = planExactOrdinaryPartitions(input, runtime, { workers: 4 });
@@ -277,12 +512,29 @@ if (options.includes('--staged-parity')) {
   const input = { pack, request, shop, prices };
   const model = native(pack, request);
   const direct = solveExactOrdinary(input, modules, { pruneCalibration: false, pruneMounts: false });
-  const staged = await runExactOrdinaryNodePool(input, modules, runtime, { workers: 4, staged: true });
+  const progress = [];
+  const staged = await runExactOrdinaryNodePool({...input, onProgress: event => {
+    if (event.proof) progress.push(event.proof);
+  }}, modules, runtime, { workers: 4, staged: true });
+  if (options.includes('--require-gpu-starts')) {
+    assert.equal(staged.solver.gpu_starts?.status, 'ranked', JSON.stringify(staged.solver.gpu_starts));
+    assert(staged.solver.gpu_starts.shortlisted > 0);
+  }
   assert(direct.solver.exhausted && staged.solver.exhausted);
   verifyCertificate(staged);
   assert.deepEqual(staged.solver.phases.map(row => row.phase), ['maximum', 'minimum', 'balanced']);
   const objectives = rows => rows.map(({ label, cost, loss, handling }) => [label, cost, loss, handling]);
   assert.deepEqual(objectives(staged.results), objectives(direct.results));
+  const maxLoss = direct.results.find(row => row.label === 'Max').loss;
+  assert(progress.length);
+  for (const event of progress) {
+    assert(event.lower_loss <= maxLoss);
+    assert(event.incumbent_loss === null || event.incumbent_loss >= maxLoss);
+  }
+  const closed = progress.at(-1);
+  assert.equal(closed.closed_partitions, closed.partitions);
+  assert.equal(closed.lower_loss, maxLoss);
+  assert.equal(closed.absolute_gap, 0);
   for (const row of staged.results) replay(row, model);
   const partitions = planExactOrdinaryPartitions(input, modules, { workers: 4, staged: true });
   const interrupted = await runExactOrdinaryPhases(partitions, phase => {
@@ -294,7 +546,8 @@ if (options.includes('--staged-parity')) {
   assert.deepEqual(interrupted.solver.proven, { maximum: true, minimum: true, balanced: false });
   for (const row of interrupted.results) replay(row, model);
   report.push({ staged_parity: { objectives: objectives(staged.results), partitions: partitions.length,
-    phases: staged.solver.phases, interrupted: interrupted.solver.proven } });
+    phases: staged.solver.phases, gpu_starts: staged.solver.gpu_starts, proof_progress: progress,
+    interrupted: interrupted.solver.proven } });
 }
 
 if (options.includes('--catalog')) {
@@ -346,6 +599,7 @@ if (options.includes('--full-budget-catalog')) {
   const subtreeReference = optionValue('max-subtree-reference');
   const stock = optionValue('stock');
   const caseLog = optionValue('case-log');
+  const startReport = optionValue('start-report');
   assert(time_limit_seconds === 0 ? weapon && mode :
     Number.isFinite(time_limit_seconds) && time_limit_seconds >= 1 && time_limit_seconds <= 1000,
   'Use 1–1000 seconds, or 0 for an unlimited single weapon and mode');
@@ -355,6 +609,11 @@ if (options.includes('--full-budget-catalog')) {
   assert(!overridesPath || (weapon && mode), 'Request overrides require one weapon and mode');
   assert(!subtreeReference || (weapon && mode && options.includes('--staged')),
     'Max subtree timing requires one staged weapon and mode');
+  assert(!startReport || (weapon && mode && options.includes('--staged')),
+    'Start report requires one staged weapon and mode');
+  const ordinary_starts = startReport ? read(startReport).at(-1).full_budget_catalog.cases
+    .find(row => row.id === weapon && row.request.mode === mode)?.witnesses : undefined;
+  assert(!startReport || ordinary_starts?.length, 'Start report has no matching witnesses');
   const { config, tunes, fixed, minimum_stats, pattern_reduction_percent } = overridesPath ? read(overridesPath) : {};
   const cap = optionValue('pattern-cap', pattern_reduction_percent);
   const modes = mode ? [mode] : ['bd', 'sol', 'mp'];
@@ -368,13 +627,19 @@ if (options.includes('--full-budget-catalog')) {
       const request = { mode, budget, preset: 'recoil', shot_count: 20, time_limit_seconds,
         config, tunes, fixed, minimum_stats, pattern_reduction_percent: cap === undefined ? undefined : Number(cap) };
       const start = performance.now();
-      let lastProgress = start, lastPhase;
+      let lastProgress = start, lastPhase, loggedGpu = false;
       const onProgress = time_limit_seconds === 0 ? progress => {
         const now = performance.now();
-        if (progress.category === lastPhase && now - lastProgress < 60_000) return;
+        if (!loggedGpu && progress.gpu_starts) {
+          loggedGpu = true;
+          console.error('GPU starts ' + JSON.stringify(progress.gpu_starts));
+        }
+        if (!progress.phase_complete && progress.category === lastPhase && now - lastProgress < 60_000) return;
         lastProgress = now;
         lastPhase = progress.category;
         console.error(`${id} ${mode} ${lastPhase ?? 'search'} at ${Math.round((now - start) / 1000)}s: ${progress.tree_nodes} nodes, ${progress.evaluated} full evaluations`);
+        if (progress.proof) console.error('Max proof ' + JSON.stringify(progress.proof));
+        console.error('Partition progress ' + JSON.stringify(progress.partition_progress));
       } : undefined;
       try {
         if (subtreeReference) {
@@ -410,7 +675,7 @@ if (options.includes('--full-budget-catalog')) {
           continue;
         }
         const cpuStart = process.cpuUsage();
-        const result = await runExactOrdinaryNodePool({ pack, request, shop, prices, onProgress }, modules, runtime,
+        const result = await runExactOrdinaryNodePool({ pack, request, shop, prices, onProgress, ordinary_starts }, modules, runtime,
           { workers, jobs, staged: options.includes('--staged') });
         const cpu = process.cpuUsage(cpuStart);
         verifyCertificate(result);

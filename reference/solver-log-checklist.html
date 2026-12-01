@@ -1,0 +1,18 @@
+﻿<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solver log reading checklist</title>
+<link rel="stylesheet" href="../assets/solver-lessons.css">
+<main>
+<h1>Solver log reading checklist</h1>
+<ol>
+<li>Identify the weapon, mode, attempt, and phase. Read the status manifest or certificate first when available.</li>
+<li>Take two samples from the same phase. Subtract elapsed time, mount nodes, and full evaluations.</li>
+<li>Use partition closure for proof progress. A rising node count means traversal is active. A flat full-evaluation count can accompany successful pruning.</li>
+<li>Use the final report to check the certificate. Estimate runtime only from comparable completed work.</li>
+</ol>
+<p>Use <code>$read-logs-efficiently</code> to extract fields with source line numbers. Narrow the query before opening raw context.</p>
+<p><a href="../lessons/0001-diagnose-an-exhaustive-search.html">Practice with the M250 log</a></p>
+</main>
+</html>

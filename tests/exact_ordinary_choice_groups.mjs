@@ -8,6 +8,8 @@ import {createChoiceGroups} from '../tools/choice_groups.mjs';
 import {presets} from '../tools/optimizer_presets.mjs';
 import {compileMounts} from '../tools/scip_mount_model.mjs';
 import {createMountSearch} from '../tools/mount_search.mjs';
+import {createDetailedStatEvaluator} from '../tools/detailed_stat_values.mjs';
+import {detailedStats} from '../builder/detailed-stats.mjs';
 
 const data = process.argv[2];
 if (!data) throw Error('Pass a local Pages export data directory');
@@ -53,7 +55,10 @@ function evaluate({pack, resolve, scorer}, config, lastTune) {
   }
   const state = kernel.u(pack, build, {mode, tacticalEffective:true, tunes});
   const raw = scorer.raw(build, tunes, state);
-  return {stats:state.numeric.mainAttr, raw, objectives:scorer.objectives(raw)};
+  const detailed = createDetailedStatEvaluator(pack, mode,
+    Object.fromEntries(Object.keys(detailedStats).map(id => [id, 0])), {kernel, calculate});
+  return {stats:state.numeric.mainAttr, raw, objectives:scorer.objectives(raw),
+    ...detailed(build, tunes, state)};
 }
 for (const tuning of [undefined, 0, -1]) {
   const sight = evaluate(fixture, [{slotPath:'11', itemId:firstSight}], tuning);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {comparator} from '../tools/optimizer_policy.mjs';
+import {candidateConstraints,comparator} from '../tools/optimizer_policy.mjs';
 import {presets,horizontalPatternLoss} from '../tools/optimizer_presets.mjs';
 assert.equal(horizontalPatternLoss(4,1,3),5);
 assert.equal(horizontalPatternLoss(4,1,3.01),8);
@@ -18,6 +18,13 @@ const constrainedCandidate=(pattern,detailedViolation,handling)=>({
 });
 const meetsPattern=constrainedCandidate(10,0.25,30);
 const missesPattern=constrainedCandidate(11,0,40);
+const combined=candidateConstraints({minimums:{handling:40},detailedLimits:{adsTime:1}},{maximum:10});
+assert(combined.better()(meetsPattern,missesPattern));
+assert(combined.eligible(constrainedCandidate(10,0,40)));
+assert(!combined.eligible(constrainedCandidate(10,0.25,40)));
+assert(!combined.eligible(constrainedCandidate(10,0,39)));
+assert(!combined.eligible(constrainedCandidate(10+Number.EPSILON*10,0,40)));
+
 assert(betterWithLimits(meetsPattern,missesPattern));
 assert(!betterWithLimits(missesPattern,meetsPattern));
 assert(betterWithLimits(constrainedCandidate(10,0,30),constrainedCandidate(9,0.25,40)));

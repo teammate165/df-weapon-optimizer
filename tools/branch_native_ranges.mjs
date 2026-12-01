@@ -122,18 +122,39 @@ export function foldedProductGroups(groups) {
   return mult(exact, factor);
 }
 
-// Both kick axes must have the same static product and calibration sum.
-// The mount resolver may order the static factors differently, so keep
-// every binary64 product the possible orders can produce.
-export function sharedKickFactors(atoms) {
+// A scalar applies to both axes. A pair keeps each axis's fixed factor.
+export function fixedKickFactors(atoms) {
   const random = atoms?.get('GGunkickRandom');
   const spring = atoms?.get('GGunkickSpring');
   if ([random, spring].some(row => row &&
     (row.initial.length || row.addend.length || row.multA.length))) return null;
   const a = random?.multC ?? [], b = spring?.multC ?? [];
-  if (a.length !== b.length || !a.every(([lo, hi], i) =>
-    lo > 0 && Number.isFinite(lo) && lo === hi && lo === b[i][0] && lo === b[i][1])) return null;
-  return a.map(([value]) => value).filter(value => value !== 1);
+  const fixed = ([lo, hi]) => lo > 0 && Number.isFinite(lo) && lo === hi;
+  if (!a.every(fixed) || !b.every(fixed)) return null;
+  const factors = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i]?.[0] ?? 1, y = b[i]?.[0] ?? 1;
+    if (x !== y) factors.push([x, y]);
+    else if (x !== 1) factors.push(x);
+  }
+  return factors;
+}
+
+function kickProducts(sorted) {
+  const distinct = new Set();
+  function visit(used, product) {
+    if (used === (1 << sorted.length) - 1) {
+      distinct.add(product);
+      return;
+    }
+    for (let i = 0; i < sorted.length; i++) {
+      if (used & (1 << i)) continue;
+      if (i && sorted[i] === sorted[i - 1] && !(used & (1 << (i - 1)))) continue;
+      visit(used | (1 << i), product * sorted[i]);
+    }
+  }
+  visit(0, 1);
+  return [...distinct];
 }
 
 export function createFiniteKickMinimum(norm, randomBase, springBase) {
@@ -166,8 +187,16 @@ export function createFiniteKickMinimum(norm, randomBase, springBase) {
       sumsCache.set(sumKey, sums);
     }
     if (!sums) return null;
-    const sorted = [...factors].sort((a, b) => a - b);
-    const productKey = sorted.join(',');
+    const paired = factors.some(Array.isArray);
+    const byValue = (a, b) => a - b;
+    const random = paired
+      ? factors.map(factor => Array.isArray(factor) ? factor[0] : factor).filter(value => value !== 1)
+      : [...factors];
+    random.sort(byValue);
+    const spring = paired
+      ? factors.map(factor => Array.isArray(factor) ? factor[1] : factor).filter(value => value !== 1).sort(byValue)
+      : null;
+    const productKey = paired ? random.join(',') + '/' + spring.join(',') : random.join(',');
     let minimaByScale = minima.get(sumKey + ':' + productKey);
     if (!minimaByScale) {
       if (minima.size >= 256) minima.delete(minima.keys().next().value);
@@ -180,28 +209,24 @@ export function createFiniteKickMinimum(norm, randomBase, springBase) {
       let best = minimaByScale.get(scale);
       if (best === undefined) {
         if (!products) {
-          const distinct = new Set();
-          function visit(used, product) {
-            if (used === (1 << sorted.length) - 1) {
-              distinct.add(product);
-              return;
-            }
-            for (let i = 0; i < sorted.length; i++) {
-              if (used & (1 << i)) continue;
-              if (i && sorted[i] === sorted[i - 1] && !(used & (1 << (i - 1)))) continue;
-              visit(used | (1 << i), product * sorted[i]);
-            }
+          // Enclose independent native fold orders for the two axes while
+          // keeping their calibration sum and Stability scale coupled.
+          const left = kickProducts(random);
+          if (paired) {
+            const right = kickProducts(spring);
+            if (left.length * right.length > 4096) return null;
+            products = left.flatMap(x => right.map(y => [x, y]));
+          } else {
+            products = left.map(product => [product, product]);
           }
-          visit(0, 1);
-          products = [...distinct];
         }
         evaluations += products.length * sums.length;
         if (evaluations > 262144) return null;
         best = Infinity;
-        for (const product of products) {
-          const multC = product * scale;
+        for (const [randomProduct, springProduct] of products) {
+          const randomMultC = randomProduct * scale, springMultC = springProduct * scale;
           for (const multA of sums) {
-            const x = (randomBase * multA) * multC, y = (springBase * multA) * multC;
+            const x = (randomBase * multA) * randomMultC, y = (springBase * multA) * springMultC;
             if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
             best = Math.min(best, norm(x, y));
           }

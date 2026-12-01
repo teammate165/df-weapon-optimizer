@@ -9,6 +9,51 @@ from builder_server import execute
 
 
 class BuilderTests(unittest.TestCase):
+    def test_gun_stability_matches_live_dfttk_kick_replay(self):
+        request = dict(weapon_id='18010000001', mode='bd', shot_count=2)
+        stock = execute('evaluate', request)['stats']['current']['recoil']
+        self.assertAlmostEqual(stock['gunStabilityHorizontalRms'], 0.18285917961866763)
+        self.assertAlmostEqual(stock['gunStabilityVerticalRms'], 0.44329354152133144)
+        bastion = execute('evaluate', dict(request, config=[
+            dict(slotPath='2/6', itemId='13130000167'),
+        ]))['stats']['current']['recoil']
+        self.assertAlmostEqual(bastion['gunStabilityHorizontalRms'], stock['gunStabilityHorizontalRms'] * 0.88)
+        self.assertAlmostEqual(bastion['gunStabilityVerticalRms'], stock['gunStabilityVerticalRms'])
+
+    def test_gun_stability_limits_work_in_both_builder_search_methods(self):
+        baseline = execute('evaluate', dict(weapon_id='18010000001', mode='bd'))['stats']['current']['recoil']
+        limits = {
+            'gunStabilityHorizontalRms': baseline['gunStabilityHorizontalRms'] * 1.1,
+            'gunStabilityVerticalRms': baseline['gunStabilityVerticalRms'] * 1.1,
+        }
+        for method, options in (
+            ('coordinate_passes', {'passes': 1}),
+            ('exact_ordinary_staged', {'time_limit_seconds': 2}),
+        ):
+            with self.subTest(method=method):
+                result = execute('optimize', dict(weapon_id='18010000001', mode='bd', preset='recoil',
+                    search_method=method, stat_limits=limits, **options))
+                rows = [row for row in result['results'] if row['status'] == 'best_found']
+                self.assertTrue(rows)
+                for row in rows:
+                    self.assertLessEqual(row['detailedValues']['gunStabilityHorizontalRms'],
+                        limits['gunStabilityHorizontalRms'])
+                    self.assertLessEqual(row['detailedValues']['gunStabilityVerticalRms'],
+                        limits['gunStabilityVerticalRms'])
+
+    def test_ads_recoil_spans_use_twenty_shots_at_any_graph_length(self):
+        request = dict(weapon_id='18010000001', mode='bd', config=[dict(slotPath='1', itemId='13030000109')])
+        short = execute('evaluate', dict(request, shot_count=2))['stats']
+        long = execute('evaluate', dict(request, shot_count=40))['stats']
+        for build in ('base', 'current'):
+            points = long[build]['recoil']['adsTrajectory']
+            self.assertEqual(len(points), 40)
+            self.assertEqual(short[build]['recoil']['adsTrajectory'], points[:2])
+            for axis, key in (('x', 'adsHorizontalSpan'), ('y', 'adsVerticalSpan')):
+                values = [0, *(point[axis] for point in points[:20])]
+                self.assertAlmostEqual(short[build]['recoil'][key], max(values) - min(values))
+                self.assertEqual(short[build]['recoil'][key], long[build]['recoil'][key])
+
     def test_generated_build_round_trip_and_modes(self):
         for mode in ('bd', 'mp', 'sol'):
             with self.subTest(mode=mode):

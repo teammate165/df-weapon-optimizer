@@ -72,7 +72,11 @@ function runFixture(weaponId, allowed, mode) {
     return {layouts, tuples, hits};
   }
   const direct = scan(Infinity);
-  for (const fraction of [0.2, 0.45, 0.55, 0.75, 0.95]) {
+  if (allowed.includes('13020000512')) {
+    assert(direct.hits.some(row => row.key.includes('13020000512')));
+  }
+  const patternFractions = scorer.solverPlan.chartPattern ? [0.2, 0.45, 0.55, 0.75, 0.95] : [];
+  for (const fraction of patternFractions) {
     const maximum = scorer.baseline.pattern * fraction;
     const bound = createExactOrdinaryMountBound({pack, request, compiled, modules, scorer,
       patternConstraint: {maximum}});
@@ -102,9 +106,10 @@ function runFixture(weaponId, allowed, mode) {
     report.push({weaponId, mode, cutoff, ...bound.getStats()});
   }
   const cutoff = losses[Math.floor(losses.length / 2)];
-  const maximum = scorer.baseline.pattern * 0.75;
+  const patternConstraint = scorer.solverPlan.chartPattern ? {maximum: scorer.baseline.pattern * 0.75} : undefined;
+  const maximum = patternConstraint?.maximum ?? Infinity;
   const joint = createExactOrdinaryMountBound({pack, request, compiled, modules, scorer,
-    patternConstraint: {maximum}, phaseCut: lower => lower > cutoff, finiteKick: true});
+    patternConstraint, phaseCut: lower => lower > cutoff, finiteKick: true});
   const jointPruned = scan(maximum, joint.prune, undefined, () => cutoff);
   const expected = direct.hits.filter(row => row.pattern <= maximum && row.loss <= cutoff);
   assert.deepEqual(jointPruned.hits, expected);
@@ -119,6 +124,7 @@ const results = [
   ...runFixture('18010000001', ['13020000349', '13040000114', '13290000001'], 'bd'),
   ...runFixture('18010000038', ['13020000514', '13130000169', '13390000002', '13390000003',
     '13110000099'], 'bd'),
+  ...runFixture('18050000031', ['13020000512', '13040000106'], 'bd'),
   ...runFixture('18010000038', ['13030000189', '13040000110', '13140000042'], 'mp'),
 ];
 assert(results.some(row => row.cuts > 0));
@@ -128,6 +134,8 @@ assert(results.some(row => row.price_cuts > 0));
 assert(results.some(row => row.phase_cuts > 0 && row.price_bound?.discrete_norms > 0));
 assert(results.some(row => row.combined && row.price_bound?.finite_kick_bounds > 0));
 assert(results.some(row => row.combined && row.price_bound?.optional_kick_bounds > 0));
+assert(results.some(row => row.weaponId === '18050000031' && row.combined &&
+  row.price_bound?.finite_kick_bounds > 0));
 assert(results.some(row => row.combined && row.price_bound?.two_optional_kick_bounds > 0));
 
 // The expensive first choice leaves 4,096 distinct suffix prices, beyond the table cap.

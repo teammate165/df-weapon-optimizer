@@ -17,6 +17,9 @@ from prepare_project_runtime import prepare
 REFERENCE = ROOT / '.scratch/calibration-check'
 prepare(REFERENCE)
 MANIFEST = load('manifest.json')
+FIRING_KICK_PROFILES = json.loads(
+    (ROOT / 'data/dfttk_firing_kick_profiles.json').read_text('utf-8')
+)['profiles']
 M250_ID = '18040000003'
 MONOLITH_ID = 'local-m250-monolith-magazine'
 MONOLITH_NAME = 'HVK Monolith Magazine'
@@ -26,12 +29,7 @@ def add_m250_monolith(weapon):
     assembly = weapon['assembly']
     sockets = assembly['socketProviders'][M250_ID]['sockets']
     magazine = next(socket for socket in sockets if socket['socketId'] == 5)
-    stock_options = magazine['optionItemIds']
-    index = sockets.index(magazine)
-    sockets[index:index + 1] = [
-        {**magazine, 'modes': ['bd']},
-        {**magazine, 'modes': ['sol', 'mp'], 'optionItemIds': [*stock_options, MONOLITH_ID]},
-    ]
+    magazine['optionItemIds'].append(MONOLITH_ID)
     # Occupying the barrel removes its nested muzzle. The magazine provides its own.
     stock_barrel = assembly['socketProviders']['13020000478']['sockets']
     muzzle = next(socket for socket in stock_barrel if socket['socketId'] == 6)
@@ -42,7 +40,8 @@ def add_m250_monolith(weapon):
     weapon['display']['objects'][MONOLITH_ID] = {
         'objectType': 'part', 'categoryId': 'magazine', 'playerSelectable': True,
     }
-    stats_by_mode = {'sol': (8, -16, 8, 4), 'mp': (6, -12, 2, 4)}
+    operations_stats = (8, -16, 8, 4)
+    stats_by_mode = {'sol': operations_stats, 'mp': (6, -12, 2, 4), 'bd': operations_stats}
     weapon['effectsByItemId'][MONOLITH_ID] = {
         mode: [
             dict(operation='StaticAttributeModify', target=f'{prefix}.{stat_id}',
@@ -52,7 +51,6 @@ def add_m250_monolith(weapon):
         ]
         for mode, stats in stats_by_mode.items()
     }
-    weapon['effectsByItemId'][MONOLITH_ID]['bd'] = []
 
     peak_rpm = 626
     stock_interval = weapon['weapon']['fireControl']['fireIntervalSeconds']
@@ -72,6 +70,8 @@ def add_m250_monolith(weapon):
 @lru_cache(maxsize=69)
 def pack(weapon_id):
     weapon = assemble(MANIFEST['weaponPacks'][weapon_id])
+    if weapon_id in FIRING_KICK_PROFILES:
+        weapon['firingKickProfile'] = FIRING_KICK_PROFILES[weapon_id]
     if weapon_id == M250_ID:
         add_m250_monolith(weapon)
     if weapon_id == '18010000052':
@@ -106,6 +106,9 @@ def catalog():
         slots = dict(db.execute('SELECT item_id,slot FROM parts'))
     names[MONOLITH_ID] = MONOLITH_NAME
     slots[MONOLITH_ID] = 'magazine'
+    # User-observed in-game costs for the locally cataloged attachment.
+    shop['partCosts'][MONOLITH_ID] = 200
+    prices[MONOLITH_ID] = 34_600
     return dict(weapons=weapons, names=names, slots=slots, shop=shop, prices=prices, provenance=dict(data_version=MANIFEST['dataVersion'], runtime_version=MANIFEST['version'], price_sources=sources, model_policies={'laser_bonus_stacking': 'strongest_per_stat_v1'}, global_verified=False))
 
 

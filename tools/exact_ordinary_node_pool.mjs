@@ -2,17 +2,24 @@ import {readFile} from 'node:fs/promises';
 import {availableParallelism} from 'node:os';
 import {Worker} from 'node:worker_threads';
 import {combineExactOrdinaryShards, planExactOrdinaryPartitions, runExactOrdinaryPhases} from './exact_ordinary.mjs';
+import {rankOrdinaryGpuStarts} from './exact_ordinary_gpu_starts.mjs';
+import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './exact_ordinary_progress.mjs';
+
+// One coordinator budget covers concurrent pools in this Node process.
+const mountCacheGrowthBudget = 96 * 1024 * 1024;
+let reservedMountCacheBytes = 0;
 
 export async function runExactOrdinaryNodePool(input, modules, runtime, {
   workers = Math.min(4, availableParallelism()),
   jobs = workers,
   staged = false,
+  gpuStarts = process.env.DF_GPU_STARTS === '1',
 } = {}) {
   const start = Date.now();
-  if (staged && !input.solver_starts && input.pack.weaponId === '18010000038' && input.request.mode === 'bd') {
+  if (staged && !input.solver_starts && input.request.mode === 'bd') {
     try {
       input = {...input, solver_starts: JSON.parse(await readFile(
-        new URL('../data/solver_starts/18010000038.json', import.meta.url), 'utf8'))};
+        new URL('../data/solver_starts/' + input.pack.weaponId + '.json', import.meta.url), 'utf8'))};
     } catch {
       // The stock search can still proceed if the start catalog is unavailable.
     }
@@ -27,21 +34,54 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
   const slots = Number.isSafeInteger(cap) && cap >= 0 && cap < 100000 ? cap + 2 : 1;
   const allFailures = new Map();
   const passTimes = new Map();
+  const workerArgs = process.execArgv.filter(arg => !arg.startsWith('--input-type'));
+  let gpuReport;
   async function runPass(phase) {
     signal?.throwIfAborted();
     if (Date.now() >= deadlineEpochMs && phase) return [];
     const passStart = performance.now();
+    let rankedStarts;
+    if (gpuStarts && phase?.kind === 'maximum') {
+      const {byPartition, report} = await rankOrdinaryGpuStarts(input, modules, partitions, deadlineEpochMs);
+      rankedStarts = byPartition;
+      gpuReport = report;
+    }
     const incumbentBuffer = new SharedArrayBuffer(slots * BigUint64Array.BYTES_PER_ELEMENT);
-    const active = new Set();
+    const active = new Map();
     const reports = [];
     const failures = new Map();
     const snapshots = new Map();
+    const running = new Set();
     let timer, lastProgress = start, abort;
     let cursor = 0, closed = false;
+    function publishProgress(force = false) {
+      const now = Date.now();
+      if (!onProgress || (!force && now - lastProgress < 250)) return;
+      lastProgress = now;
+      const partition_progress = partitions.map(({id}) => {
+        const row = snapshots.get(id);
+        return {id, state: failures.has(id) ? 'failed' : row?.exhausted ? 'closed' :
+          running.has(id) ? 'running' : row ? 'incomplete' : 'pending',
+          tree_nodes: row?.tree_nodes ?? 0, layouts: row?.layouts ?? 0, evaluated: row?.evaluated ?? 0,
+          root_lower_loss: row?.root_lower_loss};
+      });
+      onProgress({...exactOrdinaryProgress(partitions, snapshots, phase, performance.now() - passStart),
+        partition_progress, gpu_starts: gpuReport});
+    }
     const runWorker = () => new Promise(resolve => {
       let partition, worker;
+      const cacheReply = phase?.kind === 'maximum' && payload.request.mode === 'bd'
+        ? new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)) : null;
+      let cacheLease = 0;
+      const releaseCache = () => {
+        reservedMountCacheBytes -= cacheLease;
+        cacheLease = 0;
+      };
       const fail = error => {
-        if (partition && !closed) failures.set(partition.id, error.message ?? String(error));
+        if (partition && !closed) {
+          running.delete(partition.id);
+          failures.set(partition.id, error.message ?? String(error));
+        }
         partition = undefined;
         resolve();
       };
@@ -53,7 +93,8 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
         }
         partition = partitions[cursor++];
         try {
-          worker.postMessage(partition);
+          running.add(partition.id);
+          worker.postMessage({partition, rankedStarts: rankedStarts?.get(partition.id)});
         } catch (error) {
           fail(error);
         }
@@ -61,39 +102,45 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
       try {
         worker = new Worker(new URL('./exact_ordinary_thread.mjs', import.meta.url), {
           workerData: {input: payload, runtime: runtime.href, deadlineEpochMs, incumbentBuffer, phase,
-            progress: Boolean(onProgress)},
-          execArgv: process.execArgv.filter(arg => !arg.startsWith('--input-type')),
+            progress: Boolean(onProgress), cacheReply},
+          // Node permits Workers to inherit V8 flags such as --jitless,
+          // though it rejects the same flags in an explicit execArgv.
+          execArgv: workerArgs.length === process.execArgv.length ? undefined : workerArgs,
         });
       } catch (error) {
         partition = partitions[cursor++];
         fail(error);
         return;
       }
-      active.add(worker);
+      active.set(worker, releaseCache);
       worker.on('error', fail);
+      worker.on('exit', releaseCache);
       worker.on('exit', code => fail(Error(`Exact ordinary worker exited before reporting (${code})`)));
       worker.on('message', message => {
+        if (message.mountCacheGrowth !== undefined && cacheReply) {
+          const bytes = message.mountCacheGrowth;
+          const grant = !closed && partition && Atomics.load(cacheReply, 0) === 0 &&
+            Number.isSafeInteger(bytes) && bytes > 0 && bytes <= mountCacheGrowthBudget - reservedMountCacheBytes;
+          if (grant) {
+            cacheLease += bytes;
+            reservedMountCacheBytes += bytes;
+          }
+          Atomics.store(cacheReply, 0, grant ? 1 : -1);
+          Atomics.notify(cacheReply, 0);
+          return;
+        }
         if (!partition || closed) return;
         if (message.result || message.error !== undefined) {
+          running.delete(partition.id);
+          releaseCache();
           if (message.result) {
             reports.push(message.result);
-            const {solver} = message.result;
-            snapshots.set(partition.id, {evaluated: solver.evaluated, tree_nodes: solver.nodes,
-              candidates: message.result.price_archive.length, calibration_evaluations: solver.evaluated,
-              best_loss: snapshots.get(partition.id)?.best_loss});
+            snapshots.set(partition.id, exactOrdinaryShardProgress(message.result));
           } else failures.set(partition.id, message.error);
           next();
         } else if (message.progress) {
           snapshots.set(partition.id, message.progress);
-          const now = Date.now();
-          if (now - lastProgress < 250) return;
-          lastProgress = now;
-          const rows = [...snapshots.values()];
-          const sum = key => rows.reduce((total, row) => total + (row[key] ?? 0), 0);
-          const best = Math.min(...rows.map(row => row.best_loss ?? Infinity));
-          onProgress?.({phase: 'exact_ordinary', category: phase?.kind, evaluated: sum('evaluated'), tree_nodes: sum('tree_nodes'),
-            candidates: sum('candidates'), calibration_evaluations: sum('calibration_evaluations'),
-            best_loss: Number.isFinite(best) ? best : null, scored_per_second: sum('evaluated') * 1000 / (now - start)});
+          publishProgress();
         }
       });
       next();
@@ -110,6 +157,7 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
         if (signal.aborted) abort();
       }));
       await Promise.race(races);
+      publishProgress(true);
       if (!reports.length && failures.size && (!phase || phase.kind === 'maximum')) {
         throw Error(failures.values().next().value);
       }
@@ -119,7 +167,9 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
       closed = true;
       clearTimeout(timer);
       if (abort) signal.removeEventListener('abort', abort);
-      await Promise.allSettled([...active].map(worker => worker.terminate()));
+      await Promise.allSettled([...active].map(async ([worker, releaseCache]) => {
+        try { await worker.terminate(); } finally { releaseCache(); }
+      }));
       passTimes.set(phase?.kind, performance.now() - passStart);
     }
   }
@@ -138,5 +188,6 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
   result.solver.workers = Math.min(workers, partitions.length);
   result.solver.partition_count = partitions.length;
   result.solver.elapsed_ms = Date.now() - start;
+  if (gpuReport) result.solver.gpu_starts = gpuReport;
   return result;
 }

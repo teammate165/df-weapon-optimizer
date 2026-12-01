@@ -13,6 +13,7 @@ export function compileObjective(compiled,numeric,{pack,request},runtime,plan){
  function addNormCut(n,x,y){m.constrain(m.add(n.value,m.scale(n.x,-x),m.scale(n.y,-y)),'>=',-1e-13*Math.max(1,n.upper),'norm_support');}
  const recoilPlan=plan.kind==='agility'?plan.recoil:plan;
  if(recoilPlan.kind!=='recoil')throw Error('Preset has no supported SCIP objective plan');
+ if(recoilPlan.triggerPattern)throw Error('The SCIP research model does not compile single-trigger recoil patterns; use the native optimizer');
  let pattern;
  const chart={points:[],regimes:[],tiers:[]};
  if(recoilPlan.chartPattern){

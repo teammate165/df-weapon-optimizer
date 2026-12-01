@@ -3,6 +3,13 @@ import {detailedStats} from '../builder/detailed-stats.mjs';
 import {presets} from './optimizer_presets.mjs';
 export const statIds = {control:'3', handling:'5', stability:'6', accuracy:'4'};
 export function policy(request) {
+  const forbidden = request.forbidden_item_ids ?? [];
+  if (!Array.isArray(forbidden) || forbidden.some(id => typeof id !== 'string' || !id)) {
+    throw Error('forbidden_item_ids must contain attachment IDs');
+  }
+  const forbiddenItems = new Set(forbidden);
+  const conflict = request.fixed?.find?.(row => !row?.keepDefault && forbiddenItems.has(row?.itemId));
+  if (conflict) throw Error(`Attachment ${conflict.itemId} is both locked and forbidden`);
   const preset=request.preset??'recoil';
   if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');
   const minimums=request.minimum_stats??{};
@@ -12,15 +19,16 @@ export function policy(request) {
     Object.entries(detailedLimits).some(([id,value])=>!Object.hasOwn(detailedStats,id)||!Number.isFinite(value)||value<0)){
     throw Error('stat_limits requires known detailed stats and finite nonnegative values');
   }
-  if(Object.keys(detailedLimits).length && request.search_method!==undefined && !['anytime','coordinate_passes'].includes(request.search_method)){
-    throw Error('Detailed stat limits require Anytime or Coordinate passes');
+  if(Object.keys(detailedLimits).length && request.search_method!==undefined &&
+    !['anytime','coordinate_passes','exact_ordinary','exact_ordinary_staged'].includes(request.search_method)){
+    throw Error('Detailed stat limits require Exact ordinary, Anytime or Coordinate passes');
   }
   const automatic=request.effectiveness_targets===undefined;
   const targets=request.effectiveness_targets??[50,60,70,80,90];
   if(!Array.isArray(targets)||targets.length>8||targets.some(v=>!Number.isFinite(v)||v<=0||v>100))throw Error('effectiveness_targets must contain up to eight percentages in (0,100]');
   const patternReduction=request.pattern_reduction_percent;
   if(patternReduction!==undefined&&(preset!=='recoil'||!Number.isFinite(patternReduction)||patternReduction<=0||patternReduction>=100))throw Error('pattern_reduction_percent requires Lowest Recoil and a percentage between 0 and 100');
-  return {preset,minimums,detailedLimits,patternReduction,automatic,targets:[...new Set(targets)].sort((a,b)=>a-b)};
+  return {preset,minimums,detailedLimits,patternReduction,automatic,forbiddenItems,targets:[...new Set(targets)].sort((a,b)=>a-b)};
 }
 export const shortfall=(stats,minimums)=>Object.entries(minimums).reduce((sum,[key,min])=>sum+Math.max(0,min-stats[key]),0);
 export function createPatternConstraint(preset, resolve, request, reductionPercent) {
@@ -53,5 +61,18 @@ export function comparator(minimums, targetScore=null, patternCap=null) {
     if(targetScore!==null && av<1e-8 && a.cost!==b.cost)return a.cost<b.cost;
     const order=compareObjectives(a,b);
     return order<0 || (order===0 && (a.cost??0)<(b.cost??0));
+  };
+}
+
+export function candidateConstraints(settings, patternConstraint) {
+  const {minimums, detailedLimits} = settings;
+  const patternCap = patternConstraint?.maximum ?? null;
+  const hasDetailedLimits = Object.keys(detailedLimits).length > 0;
+  return {
+    patternCap,
+    eligible: row => (!hasDetailedLimits || row.detailedViolation === 0) &&
+      shortfall(row.stats, minimums) <= 1e-8 &&
+      (patternCap === null || row.components.pattern <= patternCap),
+    better: (targetScore = null) => comparator(minimums, targetScore, patternCap),
   };
 }

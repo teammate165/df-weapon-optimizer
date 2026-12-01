@@ -71,6 +71,7 @@ def build(destination, public=False):
         'exact-dag-study.html', 'exact-dag-study.js', 'exact-dag-worker.js',
         'screening-study.html', 'screening-study.js',
         'solver-diagnostics.html', 'solver-diagnostics.js',
+        'stat-limits-draft.html',
     }
     research_modules = {
         'optimized_exact_dag', 'exact_recoil_scorer', 'exact_dag_storage',
@@ -95,13 +96,7 @@ def build(destination, public=False):
             target = destination / source.relative_to(ROOT / 'builder')
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-    app = destination / 'app.js'
-    text = app.read_text('utf-8')
-    text = text.replace("import {createLocalClient} from './local-client.js';\n", '')
-    text = text.replace('const api=createLocalClient();', 'const api=createStaticClient();')
-    text = "import {createStaticClient} from './static-client.js';\n" + text
-    text = text.replace("const response=await fetch('/api/catalog');if(!response.ok)throw Error('Catalog unavailable');state.catalog=await response.json();", "state.catalog=await api('catalog');")
-    app.write_text(text, 'utf-8')
+    shutil.copyfile(ROOT / 'builder/pages-deployment.js', destination / 'deployment.js')
     index = destination / 'index.html'
     index.write_text(index.read_text('utf-8').replace('class="brand" href="/"', 'class="brand" href="./"'), 'utf-8')
     icons = (ROOT / 'builder/assets/slot-icons.js').read_text('utf-8')
@@ -115,7 +110,7 @@ def build(destination, public=False):
     style += '\n.default-slot-icon,.slot-tile.active .default-slot-icon{background-color:transparent;opacity:.8}\n'
     css.write_text(style, 'utf-8')
     (destination / 'assets/slot-icons.js').write_text(icons.replace('"dfttk-slot-icons.webp"', json.dumps(atlas)), 'utf-8')
-    modules = ['optimized_exact_dag', 'exact_recoil_scorer', 'exact_dag_storage', 'ranked_screening_heap', 'highs_runtime', 'calibration_engine_benchmark', 'screening_rank', 'dominance_reduction', 'exhaustive_screening_study', 'builder_model', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'anytime_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'scip_optimizer', 'exhaustive_attachment_gate', 'mount_search', 'scoring_bounds', 'branch_score_bounds', 'branch_native_ranges', 'shared_stats', 'scip_linear_model', 'scip_mount_model', 'scip_stat_model', 'scip_objective_model', 'scip_runtime', 'timed_recoil', 'horizontal_speed']
+    modules = ['optimized_exact_dag', 'exact_recoil_scorer', 'exact_dag_storage', 'ranked_screening_heap', 'highs_runtime', 'calibration_engine_benchmark', 'screening_rank', 'dominance_reduction', 'exhaustive_screening_study', 'builder_model', 'gun_stability', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'anytime_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'scip_optimizer', 'exhaustive_attachment_gate', 'mount_search', 'scoring_bounds', 'branch_score_bounds', 'branch_native_ranges', 'shared_stats', 'scip_linear_model', 'scip_mount_model', 'scip_stat_model', 'scip_objective_model', 'scip_runtime', 'timed_recoil', 'horizontal_speed']
     (destination / 'model').mkdir(exist_ok=True)
     for name in ('attachment_gate', 'optimizer_exploration'):
         (destination / f'model/{name}.mjs').unlink(missing_ok=True)
@@ -132,7 +127,8 @@ def build(destination, public=False):
         else:
             shutil.copyfile(ROOT / f'tools/{name}.mjs', target)
     for name in ('exact_ordinary', 'exact_ordinary_bounds', 'exact_ordinary_mount_bounds',
-                 'exact_ordinary_partitions', 'exact_ordinary_phase'):
+                 'exact_ordinary_partitions', 'exact_ordinary_phase', 'exact_ordinary_subtrees',
+                 'ordinary_gpu_rank', 'ordinary_gpu_pattern', 'exact_ordinary_progress', 'exact_ordinary_incumbents'):
         source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
         source = source.replace('../docs/optimization/', '../exact-beta/')
         (destination / f'model/{name}.mjs').write_text(source, 'utf-8')
@@ -182,7 +178,7 @@ prices and translations remain provisional. Both presets use parallel time-limit
 Ordinary builds, patch/laser completions and source-scored calibration share the total search budget.
 Each worker retains at most 256 ordinary and 512 complete builds; the merged pool is capped at 512.
 Workers share one compute deadline and can overlap in the builds explored. Legal combinations can remain unexplored.
-Results are best found, with no global-optimum claim. Lowest Recoil uses the experimental 40/30/30 proxy.
+Results are best found, with no global-optimum claim. Lowest Recoil uses the experimental 40/20/40 recoil pattern, camera stability, and gun stability weights.
 Saved builds stay in this browser's cookies; JSON export provides a backup.
 
 Published with GitHub Actions to GitHub Pages. Local preview:

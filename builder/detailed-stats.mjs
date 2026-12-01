@@ -6,6 +6,8 @@
   vertical: {label:'Vertical recoil', unit:'×', direction:'max', path:['recoil','autoVertical']},
   randomKick: {label:'Random weapon kick', unit:'×', direction:'max', path:['recoil','randomKick']},
   springKick: {label:'Spring weapon kick', unit:'×', direction:'max', path:['recoil','springKick']},
+  gunStabilityHorizontalRms: {label:'Horizontal Gun Stability', unit:'units', direction:'max', path:['recoil','gunStabilityHorizontalRms']},
+  gunStabilityVerticalRms: {label:'Vertical Gun Stability', unit:'units', direction:'max', path:['recoil','gunStabilityVerticalRms']},
   breath: {label:'Breath sway range', unit:'°', direction:'max', path:['stability','breathRangeDeg']},
   movementSway: {label:'ADS movement sway', unit:'×', direction:'max', path:['stability','moveStability']},
 };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createFiniteKickMinimum, foldedAddGroups, foldedProductGroups, nativeCurveRange,
-  sharedKickFactors} from '../tools/branch_native_ranges.mjs';
+  fixedKickFactors} from '../tools/branch_native_ranges.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 
 const point = x => [x, x];
@@ -52,12 +52,15 @@ assert.deepEqual(foldedProductGroups([
 ]), [-12, 8]);
 
 const factor = value => ({initial: [], addend: [], multA: [], multC: [point(value)]});
-assert.deepEqual(sharedKickFactors(new Map([
+assert.deepEqual(fixedKickFactors(new Map([
   ['GGunkickRandom', factor(.76)], ['GGunkickSpring', factor(.76)],
 ])), [.76]);
-assert.equal(sharedKickFactors(new Map([
-  ['GGunkickRandom', factor(.76)], ['GGunkickSpring', factor(.77)],
-])), null);
+const asymmetric = fixedKickFactors(new Map([
+  ['GGunkickRandom', factor(.92)], ['GGunkickSpring', factor(.88)],
+]));
+assert.deepEqual(asymmetric, [[.92, .88]]);
+assert.deepEqual(fixedKickFactors(new Map([['GGunkickSpring', factor(.88)]])), [[1, .88]]);
+assert.equal(fixedKickFactors(new Map([['GGunkickRandom', {...factor(.92), multC: [[.9, .92]]}]])), null);
 const exactKickFloor = createFiniteKickMinimum(Math.hypot, 1.1, .8);
 const factors = [.76, 1.04, .68, .88];
 const tables = [{id: 0, values: [-.04, 0, .03]}, {id: 1, values: [-.03, .01]}];
@@ -72,6 +75,22 @@ for (const order of permutations(factors)) {
 }
 assert.equal(exactKickFloor(factors, tables, scales), expectedKick);
 assert.equal(exactKickFloor([...factors].reverse(), [...tables].reverse(), scales), expectedKick);
+let expectedAsymmetricKick = Infinity;
+for (const random of permutations([...factors, .92])) {
+  for (const spring of permutations([...factors, .88])) {
+    const randomProduct = random.reduce((a, b) => a * b, 1);
+    const springProduct = spring.reduce((a, b) => a * b, 1);
+    for (const scale of scales) for (const left of tables[0].values) for (const right of tables[1].values) {
+      const multA = 1 + (left + right);
+      expectedAsymmetricKick = Math.min(expectedAsymmetricKick,
+        Math.hypot((1.1 * multA) * (randomProduct * scale), (.8 * multA) * (springProduct * scale)));
+    }
+  }
+}
+assert.equal(exactKickFloor([...factors, ...asymmetric], tables, scales), expectedAsymmetricKick);
+assert.equal(exactKickFloor([...asymmetric, ...factors].reverse(), [...tables].reverse(), scales),
+  expectedAsymmetricKick);
+assert.equal(exactKickFloor(factors, tables, scales), expectedKick);
 const threeTables = [...tables, {id: 2, values: [-.6, -.025, .15]}];
 let threeWriterMinimum = Infinity;
 for (const order of permutations(factors)) {

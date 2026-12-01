@@ -40,6 +40,22 @@ JSON data, README, and the Pages workflow are exported. No SQLite database,
 translation editor, image files, credentials, or research scratch files are copied.
 Weapon JSON is approximately 62 MB in total, loaded one weapon at a time.
 
+## AWM stat feasibility fix
+
+Published Pages commit `b07d2b1a623ee4ad0862fb9f4485f4415fc77ca3` on
+2026-12-01. [Deployment](https://github.com/teammate165/df-weapon-optimizer/actions/runs/46492197506).
+The shared Exact ordinary and Coordinate passes solvers now preserve the
+resolver's legal attachment states for stat-constrained searches. Exact ordinary
+includes selectable tactical attachments and permits empty risers; Coordinate
+passes scores the resolved mount state without forcing optics onto those risers.
+This is global behavior; AWM is the regression fixture.
+
+The Handling-66 AWM witness passed all four major stat floors and all ten
+detailed-stat limits through Exact ordinary. It also passed through Coordinate
+passes with empty risers. The same checks passed against the generated static
+modules. The local and public GitHub Pages browser regressions passed with no
+JavaScript errors or backend requests.
+
 <a id="webgpu-testing"></a>
 
 ## Hardware acceleration testing

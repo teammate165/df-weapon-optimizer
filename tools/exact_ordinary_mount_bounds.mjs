@@ -70,6 +70,7 @@ const velocityTune = 'VelocityCalibrationMultiplier';
 
 function statFeasibilityFor(pack, request, modules) {
   const {mode, minimum_stats: minimums = {}, stat_limits: limits = {}} = request;
+  if (limits.gunStabilityHorizontalRms !== undefined || limits.gunStabilityVerticalRms !== undefined) return null;
   const main = Object.keys(minimums).map(key => [key, 'WeaponMainAttribute.MainAttrValues.' + statIds[key]]);
   const targets = new Set(main.map(([, target]) => target));
   const checks = [];
@@ -79,7 +80,7 @@ function statFeasibilityFor(pack, request, modules) {
   if (nativeDetails) {
     const behavior = pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
     const scale = [behavior?.kickScales?.randomKickScale || 1, behavior?.kickScales?.springKickScale || 1];
-    const baseline = limits.horizontal !== undefined || limits.vertical !== undefined || limits.gunStability !== undefined
+    const baseline = limits.horizontal !== undefined || limits.vertical !== undefined
       ? kernel.u(pack, curves.o(pack, []), {mode, tacticalEffective: false, tunes: {}}) : null;
     const addCheck = (id, inputs, project, minimum = false) => {
       if (limits[id] === undefined) return;
@@ -120,9 +121,7 @@ function statFeasibilityFor(pack, request, modules) {
       addCheck(id, [target], ({value, point, widen}) =>
         normalized(value(target, point(1)), baseline.value(target, 1), widen));
     }
-    addCheck('gunStability', [random, spring], ({value, point, add, mul, widen}) =>
-      normalized(mul(add(value(random, point(scale[0])), value(spring, point(scale[1]))), point(0.5)),
-        (baseline.value(random, scale[0]) + baseline.value(spring, scale[1])) / 2, widen));
+
     const sway = 'AimMoveGunSway', breath = 'GBreathScale', stand = 'WeaponAppearanceTable.HoldBreathId.StandBreathFactor';
     addCheck('movementSway', [sway], ({value, point}) => value(sway, point(behavior?.movementScales?.cameraScale || 1)));
     addCheck('breath', [breath, stand], ({value, point, mul}) =>
