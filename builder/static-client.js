@@ -397,7 +397,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
    action==='optimize'?await optimize(request,{signal,onProgress}):await send(main(),action,request,{onProgress});}
   finally{signal?.removeEventListener('abort',abort);}
  };
- client.capabilities={exactBeta,hardwareAcceleration:gpuStarts};
+ client.capabilities={exactBeta,exactOrdinaryLabel:exactOrdinary?'Exact ordinary search (preview)':null,hardwareAcceleration:gpuStarts};
  client.exactBeta=exactBeta;
  client.exactOrdinary=exactOrdinary;
  return client;

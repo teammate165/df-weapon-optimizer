@@ -51,7 +51,7 @@ function prepareExactOrdinary(input, modules, groupEquivalentPrices = false) {
   const scorer = presets.recoil.create({pack, request, ...modules, mode, resolve});
   const patternConstraint = createPatternConstraint(scorer, resolve, request, settings.patternReduction);
   const compiled = compileMounts(input, kernel);
-  const groups = createChoiceGroups({pack, mode, shop, prices, kernel, curves, preset: scorer, fixed});
+  const groups = createChoiceGroups({pack, mode, shop, prices, kernel, curves, preset: scorer, fixed, forbiddenItems: settings.forbiddenItems});
   groups.constrain(compiled, {preserveIdentities: true, preserveBundled: true});
   const restrictions = new Map();
   const locked = (path, item) => fixed.some(row => !row.keepDefault && row.slotPath === path && row.itemId === item);
@@ -160,7 +160,7 @@ function replayOrdinaryStarts(input, modules, compiled, restrictions, scorer) {
   for (const {config, tunes} of solver_starts.ordinary_starts) {
     try {
       const build = curves.o(pack, config, mode);
-      if (configKey(build.config) !== configKey(config) || !retainsFixedSlots(build, fixed)) continue;
+      if (configKey(build.config) !== configKey(config) || !retainsFixedSlots(build, request.fixed ?? [])) continue;
       const selected = new Set(config.map(row => row.slotPath + '|' + row.itemId));
       if (decisions.filter(player => selected.has(player.path + '|' + player.item)).length !== selected.size) continue;
       const candidate = new Map(restrictions);
@@ -251,21 +251,31 @@ function* exactOrdinaryPhases(partitions, input, modules) {
   return ordinaryResult({input, modules, archive, maximum, scorer, patternConstraint, budget: compiled.budget, solver, certified});
 }
 
-export async function runExactOrdinaryPhases(partitions, execute, input, modules) {
+export function createExactOrdinaryCoordinator(partitions, input, modules) {
   const phases = exactOrdinaryPhases(partitions, input, modules);
   let step = phases.next();
-  while (!step.done) step = phases.next(await execute(step.value));
-  return step.value;
+  const current = () => step.done ? {result: step.value} : {phase: step.value};
+  return {
+    current,
+    accept(shards) {
+      if (step.done) throw Error('Unexpected extra exact ordinary phase');
+      step = phases.next(shards);
+      return current();
+    },
+  };
+}
+
+export async function runExactOrdinaryPhases(partitions, execute, input, modules) {
+  const coordinator = createExactOrdinaryCoordinator(partitions, input, modules);
+  let next = coordinator.current();
+  while (next.phase) next = coordinator.accept(await execute(next.phase));
+  return next.result;
 }
 
 export function advanceExactOrdinaryPhases(partitions, reports, input, modules) {
-  const phases = exactOrdinaryPhases(partitions, input, modules);
-  let step = phases.next();
-  for (const shards of reports) {
-    if (step.done) throw Error('Unexpected extra exact ordinary phase');
-    step = phases.next(shards);
-  }
-  return step.done ? {result: step.value} : {phase: step.value};
+  const coordinator = createExactOrdinaryCoordinator(partitions, input, modules);
+  for (const shards of reports) coordinator.accept(shards);
+  return coordinator.current();
 }
 
 export function solveExactOrdinary(input, modules, {
