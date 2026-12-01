@@ -1,23 +1,23 @@
-import {createCalibrationStatEvaluator} from './shared_stats.mjs?v=cb79903ef2550005';
-import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=cb79903ef2550005';
-import {retainsFixedSlots} from './optimizer_mounts.mjs?v=cb79903ef2550005';
-import {compileMounts} from './scip_mount_model.mjs?v=cb79903ef2550005';
-import {createMountSearch} from './mount_search.mjs?v=cb79903ef2550005';
-import {createChoiceGroups} from './choice_groups.mjs?v=cb79903ef2550005';
-import {configKey} from './exhaustive_attachment_gate.mjs?v=cb79903ef2550005';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=cb79903ef2550005';
-import {presets} from './optimizer_presets.mjs?v=cb79903ef2550005';
-import {firingTimingChoices, firingTimingSlotOrder, timedRecoil} from './timed_recoil.mjs?v=cb79903ef2550005';
+import {createCalibrationStatEvaluator} from './shared_stats.mjs?v=4c87df6972dd4511';
+import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=4c87df6972dd4511';
+import {retainsFixedSlots} from './optimizer_mounts.mjs?v=4c87df6972dd4511';
+import {compileMounts} from './scip_mount_model.mjs?v=4c87df6972dd4511';
+import {createMountSearch} from './mount_search.mjs?v=4c87df6972dd4511';
+import {createChoiceGroups} from './choice_groups.mjs?v=4c87df6972dd4511';
+import {configKey} from './exhaustive_attachment_gate.mjs?v=4c87df6972dd4511';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=4c87df6972dd4511';
+import {presets} from './optimizer_presets.mjs?v=4c87df6972dd4511';
+import {firingTimingChoices, firingTimingSlotOrder, timedRecoil} from './timed_recoil.mjs?v=4c87df6972dd4511';
 import {createOrdinaryChartMemo, createOrdinaryControls, cutsSmallLegacyGrid, prepareOrdinaryBound,
   prepareOrdinaryStatBound, ordinaryConstrainedTuneTargets, restrictOrdinaryScoreRanges,
-  reduceOrdinaryStatControls} from './exact_ordinary_bounds.mjs?v=cb79903ef2550005';
-import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=cb79903ef2550005';
-import {createExactOrdinaryPhase, ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=cb79903ef2550005';
+  reduceOrdinaryStatControls} from './exact_ordinary_bounds.mjs?v=4c87df6972dd4511';
+import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=4c87df6972dd4511';
+import {createExactOrdinaryPhase, ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=4c87df6972dd4511';
 import {partitionExactMounts, restrictExactMountPartition, exactMountPartitionContains,
   exactMountPartitionRestrictions, excludeRootOccupancyConflicts, exactComboChoices, partitionExactIdentities,
-  validateExactMountPartitions, exactMountChoices, withExactPartitionChoices} from './exact_ordinary_partitions.mjs?v=cb79903ef2550005';
-import {reuseEquivalentCoverSubtrees} from './exact_ordinary_subtrees.mjs?v=cb79903ef2550005';
-import {deterministicNorm, deterministicNormFloor} from '../exact-beta/deterministic-norm.mjs?v=cb79903ef2550005';
+  validateExactMountPartitions, exactMountChoices, withExactPartitionChoices} from './exact_ordinary_partitions.mjs?v=4c87df6972dd4511';
+import {reuseEquivalentCoverSubtrees} from './exact_ordinary_subtrees.mjs?v=4c87df6972dd4511';
+import {deterministicNorm, deterministicNormFloor} from '../exact-beta/deterministic-norm.mjs?v=4c87df6972dd4511';
 
 function stronger(a, b) {
   if (a.loss !== b.loss) return a.loss < b.loss;
@@ -69,6 +69,9 @@ function prepareExactOrdinary(input, modules, groupEquivalentPrices = false) {
   const compiled = compileMounts({...input, allowEmptyRisers: true}, kernel);
   const groups = createChoiceGroups({pack, mode, shop, prices, kernel, curves, preset: scorer, fixed, forbiddenItems: settings.forbiddenItems});
   groups.constrain(compiled, {preserveIdentities: true, preserveBundled: true});
+  // Exact ordinary owns the full attachment combination stage, including
+  // patches and lasers. Their mode-effective stat writes must be available to
+  // feasibility bounds as well as the final native scorer.
   const restrictions = new Map();
   const locked = (path, item) => fixed.some(row => !row.keepDefault && row.slotPath === path && row.itemId === item);
   // Identical native stat programs preserve detailed limits as well as score.

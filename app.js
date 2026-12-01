@@ -1,15 +1,15 @@
-import {createGenerateRun, slotState} from './generate-run.mjs?v=cb79903ef2550005';
-import {createClient} from './deployment.js?v=cb79903ef2550005';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=cb79903ef2550005';
-import {createSavedBuildStore} from './saved-builds.js?v=cb79903ef2550005';
-import {slotIcons} from './assets/slot-icons.js?v=cb79903ef2550005';
-import {portraits} from './assets/portraits.js?v=cb79903ef2550005';
-import {statChanges,groupStatChanges,majorStatGroups,recoilSpanMetrics,gunStabilityMetrics,tacticalBenefits} from './part-comparisons.js?v=cb79903ef2550005';
-import {createStatResponseView} from './stat-response-view.js?v=cb79903ef2550005';
-import {createWeaponImage} from './weapon-layers.js?v=cb79903ef2550005';
-import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=cb79903ef2550005';
-import {detailedStats} from './detailed-stats.mjs?v=cb79903ef2550005';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=cb79903ef2550005';
+import {createGenerateRun, slotState} from './generate-run.mjs?v=4c87df6972dd4511';
+import {createClient} from './deployment.js?v=4c87df6972dd4511';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=4c87df6972dd4511';
+import {createSavedBuildStore} from './saved-builds.js?v=4c87df6972dd4511';
+import {slotIcons} from './assets/slot-icons.js?v=4c87df6972dd4511';
+import {portraits} from './assets/portraits.js?v=4c87df6972dd4511';
+import {statChanges,groupStatChanges,majorStatGroups,recoilSpanMetrics,gunStabilityMetrics,tacticalBenefits} from './part-comparisons.js?v=4c87df6972dd4511';
+import {createStatResponseView} from './stat-response-view.js?v=4c87df6972dd4511';
+import {createWeaponImage} from './weapon-layers.js?v=4c87df6972dd4511';
+import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=4c87df6972dd4511';
+import {detailedStats} from './detailed-stats.mjs?v=4c87df6972dd4511';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=4c87df6972dd4511';
 const $=id=>document.getElementById(id);
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
@@ -514,7 +514,7 @@ $('generate').onclick=async()=>{
   const {result,request:r}=await run.execute(input,{build:state.model.build,locks:state.locks,forbiddenParts,costs,name},{
    onSearch(){
     started=Date.now();
-    status(coordinate?'Searching attachment and calibration passes...':'Enumerating ordinary layouts and tuning...');
+    status(coordinate?'Searching attachment and calibration passes...':'Searching attachment combinations, then calibrating...');
     feedback(progressText());
     progress=setInterval(()=>feedback(progressText()),1000);
    },

@@ -1,6 +1,6 @@
-import {exactBetaEligible, runExactBeta} from './exact-beta-client.js?v=cb79903ef2550005';
-import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './model/exact_ordinary_progress.mjs?v=cb79903ef2550005';
-import {createExactOrdinaryPhase} from './model/exact_ordinary_phase.mjs?v=cb79903ef2550005';
+import {exactBetaEligible, runExactBeta} from './exact-beta-client.js?v=4c87df6972dd4511';
+import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './model/exact_ordinary_progress.mjs?v=4c87df6972dd4511';
+import {createExactOrdinaryPhase} from './model/exact_ordinary_phase.mjs?v=4c87df6972dd4511';
 
 ﻿// Dedicated module workers require only ordinary static hosting and messages.
 export function searchWorkerCount({hardwareConcurrency=globalThis.navigator?.hardwareConcurrency,deviceMemory=globalThis.navigator?.deviceMemory}={}){
@@ -69,7 +69,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   worker.terminate();workers.delete(worker);if(primary===worker)primary=null;
  };
  const spawn=()=>{
-  const worker=new Worker(new URL('./static-worker.js?v=cb79903ef2550005',import.meta.url),{type:'module'});workers.add(worker);
+  const worker=new Worker(new URL('./static-worker.js?v=4c87df6972dd4511',import.meta.url),{type:'module'});workers.add(worker);
   worker.onmessage=({data})=>{
    const task=pending.get(data.id);if(!task||task.worker!==worker)return;
    if(data.progress){task.onProgress?.(data.progress);return;}
@@ -397,7 +397,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
    action==='optimize'?await optimize(request,{signal,onProgress}):await send(main(),action,request,{onProgress});}
   finally{signal?.removeEventListener('abort',abort);}
  };
- client.capabilities={exactBeta,hardwareAcceleration:gpuStarts};
+ client.capabilities={exactBeta,exactOrdinaryLabel:exactOrdinary?'Exact ordinary search (preview)':null,hardwareAcceleration:gpuStarts};
  client.exactBeta=exactBeta;
  client.exactOrdinary=exactOrdinary;
  return client;

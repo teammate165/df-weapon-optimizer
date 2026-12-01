@@ -1,5 +1,5 @@
-import {balancedWindow, combineBalanced, combineEndpoints, sharedBalancedSeed} from './exact-beta-pool.js?v=cb79903ef2550005';
-import {defaultRecoilWeights} from './optimizer_weights.mjs?v=cb79903ef2550005';
+import {balancedWindow, combineBalanced, combineEndpoints, sharedBalancedSeed} from './exact-beta-pool.js?v=4c87df6972dd4511';
+import {defaultRecoilWeights} from './optimizer_weights.mjs?v=4c87df6972dd4511';
 
 const scope = 'Grouped ordinary M4A1 Detonation with Insight 3/7 locked';
 
@@ -29,7 +29,7 @@ export async function runExactBeta(evaluate, request, {signal, onProgress} = {})
     const progress = new Map();
     const workers = [];
     function spawn(index) {
-      const worker = new Worker(new URL('./exact-beta-worker.js?v=cb79903ef2550005', import.meta.url), {type: 'module'});
+      const worker = new Worker(new URL('./exact-beta-worker.js?v=4c87df6972dd4511', import.meta.url), {type: 'module'});
       let pending;
       let failure;
       let stopped = false;

@@ -1,4 +1,4 @@
-import {shortfall} from './optimizer_policy.mjs?v=cb79903ef2550005';
+import {shortfall} from './optimizer_policy.mjs?v=4c87df6972dd4511';
 
 export const gateFraction=.005;
 export const gateDenominator=200n;

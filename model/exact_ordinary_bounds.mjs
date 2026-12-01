@@ -1,7 +1,7 @@
-import {createOrderedAxisIntervals} from '../exact-beta/ordered-axis-intervals.mjs?v=cb79903ef2550005';
-import {createNativeChartInterval} from './branch_score_bounds.mjs?v=cb79903ef2550005';
-import {timedRecoil} from './timed_recoil.mjs?v=cb79903ef2550005';
-import {shortfall, statIds} from './optimizer_policy.mjs?v=cb79903ef2550005';
+import {createOrderedAxisIntervals} from '../exact-beta/ordered-axis-intervals.mjs?v=4c87df6972dd4511';
+import {createNativeChartInterval} from './branch_score_bounds.mjs?v=4c87df6972dd4511';
+import {timedRecoil} from './timed_recoil.mjs?v=4c87df6972dd4511';
+import {shortfall, statIds} from './optimizer_policy.mjs?v=4c87df6972dd4511';
 
 const axes = ['GRecoil_H', 'GRecoil_V'];
 const kickTargets = ['GGunkickRandom', 'GGunkickSpring'];
@@ -137,16 +137,11 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
   const spring = [kickTargets[1], behavior?.kickScales?.springKickScale || 1];
   add('randomKick', [random], range => range);
   add('springKick', [spring], range => range);
-  if (limits.horizontal !== undefined || limits.vertical !== undefined || limits.gunStability !== undefined) {
+  if (limits.horizontal !== undefined || limits.vertical !== undefined) {
     const base = baselineState();
     const ratio = (value, denominator) => denominator ? value / denominator : 1;
-    const stability = (base.value(...random) + base.value(...spring)) / 2;
     add('horizontal', [[axes[0], 1]], range => range.map(value => ratio(value, base.value(axes[0], 1))));
     add('vertical', [[axes[1], 1]], range => range.map(value => ratio(value, base.value(axes[1], 1))));
-    add('gunStability', [random, spring], (a, b) => [
-      ratio((a[0] + b[0]) / 2, stability),
-      ratio((a[1] + b[1]) / 2, stability),
-    ]);
   }
   if (limits.velocity !== undefined && chartContract.kernel.s === kernel.s) {
     const bullet = pack.combat?.bulletProfiles?.[fixed.references.bulletProfileId];

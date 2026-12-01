@@ -1,7 +1,7 @@
 // Production is a time-limited bounded-shortlist search. The exhaustive SCIP
 // implementation remains available separately for reference/proof experiments.
-import {generateAnytime} from './anytime_optimizer.mjs?v=cb79903ef2550005';
-import {generatePasses} from './pass_optimizer.mjs?v=cb79903ef2550005';
+import {generateAnytime} from './anytime_optimizer.mjs?v=4c87df6972dd4511';
+import {generatePasses} from './pass_optimizer.mjs?v=4c87df6972dd4511';
 
 export function generate(input,runtime){
   return input.request.search_method==='coordinate_passes'

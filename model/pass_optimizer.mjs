@@ -1,16 +1,16 @@
-import {fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=cb79903ef2550005';
-import {timedRecoil} from './timed_recoil.mjs?v=cb79903ef2550005';
-import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=cb79903ef2550005';
-import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=cb79903ef2550005';
-import {presets} from './optimizer_presets.mjs?v=cb79903ef2550005';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=cb79903ef2550005';
+import {fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=4c87df6972dd4511';
+import {timedRecoil} from './timed_recoil.mjs?v=4c87df6972dd4511';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=4c87df6972dd4511';
+import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=4c87df6972dd4511';
+import {presets} from './optimizer_presets.mjs?v=4c87df6972dd4511';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=4c87df6972dd4511';
 
 async function loadRuntime(directory) {
   const {pathToFileURL}=await import('node:url');
   const path=await import('node:path');
-  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=cb79903ef2550005')));
-  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=cb79903ef2550005')));
-  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=cb79903ef2550005')));
+  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=4c87df6972dd4511')));
+  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=4c87df6972dd4511')));
+  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=4c87df6972dd4511')));
   return {curves,kernel,calculate};
 }
 
@@ -39,7 +39,7 @@ export async function generatePasses(input, runtime) {
   const {raw,score,baseline,weights,objectives,objectiveNames,limitations,allowTargets=false}=presets[settings.preset].create({pack,request:r,kernel,resolve,mode,calculate,curves});
   if(objectives && !allowTargets && r.effectiveness_targets!==undefined)throw Error('This preset does not support custom effectiveness targets');
   const patternConstraint=createPatternConstraint({raw},resolve,r,settings.patternReduction);
-  const detailedStatsFor=createDetailedStatEvaluator(pack,mode,settings.detailedLimits,{calculate,kernel});
+  const detailedStatsFor=createDetailedStatEvaluator(pack,mode,settings.detailedLimits,{calculate,kernel,curves});
   const constraints=candidateConstraints(settings,patternConstraint);
   const {eligible}=constraints;
   const hidden=new Set(mode==='bd'?shop.hiddenItemIds:[]);
@@ -145,8 +145,9 @@ export async function generatePasses(input, runtime) {
       report(direction,Math.min(completed+1,passes),budget,incumbent);
       const resolved=resolve(config);
       if(config.some(c=>!resolved.config.some(n=>n.slotPath===c.slotPath&&n.itemId===c.itemId)))return null;
-      // Score the resolver's actual mount state. Empty risers can be legal
-      // and can affect source stats, so don't require an optic during search.
+      // Score the resolver's actual mount state. An empty riser can change
+      // source stats, so requiring an optic here would silently remove legal
+      // attachment combinations from Coordinate passes.
       const candidate=evaluateSingle(resolved.config,tunes);
       if(candidate&&(!best||better(candidate,best)))best=candidate;
       return best;

@@ -1,6 +1,7 @@
-﻿import {detailedStats,detailedValue} from '../detailed-stats.mjs?v=cb79903ef2550005';
+﻿import {detailedStats,detailedValue} from '../detailed-stats.mjs?v=4c87df6972dd4511';
+import {addGunStability} from './gun_stability.mjs?v=4c87df6972dd4511';
 
-export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel}){
+export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel,curves}){
   const entries=Object.entries(limits);
   if(!entries.length)return null;
   const chart=calculate.screeningChartContract;
@@ -18,6 +19,11 @@ export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel})
       }else if(id==='randomKick'||id==='springKick'){
         kick??=kickDetails(pack,state??kernel.u(pack,build,{...options,includeAmmo:false,ammoItemId:null}));
         value=kick[id];
+      }else if(id==='gunStabilityHorizontalRms'||id==='gunStabilityVerticalRms'){
+        current??=calculate(pack,{...options,resolvedLoadout:build,preservePrecision:true,trajectoryShotCount:20}).current;
+        kick??=state??kernel.u(pack,build,{...options,includeAmmo:false,ammoItemId:null});
+        if(curves)addGunStability(pack,current,kick,{curves,kernel});
+        value=detailedValue(current,id);
       }else{
         current??=calculate(pack,{...options,resolvedLoadout:build,preservePrecision:true,trajectoryShotCount:2}).current;
         value=detailedValue(current,id);
