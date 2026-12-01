@@ -264,3 +264,7 @@ header{grid-template-columns:1fr auto 1fr auto}#open-source-notes{font-size:12px
 #hardware-acceleration{inline-size:100%;block-size:1.7333em;font-size:inherit;min-height:0;aspect-ratio:1;margin:0;padding:0;accent-color:var(--accent)}
 
 .default-slot-icon,.slot-tile.active .default-slot-icon{background-color:transparent;opacity:.8}
+
+#graph{touch-action:none}#graph .recoil-mannequin{cursor:grab;pointer-events:all;opacity:.58;touch-action:none;mix-blend-mode:screen;filter:invert(1) grayscale(1)}#graph .recoil-mannequin:active{cursor:grabbing}#graph .recoil-mannequin:focus{outline:none;filter:invert(1) grayscale(1) brightness(1.25)}
+.graph-toolbar{flex-wrap:wrap}.graph-settings{display:flex;align-items:center;gap:10px}.graph-settings>label{display:flex;align-items:center;gap:5px}.graph-settings .mannequin-distance{font-size:9px;color:var(--muted)}#mannequin-distance{width:105px;min-height:0;padding:0;accent-color:var(--accent)}#mannequin-distance-value{min-width:32px;color:var(--ink);font-size:9px}
+@media(max-width:760px){.graph-toolbar{align-items:flex-start}.graph-settings{width:100%;justify-content:space-between}.graph-settings .mannequin-distance{flex:1}#mannequin-distance{width:min(30vw,110px)}}

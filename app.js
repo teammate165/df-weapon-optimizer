@@ -335,6 +335,24 @@ $('open-calibration').onclick=()=>{clearPreview();renderStats();drawGraph();rend
 $('close-calibration').onclick=()=>{$('calibration-dialog').close();};
 function graphView(show){$('gun-canvas').hidden=show;$('pattern-canvas').hidden=!show;$('gun-view').setAttribute('aria-pressed',String(!show));$('pattern-view').setAttribute('aria-pressed',String(show));if(show)drawGraph();}
 $('gun-view').onclick=()=>graphView(false);$('pattern-view').onclick=()=>graphView(true);
+const mannequinImageUrl='https://dfttk.com/static/mannequin-C_1H_1qE.png';
+const mannequinStageHeight=210;
+const mannequinStorageKey='df-weapon-optimizer.recoil-mannequin-position.v2';
+const mannequinDistanceStorageKey='df-weapon-optimizer.recoil-mannequin-distance.v1';
+function readMannequinPosition(){try{const saved=JSON.parse(localStorage.getItem(mannequinStorageKey));if(Number.isFinite(saved?.x)&&Number.isFinite(saved?.y))return{x:saved.x,y:saved.y};}catch{}return null;}
+function readMannequinDistance(){try{const stored=localStorage.getItem(mannequinDistanceStorageKey);if(stored!==null){const saved=Number(stored);if(Number.isFinite(saved))return Math.max(1,Math.min(100,Math.round(saved)));}}catch{}return 10;}
+let mannequinPosition=readMannequinPosition(),mannequinDistance=readMannequinDistance();
+let mannequinSize={height:mannequinStageHeight,width:mannequinStageHeight*1012/1327},mannequinDrag=null;
+function boundedMannequinCenter(x,y){const visible=24;return{x:Math.max(visible-mannequinSize.width/2,Math.min(440-visible+mannequinSize.width/2,x)),y:Math.max(visible-mannequinSize.height/2,Math.min(270-visible+mannequinSize.height/2,y))};}
+function saveMannequinPosition(){try{if(mannequinPosition)localStorage.setItem(mannequinStorageKey,JSON.stringify(mannequinPosition));}catch{}}
+function moveMannequin(x,y){mannequinPosition=boundedMannequinCenter(x,y);const image=$('graph').querySelector('.recoil-mannequin');if(image){image.setAttribute('x',mannequinPosition.x-mannequinSize.width/2);image.setAttribute('y',mannequinPosition.y-mannequinSize.height/2);}}
+$('mannequin-distance').value=mannequinDistance;$('mannequin-distance-value').textContent=`${mannequinDistance} m`;
+$('mannequin-distance').addEventListener('input',event=>{mannequinDistance=Math.max(1,Math.min(100,Number(event.target.value)||10));$('mannequin-distance-value').textContent=`${mannequinDistance} m`;try{localStorage.setItem(mannequinDistanceStorageKey,String(mannequinDistance));}catch{}drawGraph();});
+$('graph').addEventListener('pointerdown',event=>{if(!event.target.closest?.('.recoil-mannequin')||event.button!==0)return;const graph=$('graph'),point=new DOMPoint(event.clientX,event.clientY).matrixTransform(graph.getScreenCTM().inverse()),image=event.target.closest('.recoil-mannequin');mannequinDrag={offsetX:point.x-(Number(image.getAttribute('x'))+mannequinSize.width/2),offsetY:point.y-(Number(image.getAttribute('y'))+mannequinSize.height/2)};graph.setPointerCapture(event.pointerId);event.preventDefault();});
+$('graph').addEventListener('pointermove',event=>{if(!mannequinDrag)return;const point=new DOMPoint(event.clientX,event.clientY).matrixTransform($('graph').getScreenCTM().inverse());moveMannequin(point.x-mannequinDrag.offsetX,point.y-mannequinDrag.offsetY);});
+$('graph').addEventListener('pointerup',event=>{if(!mannequinDrag)return;mannequinDrag=null;saveMannequinPosition();if($('graph').hasPointerCapture(event.pointerId))$('graph').releasePointerCapture(event.pointerId);});
+$('graph').addEventListener('pointercancel',()=>{if(mannequinDrag){mannequinDrag=null;saveMannequinPosition();}});
+$('graph').addEventListener('keydown',event=>{if(!event.target.matches('.recoil-mannequin')||!event.key.startsWith('Arrow'))return;const step=event.shiftKey?10:2,center=mannequinPosition??{x:mannequinSize.width/2,y:135};moveMannequin(center.x+(event.key==='ArrowRight'?step:event.key==='ArrowLeft'?-step:0),center.y+(event.key==='ArrowDown'?step:event.key==='ArrowUp'?-step:0));saveMannequinPosition();event.preventDefault();});
 function drawGraph(){
  if(!state.model)return;
  const key=$('view').value,model=viewed(),{base,current}=model.stats;
@@ -346,10 +364,11 @@ function drawGraph(){
  $('graph').setAttribute('aria-label',previewing?'Default and preview recoil paths':'Default and equipped recoil paths');
  const minX=Math.min(...all.map(p=>p.x)),maxX=Math.max(...all.map(p=>p.x)),minY=Math.min(...all.map(p=>p.y)),maxY=Math.max(...all.map(p=>p.y));const scale=Math.min(360/Math.max(maxX-minX,1),210/Math.max(maxY-minY,1));
  const x=v=>220+(v-(minX+maxX)/2)*scale,y=v=>135+(v-(minY+maxY)/2)*scale;
+ const targetScale=Math.max(.05,Math.min(8,5/Math.max(1,mannequinDistance)));mannequinSize={height:scale*(100*13.2/34)*targetScale,width:scale*(100*13.2/34)*targetScale*1012/1327};mannequinPosition=boundedMannequinCenter(mannequinPosition?.x??mannequinSize.width/2,mannequinPosition?.y??135);
  const line=(points,color,dash='')=>`<polyline points="${[{x:0,y:0},...points].map(p=>`${x(p.x)},${y(p.y)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="2" ${dash?'stroke-dasharray="5 4"':''}/>`;
  const verticalSpan=points=>Math.max(0,...points.map(p=>p.y))-Math.min(0,...points.map(p=>p.y));
  const summary=`${b.length} shots · Vertical span ${fmt(verticalSpan(a),2)} → ${fmt(verticalSpan(b),2)} units`;
- $('graph').innerHTML=Array.from({length:9},(_,i)=>`<line x1="${i*55}" y1="0" x2="${i*55}" y2="270" stroke="#202a32"/>`).join('')+Array.from({length:6},(_,i)=>`<line x1="0" y1="${i*54}" x2="440" y2="${i*54}" stroke="#202a32"/>`).join('')+line(a,'#71818c','dash')+line(b,'#b7ed72')+b.map(p=>`<circle cx="${x(p.x)}" cy="${y(p.y)}" r="2.3" fill="#b7ed72"/>`).join('')+`<text x="12" y="254" fill="#8a9aa6" font-size="10">${esc(summary)}</text>`;
+ $('graph').innerHTML=`<image class="recoil-mannequin" href="${mannequinImageUrl}" x="${mannequinPosition.x-mannequinSize.width/2}" y="${mannequinPosition.y-mannequinSize.height/2}" width="${mannequinSize.width}" height="${mannequinSize.height}" preserveAspectRatio="none" role="img" aria-label="Draggable mannequin scale; use arrow keys to move, Shift plus arrow for larger steps" tabindex="0"><title>Drag to reposition; arrow keys move, Shift plus arrow moves farther</title></image>`+Array.from({length:9},(_,i)=>`<line x1="${i*55}" y1="0" x2="${i*55}" y2="270" stroke="#202a32"/>`).join('')+Array.from({length:6},(_,i)=>`<line x1="0" y1="${i*54}" x2="440" y2="${i*54}" stroke="#202a32"/>`).join('')+line(a,'#71818c','dash')+line(b,'#b7ed72')+b.map(p=>`<circle cx="${x(p.x)}" cy="${y(p.y)}" r="2.3" fill="#b7ed72"/>`).join('')+`<text x="12" y="254" fill="#8a9aa6" font-size="10">${esc(summary)}</text>`;
 }
 // Presets share controls, constraints and solution rendering; add display metadata here.
 const presetTemplates={
