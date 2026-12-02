@@ -1,12 +1,12 @@
 {
-  "passed": true,
-  "count": "1696710",
+  "passed": false,
+  "count": "1886520",
   "stats": {
-    "default_checks": 1108,
-    "tuning_checks": 26830,
-    "mount_checks": 1108,
+    "default_checks": 782,
+    "tuning_checks": 11068,
+    "mount_checks": 782,
     "too_expensive": 1128,
-    "unavailable_contexts": 7858
+    "unavailable_contexts": 6227
   },
   "failures": [],
   "rules": [
@@ -108,30 +108,6 @@
     },
     {
       "path": [
-        "4/8"
-      ],
-      "from": "13140000026",
-      "to": "13140000036",
-      "legal_contexts": 35
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000029",
-      "to": "13140000042",
-      "legal_contexts": 35
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000032",
-      "to": "13140000029",
-      "legal_contexts": 35
-    },
-    {
-      "path": [
         "4/17"
       ],
       "from": "13160000007",
@@ -212,30 +188,6 @@
     },
     {
       "path": [
-        "4/8"
-      ],
-      "from": "13140000026",
-      "to": "13140000036",
-      "legal_contexts": 17
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000029",
-      "to": "13140000042",
-      "legal_contexts": 17
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000032",
-      "to": "13140000029",
-      "legal_contexts": 17
-    },
-    {
-      "path": [
         "4/17"
       ],
       "from": "13160000007",
@@ -313,38 +265,6 @@
       "from": "13140000024",
       "to": "13140000026",
       "legal_contexts": 8
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000026",
-      "to": "13140000029",
-      "legal_contexts": 17
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000028",
-      "to": "13140000021",
-      "legal_contexts": 17
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000029",
-      "to": "13140000042",
-      "legal_contexts": 17
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000032",
-      "to": "13140000029",
-      "legal_contexts": 17
     },
     {
       "path": [
@@ -428,30 +348,6 @@
     },
     {
       "path": [
-        "4/8"
-      ],
-      "from": "13140000026",
-      "to": "13140000036",
-      "legal_contexts": 17
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000029",
-      "to": "13140000042",
-      "legal_contexts": 17
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000032",
-      "to": "13140000029",
-      "legal_contexts": 17
-    },
-    {
-      "path": [
         "4/17"
       ],
       "from": "13160000007",
@@ -532,30 +428,6 @@
     },
     {
       "path": [
-        "4/8"
-      ],
-      "from": "13140000026",
-      "to": "13140000036",
-      "legal_contexts": 17
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000029",
-      "to": "13140000042",
-      "legal_contexts": 17
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000032",
-      "to": "13140000029",
-      "legal_contexts": 17
-    },
-    {
-      "path": [
         "4/17"
       ],
       "from": "13160000007",
@@ -632,30 +504,6 @@
       ],
       "from": "13140000024",
       "to": "13140000026",
-      "legal_contexts": 0
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000026",
-      "to": "13140000036",
-      "legal_contexts": 0
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000029",
-      "to": "13140000042",
-      "legal_contexts": 0
-    },
-    {
-      "path": [
-        "4/8"
-      ],
-      "from": "13140000032",
-      "to": "13140000029",
       "legal_contexts": 0
     },
     {
@@ -828,13 +676,8 @@
       "scope": "all possible nodes, one mounted item per path, every legal calibration position; conservative inclusion of unreachable nodes"
     },
     "strict_pattern": {
-      "supported": true,
-      "profiles": [
-        "authoring:weapon:18010000001:adsRecoil",
-        "authoring:part:13020000173:bd:adsRecoil"
-      ],
-      "minimum_coefficient_gap": 0.000001,
-      "scope": "positive nondegenerate H/V trajectory; strict primary improvement permits a worse Handling tie-breaker"
+      "supported": false,
+      "reason": "Strict-primary profile supports the original 40/30/30 research weights"
     },
     "curve_checks": [
       {
@@ -1000,36 +843,6 @@
         "new_tuning_frontier": 101
       },
       {
-        "path": "4/8",
-        "host": "13050000192",
-        "from": "13140000026",
-        "to": "13140000036",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 101,
-        "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000192",
-        "from": "13140000029",
-        "to": "13140000042",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 19,
-        "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000192",
-        "from": "13140000032",
-        "to": "13140000029",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 19,
-        "new_tuning_frontier": 19
-      },
-      {
         "path": "4/17",
         "host": "13050000192",
         "from": "13160000007",
@@ -1128,36 +941,6 @@
         "new_cost": 120,
         "old_tuning_frontier": 101,
         "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000195",
-        "from": "13140000026",
-        "to": "13140000036",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 101,
-        "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000195",
-        "from": "13140000029",
-        "to": "13140000042",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 19,
-        "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000195",
-        "from": "13140000032",
-        "to": "13140000029",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 19,
-        "new_tuning_frontier": 19
       },
       {
         "path": "4/17",
@@ -1260,46 +1043,6 @@
         "new_tuning_frontier": 101
       },
       {
-        "path": "4/8",
-        "host": "13050000197",
-        "from": "13140000026",
-        "to": "13140000029",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 101,
-        "new_tuning_frontier": 21
-      },
-      {
-        "path": "4/8",
-        "host": "13050000197",
-        "from": "13140000028",
-        "to": "13140000021",
-        "old_cost": 40,
-        "new_cost": 40,
-        "old_tuning_frontier": 101,
-        "new_tuning_frontier": 21
-      },
-      {
-        "path": "4/8",
-        "host": "13050000197",
-        "from": "13140000029",
-        "to": "13140000042",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 21,
-        "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000197",
-        "from": "13140000032",
-        "to": "13140000029",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 21,
-        "new_tuning_frontier": 21
-      },
-      {
         "path": "4/17",
         "host": "13050000197",
         "from": "13160000007",
@@ -1400,36 +1143,6 @@
         "new_tuning_frontier": 101
       },
       {
-        "path": "4/8",
-        "host": "13050000198",
-        "from": "13140000026",
-        "to": "13140000036",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 101,
-        "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000198",
-        "from": "13140000029",
-        "to": "13140000042",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 19,
-        "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000198",
-        "from": "13140000032",
-        "to": "13140000029",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 19,
-        "new_tuning_frontier": 19
-      },
-      {
         "path": "4/17",
         "host": "13050000198",
         "from": "13160000007",
@@ -1528,36 +1241,6 @@
         "new_cost": 120,
         "old_tuning_frontier": 101,
         "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000199",
-        "from": "13140000026",
-        "to": "13140000036",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 101,
-        "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000199",
-        "from": "13140000029",
-        "to": "13140000042",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 9,
-        "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000199",
-        "from": "13140000032",
-        "to": "13140000029",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 9,
-        "new_tuning_frontier": 9
       },
       {
         "path": "4/17",
@@ -1658,36 +1341,6 @@
         "new_cost": 120,
         "old_tuning_frontier": 101,
         "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000200",
-        "from": "13140000026",
-        "to": "13140000036",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 101,
-        "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000200",
-        "from": "13140000029",
-        "to": "13140000042",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 17,
-        "new_tuning_frontier": 101
-      },
-      {
-        "path": "4/8",
-        "host": "13050000200",
-        "from": "13140000032",
-        "to": "13140000029",
-        "old_cost": 120,
-        "new_cost": 120,
-        "old_tuning_frontier": 17,
-        "new_tuning_frontier": 17
       },
       {
         "path": "4/17",

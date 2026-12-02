@@ -1,61 +1,62 @@
 # Documentation index
 
-Use the maintained contracts below for current behavior. Research findings describe
-pinned source snapshots; they do not establish Global/Garena-client verification.
-[TODO](../TODO.md) owns open requirements and progress; it is not a runtime specification.
+Use the maintained documents below for current behavior. Research findings describe pinned source snapshots; they do not establish Global/Garena-client verification. [TODO](../TODO.md) owns open requirements and progress; it is not a runtime specification. Terms are defined in the [glossary](../GLOSSARY.md).
 
-## Setup and maintained contracts
+Production Generate offers two Workshop search methods: **Coordinate passes** (default) and staged **Exact ordinary**; **Anytime** remains the programmatic fallback. The SCIP solver was retired on 2026-11-16, but `tools/scip_mount_model.mjs` is still the live mount compiler.
+
+Documents marked *generated* are written by a script; refresh them through that script rather than editing by hand.
+
+## Builder and deployment
 
 - [Builder setup, interaction and validation](../builder/README.md)
-- [Deployment workflow and release evidence](github_pages.md)
-- [Compact progress reporting and token measurements](progress_reporting.md)
-- [Lowest Recoil objective, constraints and search](recoil_generator.md)
-- [Production SCIP model, runtime and validation](scip_optimizer.md)
-- [Highest Agility objective](agility_optimizer.md)
-- [Shared solution presentation and context lifecycle](solution_preview.md)
-- [Calibration workflow](weapon_calibration.md), [input precision](weapon_calibration.md#calibration-input-precision), [deployed source trace](weapon_calibration.md#dfttk-calibration-source-trace)
-- [Laser stacking policy](laser_stacking.md), [special-effect coverage and gaps](special_effect_audit.md)
-- [Weapon composition](weapon_composition.md), [image loading/cache](weapon_composition.md#image-loading), [catalog portrait audit](weapon_composition.md#portrait-audit)
-- [Operations price refresh](operation_prices.md), [database synchronization](dfttk_database_sync.md)
-- [Translation desk](../translation/README.md), [weapon identity/duplicate audit](translation_duplicate_audit.md)
-- [Terminology](../GLOSSARY.md), [local issue conventions](agents/issue-tracker.md), [triage labels](agents/triage-labels.md), [domain document layout](agents/domain.md)
+- [Development environment](builder/development_environment.md): GPU shortlist, live solver monitor and local Exact ordinary tracking
+- [GitHub Pages deployment](builder/github_pages.md): export, preview, hardware acceleration testing and catalog Exact ordinary checks; dated releases are in the [release log](archive/pages_release_log.md)
+- [Progress reporting](builder/progress_reporting.md): compact reporting formats and token measurements
+- [Solution preview](builder/solution_preview.md): shared solution presentation and context lifecycle
+- [Weapon composition](builder/weapon_composition.md): composed art, [portrait loading/cache](builder/weapon_composition.md#portrait-loading-and-browser-caching) and [portrait audit](builder/weapon_composition.md#builder-portrait-audit)
 
-## Source research and reproducible reports
+## Optimization
 
-- [Optimized eight-worker exact screening DAG](optimized_exact_dag.md)
-- [Exact cache/locality follow-up and measured 695,267 distinct inputs](exact_dag_cache_followup.md)
-- [Further exact grouping and bipod policy audit](exact_dag_further_grouping.md)
+- [Problem definition](optimization/problem_definition.md): current implementation map, release gates, research contract, exact-search partition identity and burst capture protocol
+- [Category rules](optimization/category_rules.md): Max, Minimum Acceptable (60%) and strict Balanced rules, with the calibrated G18 reference and M4A1 study evidence
+- [Pruning proofs](optimization/pruning_proofs.md): soundness obligations for bounds and pruning
+- [Equivalent attachment groups](optimization/equivalent_attachment_groups.md): equivalent sights, lasers, magwells and patches
+- [Recoil generator](optimization/recoil_generator.md): Lowest Recoil objective, speed tiers, 40/20/40 weights, Coordinate passes and request format
+- [Highest Agility](optimization/agility_optimizer.md)
+- [Anytime optimizer](optimization/anytime_optimizer.md): bounded top-K search and parallel browser workers (fallback)
 
-- [16-worker browser SCIP/HiGHS calibration benchmark](calibration_engine_benchmark.md)
+## Exact ordinary sweeps
 
-- [Browser solver-engine decision: custom screening, SCIP and alternatives](browser_solver_engine_decision.md)
+- [Sweep status and index](sweeps/README.md) and [sweep history](sweeps/history.md)
+- Per-weapon stall reports: [AS Val](sweeps/asval_detonation_stall.md), [M250 and QJB 201](sweeps/m250_qjb201_proof_stalls.md), [PSG-1](sweeps/psg1_detonation_proof.md), [SVCH and AN-94 slow configurations](sweeps/exact_ordinary_slow_configurations.md)
 
-- [Dominance disabled: exhaustive-preserving improvements and restored-population validation](exhaustive_screening_improvements.md)
+## Recoil research
 
-- [Ranking semantics, multiplicities and top-0.5% screening](ranking_semantics_research.md)
-- [Implemented partial-state DAG and exact top-0.5% repeat run](m4a1_merged_ranked_screening.md)
+- [Perceived-recoil score proposal](recoil/perceived_recoil_score.md): unfinished measurement definition, separate from the implemented optimizer loss
+- [Absolute kick and sway sources](recoil/absolute_kick_and_sway_sources.md): Gun Stability RMS display and source trace
+- [Timed recoil paths](recoil/timed_recoil_paths.md) and [recoil chart mannequin scale](recoil/mannequin_scale.md)
+- [QJB 201 firing schedule](recoil/qjb201_firing_schedule.md) and [AN94 automatic timing](recoil/an94_automatic_timing.md) ([spatial trace](recoil/an94_automatic_timing.md#an94-opening-recoil-source-trace), [reset-delay evidence](recoil/an94_automatic_timing.md#an94-accelerated-sequence-reset-delay))
+- [Hip accuracy and spread](recoil/hip_accuracy_and_spread.md)
+- Horizontal recoil: [20-shot origin distance](recoil/horizontal_recoil.md) (*generated*, includes the historical span-metric appendix), [selected fastest-200 ms metric and window trials](recoil/horizontal_window_speed_trial.md) (*generated*). Superseded but still linked: [10-shot comparison](recoil/horizontal_recoil_first_10.md) (*generated*) and [total travel speed diagnostic](recoil/horizontal_recoil_speed.md) (*generated*). The recoil generator owns production scoring.
 
-- [Upstream repository map](delta_gun_tierlist_repo_map.md): the single maintained map; the older root copy was removed after verifying it was a strict subset.
-- [Builder capabilities](dfttk_builder_capabilities.md)
-- [Main-stat effects](dfttk_stat_effects_source.md): mappings, independent detailed effects and points above 100
-- [Response curves and exports](weapon_stat_response_curves.md)
-- [Hip accuracy and airborne ADS](hip_accuracy_source_research.md), [class spread ratios](spread_ratios_by_class.md)
-- [AN94 timing](an94_automatic_timing.md), [spatial recoil trace](an94_automatic_timing.md#an94-recoil-source), [reset-delay evidence](an94_automatic_timing.md#an94-reset-delay-research): separate timing, spatial and unresolved reset questions.
-- [Timed recoil diagnostics](timed_recoil_paths.md)
-- [Parallel browser search and continuous diagnostics](parallel_browser_search.md)
-- Horizontal recoil: [20-shot origin distance](horizontal_recoil.md), [10-shot comparison](horizontal_recoil_first_10.md), [total travel speed diagnostic](horizontal_recoil_speed.md), [selected fastest-200ms metric and earlier window trials](horizontal_window_speed_trial.md). The optimizer contract owns production scoring; these reports have different metrics and units.
-- Accessory names: [source transport/localization](official_wiki_accessory_matching.md#official-wiki-accessory-source), [generated ID-matching report](official_wiki_accessory_matching.md)
-- Firearm names: [preserved community-source snapshot](firearms_wiki_matching.md#firearms-wiki-source), [generated matching report](firearms_wiki_matching.md). Each report includes its preserved source evidence; refresh scripts retain that appendix.
-- [Garena data-fetching assessment](garena_data_fetching_assessment.md)
+## Game mechanics and catalog
 
-## Working notes and historical research
+- [Weapon calibration](mechanics/weapon_calibration.md) ([precision](mechanics/weapon_calibration.md#calibration-precision-and-optimization), [deployed source trace](mechanics/weapon_calibration.md#dfttk-calibration-deployed-source-trace))
+- [Catalog sync and prices](mechanics/catalog_sync_and_prices.md): database synchronization, Operations price refresh and Garena data-fetching assessment
+- [Special effects and lasers](mechanics/special_effects_and_lasers.md): laser stacking policy and special-effect coverage gaps
+- [DFTTK builder capabilities](mechanics/dfttk_builder_capabilities.md) and [main-stat effects](mechanics/dfttk_stat_effects_source.md)
+- [Weapon stat response curves](mechanics/weapon_stat_response_curves.md) and the [interactive curves page](../data/stat_curves/index.html)
+- [Upstream repository map](delta_gun_tierlist_repo_map.md)
 
-[Research archive](archive/README.md) collects superseded experiments, earlier solver studies and withdrawn work.
+## Translation and validation worksheets
 
-- [Perceived-recoil score proposal](perceived_recoil_score.md): unfinished measurement definition, separate from implemented optimizer loss.
-- [Manual calibration checklist](throwaway/calibration-game-checklist.md), [translation worksheet remainder](throwaway/untranslated-items.md): working evidence, with outstanding client checks tracked in TODO.
+- [Translation desk](../translation/README.md) and [weapon identity/duplicate audit](translation/translation_duplicate_audit.md)
+- Accessory names: [official wiki ID matching](translation/official_wiki_accessory_matching.md) (*generated* by `tools/match_official_accessories.py`)
+- Firearm names: [community-source matching](translation/firearms_wiki_matching.md) (*generated*; its script is archived as `tools/archive/match_wiki_names.py`)
+- [Manual calibration checklist](validation/calibration-game-checklist.md) and [translation worksheet remainder](validation/untranslated-items.md): working evidence; outstanding client checks are tracked in TODO
 
-Historical span-based scoring is retained only in the [horizontal report appendix](horizontal_recoil.md#historical-decisions-and-optimizer-trials-obsolete-span-metric).
-Dated deployment sections in the deployment guide record past releases; follow its
-opening workflow for publication. Generated reports should be refreshed through
-their documented scripts, which preserve any consolidated source appendix.
+## Lessons, agents and archive
+
+- [Solver lessons](lessons/README.md): diagnose slow exhaustive searches, with the [solver-log checklist](lessons/solver-log-checklist.html)
+- [Local issue conventions](agents/issue-tracker.md), [triage labels](agents/triage-labels.md), [domain document layout](agents/domain.md)
+- [Research archive](archive/README.md): superseded solver studies, the SCIP reference, the exact DAG, release logs and TODO history

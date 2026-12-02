@@ -1,0 +1,39 @@
+---
+name: arsenal-sweep
+description: Launch, check, halt, skip or resume an Exact ordinary sweep across all weapons. Use when the user says "run a (detonation/full arsenal) sweep", "how far along are we", "progress", "halt <weapon>", "skip <weapon>", or "reattempt the sweep".
+---
+
+# Arsenal sweep
+
+All sweep control goes through `tools/run_sweep.py`. It snapshots the solver source into the sweep directory, so editing `tools/` mid-sweep never changes the code being measured, and re-running `run` resumes (re-adopting live solver processes).
+
+## Defaults (use unless the user says otherwise)
+
+Detonation (`bd`) only, Compound Bow excluded, no time limit (`--seconds 0`), 4 cases at once, 6 CPU workers and 32 partitions per case, hardware acceleration on. Warfare (`mp`) is unpriced: Max only. Keep these worker/partition counts. A slow sweep is a solver question, not a worker-count question.
+
+## Launch
+
+```powershell
+python tools/run_sweep.py new detonation --mode bd [--first 18040000003,18040000004]
+python tools/run_sweep.py run .scratch/detonation-<stamp>        # run_in_background
+node tools/solver_monitor.mjs .scratch/detonation-<stamp> 8775   # optional live monitor
+```
+
+`new` builds a fresh `--public` export for the data unless `--data <export>/data` is given. Use a data export that matches the current code: a stale export trips the oracle's fixture self-checks at startup. `--first` front-loads known-slow weapons so stalls surface early.
+
+## Check progress
+
+`python tools/run_sweep.py status <sweep> [--slowest 5]` prints one table (planned / certified / failed-open / active / queued / skipped), active cases with their last progress line, failures, and the slowest certified cases. Report that table plus links to `status.json` and the active `.log` files. Give no ETA or percentage for an open proof: the partition count closed is the only honest progress measure. Check by reading files when asked. No polling loops, watchers or desktop pop-ups.
+
+## Halt / skip one weapon
+
+"Halt X" or "skip X" means stop that case only and keep the sweep running:
+`python tools/run_sweep.py skip <sweep> <weapon-id> [--mode bd] --reason "<why>"`. It kills the process tree and records it in `skipped.json`. The runner refills the slot. To re-include a skipped weapon, remove its row from `skipped.json` and rerun `run`. Halting the whole sweep: stop the runner PID from `status.json` and every active PID, then confirm no `node` solver processes remain.
+
+## Stop rules the user may set
+
+Implement user stop rules (e.g. "if a third case passes 20 minutes, cancel the sweep") as a check you run when asked or at the end. Restate the rule back in one line before launching. The user has had to correct rules like this three times before.
+
+## Finish
+
+Record results in `docs/sweeps/README.md` (counts table + slowest cases + link to the sweep dir) and open follow-ups in TODO.md. For slow cases, hand off to the [diagnose-slow-solve](../diagnose-slow-solve/SKILL.md) skill.

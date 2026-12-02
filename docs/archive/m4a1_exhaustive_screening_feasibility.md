@@ -37,18 +37,18 @@ Tactical completions of retained bases, survivor selection/storage, scoring ever
 python tools/build_github_pages.py
 python -m http.server 8770 --bind 127.0.0.1 --directory .scratch
 # Separate terminal, with the existing scratch Playwright installation and Chrome:
-node tools/run_exhaustive_screening_browser.cjs
+node tools/archive/run_exhaustive_screening_browser.cjs
 # Optional read-only monitoring; use the runner's actual process ID:
-python tools/monitor_screening_resources.py <runner-pid>
+python tools/archive/monitor_screening_resources.py <runner-pid>
 # Export figures/CSV after or during the run; requires NumPy and Matplotlib:
-python tools/plot_exhaustive_screening.py
+python tools/archive/plot_exhaustive_screening.py
 ```
 
-[Study page](http://127.0.0.1:8770/github-pages-site/screening-study.html), [streaming engine](../../tools/exhaustive_screening_study.mjs), [worker controller](../../builder/screening-study.js), [data and diagrams](../../data/optimizer_validation/m4a1_exhaustive_screening_20261117/).
+[Study page](http://127.0.0.1:8770/github-pages-site/screening-study.html), [streaming engine](../../tools/exhaustive_screening_study.mjs), [worker controller](../../builder/archive/screening-study.js), [data and diagrams](../../data/optimizer_validation/m4a1_exhaustive_screening_20261117/).
 
 The active run belongs to the original Chrome window. Opening the URL in another window creates a separate ready page. Stop cancels the traversal; the cancelled run is not labelled complete. The live Node runner writes `latest.json`, append-only `progress.ndjson` and eventually `final.json`; resource samples are in `resources.ndjson`. `provenance.json` records the dirty-source Git revision, release token and SHA-256 hashes.
 
-Validation: `node tests/exhaustive_screening_study.mjs` exhaustively checks a 160-point reduced domain (395 layouts), independently counts it, visits all 102 partitions without duplicates, checks every source score and preserves the lock/cap. `node tests/exhaustive_screening_browser.cjs` completes the same domain through real module workers, reconciles the exact count, checks a 100% completion fraction, proves worker lifetime does not restart, and validates cancellation and desktop/mobile layout.
+Validation: `node tests/exhaustive_screening_study.mjs` exhaustively checks a 160-point reduced domain (395 layouts), independently counts it, visits all 102 partitions without duplicates, checks every source score and preserves the lock/cap. `node tests/archive/exhaustive_screening_browser.cjs` completes the same domain through real module workers, reconciles the exact count, checks a 100% completion fraction, proves worker lifetime does not restart, and validates cancellation and desktop/mobile layout.
 
 ## Completed 800-point run
 
@@ -77,4 +77,4 @@ The ordinary preview's loss should not be compared directly with the earlier 22.
 
 [Final result and all partition reports](../../data/optimizer_validation/m4a1_exhaustive_screening_20261117/final.json), [validation](../../data/optimizer_validation/m4a1_exhaustive_screening_20261117/validation.json), [statistics](../../data/optimizer_validation/m4a1_exhaustive_screening_20261117/statistics.json), [PNG figure](../../data/optimizer_validation/m4a1_exhaustive_screening_20261117/exhaustive_progress.png), [SVG figure](../../data/optimizer_validation/m4a1_exhaustive_screening_20261117/exhaustive_progress.svg), [CSV progress](../../data/optimizer_validation/m4a1_exhaustive_screening_20261117/progress.csv).
 
-Run `node tools/validate_exhaustive_screening.mjs` to reproduce the full count reconciliation and all 102 uncached native best-preview replays. The completed browser window is left open for review; all search workers are terminated after natural completion.
+Run `node tools/archive/validate_exhaustive_screening.mjs` to reproduce the full count reconciliation and all 102 uncached native best-preview replays. The completed browser window is left open for review; all search workers are terminated after natural completion.

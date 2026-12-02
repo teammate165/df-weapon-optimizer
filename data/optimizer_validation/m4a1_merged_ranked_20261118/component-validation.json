@@ -1,119 +1,87 @@
 {
-  "passed": true,
+  "passed": false,
   "workers": 16,
-  "uncached_native_survivor_replays": 8484,
+  "uncached_native_survivor_replays": 0,
   "results": [
     {
-      "passed": true,
+      "passed": false,
       "id": 0,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 531
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   32.093340893924136,\n-   28.126674227257475,\n    183.10392706384434\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 1,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 531
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   32.093340893924136,\n-   28.126674227257475,\n    188.11720440740902\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 2,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 531
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   32.093340893924136,\n-   28.126674227257475,\n    193.20656076863253\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 3,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 531
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   32.093340893924136,\n-   28.126674227257475,\n    193.20656076863253\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 4,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 530
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   32.093340893924136,\n-   28.126674227257475,\n    195.19824355594056\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 5,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 530
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   32.093340893924136,\n-   28.126674227257475,\n    195.19824355594056\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 6,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 530
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   33.35431128655107,\n-   28.720170770683872,\n    183.10392706384434\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 7,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 530
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   33.35431128655107,\n-   28.720170770683872,\n    188.11720440740902\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 8,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 530
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   33.35431128655107,\n-   28.720170770683872,\n    193.20656076863253\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 9,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 530
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   33.35431128655107,\n-   28.720170770683872,\n    193.20656076863253\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 10,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 530
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   33.35431128655107,\n-   28.720170770683872,\n    195.19824355594056\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 11,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 530
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   33.35431128655107,\n-   28.720170770683872,\n    195.19824355594056\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 12,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 530
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   32.76279383888998,\n-   28.772793838889974,\n    132.91987884203655\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 13,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 530
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   32.76279383888998,\n-   28.772793838889974,\n    136.32189079540896\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 14,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 530
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   32.76279383888998,\n-   28.772793838889974,\n    139.87961559734913\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     },
     {
-      "passed": true,
+      "passed": false,
       "id": 15,
-      "rows": 4001,
-      "capacities": 7,
-      "uncached_native_survivor_replays": 530
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   32.76279383888998,\n-   28.772793838889974,\n    139.87961559734913\n  ]\n\n    at MessagePort.<anonymous> (file:///C:/Users/son70/orca/df-weapon-optimizer/tests/merged_screening_components.mjs:26:182)"
     }
   ],
   "checks": [

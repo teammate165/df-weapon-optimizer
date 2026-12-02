@@ -29,7 +29,7 @@ try{
   assert(ms<request.time_limit_seconds*1000+1500,JSON.stringify({id,request,ms}));
   assert.equal(result.solver.name,'Anytime');assert.equal(result.solver.time_limit_scope,'total_search');assert.equal(result.solver.global_optimality,false);
   assert.equal(result.attachment_gate.fraction,null);assert.equal(result.attachment_gate.complete,false);assert.deepEqual(result.attachment_gate.limits,shortlistLimits);
-  assert(events.some(p=>p.phase==='search_attachments'));assert(events.some(p=>p.phase==='search_tactical'));assert(events.some(p=>p.phase==='calibration'));assert(!events.some(p=>p.total!==undefined));
+  assert.deepEqual([...new Set(events.map(p=>p.phase))],['search_attachments','calibration']);assert(!events.some(p=>p.total!==undefined));
   for(const d of result.attachment_gate.budgets){assert(d.ordinary_retained<=256);assert(d.ordinary_storage_peak<=256);assert(d.candidate_count<=512);assert(d.complete_storage_peak<=512);assert(d.cache_peak<=2048);assert.equal(d.source_errors,0);}
   if(request.minimum_stats?.control===1000){assert(result.results.every(row=>row.status==='not_found'));}
   else{

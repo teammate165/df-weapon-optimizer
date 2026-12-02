@@ -91,9 +91,9 @@ All measurements and exportable figures are in [the study directory](../../data/
 python tools/build_github_pages.py
 python -m http.server 8770 --bind 127.0.0.1 --directory .scratch
 # In another terminal; requires Chrome and .scratch/browser-qa/node_modules/playwright:
-node tools/benchmark_solver_browser.cjs
+node tools/archive/benchmark_solver_browser.cjs
 # After the first checkpoint; requires NumPy and Matplotlib:
-python tools/plot_solver_study.py
+python tools/archive/plot_solver_study.py
 ```
 
 The benchmark keeps its own Chrome instance alive for the continuous run. It writes console logs and completed snapshots; process/browser lifetime is intentional. Static worker and dashboard code require ordinary static files and messages, without a backend, SharedArrayBuffer or special headers. The local static export can be hosted on GitHub Pages using the existing publication workflow, but publication was not requested here.
@@ -102,7 +102,7 @@ Validation: all 35 timed trials and the first continuous checkpoint passed sourc
 stat/cost/optic-lock/cap replay. `node tests/parallel_search.mjs` passes both
 presets, locks, categories, mode/budget variants and merging. `node
 tests/parallel_search_browser.cjs` passes common deadlines, worker failures,
-cancellation and recovery. `node tests/solver_diagnostics_browser.cjs` passes
+cancellation and recovery. `node tests/archive/solver_diagnostics_browser.cjs` passes
 continuous checkpoints, objective retention, aggregate-counter reconciliation,
 Stop preserving checkpoints, and desktop/mobile layout. These regression checks
 ran after the frozen first checkpoint; their timings are not benchmark data.

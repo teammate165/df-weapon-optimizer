@@ -1,7 +1,7 @@
 {
   "passed": true,
-  "workers_requested": 16,
-  "workers_ready": 16,
+  "workers_requested": 8,
+  "workers_ready": 8,
   "participating_workers": [
     0,
     1,
@@ -10,152 +10,80 @@
     4,
     5,
     6,
-    7,
-    8,
-    9,
-    10,
-    11,
-    12,
-    13,
-    14,
-    15
+    7
   ],
   "scope": "full800-point exact count plus complete160-point native/DAG score-identity parity; not a full800-point scored scan",
   "checks": [
     "dominance rejected by active exhaustive entry points",
-    "original grouped ordinary count12885654",
-    "top0.5% count64429",
-    "all395 small-domain score/identity rows match",
+    "original grouped ordinary count12268642",
+    "top0.5% count61344",
+    "all385 small-domain score/identity rows match",
     "small-domain survivor order matches"
   ],
   "results": [
     {
       "passed": true,
       "id": 0,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 8903.8305
+      "full_count": "12268642",
+      "full_survivors": "61344",
+      "small_paths": 385,
+      "elapsed_ms": 4298.746
     },
     {
       "passed": true,
       "id": 1,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 8544.3395
+      "full_count": "12268642",
+      "full_survivors": "61344",
+      "small_paths": 385,
+      "elapsed_ms": 4236.325599999999
     },
     {
       "passed": true,
       "id": 2,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 7665.0877
+      "full_count": "12268642",
+      "full_survivors": "61344",
+      "small_paths": 385,
+      "elapsed_ms": 4214.1353
     },
     {
       "passed": true,
       "id": 3,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 7209.4564
+      "full_count": "12268642",
+      "full_survivors": "61344",
+      "small_paths": 385,
+      "elapsed_ms": 4133.7976
     },
     {
       "passed": true,
       "id": 4,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 8761.6821
+      "full_count": "12268642",
+      "full_survivors": "61344",
+      "small_paths": 385,
+      "elapsed_ms": 4106.1767
     },
     {
       "passed": true,
       "id": 5,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 8785.8085
+      "full_count": "12268642",
+      "full_survivors": "61344",
+      "small_paths": 385,
+      "elapsed_ms": 4144.4179
     },
     {
       "passed": true,
       "id": 6,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 6570.3895
+      "full_count": "12268642",
+      "full_survivors": "61344",
+      "small_paths": 385,
+      "elapsed_ms": 4102.0929
     },
     {
       "passed": true,
       "id": 7,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 6307.947
-    },
-    {
-      "passed": true,
-      "id": 8,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 7684.102400000001
-    },
-    {
-      "passed": true,
-      "id": 9,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 7695.4663
-    },
-    {
-      "passed": true,
-      "id": 10,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 8048.1753
-    },
-    {
-      "passed": true,
-      "id": 11,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 7650.2633000000005
-    },
-    {
-      "passed": true,
-      "id": 12,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 8426.9622
-    },
-    {
-      "passed": true,
-      "id": 13,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 8932.970599999999
-    },
-    {
-      "passed": true,
-      "id": 14,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 8390.8616
-    },
-    {
-      "passed": true,
-      "id": 15,
-      "full_count": "12885654",
-      "full_survivors": "64429",
-      "small_paths": 395,
-      "elapsed_ms": 8786.4171
+      "full_count": "12268642",
+      "full_survivors": "61344",
+      "small_paths": 385,
+      "elapsed_ms": 4113.3356
     }
   ]
 }

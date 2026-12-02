@@ -47,7 +47,7 @@ For preserving exhaustive optimization guarantees, the next prototype is dominan
 
 ## Reproduction
 
-`node tools/analyze_layout_reductions.mjs` reproduces all counts using the existing source runtime/catalog. It asserts that the baseline is still 12,885,654, records the concrete shortlisted IDs, and verifies that the known ordinary best configuration belongs to each restricted domain. Results are deterministic counts, so confidence intervals and statistical significance tests are not appropriate.
+`node tools/archive/analyze_layout_reductions.mjs` reproduces all counts using the existing source runtime/catalog. It asserts that the baseline is still 12,885,654, records the concrete shortlisted IDs, and verifies that the known ordinary best configuration belongs to each restricted domain. Results are deterministic counts, so confidence intervals and statistical significance tests are not appropriate.
 
 [Machine-readable counts](../../data/optimizer_validation/m4a1_layout_reduction_20261117/counts.json), [code/data hashes](../../data/optimizer_validation/m4a1_layout_reduction_20261117/provenance.json), [PNG chart](../../data/optimizer_validation/m4a1_layout_reduction_20261117/reductions.png), [SVG chart](../../data/optimizer_validation/m4a1_layout_reduction_20261117/reductions.svg).
 

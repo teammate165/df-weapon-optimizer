@@ -70,6 +70,7 @@ const velocityTune = 'VelocityCalibrationMultiplier';
 
 function statFeasibilityFor(pack, request, modules) {
   const {mode, minimum_stats: minimums = {}, stat_limits: limits = {}} = request;
+  if (limits.gunStabilityHorizontalRms !== undefined || limits.gunStabilityVerticalRms !== undefined) return null;
   const main = Object.keys(minimums).map(key => [key, 'WeaponMainAttribute.MainAttrValues.' + statIds[key]]);
   const targets = new Set(main.map(([, target]) => target));
   const checks = [];
@@ -79,7 +80,7 @@ function statFeasibilityFor(pack, request, modules) {
   if (nativeDetails) {
     const behavior = pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
     const scale = [behavior?.kickScales?.randomKickScale || 1, behavior?.kickScales?.springKickScale || 1];
-    const baseline = limits.horizontal !== undefined || limits.vertical !== undefined || limits.gunStability !== undefined
+    const baseline = limits.horizontal !== undefined || limits.vertical !== undefined
       ? kernel.u(pack, curves.o(pack, []), {mode, tacticalEffective: false, tunes: {}}) : null;
     const addCheck = (id, inputs, project, minimum = false) => {
       if (limits[id] === undefined) return;
@@ -120,9 +121,7 @@ function statFeasibilityFor(pack, request, modules) {
       addCheck(id, [target], ({value, point, widen}) =>
         normalized(value(target, point(1)), baseline.value(target, 1), widen));
     }
-    addCheck('gunStability', [random, spring], ({value, point, add, mul, widen}) =>
-      normalized(mul(add(value(random, point(scale[0])), value(spring, point(scale[1]))), point(0.5)),
-        (baseline.value(random, scale[0]) + baseline.value(spring, scale[1])) / 2, widen));
+
     const sway = 'AimMoveGunSway', breath = 'GBreathScale', stand = 'WeaponAppearanceTable.HoldBreathId.StandBreathFactor';
     addCheck('movementSway', [sway], ({value, point}) => value(sway, point(behavior?.movementScales?.cameraScale || 1)));
     addCheck('breath', [breath, stand], ({value, point, mul}) =>
@@ -173,7 +172,12 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
   function prepareStats() {
     try {
       const feasibility = statFeasibilityFor(pack, request, modules);
-      if (!feasibility) return null;
+      if (!feasibility) {
+        statDiagnostics.status = request.stat_limits?.gunStabilityHorizontalRms !== undefined ||
+          request.stat_limits?.gunStabilityVerticalRms !== undefined
+          ? 'rms_not_supported_by_mount_bound' : 'no_supported_stat_limits';
+        return null;
+      }
       const boundedTargets = new Set(feasibility.targets);
       const ignoredTargets = new Set([...otherTargets, ...recoilTargets]);
       if (boundedTargets.has(velocityTune)) boundedTargets.add('GBullet_Velocity');
@@ -185,11 +189,14 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
         }
         return [node, ranges];
       }));
-      return createBranchScoreBound({pack, request, compiled: {...compiled, nodes}, ...modules,
+      const prepared = createBranchScoreBound({pack, request, compiled: {...compiled, nodes}, ...modules,
         preset: scorer, nativeStatIntervals: true, discreteStatCurves: true, budgetMainStats: true,
         statFeasibility: feasibility, calibrationRanges: node => envelopes.get(node), maxEntries: 4096,
         onUnsupported: reason => { statDiagnostics.reason = reason; }});
+      statDiagnostics.status = prepared ? 'bounded' : 'unsupported_context';
+      return prepared;
     } catch (error) {
+      statDiagnostics.status = 'unsupported';
       statDiagnostics.reason = error.message;
       return null;
     }
@@ -239,6 +246,15 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
     priceBudget: usePrices ? compiled.budget : undefined,
     rootLowerLoss: () => rootLowerLoss,
     cutCount: () => stats.cuts,
+    getProgressStats: () => {
+      const priceBoundProgress = priceBound?.getStats();
+      return {status: stats.status, stat_feasibility_status: statDiagnostics.status,
+        stat_feasibility_cuts: statDiagnostics.cuts, stat_feasibility_reason: statDiagnostics.reason,
+        bound_evaluations: priceBoundProgress?.evaluations ?? 0,
+        bound_cache_hits: priceBoundProgress?.cache_hits ?? 0,
+        bound_activation_hits: priceBoundProgress?.activation_hits ?? 0,
+        bound_declined: priceBoundProgress?.declined ?? 0};
+    },
     prune(branch) {
       // Keep root coverage even when a witness only becomes available later.
       const root = nodes === undefined;
@@ -348,7 +364,9 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
       }
       if (cutoff === -Infinity) return false;
       if (priceBound === undefined) priceBound = prepare(nodes, false, priceStats);
-      const lower = priceBound?.lower(branch);
+      // phaseLower was computed for this exact branch and budget. Reuse its
+      // conservative loss floor instead of rebuilding the same branch key.
+      const lower = Number.isFinite(phaseLower?.loss) ? phaseLower.loss : priceBound?.lower(branch);
       if (lower == null || lower <= cutoff) return false;
       stats.price_cuts++;
       stats.cuts++;

@@ -12,6 +12,23 @@ export function sharedExactIncumbents(buffer) {
     return scratch.getFloat64(0);
   };
   return {
+    bestMerit() {
+      const bits = Atomics.load(cells, 0);
+      return bits === 0n ? -Infinity : toLoss(bits);
+    },
+    publishMerit(merit) {
+      // Slot zero belongs to the current phase. Only positive merit can
+      // improve this cutoff. Local archives still retain all tie breakers.
+      if (!Number.isFinite(merit) || merit <= 0) return;
+      scratch.setFloat64(0, merit);
+      const next = scratch.getBigUint64(0) + 1n;
+      let previous = Atomics.load(cells, 0);
+      while (next > previous) {
+        const observed = Atomics.compareExchange(cells, 0, previous, next);
+        if (observed === previous) return;
+        previous = observed;
+      }
+    },
     lossAt(cost) {
       const slot = index(cost);
       return lookup(slot) ? toLoss(Atomics.load(cells, slot)) : Infinity;

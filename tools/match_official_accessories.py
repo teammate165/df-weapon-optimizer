@@ -111,7 +111,7 @@ def main():
         '## Examples', '', '| Item ID | Catalog original | Official English | Official Chinese (Traditional) |', '| --- | --- | --- | --- |']
     for item_id, match in list(matches.items())[:8]:
         report.append(f'| `{item_id}` | {match["original"]} | {match["english"]} | {match["traditional_chinese"]} |')
-    report_path = ROOT / 'docs' / 'official_wiki_accessory_matching.md'
+    report_path = ROOT / 'docs' / 'translation' / 'official_wiki_accessory_matching.md'
     marker = '<!-- preserved-source-evidence -->'
     previous = report_path.read_text(encoding='utf-8') if report_path.exists() else ''
     appendix = '\n\n' + marker + previous.split(marker, 1)[1].rstrip() if marker in previous else ''

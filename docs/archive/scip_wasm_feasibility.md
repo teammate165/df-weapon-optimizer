@@ -100,4 +100,4 @@ before encoding that model because it cannot yet rely on the WASM bounds.
 
 ## Subsequent production implementation
 
-The [full-weapon linear SCIP model](../scip_optimizer.md) avoids nonlinear interval arithmetic entirely. This supersedes the production blocker for the linear path; it does not repair or validate the nonlinear WASM runtime.
+The [full-weapon linear SCIP model](scip_reference.md) avoids nonlinear interval arithmetic entirely. This supersedes the production blocker for the linear path; it does not repair or validate the nonlinear WASM runtime.

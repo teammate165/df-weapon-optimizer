@@ -3,13 +3,28 @@ import {generate} from './optimizer_engine.mjs';
 import {statResponse} from './builder_stat_response.mjs';
 import {statIds} from './optimizer_policy.mjs';
 import {presets} from './optimizer_presets.mjs';
+import {addGunStability} from './gun_stability.mjs';
 
-function plotConvertedRecoil(pack, stats, chart, value) {
+const recoilSpanShots = 20;
+
+function addRecoilSpans(recoil) {
+  const points = recoil.adsTrajectory?.slice(0, recoilSpanShots);
+  if (points?.length !== recoilSpanShots || points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return;
+  const span = axis => {
+    const values = points.map(point => point[axis]);
+    return Math.max(0, ...values) - Math.min(0, ...values);
+  };
+  recoil.adsHorizontalSpan = span('x');
+  recoil.adsVerticalSpan = span('y');
+}
+
+function plotConvertedRecoil(pack, stats, chart, getValue) {
   const {base, current} = stats;
   const stockModes = base.weaponStats.supportedFireModes;
   if (!chart || stockModes.length !== 1 || stockModes[0] !== 'Single' ||
       !current.weaponStats.supportedFireModes.includes('Auto')) return;
   const {recoil, references} = current;
+  let value;
   for (const [key, profileId] of [
     ['trajectory', references.waistRecoilProfileId],
     ['adsTrajectory', references.adsRecoilProfileId],
@@ -26,6 +41,7 @@ function plotConvertedRecoil(pack, stats, chart, value) {
     if (!useSingleOpening && !splitLoop) continue;
 
     const count = recoil[key].length;
+    value ??= getValue();
     const horizontal = value('GRecoil_H', 1);
     const vertical = value('GRecoil_V', 1);
     const points = chart.trajectory(profile, horizontal, vertical, useSingleOpening, count);
@@ -57,10 +73,24 @@ export async function executeModel(input,modules) {
     (tunes[mounted.slotPath]??={})[id]=value;
     controls.push({slotPath:mounted.slotPath,itemId:mounted.itemId,id,control,values,value});
   }
-  const stats=calculate(pack,{tacticalEffective:true,mode:r.mode,resolvedLoadout:build,tunes,preservePrecision:true,trajectoryShotCount:r.shot_count??20});
-  const {numeric,value}=kernel.u(pack,build,{tacticalEffective:true,mode:r.mode,tunes});
+  const shotCount=r.shot_count??recoilSpanShots;
+  const stats=calculate(pack,{tacticalEffective:true,mode:r.mode,resolvedLoadout:build,tunes,preservePrecision:true,trajectoryShotCount:Math.max(shotCount,recoilSpanShots)});
+  const equippedState=kernel.u(pack,build,{tacticalEffective:true,mode:r.mode,tunes});
+  const {numeric,value}=equippedState;
   addKickDetails(stats.current,pack,build,{mode:r.mode,tacticalEffective:true,tunes},kernel);
-  plotConvertedRecoil(pack, stats, calculate.screeningChartContract, value);
+  plotConvertedRecoil(pack, stats, calculate.screeningChartContract, ()=>value);
+  if(pack.firingKickProfile){
+    const defaultBuild=curves.o(pack,[],r.mode);
+    const defaultState=kernel.u(pack,defaultBuild,{mode:r.mode,tacticalEffective:false,tunes:{}});
+    addGunStability(pack,stats.base,defaultState,modules);
+    addGunStability(pack,stats.current,equippedState,modules);
+  }
+  for(const {recoil} of [stats.base,stats.current]){
+    addRecoilSpans(recoil);
+    for(const key of ['trajectory','adsTrajectory']){
+      if(recoil[key]?.length>shotCount)recoil[key]=recoil[key].slice(0,shotCount);
+    }
+  }
   const effective_stats=Object.fromEntries(Object.entries(statIds).map(([key,id])=>[key,numeric.mainAttr[id]]));
   let optimization;
   if(r.preset!==undefined||r.weights!==undefined||r.objective_weights!==undefined){
@@ -96,7 +126,13 @@ export async function executeModel(input,modules) {
         comparisons.push({itemId,available:true,stats:compact(stats.current)});continue;
       }
       try {
-        const current=calculate(pack,{tacticalEffective:true,mode:r.mode,resolvedLoadout:candidate,tunes:candidateTunes,preservePrecision:true,trajectoryShotCount:2}).current;
+        const options={tacticalEffective:true,mode:r.mode,tunes:candidateTunes};
+        const current=calculate(pack,{...options,resolvedLoadout:candidate,preservePrecision:true,trajectoryShotCount:recoilSpanShots}).current;
+        let candidateState;
+        const resolveState=()=>candidateState??=kernel.u(pack,candidate,options);
+        plotConvertedRecoil(pack,{base:stats.base,current},calculate.screeningChartContract,()=>resolveState().value);
+        if(pack.firingKickProfile)addGunStability(pack,current,resolveState(),modules);
+        addRecoilSpans(current.recoil);
         comparisons.push({itemId,available:true,stats:compact(current)});
       }catch(error){comparisons.push({itemId,available:false,reason:error.message});}
     }

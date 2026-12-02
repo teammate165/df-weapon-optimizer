@@ -2,23 +2,47 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {solveExactOrdinary} from '../tools/exact_ordinary.mjs';
-import {createOrdinaryControls, prepareOrdinaryBound} from '../tools/exact_ordinary_bounds.mjs';
+import {createOrdinaryControls, prepareOrdinaryBound, reduceOrdinaryStatControls,
+  ordinaryConstrainedTuneTargets} from '../tools/exact_ordinary_bounds.mjs';
 import {presets} from '../tools/optimizer_presets.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
+import {nodeNormRuntime, v8NormFloorFor} from '../docs/optimization/v8-norm-floor.mjs';
 
 const data = process.argv[2];
 if (!data) throw Error('Pass the data directory of a local Pages export');
 const read = filename => JSON.parse(readFileSync(join(data, filename), 'utf8'));
 const {shop, prices} = read('catalog.json');
 const modules = {curves, kernel, calculate};
+const variableNormLower = v8NormFloorFor(nodeNormRuntime(process));
 const reports = [];
+{
+  const pack = read('weapons/18010000052.json');
+  const mode = 'bd';
+  const config = [{slotPath:'3', itemId:'13040000119'}, {slotPath:'2', itemId:'13020000628'},
+    {slotPath:'4/8', itemId:'13140000037'}, {slotPath:'11', itemId:'13110000042'}];
+  const build = curves.o(pack, config, mode);
+  assert.equal(build.config.length, config.length);
+  const create = createOrdinaryControls(pack, {}, curves);
+  const controls = create(build, false);
+  const size = (rows, target) => rows.find(row => row.functions.some(effect => effect.target === target)).positions.length;
+  const limits = {adsTime:300, adsSpeed:3.215};
+  const reduce = (rows, limits) => reduceOrdinaryStatControls({pack, build, mode, controls:rows, modules, limits,
+    constrainedTargets:ordinaryConstrainedTuneTargets(limits), tableCache:new Map()});
+  assert.equal(reduce(controls, limits), 2);
+  assert.equal(size(controls, 'GBullet_Velocity'), 1);
+  assert.equal(size(controls, 'AimMoveGunSway'), 1);
+  const tradeoffs = create(build, false);
+  assert.equal(reduce(tradeoffs, {...limits, velocity:900, movementSway:1}), 0);
+  assert.equal(size(tradeoffs, 'GBullet_Velocity'), 101);
+  assert.equal(size(tradeoffs, 'AimMoveGunSway'), 101);
+}
 function compare(input, runtime) {
   const {pack, request: {mode, budget, pattern_reduction_percent: cap}} = input;
   const direct = solveExactOrdinary(input, runtime, {pruneCalibration: false});
-  const pruned = solveExactOrdinary(input, runtime, {pruneMounts: false});
-  const combined = solveExactOrdinary(input, runtime);
+  const pruned = solveExactOrdinary(input, runtime, {pruneMounts: false, variableNormLower});
+  const combined = solveExactOrdinary(input, runtime, {variableNormLower});
   assert(combined.solver.exhausted && pruned.solver.exhausted && direct.solver.exhausted);
   assert.equal(pruned.solver.layouts, direct.solver.layouts);
   assert(combined.solver.layouts <= direct.solver.layouts);
@@ -55,19 +79,75 @@ const threePositions = control => {
   return [...new Set([positions[0], positions.find(value => value === control.range.defaultValue), positions.at(-1)])]
     .filter(Number.isFinite);
 };
-const m16 = read('weapons/18010000014.json');
-const m16Parts = new Set(['13020000347', '13030000115', '13140000041', '13130000224']);
-for (const [id, display] of Object.entries(m16.display.objects)) {
-  if (!m16Parts.has(id)) display.playerSelectable = false;
+{
+  const scoped = read('weapons/18010000001.json');
+  const optic = '13110000052';
+  const fixed = [{slotPath: '11', itemId: optic}];
+  const build = curves.o(scoped, fixed, 'sol');
+  const [eye, zoom] = scoped.parts[optic].tuneIds;
+  const mounted = build.mounted.find(({itemId}) => itemId === optic);
+  const eyePositions = curves.n(curves.c(scoped, mounted, eye));
+  const zoomControl = curves.c(scoped, mounted, zoom);
+  const tunes = {'11': {[eye]: eyePositions.at(-1), [zoom]: 1e6}};
+  const request = {mode: 'sol', budget: 300000, time_limit_seconds: 0, fixed, tunes};
+  const controls = createOrdinaryControls(scoped, request, curves)(build, false);
+  assert.deepEqual(controls.find(({id}) => id === eye)?.positions, [eyePositions.at(-1)]);
+  assert.deepEqual(controls.find(({id}) => id === zoom)?.positions, [zoomControl.range.defaultValue]);
+  for (const [id, display] of Object.entries(scoped.display.objects)) {
+    if (id !== optic) display.playerSelectable = false;
+  }
+  const result = solveExactOrdinary({pack: scoped, request, shop, prices}, modules, {pruneCalibration: false});
+  assert(result.solver.exhausted);
+  assert.equal(result.solver.layouts, 1);
+  assert(result.solver.evaluated <= 2);
+  assert.deepEqual(result.results[0].tunes['11'],
+    {[eye]: eyePositions.at(-1), [zoom]: zoomControl.range.defaultValue});
 }
-for (const cap of [undefined, 5]) {
-  const legacy = compare({pack: m16, shop, prices,
-    request: {mode: 'bd', budget: shop.weapons[m16.weaponId].gunsmithLimit,
-      time_limit_seconds: 0, pattern_reduction_percent: cap}},
-    {...modules, curves: {...curves, n: threePositions}});
-  assert.equal(legacy.results[0].components.pattern_model, 'legacy-multiplier-v1');
-  assert(legacy.solver.pruning.bounded_layouts > 0);
-  assert.equal(legacy.solver.pruning.fallback_layouts, 0);
+{
+  const ash = read('weapons/18010000012.json');
+  const offset = '13020000603';
+  const offsetId = ash.parts[offset].tuneIds[0];
+  for (const [id, display] of Object.entries(ash.display.objects)) {
+    if (![offset, '13040000122', '13140000021'].includes(id)) display.playerSelectable = false;
+  }
+  const runtime = {...modules, curves: {...curves, n(control) {
+    return control.functions.some(({target}) => target === 'ParallelBulletAimOffsetCm')
+      ? curves.n(control) : threePositions(control);
+  }}};
+  const mode = 'bd';
+  const request = {mode, budget: shop.weapons[ash.weaponId].gunsmithLimit, time_limit_seconds: 0,
+    fixed: [{slotPath: '2', itemId: offset}], tunes: {'2': {[offsetId]: 17}}};
+  const optimized = compare({pack: ash, request, shop, prices}, runtime);
+  assert.equal(optimized.solver.pruning.fallback_layouts, 0);
+  const controls = createOrdinaryControls(ash, request, runtime.curves)(curves.o(ash, request.fixed, mode), false, true);
+  assert.deepEqual(controls.find(({id}) => id === offsetId)?.positions, [17]);
+  assert.equal(optimized.results[0].tunes['2'][offsetId], 17);
+  assert(reports.at(-1).pruned < reports.at(-1).direct);
+}
+for (const [weapon, model, selected, cases] of [
+  ['18010000014', 'burst-trigger-chart-v1', ['13020000347', '13030000115', '13140000041', '13130000224'], [['bd'], ['bd', 5]]],
+  ['18020000003', 'ads-chart-speed-tier-v2', ['13020000419', '13020000420', '13040000105'], [['bd'], ['sol']]],
+  ['18020000012', 'burst-trigger-chart-v1', ['13020000563', '13030000109', '13040000105'], [['bd'], ['sol']]],
+  ['18050000002', 'single-trigger-chart-v1', ['13020000489', '13040000105', '13140000021'], [['bd']]],
+  ['18070000006', 'burst-trigger-multiplier-v1', ['13020000464', '13030000131', '13050000427'], [['bd'], ['sol']]],
+]) {
+  const burst = read(`weapons/${weapon}.json`);
+  for (const [id, display] of Object.entries(burst.display.objects)) {
+    if (!selected.includes(id)) display.playerSelectable = false;
+  }
+  for (const [mode, cap] of cases) {
+    const budget = mode === 'bd' ? shop.weapons[weapon].gunsmithLimit : 300000;
+    const result = compare({pack: burst, shop, prices,
+      request: {mode, budget, time_limit_seconds: 0, pattern_reduction_percent: cap}},
+      {...modules, curves: {...curves, n: threePositions}});
+    assert.equal(result.results[0].components.pattern_model, model);
+    assert(result.solver.pruning.bounded_layouts > 0);
+    assert.equal(result.solver.pruning.fallback_layouts, 0);
+    if (model.includes('-trigger-')) {
+      assert.deepEqual(result.weights, {pattern: 0.4, camera: 0.2, kick: 0.4});
+      assert(result.results.every(row => row.handling > 0 && row.components.horizontal_speed === undefined));
+    }
+  }
 }
 const result = compare({pack, shop, prices,
   request: {mode: 'bd', budget: 2000, time_limit_seconds: 0, pattern_reduction_percent: 5}},

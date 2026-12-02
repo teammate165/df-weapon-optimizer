@@ -19,7 +19,7 @@ The current exact M4A1 solver and the builder automatic optimizer use a 60% Mini
 
 The Operations maximum uses the lower-cost witness at the same primary loss. The earlier trial broke primary ties by Handling before cost. Balanced can fall below half-max because the threshold belongs to Minimum Acceptable.
 
-Run `node docs/optimization/g18-reference.mjs` against the frozen inputs and certified configuration files from the [prior G18 study](../full_budget_optimality.md#evidence-and-reproduction). The script enumerates every legal UI slider tuple on a restricted stock/two-muzzle fixture, **20,403 tuples per mode**, and checks the native minimum of each tuned layout and all three category values against the analytically reduced reference. It also replays all **582 Detonation and 3,360 Operations** certified layout representatives through native mount, tune, cost and recoil evaluation. Since the G18 guard establishes that each representative maximizes gain at its fixed attachment cost, the same representatives suffice for all three category values. Full-domain coverage relies on the prior study's recorded mount enumeration and guarded reduction. These results apply to that frozen domain.
+Run `node docs/optimization/g18-reference.mjs` against the frozen inputs and certified configuration files from the [prior G18 study](../archive/top5_full_slot_and_budget_trials.md#full-slot-20-point-detonation-check-attachmentgatefullslots). The script enumerates every legal UI slider tuple on a restricted stock/two-muzzle fixture, **20,403 tuples per mode**, and checks the native minimum of each tuned layout and all three category values against the analytically reduced reference. It also replays all **582 Detonation and 3,360 Operations** certified layout representatives through native mount, tune, cost and recoil evaluation. Since the G18 guard establishes that each representative maximizes gain at its fixed attachment cost, the same representatives suffice for all three category values. Full-domain coverage relies on the prior study's recorded mount enumeration and guarded reduction. These results apply to that frozen domain.
 
 ## Certificate implications
 
@@ -89,7 +89,7 @@ The independent native oracle scored all **40,804 tuned tuples** plus stock. At 
 
 This test bypasses 40,400 tuned state constructions by removing a score-invariant dimension. It still enumerates every weight position. Bounds for multiple score-affecting sliders, including boxes crossing a horizontal speed tier, remain open. A Handling tie-break or a floor affected by thickness would require accounting for thickness in the state.
 
-Reproduce with `node docs/optimization/m4-chart-slider-groups.mjs` from the repository root using the same pinned runtime and catalog as the one-slider test. [Runner](m4-chart-slider-groups.mjs), [raw samples](m4-chart-slider-groups.json).
+Reproduce with `node docs/optimization/m4-chart-slider-groups.mjs` from the repository root using the same pinned runtime and catalog as the one-slider test. [Runner](m4-chart-slider-groups.mjs), [raw samples](../archive/optimization_studies/m4-chart-slider-groups.json).
 
 ## Two recoil-affecting sliders across a chart tier
 
@@ -101,7 +101,7 @@ The independent exhaustive pass checked **20,402 tuned tuples** plus stock. The 
 
 This reduction uses separability between chart axes and the kick norm. It still enumerates all muzzle positions. When two unassigned controls both affect chart axes, timing, or the same conditional operation, this guard cannot certify the group. Bounding those interacting controls remains open.
 
-Reproduce with `node docs/optimization/m4-chart-tier-groups.mjs` from the repository root. [Runner](m4-chart-tier-groups.mjs), [raw samples](m4-chart-tier-groups.json).
+Reproduce with `node docs/optimization/m4-chart-tier-groups.mjs` from the repository root. [Runner](m4-chart-tier-groups.mjs), [raw samples](../archive/optimization_studies/m4-chart-tier-groups.json).
 
 ## Shared chart-axis slider bounds
 
@@ -113,7 +113,7 @@ The independent oracle scored **10,201 tuned tuples**. All **20,401 boxes** in t
 
 The certificate applies to this fixture, where every box was independently validated. Broader deployment requires a source-level floating-point error bound across supported profiles and explicit coverage for changing references, shot timing, stat curves or mixed modifiers. No browser deadline or full-catalog performance was measured in this test.
 
-Reproduce with `node docs/optimization/m4-chart-axis-boxes.mjs` from the repository root. [Runner](m4-chart-axis-boxes.mjs), [raw samples](m4-chart-axis-boxes.json).
+Reproduce with `node docs/optimization/m4-chart-axis-boxes.mjs` from the repository root. [Runner](m4-chart-axis-boxes.mjs), [raw samples](../archive/optimization_studies/m4-chart-axis-boxes.json).
 
 ## Changing recoil profiles and shot timing
 
@@ -130,7 +130,7 @@ Seven measured runs per strategy alternated after warm-up. Search timings exclud
 
 For this fixture, split the mount decisions that determine profile or timing before branching on calibration. A future grouped variant should maintain paired gain and cost bounds per context through all three query tests. The tested contexts are fixed once their layout is resolved. Calibration that itself changes timing or reference, full-catalog performance, and browser timing remain open.
 
-Reproduce with `node docs/optimization/m4-chart-contexts.mjs` from the repository root using Node 24 and the previous fixture's runtime. [Runner](m4-chart-contexts.mjs), [raw samples](m4-chart-contexts.json).
+Reproduce with `node docs/optimization/m4-chart-contexts.mjs` from the repository root using Node 24 and the previous fixture's runtime. [Runner](m4-chart-contexts.mjs), [raw samples](../archive/optimization_studies/m4-chart-contexts.json).
 
 ## Paired bounds for grouped contexts
 
@@ -146,7 +146,7 @@ The same deadline-free M4A1 comparison now includes three strategies. All three 
 
 Seven measured runs per strategy alternated forward and reverse order after warm-up. Timings exclude exhaustive validation and context setup. The paired representation removed most of the union-bound overhead and matched the split-first median at this scale. The G18 regression also passed with the shared search change. The next comparison is on a wider fixture where there are enough contexts for per-node bound calculation and retention costs to matter.
 
-Reproduce with `node docs/optimization/m4-chart-contexts.mjs`. [Raw three-strategy samples](m4-chart-contexts-paired.json).
+Reproduce with `node docs/optimization/m4-chart-contexts.mjs`. [Raw three-strategy samples](../archive/optimization_studies/m4-chart-contexts-paired.json).
 
 ## Wider M4A1 context comparison
 
@@ -174,7 +174,7 @@ Run the Node oracle first, then the Chrome comparison from the repository root:
 
 ```powershell
 node docs/optimization/m4-chart-contexts.mjs --wide-full | Set-Content -Encoding ascii docs/optimization/m4-chart-contexts-full.json
-node docs/optimization/run-m4-chart-contexts-browser.cjs | Set-Content -Encoding ascii docs/optimization/m4-chart-contexts-full-browser.json
+node docs/optimization/run-m4-chart-contexts-browser.cjs | Set-Content -Encoding ascii docs/archive/optimization_studies/m4-chart-contexts-full-browser.json
 ```
 
 The fixture varies two controls per resolved layout. All other controls remain at default. This covers neither the full M4A1 mount catalog nor all its calibration controls.
@@ -188,7 +188,7 @@ The exhaustive Node oracle evaluated **244,824 tuned tuples** and checked **20,4
 
 Each runtime had seven measured runs after warm-up. The Worker also passed five forced interruption checks. The Chrome Worker was ready in **39.2 ms** including module and fixture data loading. Worker execution after readiness took **41.6 ms** for setup, interruption checks, warm-up and seven measured searches, including return of the result. Fixture setup within that interval took **23.9 ms**. These startup and batch figures are single local observations. Peak memory was unmeasured.
 
-Maximum achieved **33.5601 gain at 200 points**. Minimum Acceptable and Balanced both achieved **17.7949 gain at 80 points**. The next scaling step is a broader mount-domain search with more active controls. [Raw Node results](m4-chart-contexts-full.json), [raw Chrome results](m4-chart-contexts-full-browser.json).
+Maximum achieved **33.5601 gain at 200 points**. Minimum Acceptable and Balanced both achieved **17.7949 gain at 80 points**. The next scaling step is a broader mount-domain search with more active controls. [Raw Node results](m4-chart-contexts-full.json), [raw Chrome results](../archive/optimization_studies/m4-chart-contexts-full-browser.json).
 
 ## Broader mount search with three active sliders
 
@@ -223,10 +223,10 @@ Seven warm searches per run. For the full-grid Chrome batch, Worker readiness wa
 
 ```powershell
 node docs/optimization/m4-chart-mount-scaling.mjs --full-grid | Set-Content -Encoding ascii docs/optimization/m4-chart-mount-scaling-full.json
-node docs/optimization/run-m4-chart-contexts-browser.cjs --mount-scaling | Set-Content -Encoding ascii docs/optimization/m4-chart-mount-scaling-full-browser.json
+node docs/optimization/run-m4-chart-contexts-browser.cjs --mount-scaling | Set-Content -Encoding ascii docs/archive/optimization_studies/m4-chart-mount-scaling-full-browser.json
 ```
 
-Add `--sampled` to the Chrome runner to use the five-position reference. [Full-grid Node results](m4-chart-mount-scaling-full.json), [full-grid Chrome results](m4-chart-mount-scaling-full-browser.json), [sampled Chrome results](m4-chart-mount-scaling-browser.json).
+Add `--sampled` to the Chrome runner to use the five-position reference. [Full-grid Node results](m4-chart-mount-scaling-full.json), [full-grid Chrome results](../archive/optimization_studies/m4-chart-mount-scaling-full-browser.json), [sampled Chrome results](../archive/optimization_studies/m4-chart-mount-scaling-browser.json).
 
 ## Streaming the mount search
 
@@ -252,7 +252,7 @@ The largest stage matched exact mount counts, search counts and winning builds a
 | Direct kernel | 187.0 s | 169.6 s |
 | Direct kernel with table and geometry caches | 78.3 s | 65.1 s |
 
-These are single local observations with other benchmark processes active during parts of the runs. They include streamed mount enumeration, context preparation and calibration search. Model compilation and the separate Cartesian audit are outside the solve timings. [Reference and expanded Node](m4-chart-mount-stream.json), [largest native preparation](m4-chart-mount-stream-largest.json), [largest direct kernel](m4-chart-mount-stream-largest-fast.json), [largest cached](m4-chart-mount-stream-largest-cache.json), [batch counts](m4-chart-mount-stream-batches.json), [preparation audit](m4-chart-mount-stream-cache-audit.json).
+These are single local observations with other benchmark processes active during parts of the runs. They include streamed mount enumeration, context preparation and calibration search. Model compilation and the separate Cartesian audit are outside the solve timings. [Reference and expanded Node](m4-chart-mount-stream.json), [largest native preparation](m4-chart-mount-stream-largest.json), [largest direct kernel](m4-chart-mount-stream-largest-fast.json), [largest cached](../archive/optimization_studies/m4-chart-mount-stream-largest-cache.json), [batch counts](../archive/optimization_studies/m4-chart-mount-stream-batches.json), [preparation audit](../archive/optimization_studies/m4-chart-mount-stream-cache-audit.json).
 
 The largest stage returned Maximum at **720 points / 70.7942 modeled gain**, and both Minimum Acceptable and Balanced at **200 points / 44.8636 modeled gain**. Every legal layout enters preparation, so the result isolates calibration pruning and streaming. The search did not exhaustively score the complete tuning grid. The optimum claims remain conditional on the chart bounds and their source-model assumptions.
 
@@ -266,7 +266,7 @@ node docs/optimization/run-m4-chart-contexts-browser.cjs --stream=all-five-paths
 
 The browser command compares with the stored Node reference. For scaling beyond these five paths, the next bottleneck is preparing completed mounts. A useful next prototype needs admissible calibrated completion bounds over unresolved attachment choices, including all reachable recoil profiles and firing schedules. Peak process memory and general five-minute coverage remain open.
 
-Chrome ran the largest deadline-free fixture in one static module Worker, using only same-origin GET requests. Direct preparation took **109.2 s** and cached preparation took **60.6 s**. Chrome matched Node on every reported search count and on all three builds and slider settings. Cached Worker readiness took **56.4 ms**, and the solve took **60.56 s**, of which **48.44 s** was context preparation. The complete request after readiness took **60.58 s**, including model compilation and result delivery. Each is a single browser observation on this machine. [Expanded Chrome run](m4-chart-mount-stream-browser.json), [largest direct Chrome run](m4-chart-mount-stream-largest-browser.json), [largest cached Chrome run](m4-chart-mount-stream-largest-cache-browser.json).
+Chrome ran the largest deadline-free fixture in one static module Worker, using only same-origin GET requests. Direct preparation took **109.2 s** and cached preparation took **60.6 s**. Chrome matched Node on every reported search count and on all three builds and slider settings. Cached Worker readiness took **56.4 ms**, and the solve took **60.56 s**, of which **48.44 s** was context preparation. The complete request after readiness took **60.58 s**, including model compilation and result delivery. Each is a single browser observation on this machine. [Expanded Chrome run](../archive/optimization_studies/m4-chart-mount-stream-browser.json), [largest direct Chrome run](../archive/optimization_studies/m4-chart-mount-stream-largest-browser.json), [largest cached Chrome run](../archive/optimization_studies/m4-chart-mount-stream-largest-cache-browser.json).
 
 ## Shared grouping and accessory policy in the streamed search
 
@@ -274,11 +274,11 @@ The streamed driver uses the same `createChoiceGroups` policy as the existing ex
 
 The five-path fixture excluded accessory paths by construction and already skipped the bipod grip. Its muzzle, stock, foregrip, barrel and magazine choices are distinct within the shared grouping rules, so applying those rules preserves the fixture population. Broader option sets use the same policy. In the M4A1 Detonation regression, for example, the shared policy reduced the 28 ordinary sight choices to 12 compatible representatives and omitted the side-sight socket.
 
-`node tests/choice_groups.mjs` passed 264 native sight and calibration comparisons and the lock, tactical and compatibility checks. `node tests/bipod_grip_policy.mjs` passed all eight worker checks, including automatic exclusion in three modes, manual mounting, explicit locks and compiled eligibility.
+`node tests/choice_groups.mjs` passed 264 native sight and calibration comparisons and the lock, tactical and compatibility checks. `node tests/archive/bipod_grip_policy.mjs` passed all eight worker checks, including automatic exclusion in three modes, manual mounting, explicit locks and compiled eligibility.
 
 The grouped Node run independently reconciled all **255,420** layout identities and matched the prior 258,680 bounds, 92 full tuned scores and all three winning builds. The compiled plan examined 224 option occurrences across its ordinary option sets and retained 154 after grouping. These are option-set counts, not layout counts. [Grouped Node evidence](m4-chart-mount-stream-grouped.json).
 
-Chrome completed the same grouped run in **62.6 s** in one module Worker. It matched the Node grouping statistics, compiled mount counts, calibration counts and exact winning attachments and settings. [Grouped Chrome evidence](m4-chart-mount-stream-grouped-browser.json).
+Chrome completed the same grouped run in **62.6 s** in one module Worker. It matched the Node grouping statistics, compiled mount counts, calibration counts and exact winning attachments and settings. [Grouped Chrome evidence](../archive/optimization_studies/m4-chart-mount-stream-grouped-browser.json).
 
 ## Proven budget pruning before mount resolution
 
@@ -297,10 +297,10 @@ The remaining work is recoil-gain pruning of **budget-feasible** mount branches.
 
 ```powershell
 node docs/optimization/m4-mount-budget-bound.mjs | Set-Content -Encoding ascii docs/optimization/m4-mount-budget-bound.json
-node docs/optimization/run-m4-chart-contexts-browser.cjs --budget-study | Set-Content -Encoding ascii docs/optimization/m4-mount-budget-bound-browser.json
+node docs/optimization/run-m4-chart-contexts-browser.cjs --budget-study | Set-Content -Encoding ascii docs/archive/optimization_studies/m4-mount-budget-bound-browser.json
 ```
 
-[Node evidence](m4-mount-budget-bound.json), [Chrome evidence](m4-mount-budget-bound-browser.json).
+[Node evidence](m4-mount-budget-bound.json), [Chrome evidence](../archive/optimization_studies/m4-mount-budget-bound-browser.json).
 
 ## Experimental calibrated gain pruning at mount branches
 
@@ -325,9 +325,9 @@ node docs/optimization/run-m4-chart-contexts-browser.cjs --gain-study
 node docs/optimization/run-m4-chart-contexts-browser.cjs --stream=all-five-paths --cache-preparation --gain-bound
 ```
 
-[Small Node comparisons](m4-mount-gain-study.json), [small Chrome comparisons](m4-mount-gain-study-browser.json), [largest Node comparison](m4-mount-gain-largest.json).
+[Small Node comparisons](m4-mount-gain-study.json), [small Chrome comparisons](../archive/optimization_studies/m4-mount-gain-study-browser.json), [largest Node comparison](m4-mount-gain-largest.json).
 
-The largest Chrome Worker run matched Node's **109,626** prepared layouts, **6,581** gain cuts, bound and score counts, and exact winning builds. The observed deadline-free solve fell from **62.6 s** in the grouped reference to **26.6 s** with gain pruning. These observations are from separate runs. [Largest Chrome evidence](m4-mount-gain-largest-browser.json).
+The largest Chrome Worker run matched Node's **109,626** prepared layouts, **6,581** gain cuts, bound and score counts, and exact winning builds. The observed deadline-free solve fell from **62.6 s** in the grouped reference to **26.6 s** with gain pruning. These observations are from separate runs. [Largest Chrome evidence](../archive/optimization_studies/m4-mount-gain-largest-browser.json).
 
 ## Native binary64 chart bounds
 
@@ -343,15 +343,15 @@ Node and Chrome returned the same winning attachments and settings as the unprun
 
 These are individual deadline-free observations. The chart interval can lose correlation between coordinates in the same speed window, so it is looser on this fixture. It still avoids preparing 126,764 layouts. Default production and research paths keep their existing behavior. A complete calibrated mount proof still needs source-level enclosures for upstream stat operations and final norm/score rounding, plus coverage of all reachable profiles and schedules. The exhaustive cut audits use sampled legal slider grids.
 
-Select the new chart enclosure with `--native-chart-intervals` on the gain study and its browser runner. [Largest Node run](m4-mount-gain-largest-native-chart.json), [largest Chrome run](m4-mount-gain-largest-native-chart-browser.json), [native cut audit](m4-mount-gain-native-chart-cut-audit.json).
+Select the new chart enclosure with `--native-chart-intervals` on the gain study and its browser runner. [Largest Node run](m4-mount-gain-largest-native-chart.json), [largest Chrome run](../archive/optimization_studies/m4-mount-gain-largest-native-chart-browser.json), [native cut audit](../archive/optimization_studies/m4-mount-gain-native-chart-cut-audit.json).
 
 ## Ordered stat and score enclosure on resolved layouts
 
 The opt-in ordered-axis path uses the native operation collector at every legal slider position and replays the recoil-axis fold in source order. It combines that with the ordered native chart interval and the exact fixed camera/kick outputs. This removes the recoil-axis regrouping allowance and the final score pad within these resolved-layout bounds. [Proof](pruning_proofs.md#ordered-recoil-axis-fold-for-resolved-layouts).
 
-- The two-slider fixture matched both native axis values exactly on all 10,201 tuples and enclosed every one of its 20,401 calibration boxes. [Two-slider evidence](m4-chart-ordered-axes.json).
+- The two-slider fixture matched both native axis values exactly on all 10,201 tuples and enclosed every one of its 20,401 calibration boxes. [Two-slider evidence](../archive/optimization_studies/m4-chart-ordered-axes.json).
 - The 94-layout three-slider fixture matched both native axis values exactly on every one of 11,750 sampled tuples and passed all 23,406 box checks. [Sampled evidence](m4-chart-mount-scaling-ordered-axes.json).
-- On the full 96,848,294-tuple grid, Node and Chrome matched the earlier winners and used 238 bounds and four full tuned scores. Median search was 4.50 ms in Node and 2.90 ms in Chrome, excluding setup. Setup took 171 ms and 120 ms respectively in the recorded runs. The full grid was not independently exhaustively scored. [Full Node evidence](m4-chart-mount-scaling-full-ordered-axes.json), [full Chrome evidence](m4-chart-mount-scaling-full-ordered-axes-browser.json).
+- On the full 96,848,294-tuple grid, Node and Chrome matched the earlier winners and used 238 bounds and four full tuned scores. Median search was 4.50 ms in Node and 2.90 ms in Chrome, excluding setup. Setup took 171 ms and 120 ms respectively in the recorded runs. The full grid was not independently exhaustively scored. [Full Node evidence](m4-chart-mount-scaling-full-ordered-axes.json), [full Chrome evidence](../archive/optimization_studies/m4-chart-mount-scaling-full-ordered-axes-browser.json).
 
 The largest partially resolved mount search still uses the earlier upstream enclosure. The next proof requirement is allowing or enclosing every native event order and mapped-stat value for unresolved mount branches, while retaining useful bounds. The current option is experimental and does not change production search.
 
@@ -377,13 +377,13 @@ node docs/optimization/m4-mount-gain-study.mjs --largest --native-stat-intervals
 node docs/optimization/run-m4-chart-contexts-browser.cjs --stream=all-five-paths --cache-preparation --gain-bound --native-stat-intervals
 ```
 
-[Cut audit](m4-mount-gain-native-stats-cut-audit.json), [largest Node evidence](m4-mount-gain-largest-native-stats.json), [largest Chrome evidence](m4-mount-gain-largest-native-stats-browser.json).
+[Cut audit](../archive/optimization_studies/m4-mount-gain-native-stats-cut-audit.json), [largest Node evidence](m4-mount-gain-largest-native-stats.json), [largest Chrome evidence](../archive/optimization_studies/m4-mount-gain-largest-native-stats-browser.json).
 
 ## Reachable contexts and conservative native score
 
-The opt-in context guard now derives its schedule representatives through the full native timed scorer. It includes the weapon and barrel recoil profiles and the presence/absence of the one legal timing writer in the largest five-path domain. The source coverage argument is in the [context proof](pruning_proofs.md#native-profile-and-timing-coverage-for-the-guarded-mount-domain). Independent tests matched every chart timestamp and reference across **7,964 native replays** of 3,982 legal layouts. The largest context-aware Node and Chrome runs matched the prior 137,412 prepared layouts, 5,364 gain cuts, 94 tuned scores and winning builds. Chrome observed **34.8 s**. [Independent audit](m4-native-context-audit.json), [largest Node run](m4-mount-gain-largest-native-contexts.json), [largest Chrome run](m4-mount-gain-largest-native-contexts-browser.json).
+The opt-in context guard now derives its schedule representatives through the full native timed scorer. It includes the weapon and barrel recoil profiles and the presence/absence of the one legal timing writer in the largest five-path domain. The source coverage argument is in the [context proof](pruning_proofs.md#native-profile-and-timing-coverage-for-the-guarded-mount-domain). Independent tests matched every chart timestamp and reference across **7,964 native replays** of 3,982 legal layouts. The largest context-aware Node and Chrome runs matched the prior 137,412 prepared layouts, 5,364 gain cuts, 94 tuned scores and winning builds. Chrome observed **34.8 s**. [Independent audit](../archive/optimization_studies/m4-native-context-audit.json), [largest Node run](m4-mount-gain-largest-native-contexts.json), [largest Chrome run](../archive/optimization_studies/m4-mount-gain-largest-native-contexts-browser.json).
 
-A separate conservative score mode uses the native norm for fixed norm arguments and a zero floor when they vary. This removes the need for an unproved Math.hypot error radius. It uses the native weighted score and the resolved-layout ordered calibration proof. The bound kept the exact winners in the reference and tight-expanded tests in both Node and Chrome. It cut **zero** feasible mount branches in those two fixtures. [Score proof](pruning_proofs.md#conservative-final-score-without-a-norm-tolerance), [small Node comparison](m4-mount-gain-study-portable-score.json), [small Chrome comparison](m4-mount-gain-study-portable-score-browser.json).
+A separate conservative score mode uses the native norm for fixed norm arguments and a zero floor when they vary. This removes the need for an unproved Math.hypot error radius. It uses the native weighted score and the resolved-layout ordered calibration proof. The bound kept the exact winners in the reference and tight-expanded tests in both Node and Chrome. It cut **zero** feasible mount branches in those two fixtures. [Score proof](pruning_proofs.md#conservative-final-score-without-a-norm-tolerance), [small Node comparison](m4-mount-gain-study-portable-score.json), [small Chrome comparison](../archive/optimization_studies/m4-mount-gain-study-portable-score-browser.json).
 
 ```powershell
 node docs/optimization/m4-native-context-audit.mjs
@@ -392,7 +392,7 @@ node docs/optimization/m4-mount-gain-study.mjs --largest --portable-score
 node docs/optimization/run-m4-chart-contexts-browser.cjs --stream=all-five-paths --cache-preparation --gain-bound --portable-score
 ```
 
-On the largest **255,420-layout** fixture, the conservative score mode preserved all three winning attachments, slider values, and scores in Node and Chrome. It made zero feasible-mount gain cuts, prepared every legal layout, and used **259,704 calibration bounds** and **93 full tuned scores**. Node completed the deadline-free solve in **105.3 s** and Chrome in **86.1 s**, single observations including mount iteration and context preparation. This gives a stronger calibration certificate in the declared fixture with a slower mount search. The tighter nonzero-norm branch bounds still need an implementation-specific error proof or a versioned deterministic norm. [Largest conservative Node results](m4-mount-gain-largest-portable-score.json), [largest conservative Chrome results](m4-mount-gain-largest-portable-score-browser.json).
+On the largest **255,420-layout** fixture, the conservative score mode preserved all three winning attachments, slider values, and scores in Node and Chrome. It made zero feasible-mount gain cuts, prepared every legal layout, and used **259,704 calibration bounds** and **93 full tuned scores**. Node completed the deadline-free solve in **105.3 s** and Chrome in **86.1 s**, single observations including mount iteration and context preparation. This gives a stronger calibration certificate in the declared fixture with a slower mount search. The tighter nonzero-norm branch bounds still need an implementation-specific error proof or a versioned deterministic norm. [Largest conservative Node results](m4-mount-gain-largest-portable-score.json), [largest conservative Chrome results](../archive/optimization_studies/m4-mount-gain-largest-portable-score-browser.json).
 
 ## Source-pinned V8 norm floor
 
@@ -403,7 +403,7 @@ The [V8 norm proof](pruning_proofs.md#tighter-native-norm-bound-on-audited-v8-bu
 | Reference | 94 → 78 | 10 | 122 → 151 ms |
 | Tight expanded | 2,087 → 1,075 | 134 | 1.88 → 1.45 s |
 
-The two floor modes ran in separate JIT-disabled browser batches. These are single observations. Node and Chrome matched mount counts, bounds, full scores and exact winning builds for the V8 variant. The reference cut audit independently enclosed all 2,000 tested native settings across the 16 omitted layouts. [V8 Node results](m4-mount-gain-study-v8-norm.json), [V8 Chrome results](m4-mount-gain-study-v8-norm-browser.json), [zero-floor Chrome comparison](m4-mount-gain-study-portable-jitless-browser.json).
+The two floor modes ran in separate JIT-disabled browser batches. These are single observations. Node and Chrome matched mount counts, bounds, full scores and exact winning builds for the V8 variant. The reference cut audit independently enclosed all 2,000 tested native settings across the 16 omitted layouts. [V8 Node results](m4-mount-gain-study-v8-norm.json), [V8 Chrome results](../archive/optimization_studies/m4-mount-gain-study-v8-norm-browser.json), [zero-floor Chrome comparison](../archive/optimization_studies/m4-mount-gain-study-portable-jitless-browser.json).
 
 ```powershell
 node --jitless tests/v8-norm-floor.mjs
@@ -412,7 +412,7 @@ node docs/optimization/run-m4-chart-contexts-browser.cjs --gain-study --v8-norm-
 node docs/optimization/run-m4-chart-contexts-browser.cjs --stream=all-five-paths --cache-preparation --gain-bound --v8-norm-floor
 ```
 
-The largest JIT-disabled Chrome Worker run returned the same three native builds, gains, costs and slider settings as the conservative full-grid reference. It prepared **175,538 of 255,420 legal layouts**, avoiding 79,882 preparations, and made **3,631 gain cuts**. It used 179,824 calibration bounds and **93 full tuned scores**. The measured deadline-free solve took **306.8 s**, about seven seconds over the intended five-minute target. Worker readiness and post-ready batch time were 52.5 ms and 306.85 s. The earlier 86.1 s zero-floor Chrome result used ordinary JIT settings, so it is a separate runtime observation. The version-pinned proof is useful for an audited reference and requires an externally verified launch. Production hosted JavaScript still needs a portable norm proof or a versioned deterministic norm. [Largest audited Chrome result](m4-mount-gain-largest-v8-norm-browser.json).
+The largest JIT-disabled Chrome Worker run returned the same three native builds, gains, costs and slider settings as the conservative full-grid reference. It prepared **175,538 of 255,420 legal layouts**, avoiding 79,882 preparations, and made **3,631 gain cuts**. It used 179,824 calibration bounds and **93 full tuned scores**. The measured deadline-free solve took **306.8 s**, about seven seconds over the intended five-minute target. Worker readiness and post-ready batch time were 52.5 ms and 306.85 s. The earlier 86.1 s zero-floor Chrome result used ordinary JIT settings, so it is a separate runtime observation. The version-pinned proof is useful for an audited reference and requires an externally verified launch. Production hosted JavaScript still needs a portable norm proof or a versioned deterministic norm. [Largest audited Chrome result](../archive/optimization_studies/m4-mount-gain-largest-v8-norm-browser.json).
 
 ## Deterministic norm in ordinary browser mode
 
@@ -427,7 +427,7 @@ node docs/optimization/m4-deterministic-norm-study.mjs --largest
 node docs/optimization/run-m4-chart-contexts-browser.cjs --deterministic-norm --largest
 ```
 
-[Small Node results](m4-deterministic-norm-study.json), [small Chrome results](m4-deterministic-norm-study-browser.json).
+[Small Node results](m4-deterministic-norm-study.json), [small Chrome results](../archive/optimization_studies/m4-deterministic-norm-study-browser.json).
 
 | Largest five-path run | Zero norm floor | Deterministic norm floor |
 | --- | ---: | ---: |
@@ -438,9 +438,9 @@ node docs/optimization/run-m4-chart-contexts-browser.cjs --deterministic-norm --
 | Node solve | 109.1 s | 81.6 s |
 | Ordinary Chrome Worker solve | 77.4 s | 61.2 s |
 
-The largest comparison uses the same deterministic objective in both variants. Node and Chrome match exactly on all search counts, winning attachments, slider settings, costs and gains. The winners also match the earlier native-score conservative reference on this fixture. Chrome Worker readiness was 53.9 ms. It ran both deadline-free variants in one Worker; the timings include mount iteration and context preparation. These are single local observations with some overlapping benchmark work. The portability proof removes the runtime-pinned launch requirement. The mount and calibration certificate remains limited to the guarded five-path domain and three active controls. [Largest Node evidence](m4-deterministic-norm-largest.json), [largest Chrome evidence](m4-deterministic-norm-largest-browser.json).
+The largest comparison uses the same deterministic objective in both variants. Node and Chrome match exactly on all search counts, winning attachments, slider settings, costs and gains. The winners also match the earlier native-score conservative reference on this fixture. Chrome Worker readiness was 53.9 ms. It ran both deadline-free variants in one Worker; the timings include mount iteration and context preparation. These are single local observations with some overlapping benchmark work. The portability proof removes the runtime-pinned launch requirement. The mount and calibration certificate remains limited to the guarded five-path domain and three active controls. [Largest Node evidence](m4-deterministic-norm-largest.json), [largest Chrome evidence](../archive/optimization_studies/m4-deterministic-norm-largest-browser.json).
 
-Firefox 159.0 matched Node and Chrome on all smaller-fixture counts and exact winners in a normal module Worker. The tight fixture took 571 ms with the zero floor and 316 ms with the deterministic norm floor in that single run. The Firefox test used Playwright's managed browser. [Firefox evidence](m4-deterministic-norm-study-firefox.json).
+Firefox 159.0 matched Node and Chrome on all smaller-fixture counts and exact winners in a normal module Worker. The tight fixture took 571 ms with the zero floor and 316 ms with the deterministic norm floor in that single run. The Firefox test used Playwright's managed browser. [Firefox evidence](../archive/optimization_studies/m4-deterministic-norm-study-firefox.json).
 
 ```powershell
 node .scratch/browser-qa/node_modules/playwright/cli.js install firefox
@@ -469,7 +469,7 @@ The full ordinary catalog preflight independently reproduced **12,268,642** grou
 | Controls writing only non-objective targets | 145 |
 | Gun-kick controls outside the three-slider solver | 22 |
 
-The preflight passed all **13,675 legal positions** of the 145 non-objective controls through the native operation collector and verified their bucket targets. These controls write neither recoil nor timing inputs of the scalar objective. The argument assumes no Handling tie-break, stat floor or calibration charge. The same census found one timing item identity and one mounted ADS recoil-profile writer in the screened ordinary context set. The next proof work is exact handling of the gun-kick dials and optional mounts with varying active-control counts. Current full-catalog coverage is an eligibility census and exact mount count. [Preflight data](m4-full-catalog-preflight.json).
+The preflight passed all **13,675 legal positions** of the 145 non-objective controls through the native operation collector and verified their bucket targets. These controls write neither recoil nor timing inputs of the scalar objective. The argument assumes no Handling tie-break, stat floor or calibration charge. The same census found one timing item identity and one mounted ADS recoil-profile writer in the screened ordinary context set. The next proof work is exact handling of the gun-kick dials and optional mounts with varying active-control counts. Current full-catalog coverage is an eligibility census and exact mount count. [Preflight data](../archive/optimization_studies/m4-full-catalog-preflight.json).
 
 ```powershell
 node docs/optimization/m4-full-catalog-preflight.mjs
@@ -477,7 +477,7 @@ node docs/optimization/m4-deterministic-norm-study.mjs --eight-paths
 node docs/optimization/run-m4-chart-contexts-browser.cjs --deterministic-norm --eight-paths
 ```
 
-Ordinary Chrome matched Node on the legal population, cut count, calibration work and exact objective values. It reduced the eight-path solve from **16.82 s** to **2.21 s**. The Worker was ready in 82.9 ms. Both variants ran locally in one static module Worker. [Chrome comparison](m4-deterministic-norm-eight-paths-browser.json).
+Ordinary Chrome matched Node on the legal population, cut count, calibration work and exact objective values. It reduced the eight-path solve from **16.82 s** to **2.21 s**. The Worker was ready in 82.9 ms. Both variants ran locally in one static module Worker. [Chrome comparison](../archive/optimization_studies/m4-deterministic-norm-eight-paths-browser.json).
 
 ## Optional mounts and gun-kick controls
 
@@ -492,7 +492,7 @@ An independent native kernel oracle enumerated **2,337 kick tuples** across seve
 
 The wider fixture includes layouts with zero through five active controls and **741,921,488,049** possible tuned tuples. Its two native recoil profiles share one shot schedule. Node independently reconciled every legal mount identity. Node and Chrome matched all three objective values, cuts, calibration counts and active-control counts. Timings are single deadline-free observations and exclude the separate native Cartesian verification.
 
-Both fixtures returned Maximum **500 points / 57.7362 modeled gain**, Minimum Acceptable **80 / 33.1110**, and Balanced **40 / 17.3610**. The certificate covers these declared optional mount domains. Extending the guarded source model and evaluating the full catalog remain separate scaling work. [Node results and exact witnesses](m4-active-control-study.json), [Chrome results](m4-active-control-study-browser.json).
+Both fixtures returned Maximum **500 points / 57.7362 modeled gain**, Minimum Acceptable **80 / 33.1110**, and Balanced **40 / 17.3610**. The certificate covers these declared optional mount domains. Extending the guarded source model and evaluating the full catalog remain separate scaling work. [Node results and exact witnesses](m4-active-control-study.json), [Chrome results](../archive/optimization_studies/m4-active-control-study-browser.json).
 
 ```powershell
 node docs/optimization/m4-active-control-study.mjs
@@ -505,9 +505,9 @@ The full ordinary research driver compiles the existing grouped mount model for 
 
 The driver discovers each resolved layout's scoring controls, encloses their legal positions in unresolved mount branches, and searches chart and kick settings with the deterministic norm. It seeds the search with prior fixture builds only after validating their source-resolved identity, compiled legality, price and tuning positions under the full fixture. The source guard covers the two ADS profiles and the ordinary/extended firing schedules from the known timing item. The final witnesses replay through the same versioned scorer.
 
-The Chrome timeout harness uses a 299-second compute deadline with reserve for Worker startup and result delivery. It checks the deadline both in the category search and inside long mount scans. At a stop, the unresolved mount stream stays on the frontier under its original conservative bound. The small interruption regression retained a valid unfinished certificate. [Interruption evidence](m4-full-ordinary-interruption.json).
+The Chrome timeout harness uses a 299-second compute deadline with reserve for Worker startup and result delivery. It checks the deadline both in the category search and inside long mount scans. At a stop, the unresolved mount stream stays on the frontier under its original conservative bound. The small interruption regression retained a valid unfinished certificate. [Interruption evidence](../archive/optimization_studies/m4-full-ordinary-interruption.json).
 
-With the original cache, Chrome returned at **299.10 seconds after Worker readiness**. It visited 1,976,832 mount nodes, made 1,371,463 gain cuts, prepared 1,357 layouts and ran 123 full tuned scores. The returned builds replayed at 600 points / 73.3960 gain for Maximum, 240 / 52.4973 for Minimum Acceptable, and 80 / 33.1110 for Balanced. None was independently certified optimal at that stop. The live frontier allowed maximum gain up to 100, minimum cost as low as 40, and efficiency up to 2.5 gain per point. The 240-point witness passed the half-max threshold even at that optimistic maximum. [Capped Chrome run](m4-full-ordinary-browser.json).
+With the original cache, Chrome returned at **299.10 seconds after Worker readiness**. It visited 1,976,832 mount nodes, made 1,371,463 gain cuts, prepared 1,357 layouts and ran 123 full tuned scores. The returned builds replayed at 600 points / 73.3960 gain for Maximum, 240 / 52.4973 for Minimum Acceptable, and 80 / 33.1110 for Balanced. None was independently certified optimal at that stop. The live frontier allowed maximum gain up to 100, minimum cost as low as 40, and efficiency up to 2.5 gain per point. The 240-point witness passed the half-max threshold even at that optimistic maximum. [Capped Chrome run](../archive/optimization_studies/m4-full-ordinary-browser.json).
 
 The ordered variant resolves the recoil profile and timing choices earlier, uses the bounded gain-cache eviction policy, and cuts branches that cannot beat a cheaper build already guaranteed to meet the half-max threshold. [Minimum Acceptable pruning proof](pruning_proofs.md#guaranteed-half-max-incumbent).
 
@@ -517,7 +517,7 @@ The ordered variant resolves the recoil profile and timing choices earlier, uses
 | Bounded eviction | 299.06 s | 1,715 | 129 | 0 of 3 |
 | Bounded eviction, prioritized paths and half-max cut | 55.74 s | 3,720 | 54 | 3 of 3 |
 
-The eviction-only run improved the Maximum witness to **720 points / 73.47482202854772 gain** and ended with 52 pending frontier entries. The ordered run exhausted the frontier. Node took **67.62 s** and matched Chrome on all winning settings and search counts, including **356,914 mount nodes** and **265,445 gain cuts**. Chrome's Worker was ready in 78.7 ms. These are single local measurements with overlapping experiments. The ordered run measures the changes together. Peak browser process memory was unmeasured. [Eviction-only Chrome](m4-full-ordinary-browser-large-cache.json), [ordered Chrome](m4-full-ordinary-browser-ordered.json), [ordered Node](m4-full-ordinary-node-ordered.json).
+The eviction-only run improved the Maximum witness to **720 points / 73.47482202854772 gain** and ended with 52 pending frontier entries. The ordered run exhausted the frontier. Node took **67.62 s** and matched Chrome on all winning settings and search counts, including **356,914 mount nodes** and **265,445 gain cuts**. Chrome's Worker was ready in 78.7 ms. These are single local measurements with overlapping experiments. The ordered run measures the changes together. Peak browser process memory was unmeasured. [Eviction-only Chrome](../archive/optimization_studies/m4-full-ordinary-browser-large-cache.json), [ordered Chrome](../archive/optimization_studies/m4-full-ordinary-browser-ordered.json), [ordered Node](../archive/optimization_studies/m4-full-ordinary-node-ordered.json).
 
 | Proven solution | Cost (points) | Modeled recoil gain |
 | --- | ---: | ---: |
@@ -548,19 +548,19 @@ node docs/optimization/run-m4-chart-contexts-browser.cjs --full-ordinary --minim
 | Chrome module Worker | 65.28 s | 7.81 s | 3 of 3 |
 | Node.js | 77.53 s | 8.80 s | 3 of 3 |
 
-Both runtimes returned identical attachments, legal calibration positions, objective values and counts. The Balanced pass visited 31,361 mount nodes, cut 28,211 gain branches, prepared 79 layouts and ran five full tuned scores. The first Chrome development run took 67.59 s with the same winners and counts. The timed results are local observations with overlapping work. The certificate covers the same grouped ordinary Detonation fixture, Insight lock and 800-point budget as above. [Chrome](m4-balanced-window-chrome.json), [Node](m4-balanced-window-node.json), [forced endpoint timeout](m4-balanced-window-timeout.json).
+Both runtimes returned identical attachments, legal calibration positions, objective values and counts. The Balanced pass visited 31,361 mount nodes, cut 28,211 gain branches, prepared 79 layouts and ran five full tuned scores. The first Chrome development run took 67.59 s with the same winners and counts. The timed results are local observations with overlapping work. The certificate covers the same grouped ordinary Detonation fixture, Insight lock and 800-point budget as above. [Chrome](../archive/optimization_studies/m4-balanced-window-chrome.json), [Node](../archive/optimization_studies/m4-balanced-window-node.json), [forced endpoint timeout](../archive/optimization_studies/m4-balanced-window-timeout.json).
 
 ### Strict performance improvement for Balanced
 
 The research solver also requires gain strictly above Minimum Acceptable's resolved gain. This excludes upgrades that spend more points for the same modeled recoil. A branch whose gain upper bound is at or below that floor is ineligible. The earlier price-only benchmark remains historical evidence. A strict gain increase is evaluated on the model's full precision. No additional practical improvement margin has been chosen.
 
-Chrome certified **160 points / 45.53637007348432 modeled gain** for Balanced in **67.85 seconds** on the full grouped ordinary fixture. This is **4.202192958929785** more gain than the 120-point Minimum Acceptable build. Maximum remained 760 points / 73.55468986548121. The search exhausted its frontier and replayed all three builds natively. [Chrome result](m4-balanced-strict-gain-chrome.json).
+Chrome certified **160 points / 45.53637007348432 modeled gain** for Balanced in **67.85 seconds** on the full grouped ordinary fixture. This is **4.202192958929785** more gain than the 120-point Minimum Acceptable build. Maximum remained 760 points / 73.55468986548121. The search exhausted its frontier and replayed all three builds natively. [Chrome result](../archive/optimization_studies/m4-balanced-strict-gain-chrome.json).
 
 ### Balanced efficiency and browser checks
 
-The incremental efficiency experiment measures the gain above Minimum Acceptable divided by the points above Minimum Acceptable. It certified the same 160-point build as the strict total-efficiency rule, at **4.2022 extra gain for 40 points**. It closed the full frontier in 115.02 s in Chrome while other browser tests were running. Maximizing either ratio alone can favor a small upgrade. [Incremental browser evidence](m4-balanced-incremental-chrome.json).
+The incremental efficiency experiment measures the gain above Minimum Acceptable divided by the points above Minimum Acceptable. It certified the same 160-point build as the strict total-efficiency rule, at **4.2022 extra gain for 40 points**. It closed the full frontier in 115.02 s in Chrome while other browser tests were running. Maximizing either ratio alone can favor a small upgrade. [Incremental browser evidence](../archive/optimization_studies/m4-balanced-incremental-chrome.json).
 
-A fresh local static export passed the production UI smoke tests for both presets, desktop/mobile viewport layout, and versioned same-origin module loading. The existing optimizer passed 1- and 4-worker completion, cancellation and recovery, companion failure recovery, and native replay. In a separate mobile-sized Chrome context the research Worker was terminated during a solve and restarted. The restarted solve returned an open frontier after a one-second compute deadline in 1.021 s from Worker readiness. Balanced stayed unresolved. These are local checks. Physical mobile peak memory and integration of the exact solver and its proofs into production Generate remain open. [Local Pages QA](balanced-local-pages-qa.json), [research Worker lifecycle](m4-balanced-browser-lifecycle.json).
+A fresh local static export passed the production UI smoke tests for both presets, desktop/mobile viewport layout, and versioned same-origin module loading. The existing optimizer passed 1- and 4-worker completion, cancellation and recovery, companion failure recovery, and native replay. In a separate mobile-sized Chrome context the research Worker was terminated during a solve and restarted. The restarted solve returned an open frontier after a one-second compute deadline in 1.021 s from Worker readiness. Balanced stayed unresolved. These are local checks. Physical mobile peak memory and integration of the exact solver and its proofs into production Generate remain open. [Local Pages QA](../archive/optimization_studies/balanced-local-pages-qa.json), [research Worker lifecycle](../archive/optimization_studies/m4-balanced-browser-lifecycle.json).
 
 The second experiment maximizes gain above the straight line between the two certified endpoint builds. The score subtracts the gain a build would receive at the endpoint-average upgrade rate from its actual gain. This balances the size of the improvement with the extra points spent. Chrome certified a **400-point / 64.0178 gain** build in **129.73 s**, including 73.53 s for the Balanced pass. It captures **70.4%** of the gain from Minimum Acceptable to Maximum for **43.75%** of the extra cost. The winner is **8.5871 gain** above the line at that price. Both experiments use the same strict price and gain rules. The line-based rule is the stronger beta candidate for a substantial middle option. [Chrome evidence](m4-balanced-tradeoff-chrome.json).
 
@@ -574,7 +574,7 @@ node docs/optimization/run-m4-chart-contexts-browser.cjs --full-ordinary --minim
 
 The endpoint-line utility was checked against exhaustive selection on 100 deterministic synthetic trees. Each tree ran with node limits of 0, 3, 13 and unlimited. The oracle checks feasibility of returned witnesses, equality of the exact winner's gain and utility, and that the frontier upper bound still covers the true utility at a stop.
 
-With a deliberate 2.5-second Balanced-phase deadline, Chrome certified the same 120- and 760-point endpoints and replayed a feasible **240-point / 51.7099 gain** Balanced candidate. Its utility was **4.3344**. The live frontier gave an upper bound of **58.6155**, which covers the independently certified optimum of **8.5871**. Balanced remained unproven, and 18 frontier entries were open. The reported bound is valid but wide. [Forced Balanced timeout](m4-balanced-tradeoff-timeout-chrome.json).
+With a deliberate 2.5-second Balanced-phase deadline, Chrome certified the same 120- and 760-point endpoints and replayed a feasible **240-point / 51.7099 gain** Balanced candidate. Its utility was **4.3344**. The live frontier gave an upper bound of **58.6155**, which covers the independently certified optimum of **8.5871**. Balanced remained unproven, and 18 frontier entries were open. The reported bound is valid but wide. [Forced Balanced timeout](../archive/optimization_studies/m4-balanced-tradeoff-timeout-chrome.json).
 
 | Browser run | Elapsed | Balanced phase | Outputs certified |
 | --- | ---: | ---: | ---: |
@@ -582,7 +582,7 @@ With a deliberate 2.5-second Balanced-phase deadline, Chrome certified the same 
 | Chrome repeat | 132.71 s | 74.02 s | 3 of 3 |
 | Firefox | 183.77 s | 99.92 s | 3 of 3 |
 
-Both browsers returned identical attachments, calibration settings, bounds and search counts, including **475,267 mount nodes** in the Balanced phase. The repeat and Firefox runs overlapped. These desktop observations cover the same grouped ordinary M4A1 fixture, 800-point budget and Insight lock. The research harness establishes browser parity. Production Generate integration and physical mobile resource measurements remain open. [Chrome repeat](m4-balanced-tradeoff-chrome-repeat.json), [Firefox](m4-balanced-tradeoff-firefox.json).
+Both browsers returned identical attachments, calibration settings, bounds and search counts, including **475,267 mount nodes** in the Balanced phase. The repeat and Firefox runs overlapped. These desktop observations cover the same grouped ordinary M4A1 fixture, 800-point budget and Insight lock. The research harness establishes browser parity. Production Generate integration and physical mobile resource measurements remain open. [Chrome repeat](../archive/optimization_studies/m4-balanced-tradeoff-chrome-repeat.json), [Firefox](../archive/optimization_studies/m4-balanced-tradeoff-firefox.json).
 
 ```powershell
 node tests/full-ordinary-search-pruning.mjs
@@ -594,9 +594,9 @@ node docs/optimization/run-m4-chart-contexts-browser.cjs --full-ordinary --minim
 
 The browser harness can mount the GitHub Pages export at a project-style subpath and load the research Worker from the same origin. The Worker reads the exported catalog and weapon pack. The browser blocks external assets during this check, so search and replay depend on local static requests. The exported builder's existing static client evaluates the returned attachments and calibration settings. The harness checks the quote and missing-price list and verifies that the optimizer tab is usable. The research Worker is launched by the test harness. The production Generate action still uses the existing optimizer.
 
-In a 390-pixel Chrome viewport, the test terminated an active research Worker, restarted it, and observed the one-second compute timeout after **1.022 s** from Worker readiness. The static client reproduced both returned witnesses and Balanced remained unresolved. A separate 390-pixel static client replay of all three proven builds preserved every explicit attachment, requested calibration value, and cost. A resized desktop browser measures viewport behavior. Physical mobile memory and runtime remain unmeasured. [Static preview lifecycle](m4-balanced-static-preview-lifecycle.json), [mobile viewport replay](m4-balanced-static-client-mobile-replay.json).
+In a 390-pixel Chrome viewport, the test terminated an active research Worker, restarted it, and observed the one-second compute timeout after **1.022 s** from Worker readiness. The static client reproduced both returned witnesses and Balanced remained unresolved. A separate 390-pixel static client replay of all three proven builds preserved every explicit attachment, requested calibration value, and cost. A resized desktop browser measures viewport behavior. Physical mobile memory and runtime remain unmeasured. [Static preview lifecycle](../archive/optimization_studies/m4-balanced-static-preview-lifecycle.json), [mobile viewport replay](../archive/optimization_studies/m4-balanced-static-client-mobile-replay.json).
 
-The full solve certified all three outputs in **134.15 s** from Worker readiness. The **400-point / 64.0178 gain** Balanced build, the two endpoints, and the proof counts match the standalone browser runs. The exported evaluator reproduced all three costs and reported no missing prices. Worker initialization took 123.8 ms. [Full static preview run](m4-balanced-static-preview-chrome.json).
+The full solve certified all three outputs in **134.15 s** from Worker readiness. The **400-point / 64.0178 gain** Balanced build, the two endpoints, and the proof counts match the standalone browser runs. The exported evaluator reproduced all three costs and reported no missing prices. Worker initialization took 123.8 ms. [Full static preview run](../archive/optimization_studies/m4-balanced-static-preview-chrome.json).
 
 ```powershell
 python tools/build_github_pages.py --output .scratch/balanced-production-qa
@@ -614,7 +614,7 @@ The single-Worker research baseline used one dedicated compute Worker. The expor
 | 4 | 4 | 16,604 | 5.17 s |
 | 8 | 8 | 23,211 | 5.27 s |
 
-All Workers contributed, and the best reported recoil loss was identical across the three five-second anytime runs. The sums count worker evaluations and may include duplicated work. Each group disposed cleanly. Cancellation, recovery after companion failure, and native stat and cost replay passed. These measurements describe the existing anytime search on the local static export. Exact parallel search would require disjoint domain coverage and a certificate over all unfinished work. [Worker counts and measurements](static-preview-worker-counts.json).
+All Workers contributed, and the best reported recoil loss was identical across the three five-second anytime runs. The sums count worker evaluations and may include duplicated work. Each group disposed cleanly. Cancellation, recovery after companion failure, and native stat and cost replay passed. These measurements describe the existing anytime search on the local static export. Exact parallel search would require disjoint domain coverage and a certificate over all unfinished work. [Worker counts and measurements](../archive/optimization_studies/static-preview-worker-counts.json).
 
 ### Generate-to-builds preview
 
@@ -628,9 +628,9 @@ node docs/optimization/run-m4-chart-contexts-browser.cjs --full-ordinary --minim
 node docs/optimization/run-m4-chart-contexts-browser.cjs --full-ordinary --minimum-share=0.5 --static-export=.scratch/generate-research-qa --generate --cancel-generate
 ```
 
-Add `--replay-generate` to the full test command to feed stored certified results through the same renderer and apply/download flow without running the search. The replay was used to validate the UI assertions independently. [Renderer replay](m4-generate-renderer-replay.json), [active cancellation](m4-generate-e2e-cancel.json), [default static smoke test](m4-generate-default-smoke.json).
+Add `--replay-generate` to the full test command to feed stored certified results through the same renderer and apply/download flow without running the search. The replay was used to validate the UI assertions independently. [Renderer replay](../archive/optimization_studies/m4-generate-renderer-replay.json), [active cancellation](../archive/optimization_studies/m4-generate-e2e-cancel.json), [default static smoke test](../archive/optimization_studies/m4-generate-default-smoke.json).
 
-A live desktop Chrome run showed progress in **5.21 s**, completed all three cards in **135.58 s**, and finished applying Balanced in **135.94 s** from the Generate click. The Worker used **134.97 s**, including **74.18 s** in the Balanced pass. The downloaded build matched the certified attachments, requested calibration values, and cost. Outputs, certificates and search counts matched the standalone run. This is one desktop timing from the opt-in test harness. [Live Generate run](m4-generate-e2e-chrome.json).
+A live desktop Chrome run showed progress in **5.21 s**, completed all three cards in **135.58 s**, and finished applying Balanced in **135.94 s** from the Generate click. The Worker used **134.97 s**, including **74.18 s** in the Balanced pass. The downloaded build matched the certified attachments, requested calibration values, and cost. Outputs, certificates and search counts matched the standalone run. This is one desktop timing from the opt-in test harness. [Live Generate run](../archive/optimization_studies/m4-generate-e2e-chrome.json).
 
 ## Minimum Acceptable at 60 percent
 
@@ -644,7 +644,7 @@ The exact gain cutoff is **44.13281391928872**. Chrome certified all three cards
 | Balanced | 440 | 65.92662168886626 |
 | Maximum Performance | 760 | 73.55468986548121 |
 
-[Chrome Generate evidence](m4-generate-60-chrome.json), [standard static export smoke](m4-60-default-smoke.json), [relative-threshold proof](pruning_proofs.md#relative-minimum-acceptable-threshold).
+[Chrome Generate evidence](m4-generate-60-chrome.json), [standard static export smoke](../archive/optimization_studies/m4-60-default-smoke.json), [relative-threshold proof](pruning_proofs.md#relative-minimum-acceptable-threshold).
 
 ```powershell
 node tests/optimizer_selection.mjs
@@ -654,11 +654,11 @@ python tools/build_github_pages.py --output .scratch/generate-60-qa
 node docs/optimization/run-m4-chart-contexts-browser.cjs --full-ordinary --static-export=.scratch/generate-60-qa --generate
 ```
 
-Node independently reproduced the same complete proof, attachments, calibration and search counts. The single Node run overlapped the Chrome test, so these local timings are descriptive. [Node parity](m4-full-ordinary-60-node.json).
+Node independently reproduced the same complete proof, attachments, calibration and search counts. The single Node run overlapped the Chrome test, so these local timings are descriptive. [Node parity](../archive/optimization_studies/m4-full-ordinary-60-node.json).
 
 ### Five-minute cutoff and mobile viewport
 
-A normal desktop Chrome run at **390 × 844** reached all three proven cards in **150.22 s** after Generate and verified Apply Build. The witnesses, certificates and search counts match the 60% desktop reference. From 71 two-second samples, the Chrome process tree peaked at **604.9 MiB of private bytes** and a **866.2 MiB summed working set**. Summing working sets can count shared pages more than once. The sampler began shortly after launch, so these are observed desktop peaks. No physical phone was available for a device measurement. [Mobile viewport run](m4-generate-mobile-viewport-chrome.json).
+A normal desktop Chrome run at **390 × 844** reached all three proven cards in **150.22 s** after Generate and verified Apply Build. The witnesses, certificates and search counts match the 60% desktop reference. From 71 two-second samples, the Chrome process tree peaked at **604.9 MiB of private bytes** and a **866.2 MiB summed working set**. Summing working sets can count shared pages more than once. The sampler began shortly after launch, so these are observed desktop peaks. No physical phone was available for a device measurement. [Mobile viewport run](../archive/optimization_studies/m4-generate-mobile-viewport-chrome.json).
 
 For the cutoff test the harness inserts short stalls only after Balanced search progress messages. It keeps the real five-minute Generate budget and the same mount and tune domains. The regular Worker budget reserves time for native result replay and rendering. The normal mobile-sized run has no synthetic stalls.
 
@@ -668,9 +668,9 @@ node docs/optimization/run-m4-chart-contexts-browser.cjs --full-ordinary --stati
 node docs/optimization/run-m4-chart-contexts-browser.cjs --full-ordinary --static-export=.scratch/anytime-60-qa --generate --mobile-viewport
 ```
 
-For concurrent Windows memory sampling, run `python tools/monitor_screening_resources.py <runner-pid> --runner run-m4-chart-contexts-browser.cjs --interval 2 --output <existing-output-directory>`.
+For concurrent Windows memory sampling, run `python tools/archive/monitor_screening_resources.py <runner-pid> --runner run-m4-chart-contexts-browser.cjs --interval 2 --output <existing-output-directory>`.
 
-The cutoff test rendered all three cards at **298.47 s** after Generate. Max and Min stayed **Proven optimal**. The **480-point / 67.5926 gain** Balanced candidate was labeled **Best found** with **8** frontier entries still open. Apply Build and native replay passed. The remaining upper bound covers the independently certified optimum. [Five-minute cutoff evidence](m4-generate-300s-chrome.json), [desktop memory samples](m4-generate-desktop-resource-samples.json).
+The cutoff test rendered all three cards at **298.47 s** after Generate. Max and Min stayed **Proven optimal**. The **480-point / 67.5926 gain** Balanced candidate was labeled **Best found** with **8** frontier entries still open. Apply Build and native replay passed. The remaining upper bound covers the independently certified optimum. [Five-minute cutoff evidence](../archive/optimization_studies/m4-generate-300s-chrome.json), [desktop memory samples](../archive/optimization_studies/m4-generate-desktop-resource-samples.json).
 
 ### Static-client beta implementation
 
@@ -678,7 +678,7 @@ The static exporter includes the validated M4A1 proof modules, catalog and runti
 
 The browser tests load the real exported app at a project subpath and use Generate, Cancel, result cards, Apply Build and download. The complete case first cancels an active exact search, then starts a fresh Worker and compares the proven build, calibration and cost for each category with the audited 60% reference. The unsupported-request test launches zero exact Workers. Blocking the exact Worker URL tests fallback on startup failure. The unflagged static smoke test verifies that the beta option is absent.
 
-Two normal Chrome runs completed from Generate to all proof labels in **166.84 s** and **157.08 s** with identical winners and applied the 440-point Balanced build. The full deadline test deliberately slowed the Balanced pass, then displayed cards after **298.18 s**. The endpoint proofs survived and the **440-point Balanced** card displayed Best found with 24 frontier entries open. Apply and native replay passed on both cutoff cases. The Worker startup failure, unlocked-request fallback and unflagged static smoke checks passed. [Browser evidence](static-exact-beta-browser.json).
+Two normal Chrome runs completed from Generate to all proof labels in **166.84 s** and **157.08 s** with identical winners and applied the 440-point Balanced build. The full deadline test deliberately slowed the Balanced pass, then displayed cards after **298.18 s**. The endpoint proofs survived and the **440-point Balanced** card displayed Best found with 24 frontier entries open. Apply and native replay passed on both cutoff cases. The Worker startup failure, unlocked-request fallback and unflagged static smoke checks passed. [Browser evidence](../archive/optimization_studies/static-exact-beta-browser.json).
 
 ### Four-Worker exact beta
 
@@ -688,8 +688,8 @@ The shared starting point was the **400-point / 64.0178 gain** build. All four W
 
 With an intentionally shortened Balanced phase, the global Maximum and Minimum proofs survived. The 400-point shared incumbent displayed **Best found** and replayed successfully while ten frontier entries remained open.
 
-The repeat run through the previously shared demo URL completed in **32.73 s** and matched the first four-Worker run on the certified values and both passes' node counts. Cancellation and restart proved that both groups of four Workers were terminated. Blocking Worker startup exercised the normal anytime fallback. [Browser evidence](static-exact-four-workers.json).
+The repeat run through the previously shared demo URL completed in **32.73 s** and matched the first four-Worker run on the certified values and both passes' node counts. Cancellation and restart proved that both groups of four Workers were terminated. Blocking Worker startup exercised the normal anytime fallback. [Browser evidence](../archive/optimization_studies/static-exact-four-workers.json).
 
 A controlled code-path check withheld only the shared Balanced incumbent. The four partitions reached the same proven results with the same **849,123 endpoint nodes**. They visited **564,763 Balanced nodes** without the seed and **389,935** with it, a **31.0%** reduction. The unshared run displayed cards in 34.69 s. The logical node comparison isolates the seed. The local wall-clock observations came from separate runs. Reproduce the seed check with `node tests/exact_beta_browser.cjs unshared`.
 
-The full-deadline test held one Balanced partition until the end of its shared compute budget. Chrome displayed usable cards after **298.34 s**. Both endpoints remained proven and the Balanced card was Best found with 1 frontier entries open. Apply Build and native replay passed. [Browser evidence](static-exact-four-workers.json).
+The full-deadline test held one Balanced partition until the end of its shared compute budget. Chrome displayed usable cards after **298.34 s**. Both endpoints remained proven and the Balanced card was Best found with 1 frontier entries open. Apply Build and native replay passed. [Browser evidence](../archive/optimization_studies/static-exact-four-workers.json).

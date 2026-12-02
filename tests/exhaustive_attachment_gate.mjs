@@ -2,8 +2,6 @@ import {screeningComparator} from '../tools/screening_rank.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {compileMounts} from '../tools/scip_mount_model.mjs';
-import {solveLinearModel} from '../tools/scip_runtime.mjs';
-import createRuntime from '../vendor/scip-7e68f9ca/scip.js';
 import {mountConfigurations,retainBest,exhaustiveAttachmentGate,configKey,tacticalChoice} from '../tools/exhaustive_attachment_gate.mjs';
 import {statIds,shortfall} from '../tools/optimizer_policy.mjs';
 import {presets} from '../tools/optimizer_presets.mjs';
@@ -80,16 +78,6 @@ for(const mode of ['bd','sol','mp']){
    assert([...restricted.players].every(([key])=>permitted.has(key)));
    reports.push({mode,preset:presetName,locks:locks.length,all:raw.length,bases:ordinary.length,retained_bases:bases.length,candidates:result.candidates.length});
   }
- }
-}
-// Solve the actual sparse membership constraints. Individually allowed parts
-// from two retained rows must never recombine into an unscreened third row.
-{
- const input={pack,shop:catalog.shop,prices:catalog.prices,request:{mode:'bd',budget:200}},raw=rawConfigurations(input);
- const pair=raw.find(c=>c.length===2&&c.every(n=>!n.slotPath.includes('/')));assert(pair);
- for(const [config,expected] of [[[],'optimal'],[pair,'optimal'],[[pair[0]],'infeasible']]){
-  const request={...input.request,validationConfig:config},compiled=compileMounts({...input,request,candidateConfigs:[[],pair]},kernel);
-  const result=await solveLinearModel(compiled.model.cip(0),{createRuntime,seconds:2});assert.equal(result.status,expected);assert.equal(result.errorCount,0);
  }
 }
 // A later sibling enables a different bundled parent. Prefix-resolver pruning

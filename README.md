@@ -13,7 +13,7 @@ This repository uses two branches:
 
 Normal project commits and pushes use `source`. They do not deploy the website.
 To publish a website update, regenerate the static export and push its `main`
-checkout as described in [deployment instructions](docs/github_pages.md).
+checkout as described in [deployment instructions](docs/builder/github_pages.md).
 
 Run the local builder with Python 3 and Node.js:
 
@@ -21,7 +21,7 @@ Run the local builder with Python 3 and Node.js:
 python tools/builder_server.py
 ```
 
-For a fresh clone, see the [development handoff](docs/development_handoff.md).
+For a fresh clone, see the [development environment guide](docs/builder/development_environment.md).
 
 See [builder setup](builder/README.md), [project backlog](TODO.md) and
 [terminology](GLOSSARY.md). Start with the [documentation index](docs/README.md)

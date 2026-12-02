@@ -20,7 +20,7 @@
     14,
     15
   ],
-  "elapsed_ms": 13068.429699999999,
+  "elapsed_ms": 6305.1264,
   "checks": [
     "ceil(N/200) boundaries and BigInt",
     "strict near-tie transitivity",
@@ -32,82 +32,82 @@
     {
       "passed": true,
       "id": 0,
-      "elapsed_ms": 11506.9955
+      "elapsed_ms": 6120.4744
     },
     {
       "passed": true,
       "id": 1,
-      "elapsed_ms": 12058.000600000001
+      "elapsed_ms": 6170.3165
     },
     {
       "passed": true,
       "id": 2,
-      "elapsed_ms": 12218.3842
+      "elapsed_ms": 6129.407200000001
     },
     {
       "passed": true,
       "id": 3,
-      "elapsed_ms": 12979.027
+      "elapsed_ms": 6186.9181
     },
     {
       "passed": true,
       "id": 4,
-      "elapsed_ms": 12024.6665
+      "elapsed_ms": 6195.185399999999
     },
     {
       "passed": true,
       "id": 5,
-      "elapsed_ms": 12154.4329
+      "elapsed_ms": 6140.3042000000005
     },
     {
       "passed": true,
       "id": 6,
-      "elapsed_ms": 11863.4226
+      "elapsed_ms": 6242.8899
     },
     {
       "passed": true,
       "id": 7,
-      "elapsed_ms": 11503.6191
+      "elapsed_ms": 6067.0271999999995
     },
     {
       "passed": true,
       "id": 8,
-      "elapsed_ms": 11551.176899999999
+      "elapsed_ms": 5962.6025
     },
     {
       "passed": true,
       "id": 9,
-      "elapsed_ms": 12825.8514
+      "elapsed_ms": 5938.4231
     },
     {
       "passed": true,
       "id": 10,
-      "elapsed_ms": 11468.3771
+      "elapsed_ms": 6133.1287999999995
     },
     {
       "passed": true,
       "id": 11,
-      "elapsed_ms": 10294.6446
+      "elapsed_ms": 6150.2519
     },
     {
       "passed": true,
       "id": 12,
-      "elapsed_ms": 10288.8232
+      "elapsed_ms": 6080.0838
     },
     {
       "passed": true,
       "id": 13,
-      "elapsed_ms": 10296.440400000001
+      "elapsed_ms": 6090.222
     },
     {
       "passed": true,
       "id": 14,
-      "elapsed_ms": 12054.0995
+      "elapsed_ms": 6188.2241
     },
     {
       "passed": true,
       "id": 15,
-      "elapsed_ms": 12522.7602
+      "elapsed_ms": 5965.6627
     }
   ]
 }

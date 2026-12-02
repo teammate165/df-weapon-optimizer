@@ -1,21 +1,34 @@
 // Exact maximum net speed of a piecewise-linear cumulative source-chart path.
 export function fastestHorizontalSpeed(points,windowMs=200) {
   if(!(windowMs>0)||!Number.isFinite(windowMs)||points.length<2)throw Error('Invalid horizontal speed window');
-  const times=points.map(p=>p.time_ms);
-  if(points.some((p,i)=>!Number.isFinite(p.x)||!Number.isFinite(p.time_ms)||(i&&p.time_ms<=times[i-1])))throw Error('Invalid horizontal speed trajectory');
-  const first=times[0],last=times.at(-1)-windowMs;
+  for(let i=0;i<points.length;i++){
+    const {x,time_ms}=points[i];
+    if(!Number.isFinite(x)||!Number.isFinite(time_ms)||(i&&time_ms<=points[i-1].time_ms)){
+      throw Error('Invalid horizontal speed trajectory');
+    }
+  }
+  const count=points.length,first=points[0].time_ms,last=points.at(-1).time_ms-windowMs;
   if(last<first)throw Error('Trajectory shorter than horizontal speed window');
-  const position=t=>{
-    let i=0;
-    while(i<points.length-2&&times[i+1]<=t)i++;
-    const a=points[i],b=points[i+1];
-    return a.x+(b.x-a.x)*(t-a.time_ms)/(b.time_ms-a.time_ms);
+  const position=(time,index)=>{
+    const a=points[index],b=points[index+1];
+    return a.x+(b.x-a.x)*(time-a.time_ms)/(b.time_ms-a.time_ms);
   };
-  const starts=new Set([first,last]);
-  for(const t of times)for(const start of [t,t-windowMs])if(start>=first&&start<=last)starts.add(start);
-  let speed=-1,startMs=first;
-  for(const start of [...starts].sort((a,b)=>a-b)) {
-    const value=Math.abs(position(start+windowMs)-position(start))/(windowMs/1000);
+
+  // A window extremum lies where either endpoint crosses a shot time.
+  // Merge the two ordered breakpoint streams and advance both interpolators.
+  let unshifted=0,shifted=0,left=0,right=0,speed=-1,startMs=first;
+  while(unshifted<count||shifted<count){
+    const a=unshifted<count?points[unshifted].time_ms:Infinity;
+    const b=shifted<count?points[shifted].time_ms-windowMs:Infinity;
+    const start=Math.min(a,b)||0;
+    if(start>last)break;
+    if(a===start)unshifted++;
+    if(b===start)shifted++;
+    if(start<first)continue;
+    const end=start+windowMs;
+    while(left<count-2&&points[left+1].time_ms<=start)left++;
+    while(right<count-2&&points[right+1].time_ms<=end)right++;
+    const value=Math.abs(position(end,right)-position(start,left))/(windowMs/1000);
     if(value>speed){speed=value;startMs=start;}
   }
   return {speed,start_ms:startMs,end_ms:startMs+windowMs};

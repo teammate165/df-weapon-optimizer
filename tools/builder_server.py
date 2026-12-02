@@ -5,6 +5,8 @@ import sqlite3
 import subprocess
 import tempfile
 import threading
+import uuid
+from datetime import datetime, timezone
 from queue import Queue, Empty
 from functools import lru_cache
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +19,9 @@ from prepare_project_runtime import prepare
 REFERENCE = ROOT / '.scratch/calibration-check'
 prepare(REFERENCE)
 MANIFEST = load('manifest.json')
+FIRING_KICK_PROFILES = json.loads(
+    (ROOT / 'data/dfttk_firing_kick_profiles.json').read_text('utf-8')
+)['profiles']
 M250_ID = '18040000003'
 MONOLITH_ID = 'local-m250-monolith-magazine'
 MONOLITH_NAME = 'HVK Monolith Magazine'
@@ -26,12 +31,7 @@ def add_m250_monolith(weapon):
     assembly = weapon['assembly']
     sockets = assembly['socketProviders'][M250_ID]['sockets']
     magazine = next(socket for socket in sockets if socket['socketId'] == 5)
-    stock_options = magazine['optionItemIds']
-    index = sockets.index(magazine)
-    sockets[index:index + 1] = [
-        {**magazine, 'modes': ['bd']},
-        {**magazine, 'modes': ['sol', 'mp'], 'optionItemIds': [*stock_options, MONOLITH_ID]},
-    ]
+    magazine['optionItemIds'].append(MONOLITH_ID)
     # Occupying the barrel removes its nested muzzle. The magazine provides its own.
     stock_barrel = assembly['socketProviders']['13020000478']['sockets']
     muzzle = next(socket for socket in stock_barrel if socket['socketId'] == 6)
@@ -42,7 +42,8 @@ def add_m250_monolith(weapon):
     weapon['display']['objects'][MONOLITH_ID] = {
         'objectType': 'part', 'categoryId': 'magazine', 'playerSelectable': True,
     }
-    stats_by_mode = {'sol': (8, -16, 8, 4), 'mp': (6, -12, 2, 4)}
+    operations_stats = (8, -16, 8, 4)
+    stats_by_mode = {'sol': operations_stats, 'mp': (6, -12, 2, 4), 'bd': operations_stats}
     weapon['effectsByItemId'][MONOLITH_ID] = {
         mode: [
             dict(operation='StaticAttributeModify', target=f'{prefix}.{stat_id}',
@@ -52,7 +53,6 @@ def add_m250_monolith(weapon):
         ]
         for mode, stats in stats_by_mode.items()
     }
-    weapon['effectsByItemId'][MONOLITH_ID]['bd'] = []
 
     peak_rpm = 626
     stock_interval = weapon['weapon']['fireControl']['fireIntervalSeconds']
@@ -72,6 +72,8 @@ def add_m250_monolith(weapon):
 @lru_cache(maxsize=69)
 def pack(weapon_id):
     weapon = assemble(MANIFEST['weaponPacks'][weapon_id])
+    if weapon_id in FIRING_KICK_PROFILES:
+        weapon['firingKickProfile'] = FIRING_KICK_PROFILES[weapon_id]
     if weapon_id == M250_ID:
         add_m250_monolith(weapon)
     if weapon_id == '18010000052':
@@ -106,6 +108,9 @@ def catalog():
         slots = dict(db.execute('SELECT item_id,slot FROM parts'))
     names[MONOLITH_ID] = MONOLITH_NAME
     slots[MONOLITH_ID] = 'magazine'
+    # User-observed in-game costs for the locally cataloged attachment.
+    shop['partCosts'][MONOLITH_ID] = 200
+    prices[MONOLITH_ID] = 34_600
     return dict(weapons=weapons, names=names, slots=slots, shop=shop, prices=prices, provenance=dict(data_version=MANIFEST['dataVersion'], runtime_version=MANIFEST['version'], price_sources=sources, model_policies={'laser_bonus_stacking': 'strongest_per_stat_v1'}, global_verified=False))
 
 
@@ -224,12 +229,33 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError('Invalid request size')
             request = json.loads(self.rfile.read(length))
             if action == 'optimize' and self.headers.get('X-Progress-Stream') == '1':
+                tracking = None
+                tracking_path = ROOT / '.scratch' / 'exact-ordinary-tracking'
+                try:
+                    tracking_path.mkdir(parents=True, exist_ok=True)
+                    run_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ') + '-' + uuid.uuid4().hex[:8]
+                    tracking = (tracking_path / f'{run_id}.jsonl').open('x', encoding='utf-8')
+                    tracking.write(json.dumps({'type': 'request', 'run_id': run_id,
+                        'started_at': datetime.now(timezone.utc).isoformat(), 'request': request}, ensure_ascii=False) + '\n')
+                    tracking.flush()
+                except OSError:
+                    if tracking:
+                        tracking.close()
+                    tracking = None
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
                 self.end_headers()
 
                 def send(event):
-                    self.wfile.write((json.dumps(event, ensure_ascii=False) + '\n').encode('utf-8'))
+                    encoded = json.dumps(event, ensure_ascii=False)
+                    if tracking:
+                        try:
+                            tracking.write(json.dumps({'type': 'event', 'at': datetime.now(timezone.utc).isoformat(),
+                                'event': event}, ensure_ascii=False) + '\n')
+                            tracking.flush()
+                        except OSError:
+                            pass
+                    self.wfile.write((encoded + '\n').encode('utf-8'))
                     self.wfile.flush()
 
                 try:
@@ -242,6 +268,9 @@ class Handler(SimpleHTTPRequestHandler):
                         send({'error': str(error)})
                     except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                         pass
+                finally:
+                    if tracking:
+                        tracking.close()
                 return
             self.reply(200, execute(action, request))
         except (ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as error:

@@ -25,7 +25,7 @@ Another **41.06%** reduction of the remaining domain is needed to get strictly b
 
 ## Reduction rules
 
-The implementation is [dominance_reduction.mjs](../../tools/dominance_reduction.mjs), used only by [the exhaustive-study adapter](../../tools/exhaustive_screening_study.mjs). It produces concrete replacement rules and tuning witnesses before applying constraints to the mounting model.
+The implementation is [dominance_reduction.mjs](../../tools/archive/dominance_reduction.mjs), used only by [the exhaustive-study adapter](../../tools/exhaustive_screening_study.mjs). It produces concrete replacement rules and tuning witnesses before applying constraints to the mounting model.
 
 - **Cost and compatibility:** replacement cost cannot increase. Dependency-sensitive parts, bound ammunition and unsupported child/tuning structures are kept. Explicit identity locks and locked descendants prevent parent elimination. Future child slots must match, except that extra optional children may be offered where the old part has none and there are no corresponding default/forced rules. The replacement can leave those extra sockets empty. This removes a detrimental extended-magazine choice without losing any continuation available to that choice in the current 20-shot objective.
 - **Actual source inputs:** coefficients come from the native source contract. Control, Handling and Stability are treated separately from direct H/V recoil, shake, kick and timing multipliers. Displayed Control alone is not a dominance key. Other reference changes and unknown effects remain distinct. Accuracy/range/visual/magazine/reload fields ignored by the current fixed-20-shot Lowest Recoil objective are omitted only in this scoped research profile; stat floors disable the profile.
@@ -47,16 +47,16 @@ The known best ordinary baseline objective must match after a full reduced sweep
 ## Validation and reproduction
 
 ```powershell
-node tests/dominance_reduction.mjs
+node tests/archive/dominance_reduction.mjs
 node tests/exhaustive_screening_study.mjs
 python tools/build_github_pages.py
-node tests/exhaustive_screening_browser.cjs
+node tests/archive/exhaustive_screening_browser.cjs
 # Start the already-served static study with the experimental profile:
 $env:SCREENING_DOMINANCE='1'
-node tools/run_exhaustive_screening_browser.cjs
+node tools/archive/run_exhaustive_screening_browser.cjs
 Remove-Item Env:SCREENING_DOMINANCE
 # Once the scan finishes:
-node tools/validate_exhaustive_screening.mjs data/optimizer_validation/m4a1_dominance_20261118
+node tools/archive/validate_exhaustive_screening.mjs data/optimizer_validation/m4a1_dominance_20261118
 ```
 
 The browser integration suite still completes the baseline 395-layout reduced-budget fixture. With the prototype enabled, that fixture has **313** layouts; both independently counted domains finish exactly once through real workers. It also checks cancellation, no automatic worker restarts and responsive layout. The native suite checks source objective vectors, concrete tuning witnesses, cost/locks, unsupported-request fallback, altered dependency fallback and curve overshoot rejection.

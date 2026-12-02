@@ -33,7 +33,7 @@ screening. Screening never consults the calibrated optimum.
 
 ## Gates implemented
 
-[tools/attachment_gate.mjs](../../tools/attachment_gate.mjs) selects whole attachment
+[tools/archive/attachment_gate.mjs](../../tools/archive/attachment_gate.mjs) selects whole attachment
 combinations from source-evaluated samples. It is an experimental helper, not an
 option in the production optimizer.
 
@@ -130,7 +130,7 @@ node .scratch/attachment-gate/run.mjs
 node .scratch/attachment-gate/time-baselines.mjs
 node .scratch/attachment-gate/browser-check.cjs
 python .scratch/attachment-gate/replay.py
-node tests/attachment_gate.mjs
+node tests/archive/attachment_gate.mjs
 ```
 
 For archived-model reproduction, retain archived input/runtime snapshots and

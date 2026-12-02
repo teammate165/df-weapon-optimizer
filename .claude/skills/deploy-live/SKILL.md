@@ -1,0 +1,45 @@
+---
+name: deploy-live
+description: Publish the builder to the live GitHub Pages site. Use when the user says "push to live", "deploy", "deploy to live site", "put it on the live site", or approves a local preview for release.
+---
+
+# Deploy to live
+
+The live site (https://teammate165.github.io/df-weapon-optimizer/) is the generated export pushed to branch `main` of the same `origin`. Pushes to `source` never deploy. **Live is always built from a committed `source` HEAD**, so live and source cannot drift; the Pages commit names the source SHA it was built from.
+
+Finish the deploy once asked. Unrelated dirty files are not a reason to stop: commit what belongs to the request, leave the rest uncommitted, and say so in the report.
+
+## Steps
+
+1. **Commit and push source.** Run the [push-source](../push-source/SKILL.md) skill for the changes being released. Done when `git rev-list --count origin/source..source` is 0 and `git status --short -- builder tools docs/optimization data` shows nothing that the release needs.
+2. **Fresh Pages checkout from `origin/main`.**
+   ```powershell
+   git fetch origin
+   $sha = git rev-parse --short source
+   git worktree add --detach .scratch/pages-release-$sha origin/main
+   ```
+3. **Build the export into it** (the build preserves `.git`):
+   ```powershell
+   python tools/build_github_pages.py --public --output .scratch/pages-release-$sha
+   ```
+4. **Review the diff for drift.** `git -C .scratch/pages-release-$sha status --short` and `diff --stat`. Expected: files touched by the source commits since the last deploy, plus site-wide asset-version token changes. Any *removed or reverted* live behaviour (a deleted feature, an option disappearing) means `main` holds work that never reached `source`: port it to `source` first, then rebuild. Done when every changed file maps to a source change.
+5. **Preview and test the export** on a free port (the preview server fixes the `.mjs` MIME type that breaks `python -m http.server` on Windows):
+   ```powershell
+   python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # background
+   $env:STATIC_SITE_URL = "http://127.0.0.1:8770/pages-release-$sha/"
+   node tests/github_pages.cjs
+   ```
+   Also run the browser test for the feature being shipped (e.g. `tests/exact_ordinary_browser.cjs --staged`, `tests/exact_ordinary_webgpu_browser.cjs`). Done when the tests pass and the page finishes loading in Chrome with no console errors. HTTP 200 alone is not "loads".
+6. **Commit and push `main`.**
+   ```powershell
+   git -C .scratch/pages-release-$sha add -A
+   git -C .scratch/pages-release-$sha commit -m "Deploy source $sha: <summary>"
+   git -C .scratch/pages-release-$sha push origin HEAD:main
+   ```
+7. **Watch the Pages workflow.** `gh run list --branch main --limit 1`, then `gh run watch <id>`. A "couldn't find the uploaded artifact" failure is a known GitHub flake: `gh run rerun <id> --failed`.
+8. **Verify live.** Compare `https://teammate165.github.io/df-weapon-optimizer/release.json` with the export's `release.json`, then rerun `node tests/github_pages.cjs` with `STATIC_SITE_URL` set to the live URL. Done when both match and pass.
+9. **Clean up.** Stop the preview server, then `git worktree remove .scratch/pages-release-$sha`.
+
+## Report
+
+Lead with the result: live URL, Pages commit, Actions run link, source SHA. Then list which checks ran (local preview, live regression) and anything left local. If push fails with 403, the wrong GitHub account is active: `gh auth switch --hostname github.com --user teammate165`.

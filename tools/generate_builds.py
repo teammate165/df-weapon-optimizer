@@ -1,4 +1,4 @@
-"""Offline experimental optimizer. See docs/recoil_generator.md."""
+"""Offline experimental optimizer. See docs/optimization/recoil_generator.md."""
 import argparse
 import hashlib
 import json

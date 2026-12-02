@@ -14,5 +14,7 @@ const searchMethod=input.request.search_method;
 const result=input.action==='optimize'&&['exact_ordinary','exact_ordinary_staged'].includes(searchMethod)
   ?await runExactOrdinaryNodePool(input,modules,pathToFileURL(path.join(runtime,path.sep)),{
     staged:searchMethod==='exact_ordinary_staged',
+    jobs:32,
+    gpuStarts:input.request.hardware_acceleration,
   }):await executeModel(input,modules);
 process.stdout.write(JSON.stringify(input.stream_progress?{result}:result)+(input.stream_progress?'\n':''));

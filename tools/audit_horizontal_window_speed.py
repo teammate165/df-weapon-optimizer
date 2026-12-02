@@ -120,11 +120,11 @@ def main():
              'Use the linearly interpolated sample percentile at index `(n-1)*0.9`. Equal time sampling avoids weighting slow/fast fire sections equally by shot. '
              'Interpolation is an explicit analysis assumption, not a measured continuous recoil path.', '',
              f"Source snapshot: `{source['data_version']}`. Units: model units/second. {len(ranked)} weapons ranked; six short-magazine automatic weapons excluded. "
-             'Three modes agree exactly. See the [optimizer contract](recoil_generator.md#current-horizontal-speed-tiers-2026-11-15) '
+             'Three modes agree exactly. See the [optimizer contract](../optimization/recoil_generator.md#current-horizontal-speed-tiers-2026-11-16) '
              'for default normalization and unsupported-protocol fallback.', '',
              'Reproduce: `python tools/calculate_horizontal_recoil.py` (all reports), or '
              '`python tools/audit_horizontal_window_speed.py` (this trial from retained trajectories).', '',
-             '[Raw travel-speed report](horizontal_recoil_speed.md) | [All-mode trial JSON](../data/horizontal_window_speed.json)', '',
+             '[Raw travel-speed report](horizontal_recoil_speed.md) | [All-mode trial JSON](../../data/horizontal_window_speed.json)', '',
              'P90 window speed and mean absolute travel speed summarize different distributions. A window P90 can exceed the raw mean; '
              'their difference is not a measured jitter percentage. Rapid reversals can cancel within a window, while sustained sideways movement remains. '
              'Repeated reversals are not necessarily jitter; real directional snaking can also be suppressed.', '',
@@ -159,7 +159,7 @@ def main():
               'The selected 200 ms window retains this limitation; other windows remain sensitivity checks. Longer windows can hide genuine short directional kicks. '
               'The selected maximum retains brief events that P90 can downweight and may therefore remain sensitive to a sharp one-direction kick. '
               'Keep raw travel and origin-distance diagnostics. This metric lacks perceptual/client validation.', '']
-    (ROOT / 'docs/horizontal_window_speed_trial.md').write_text('\n'.join(lines), encoding='utf-8')
+    (ROOT / 'docs/recoil/horizontal_window_speed_trial.md').write_text('\n'.join(lines), encoding='utf-8')
     (ROOT / 'data/horizontal_window_speed.json').write_text(json.dumps(dict(
         data_version=source['data_version'], shot_count=20, windows_ms=WINDOWS, percentile=.9,
         selected_window_ms=SELECTED_WINDOW_MS,

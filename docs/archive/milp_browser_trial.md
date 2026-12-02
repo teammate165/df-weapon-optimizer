@@ -29,7 +29,7 @@ game-client validation claim.
 
 ## MILP formulation and guarantee
 
-The encoder is [tools/milp_finite_table.mjs](../../tools/milp_finite_table.mjs).
+The encoder is [tools/archive/milp_finite_table.mjs](../../tools/archive/milp_finite_table.mjs).
 Each complete configuration has a binary variable. Exactly one must be selected;
 an integer-price constraint enforces budget. Rows violating a stat floor or
 requested attachment lock have upper bound zero.
@@ -108,7 +108,7 @@ node .scratch/milp-trial/build.mjs
 node .scratch/milp-trial/browser-check.cjs
 node .scratch/milp-trial/replay.mjs
 python .scratch/milp-trial/replay.py
-node tests/milp_finite_table.mjs
+node tests/archive/milp_finite_table.mjs
 ```
 
 To reproduce the archived model, retain its input and runtime snapshots and

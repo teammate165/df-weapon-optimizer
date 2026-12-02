@@ -1,0 +1,23 @@
+﻿<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnose a slow exhaustive search</title>
+<link rel="stylesheet" href="solver-lessons.css">
+<main>
+<h1>Diagnose a slow exhaustive search</h1>
+<p>In three minutes, learn to identify where a solver is working from two log records. These samples come from the same M250 Detonation run and Max phase.</p>
+<pre>13,829 s · 762,651,998 mount nodes · 4,761 full evaluations
+13,838 s · 762,870,959 mount nodes · 4,761 full evaluations</pre>
+<h2>Make a diagnosis</h2>
+<p>Before revealing the answer, subtract the two counters. Which part of the solver was active in these nine seconds? What evidence would establish that the proof finished?</p>
+<details>
+<summary>Check your reasoning</summary>
+<p>The solver visited <strong>218,961 more mount nodes</strong> and performed <strong>zero additional full evaluations</strong>. It was traversing the mount tree. Those two counters alone leave the share of work due to pruning, legality checks, and cache lookups open. Read the phase closure and certified witnesses in the completed report to confirm the outcome.</p>
+</details>
+<h2>Try it on another interval</h2>
+<p>Pick two Max lines about a minute apart. Extract only the elapsed time, nodes, full evaluations, and closed partitions. Write one sentence about what changed and one about what remains unknown.</p>
+<p>Primary reading <a href="../../.scratch/detonation-arsenal-webgpu-20261130-021217/18040000003-bd-2.log">M250 progress log</a> · <a href="../../.scratch/detonation-arsenal-webgpu-20261130-021217/18040000003-bd-2.json">Completed proof report</a> · <a href="solver-log-checklist.html">Quick reference</a></p>
+<p>Ask me to check your diagnosis or walk through any counter that is unclear.</p>
+</main>
+</html>

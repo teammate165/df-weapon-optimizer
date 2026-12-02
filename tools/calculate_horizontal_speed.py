@@ -55,7 +55,7 @@ def main():
              'Production scoring is unchanged.', '',
              'Refresh source trajectories and all reports: `python tools/calculate_horizontal_recoil.py`. '
              'Recalculate speed alone: `python tools/calculate_horizontal_speed.py`.', '',
-             '[Origin-distance report](horizontal_recoil.md) | [All-mode speed data](../data/horizontal_recoil_speed.json) | '
+             '[Origin-distance report](horizontal_recoil.md) | [All-mode speed data](../../data/horizontal_recoil_speed.json) | '
              '[100/200/300 ms P90 trial](horizontal_window_speed_trial.md)', '',
              '| Rank | Weapon | Weapon ID | Horizontal speed | Total travel | Duration (s) |',
              '| ---: | --- | --- | ---: | ---: | ---: |']
@@ -68,7 +68,7 @@ def main():
             lines.append(f"- {row['name']} (`{row['weapon_id']}`): {row['reason']}.")
     lines += ['', 'Validation: 20 points per available path, strictly increasing source timestamps, finite speeds, '
               'cross-mode equality, and a reversal example whose net drift is zero but travel speed is positive.', '']
-    (ROOT / 'docs/horizontal_recoil_speed.md').write_text('\n'.join(lines), encoding='utf-8')
+    (ROOT / 'docs/recoil/horizontal_recoil_speed.md').write_text('\n'.join(lines), encoding='utf-8')
     (ROOT / 'data/horizontal_recoil_speed.json').write_text(json.dumps(dict(
         data_version=source['data_version'], shot_count=20,
         definition='sum(abs(delta_x)) / first-to-last shot seconds; first impulse excluded',
