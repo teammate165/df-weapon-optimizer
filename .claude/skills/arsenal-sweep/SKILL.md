@@ -23,7 +23,7 @@ node tools/solver_monitor.mjs .scratch/detonation-<stamp> 8775   # optional live
 
 ## Check progress
 
-`python tools/run_sweep.py status <sweep> [--slowest 5]` prints one table (planned / certified / failed-open / active / queued / skipped), active cases with their last progress line, failures, and the slowest certified cases. Report that table plus links to `status.json` and the active `.log` files. Give no ETA or percentage for an open proof: the partition count closed is the only honest progress measure. Check by reading files when asked. No polling loops, watchers or desktop pop-ups.
+`python tools/run_sweep.py status <sweep> [--slowest 5]` prints one table (planned / certified / failed-open / active / queued / skipped), active cases with their last progress line, failures, and the slowest certified cases. Report that table plus links to `status.json` and the active `.log` files. Give no ETA or percentage for an open proof: the partition count closed is the only honest progress measure. For a stalled-looking case, sample its log with the [read-logs-efficiently](../read-logs-efficiently/SKILL.md) skill, comparing two progress samples from the same phase. Check by reading files when asked. No polling loops, watchers or desktop pop-ups.
 
 ## Halt / skip one weapon
 

@@ -13,7 +13,7 @@ The goal is a shorter **time to close** (certified proof) with results that stay
 2. **Read the evidence, not the headline.** Sources:
    - UI solves: `.scratch/exact-ordinary-tracking/<run>.jsonl` (request + progress events)
    - Sweep cases: `<sweep>/<id>-<mode>-N.log` and `.json`
-   - How to read them: [solver-log checklist](../../../docs/lessons/solver-log-checklist.html)
+   - How to read them: the [read-logs-efficiently](../read-logs-efficiently/SKILL.md) skill (sample counters, compare two samples) and the [solver-log checklist](../../../docs/lessons/solver-log-checklist.html)
 
    Identify the phase (Max → Min → Balanced) and the closed/total partitions. Then separate mount traversal (mount nodes, bound evaluations, cache hits, cuts) from full candidate scoring. Known traps: "builds scored/s" is not progress, and the displayed Max loss gap comes from stale initial partition root floors, so it is not the live frontier. Done when you can state which counter grows without closing partitions.
 3. **Reproduce small.** Replay one slow partition with the frozen solver, the recorded incumbent and the same cutoff, as a finite probe of 8–40 s. Profile split: mount bound / layout tuning / legality. Done when the probe reproduces the slow counter.

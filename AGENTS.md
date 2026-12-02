@@ -34,7 +34,7 @@ Use repository paths, data identifiers, game versions, and reproducible in-game 
 
 ## Project skills
 
-`.claude/skills/` holds the recurring workflows: `deploy-live`, `push-source`, `local-preview`, `arsenal-sweep` (`tools/run_sweep.py`), `diagnose-slow-solve`, `generate-test-build`, `add-attachment-overlay`, `handoff` (writes `docs/handoff.md`).
+`.claude/skills/` holds the recurring workflows: `deploy-live`, `push-source`, `local-preview`, `arsenal-sweep` (`tools/run_sweep.py`), `diagnose-slow-solve`, `generate-test-build`, `add-attachment-overlay`, `handoff` (writes `docs/handoff.md`), `read-logs-efficiently` (sample long solver logs).
 
 ## Agent skills
 
