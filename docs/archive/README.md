@@ -32,3 +32,5 @@ These reports record earlier experiments, benchmark configurations, historical T
 - [Native weapon-code research and withdrawn implementation](weapon_import_codes.md)
 - [Historical project TODO log](project_todo_history.md), including the [2026-12-02 trim](project_todo_history.md#2026-12-02-trim) snapshot
 - `codex_chat_history_2026-12-02.txt`: Codex chat export (37 sessions, 506 user prompts) for this workspace, exported 2026-12-02.
+- [development_handoff_2026-12-01.md](development_handoff_2026-12-01.md): verbatim 2026-12-01 development handoff with per-case solver investigations (superseded by sweeps/history.md).
+- [sweep_notes_2026-12-01/](sweep_notes_2026-12-01/): verbatim 2026-12-01 sweep write-ups (session handoff, slow certified cases, slow-group fix plan, unlimited follow-up, PSG-1 proof and rerun counters), condensed into sweeps/history.md.

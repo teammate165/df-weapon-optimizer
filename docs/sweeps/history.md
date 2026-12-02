@@ -145,3 +145,8 @@ Three bounded worker experiments tested candidate speedups on G3, AKM, AK-12, an
 - **Verdict: defer adoption.**
 - **Setup:** Replaced rail covers `13160000007` (39,582) and `13160000016` (52,092) with cheaper equivalent cover `13160000008` (7,850) on slots `4/19` and `4/20` in Operations Max after verifying identical Boolean non-budget constraint multisets, host occurrences, and ordered native operations.
 - **Results:** On a reduced G3 fixture (192 mount candidates; 1,080 and 4,440 tuning tuples at 60,000 and 300,000), both baseline and reuse certified identical Max (`loss 94.86738735736644`, Handling `75.44630453553816`, cost `24,935`), cutting nodes `119 → 69` (60k) and `287 → 69` (300k) and wall time `46.65 → 27.12 ms` at 300k. On untrimmed 300,000-point 200k-node probes, G3 omitted 964 and 3,042 sibling entries on partitions 0 and 1 (`4.732 → 4.428 s` and `4.566 → 4.630 s`), while AKM and AK-12 partitions 0 and 1 omitted 0 entries (`3.952 → 4.098 s` / `4.011 s` and `5.157 → 5.351 s` / `5.472 s`), leaving all sampled proofs open.
+
+## Full 2026-12-01 investigation notes
+
+The complete per-case investigation write-ups from the former development handoff are preserved verbatim in [development_handoff_2026-12-01.md](../archive/development_handoff_2026-12-01.md). They cover the Ash-12, M16A4, G3, AK-12, PTR-32, M250 and QJB 201 probes, mount-bound experiments and the ten-case rerun.
+The original per-topic sweep write-ups from the same date are preserved verbatim in [archive/sweep_notes_2026-12-01/](../archive/sweep_notes_2026-12-01/).

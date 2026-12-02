@@ -65,6 +65,8 @@ where `H = max(abs(x))` from the pre-fire origin, `V = max(y) - min(y)` over 20 
 | Above 4.0, up to and including 5.0 | 6 |
 | Above 5.0 | 10 |
 
+Apply the multiplier to the whole H term, not just excess over a threshold. Tiers are discrete, so crossing a threshold produces a step in pattern loss. Candidate attachments/calibration and firing-rate effects can change the tier. Normalize against the default pattern computed with the same formula; preserve the component weighting formula, Handling ties, costs, locks, stat floors and legacy fallback eligibility. Highest Agility keeps its legacy recoil proxy as its 20% component. Source timing starts at the first post-shot point; the first impulse has no assigned duration. Short candidate magazines remain abstract 20-point profile comparisons for eligible base weapons. Returned diagnostics include speed, multiplier, distance, span, vertical excursion and peak-window timestamps.
+
 - For **Burst** and **Single** base firing protocols, one-trigger paths measure `H` and `V` over a single burst or single shot without speed tiers (falling back to vertical/recoil multipliers when the trace is flat).
 - Legacy multiplier-norm fallback applies to unsupported protocols.
 
