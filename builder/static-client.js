@@ -1,8 +1,7 @@
-import {exactBetaEligible, runExactBeta} from './exact-beta-client.js';
 import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './model/exact_ordinary_progress.mjs';
 import {createExactOrdinaryPhase} from './model/exact_ordinary_phase.mjs';
 
-﻿// Dedicated module workers require only ordinary static hosting and messages.
+// Dedicated module workers require only ordinary static hosting and messages.
 export function searchWorkerCount({hardwareConcurrency=globalThis.navigator?.hardwareConcurrency,deviceMemory=globalThis.navigator?.deviceMemory}={}){
  const cores=Number.isFinite(hardwareConcurrency)?Math.max(1,Math.floor(hardwareConcurrency)):2;
  return Math.max(1,Math.min(Number.isFinite(deviceMemory)&&deviceMemory<=4?2:8,cores-1));
@@ -55,14 +54,13 @@ function calibrationCoordinator(count){
  };
 }
 export function createStaticClient({workerCount=searchWorkerCount(),
- exactBeta=new URLSearchParams(globalThis.location?.search).get('exact-beta')==='1',
  exactOrdinary=true,
  exactOrdinaryJobs=Number(new URLSearchParams(globalThis.location?.search).get('exact-jobs'))||32,
  exactOrdinaryTailDelayMs=3000,
  shareExactIncumbents=true,
  gpuStarts=new URLSearchParams(globalThis.location?.search).get('webgpu')!=='0'}={}) {
  const count=Math.max(1,Math.min(8,Math.floor(workerCount)||1)),pending=new Map(),workers=new Set();
- let serial=0,primary,optimizing=false,exactSearch;
+ let serial=0,primary,optimizing=false;
  const abortError=()=>new DOMException('Search cancelled.','AbortError');
  const retire=(worker,error)=>{
   for(const [id,task]of pending)if(task.worker===worker){pending.delete(id);task.reject(error);}
@@ -350,55 +348,13 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   }
  };
  const client=async(action,request,{signal,onProgress}={})=>{
-  let fallbackDeadline;
-  if(action==='dispose'){exactSearch?.abort();abort();return;}
-  if(action==='optimize'&&exactSearch)throw Error('A search is already running.');
-  const sharedExact=action==='optimize'&&exactOrdinary&&['exact_ordinary','exact_ordinary_staged'].includes(request.search_method);
-  if(action==='optimize'&&!sharedExact&&request.search_method!=='coordinate_passes'&&exactBeta&&request.time_limit_seconds===300){
-   fallbackDeadline=performance.now()+300000;
-   if(exactBetaEligible(request)){
-    if(optimizing)throw Error('A search is already running.');
-    const run=new AbortController();
-    exactSearch=run;
-    const cancel=()=>run.abort(signal.reason);
-    signal?.addEventListener('abort',cancel,{once:true});
-    if(signal?.aborted)cancel();
-    const stopReplay=()=>abort();
-    run.signal.addEventListener('abort',stopReplay,{once:true});
-    try{
-     return await runExactBeta(async(payload,replaySignal)=>{
-      replaySignal.throwIfAborted();
-      replaySignal.addEventListener('abort',abort,{once:true});
-      try{return await send(main(),'evaluate',payload);}
-      finally{replaySignal.removeEventListener('abort',abort);}
-     },request,{signal:run.signal,onProgress});
-    }catch(error){
-     run.signal.throwIfAborted();
-     const remaining=Math.floor((fallbackDeadline-performance.now())/1000)-2;
-     if(remaining<1)throw error;
-     request={...request,time_limit_seconds:Math.min(120,remaining)};
-     onProgress?.({phase:'Using anytime fallback'});
-    }finally{
-     exactSearch=undefined;
-     run.signal.removeEventListener('abort',stopReplay);
-     signal?.removeEventListener('abort',cancel);
-    }
-   }else{
-    request={...request,time_limit_seconds:120};
-    onProgress?.({phase:'Using anytime fallback'});
-   }
-  }
-  if(fallbackDeadline){
-   const deadlineSignal=AbortSignal.timeout(Math.max(1,Math.floor(fallbackDeadline-performance.now())));
-   signal=signal?AbortSignal.any([signal,deadlineSignal]):deadlineSignal;
-  }
+  if(action==='dispose'){abort();return;}
+  const exact=action==='optimize'&&exactOrdinary&&['exact_ordinary','exact_ordinary_staged'].includes(request.search_method);
   signal?.throwIfAborted();signal?.addEventListener('abort',abort,{once:true});
-  try{return sharedExact?await optimizeOrdinary(request,{signal,onProgress}):
+  try{return exact?await optimizeOrdinary(request,{signal,onProgress}):
    action==='optimize'?await optimize(request,{signal,onProgress}):await send(main(),action,request,{onProgress});}
   finally{signal?.removeEventListener('abort',abort);}
  };
- client.capabilities={exactBeta,exactOrdinaryLabel:exactOrdinary?'Exact ordinary search (preview)':null,hardwareAcceleration:gpuStarts};
- client.exactBeta=exactBeta;
- client.exactOrdinary=exactOrdinary;
+ client.capabilities={hardwareAcceleration:gpuStarts};
  return client;
 }

@@ -33,36 +33,14 @@ def version_browser_assets(destination):
     return version
 
 
-def export_exact_beta(destination):
-    """Package the audited M4A1 solver against its verified data and runtime."""
-    research = ROOT / 'docs/optimization'
-    target = destination / 'exact-beta'
+def export_optimization_modules(destination):
+    """Ship the docs/optimization modules that the Exact ordinary solver imports."""
+    target = destination / 'optimization'
     target.mkdir(exist_ok=True)
-    pins = {
-        'data/catalog.json': 'dfdca81af777648db031283cbe804df0a7d281dcb574d953579b639e537df052',
-        'data/weapons/18010000001.json': '7a2d29cc20497e71b17c5592a9273a0613e320eb95b36c8146755308e22d3a5c',
-        'runtime/curves.mjs': '6b93bc42e7c3a6fbec755b1306a946f60260ffc7096ea6b5541e5a84b7e8e7a1',
-        'runtime/kernel.mjs': 'a834dec1bcdf85bb155a7b4c2feabb1dc35d8486bdde85d581e84ef841ea2dfb',
-        'runtime/attributes.mjs': '7fd496bb66a3b9a31bf7b4d5b749a2258f8a14ab0f241c4c5fe2bd711c097cdc',
-        'runtime/laser_effects.mjs': '1898c81a9ea892c3f4cac806595ab0884d67209e9286abb5fa6462b5e6d4692c',
-    }
-    enabled = all(hashlib.sha256((destination / path).read_bytes()).hexdigest() == digest
-                  for path, digest in pins.items())
-    modules = ('category-search', 'chart-fixture-runtime', 'deterministic-norm', 'm4-active-controls',
-               'm4-calibrated-mount-bound', 'm4-chart-axis-boxes', 'm4-chart-mount-stream',
-               'm4-full-ordinary-study', 'ordered-axis-intervals', 'v8-norm-floor')
-    for name in modules:
-        source = (research / f'{name}.mjs').read_text('utf-8')
-        source = source.replace('../../tools/', '../model/')
-        source = source.replace('../../.scratch/calibration-check/', '../runtime/')
+    for name in ('deterministic-norm', 'ordered-axis-intervals', 'chart-fixture-runtime'):
+        source = (ROOT / f'docs/optimization/{name}.mjs').read_text('utf-8')
         source = source.replace('../../.scratch/github-pages-site/data/', '../data/')
         (target / f'{name}.mjs').write_text(source, 'utf-8')
-    seeds = []
-    if enabled:
-        for name in ('m4-deterministic-norm-largest.json', 'm4-active-control-study.json'):
-            for run in json.loads((research / name).read_text('utf-8'))['runs']:
-                seeds.extend(run['bounded']['outputs'].values())
-    (target / 'inputs.json').write_text(json.dumps({'enabled': enabled, 'seedRows': seeds}), 'utf-8')
 
 
 def build(destination, public=False):
@@ -74,13 +52,14 @@ def build(destination, public=False):
         'exact-dag-study.html', 'exact-dag-study.js', 'exact-dag-worker.js',
         'screening-study.html', 'screening-study.js',
         'solver-diagnostics.html', 'solver-diagnostics.js',
-        'stat-limits-draft.html',
+        'stat-limits-draft.html', 'exact-beta-client.js', 'exact-beta-pool.js', 'exact-beta-worker.js',
+        'local-client.js', 'pages-deployment.js',
     }
     retired_modules = {
         'optimized_exact_dag', 'exact_recoil_scorer', 'exact_dag_storage',
         'ranked_screening_heap', 'highs_runtime', 'calibration_engine_benchmark',
         'dominance_reduction', 'scip_optimizer', 'scip_stat_model', 'scip_objective_model',
-        'scip_runtime', 'attachment_gate', 'optimizer_exploration',
+        'scip_runtime', 'attachment_gate', 'optimizer_exploration', 'exhaustive_screening_study',
     }
     destination = destination.resolve()
     destination.mkdir(parents=True, exist_ok=True)
@@ -88,7 +67,7 @@ def build(destination, public=False):
         (destination / name).unlink(missing_ok=True)
     for name in retired_modules:
         (destination / f'model/{name}.mjs').unlink(missing_ok=True)
-    for name in ('vendor/scip-7e68f9ca', 'vendor/highs-1.15.4'):
+    for name in ('vendor/scip-7e68f9ca', 'vendor/highs-1.15.4', 'exact-beta'):
         if (destination / name).is_dir():
             shutil.rmtree(destination / name)
     (destination / '.gitattributes').unlink(missing_ok=True)
@@ -96,6 +75,8 @@ def build(destination, public=False):
     for source in (ROOT / 'builder').rglob('*'):
         if 'archive' in source.relative_to(ROOT / 'builder').parts:
             continue
+        if source.name in ('local-client.js', 'pages-deployment.js'):
+            continue  # Local-server client; Pages gets pages-deployment.js as deployment.js below.
         if source.is_file() and (source.suffix in ('.html', '.css', '.js', '.mjs') or
                                  source.suffix == '.json' and 'weapon-layers' in source.parts):
             target = destination / source.relative_to(ROOT / 'builder')
@@ -115,7 +96,7 @@ def build(destination, public=False):
     style += '\n.default-slot-icon,.slot-tile.active .default-slot-icon{background-color:transparent;opacity:.8}\n'
     css.write_text(style, 'utf-8')
     (destination / 'assets/slot-icons.js').write_text(icons.replace('"dfttk-slot-icons.webp"', json.dumps(atlas)), 'utf-8')
-    modules = ['screening_rank', 'exhaustive_screening_study', 'builder_model', 'gun_stability', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'anytime_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'exhaustive_attachment_gate', 'mount_search', 'scoring_bounds', 'branch_score_bounds', 'branch_native_ranges', 'shared_stats', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'horizontal_speed']
+    modules = ['screening_rank', 'builder_model', 'gun_stability', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'anytime_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'exhaustive_attachment_gate', 'mount_search', 'scoring_bounds', 'branch_score_bounds', 'branch_native_ranges', 'shared_stats', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'horizontal_speed']
     (destination / 'model').mkdir(exist_ok=True)
     for name in modules:
         target = destination / f'model/{name}.mjs'
@@ -131,7 +112,7 @@ def build(destination, public=False):
                  'exact_ordinary_partitions', 'exact_ordinary_phase', 'exact_ordinary_subtrees',
                  'ordinary_gpu_rank', 'ordinary_gpu_pattern', 'exact_ordinary_progress', 'exact_ordinary_incumbents'):
         source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
-        source = source.replace('../docs/optimization/', '../exact-beta/')
+        source = source.replace('../docs/optimization/', '../optimization/')
         (destination / f'model/{name}.mjs').write_text(source, 'utf-8')
     (destination / 'runtime').mkdir(exist_ok=True)
     for name in ('curves', 'kernel', 'attributes', 'laser_effects'):
@@ -144,14 +125,14 @@ def build(destination, public=False):
     dump(data_dir / 'catalog.json', data)
     for weapon in data['weapons']:
         dump(data_dir / 'weapons' / f"{weapon['id']}.json", pack(weapon['id']))
-    export_exact_beta(destination)
+    export_optimization_modules(destination)
     (data_dir / 'solver-starts').mkdir(parents=True, exist_ok=True)
     for source in (ROOT / 'data/solver_starts').glob('*.json'):
         shutil.copyfile(source, data_dir / 'solver-starts' / source.name)
     (destination / '.nojekyll').touch()
     (destination / 'README.md').write_text('''# Delta Weapon Workshop
 
-Static weapon builder and experimental recoil optimizer. Calculations run in a
+Static weapon builder and experimental recoil optimizer. Calculations run in
 browser module Web Workers (one to eight, sized to the device). No backend,
 credentials, game-server API, special response headers, or image files.
 
@@ -161,15 +142,19 @@ External assets may change or become unavailable. These assets belong to their
 respective owners. This is an independent, unofficial project.
 
 Source model: dfttk snapshot `20261108-an94-bd-shop.1`. Global/Garena validation,
-prices and translations remain provisional. Both presets use parallel time-limited top-K search in browser workers.
-Ordinary builds, patch/laser completions and source-scored calibration share the total search budget.
-Each worker retains at most 256 ordinary and 512 complete builds; the merged pool is capped at 512.
-Workers share one compute deadline and can overlap in the builds explored. Legal combinations can remain unexplored.
-Results are best found, with no global-optimum claim. Lowest Recoil uses the experimental 40/20/40 recoil pattern, camera stability, and gun stability weights.
+prices and translations remain provisional.
+
+Generate offers two search methods. **Coordinate passes** (default) improves one
+attachment or calibration at a time and labels its results Best found.
+**Exact ordinary** (Lowest Recoil) proves Max, Min and Balanced across ordinary
+attachments and legal calibration, and labels each result certified or Best found
+when its time budget ends first.
 Saved builds stay in this browser's cookies; JSON export provides a backup.
 
-Published with GitHub Actions to GitHub Pages. Local preview:
-`python -m http.server 8080` then visit http://localhost:8080/.
+Generated from the `source` branch by `tools/build_github_pages.py`; do not edit
+this branch by hand. Published with GitHub Actions to GitHub Pages. Local preview
+(serves `.mjs` with the correct MIME type):
+`python tools/serve_github_pages_preview.py --directory <parent-dir> --port 8770`.
 ''', 'utf-8')
     workflow = destination / '.github/workflows/pages.yml'
     workflow.parent.mkdir(parents=True, exist_ok=True)

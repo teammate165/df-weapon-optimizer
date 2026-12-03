@@ -60,4 +60,12 @@ const previous=limitedStore.save(simpler,'Keep me');limited.limit=limited.data.s
 assert.throws(()=>limitedStore.save(simpler,'Would evict'),/could not save/);
 assert.equal(limitedStore.read(previous.id).name,'Keep me');
 assert.equal(limitedStore.list().length,1);
-console.log('Saved builds passed: reload, Unicode, chunking, overwrite, blocked/partial/evicting writes, capacity, corruption and deletion.');
+// Builds produced by either search method must save and reload with their objective.
+const optimizerStore=createSavedBuildStore({document:new BrowserCookies()});
+const exactBuild={...simpler,preset:'recoil',weights:{pattern:.4,camera:.2,kick:.4},search_method:'exact_ordinary_staged'};
+assert.equal(optimizerStore.read(optimizerStore.save(exactBuild,'Exact result').id).build.search_method,'exact_ordinary_staged');
+const passBuild={...simpler,preset:'agility',objective_weights:{handling:.5,accuracy:.3,recoil:.2},search_method:'coordinate_passes',passes:12};
+assert.equal(optimizerStore.read(optimizerStore.save(passBuild,'Pass result').id).build.passes,12);
+assert.throws(()=>optimizerStore.save({...passBuild,passes:0},'Bad passes'),/Invalid coordinate pass settings/);
+assert.throws(()=>optimizerStore.save({...exactBuild,search_method:'unknown'},'Bad method'),/Invalid search method/);
+console.log('Saved builds passed: reload, Unicode, chunking, overwrite, blocked/partial/evicting writes, capacity, corruption, deletion and both search methods.');

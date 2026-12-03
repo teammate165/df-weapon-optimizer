@@ -1,0 +1,177 @@
+// Workshop UI regressions from the 2026-12-02 live-site audit. Needs an export
+// served by tools/serve_github_pages_preview.py; set STATIC_SITE_URL.
+//   node tests/builder_ui_browser.cjs
+const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
+const assert = require('node:assert/strict');
+
+const url = process.env.STATIC_SITE_URL || 'http://127.0.0.1:8770/github-pages-site/';
+const ready = page => page.waitForFunction(() =>
+  document.body.getAttribute('aria-busy') === 'false' && document.querySelector('.slot-tile'), null, {timeout: 120000});
+
+// Every visible socket tile sits inside the workbench and no two tiles overlap.
+const tileLayout = () => {
+  const canvas = document.querySelector('#gun-canvas').getBoundingClientRect();
+  const tiles = [...document.querySelectorAll('#gun-canvas .slot-tile')]
+    .filter(tile => tile.offsetParent).map(tile => ({name: tile.querySelector('strong').textContent, box: tile.getBoundingClientRect()}));
+  const overlaps = [];
+  for (let i = 0; i < tiles.length; i++) for (let j = i + 1; j < tiles.length; j++) {
+    const a = tiles[i].box, b = tiles[j].box;
+    if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlaps.push(tiles[i].name + ' / ' + tiles[j].name);
+  }
+  const canvasEl = document.querySelector('#gun-canvas');
+  const outside = tiles.filter(({box}) => box.left < canvas.left - 1 || box.right > canvas.right + 1 ||
+    box.top < canvas.top - 1 - canvasEl.scrollTop || box.bottom > canvas.top + canvasEl.scrollHeight + 1).map(t => t.name);
+  return {count: tiles.length, overlaps, outside};
+};
+
+(async () => {
+  const browser = await chromium.launch({channel: 'chrome', headless: true});
+  const errors = [], checks = [];
+  try {
+    for (const [width, height] of [[1920, 1080], [1440, 900], [1366, 768], [1024, 768]]) {
+      const page = await browser.newPage({viewport: {width, height}});
+      page.on('pageerror', e => errors.push(e.message));
+      await page.goto(url, {waitUntil: 'domcontentloaded'}); await ready(page);
+      const layout = await page.evaluate(tileLayout);
+      assert.deepEqual(layout.overlaps, [], `${width}x${height} overlapping socket tiles`);
+      assert.deepEqual(layout.outside, [], `${width}x${height} socket tiles outside the workbench`);
+      assert(layout.count >= 17, `${width}x${height} shows every M4A1 socket (${layout.count})`);
+      // Side panels never scroll sideways, in either search method.
+      await page.click('#optimizer-tab');
+      for (const method of ['coordinate_passes', 'exact_ordinary_staged']) {
+        await page.selectOption('#optimizer-search-method', method);
+        const sideways = await page.$$eval('.side-pane, #optimizer-panel, #builder-panel', panes => panes.filter(p => p.offsetParent && p.scrollWidth > p.clientWidth + 1).map(p => p.id || p.className));
+        assert.deepEqual(sideways, [], `${width}x${height} ${method} horizontal scroll`);
+      }
+      // Hardware acceleration has its own row: it never resizes the time budget.
+      const budget = await page.$eval('#solver-time-limit', s => s.getBoundingClientRect().width);
+      assert(budget > 100, `${width}x${height} search budget width ${budget}`);
+      await page.close();
+    }
+    checks.push('desktop/laptop/tablet socket rails reachable without overlap');
+
+    const mobile = await browser.newPage({viewport: {width: 390, height: 844}});
+    mobile.on('pageerror', e => errors.push(e.message));
+    await mobile.goto(url, {waitUntil: 'domcontentloaded'}); await ready(mobile);
+    const visible = id => mobile.evaluate(id => getComputedStyle(document.getElementById(id)).display !== 'none', id);
+    assert.equal(await visible('slots-top'), false, 'Core attachments hides rails & optics');
+    assert.equal(await visible('slots-bottom'), true);
+    assert.deepEqual((await mobile.evaluate(tileLayout)).overlaps, []);
+    await mobile.click('.slot-groups [data-slot-group=accessories]');
+    assert.equal(await visible('slots-top'), true, 'Rails & optics shows the accessory rows');
+    assert.equal(await visible('slots-bottom'), false);
+    assert.equal(await mobile.getAttribute('.slot-groups [data-slot-group=accessories]', 'aria-pressed'), 'true');
+    await mobile.close();
+    checks.push('mobile Core / Rails & optics toggle');
+
+    const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(url, {waitUntil: 'domcontentloaded'}); await ready(page);
+    const labels = await page.$$eval('#stats dt', rows => rows.map(row => row.textContent));
+    assert(labels.length > 20);
+    assert.deepEqual(labels.filter(label => /[a-z][A-Z]|_/.test(label)), [], 'stat labels come from the registry, not raw keys');
+    checks.push('stats pane labels');
+
+    // Header and About: one About entry point with the three source links; no tab tag.
+    assert.equal(await page.$('header .source-link'), null);
+    assert.equal(await page.textContent('#optimizer-tab'), '02 Optimizer');
+    const links = await page.$$eval('#source-notes-dialog .about-links a', anchors => anchors.map(a => a.href));
+    assert.deepEqual(links, ['https://dfttk.com/demolition/builder', 'https://github.com/AVA-2568/delta-gun-tierlist', 'https://github.com/teammate165/df-weapon-optimizer']);
+    checks.push('About links and header');
+
+    // Picking a slot puts the cursor in the search box; Enter previews the top match.
+    await page.click('[data-slot="2/6"]');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'part-search');
+    await page.keyboard.type('compensator');
+    const top = await page.getAttribute('#parts-list [data-part]', 'data-part');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(id => document.querySelector(`[data-part="${id}"]`)?.getAttribute('aria-pressed') === 'true', top);
+    await page.click('#forbid-part');
+    assert(await page.$eval(`[data-part="${top}"]`, card => card.classList.contains('excluded')));
+    assert.notEqual(await page.$eval('#forbid-part', b => getComputedStyle(b).color), await page.$eval('#keep-slot', b => getComputedStyle(b).color));
+    await page.click('#forbid-part');
+    await page.click('#cancel-preview');
+    checks.push('slot search focus, Enter preview, exclusion marker');
+
+    // Every sight riser's sight is a Raised sight in the raised row, including the
+    // MEO Micro Sight Riser, whose sight socket reuses the Optic id (11/11).
+    for (const [riser, raised] of [['13210000012', '11/41'], ['13210000013', '11/50'], ['13210000014', '11/11']]) {
+      await page.click('[data-slot="11"]');
+      await page.dblclick(`[data-part="${riser}"]`);
+      await page.waitForSelector(`[data-slot="${raised}"]`);
+      await ready(page);
+      assert.deepEqual(await page.$eval(`[data-slot="${raised}"]`, tile => [tile.querySelector('strong').textContent, Boolean(tile.closest('.raised-sights'))]),
+        ['Raised sight', true], `${riser} raised sight`);
+    }
+    await page.click('#reset');
+    await ready(page);
+    checks.push('sight risers: raised sight label and row');
+
+    for (const [open, dialog] of [['#choose-weapon', '#weapon-dialog'], ['#open-saved-builds', '#saved-builds-dialog'], ['#open-source-notes', '#source-notes-dialog'], ['#open-calibration', '#calibration-dialog']]) {
+      await page.click(open);
+      assert(await page.$eval(dialog, d => d.open));
+      await page.mouse.click(4, 4);
+      assert.equal(await page.$eval(dialog, d => d.open), false, `${dialog} closes on backdrop click`);
+      await page.click(open);
+      await page.click(`${dialog} [data-dialog-close]`);
+      assert.equal(await page.$eval(dialog, d => d.open), false, `${dialog} closes from its Close button`);
+    }
+    checks.push('dialogs: Close button and backdrop');
+
+    // Optimizer panel: kept/excluded counts and group summaries.
+    await page.click('[data-slot="2/6"]');
+    await page.dblclick('#parts-list [data-part]:nth-child(2)');
+    await ready(page);
+    await page.click('#keep-slot');
+    await page.click('#optimizer-tab');
+    assert.equal(await page.textContent('#kept-count'), '1 slot kept');
+    assert.equal(await page.textContent('#excluded-count'), '0 parts excluded');
+    assert.equal(await page.textContent('#lock'), 'Release all kept');
+    assert.equal(await page.textContent('#requirements-summary'), '1 kept');
+    await page.click('#clear-optimizer-constraints');
+    assert.equal(await page.textContent('#kept-count'), '0 slots kept');
+    assert(await page.$eval('#clear-optimizer-constraints', b => b.hidden));
+    await page.click('#reset');
+    await ready(page);
+    await page.click('#optimizer-tab');
+    assert.equal(await page.$eval('#source-notes-dialog', d => d.textContent.includes('Model notes')), false, 'About has no model notes');
+    checks.push('optimizer kept/excluded counts, Clear, summaries; About without model notes');
+
+    // Progress bar, folded settings, previewed result on the workbench.
+    await page.selectOption('#optimizer-search-method', 'exact_ordinary_staged');
+    await page.selectOption('#solver-time-limit', '5');
+    assert.equal(await page.textContent('#search-summary'), 'Exact ordinary · 5s');
+    await page.click('#generate');
+    await page.waitForSelector('#results .search-progress progress[max="5"]');
+    assert(await page.$eval('.opt-footer #cancel-generate', b => !b.hidden && b.getBoundingClientRect().bottom <= innerHeight));
+    await page.waitForFunction(() => !document.querySelector('#generate').hidden && !document.querySelector('#generate').disabled, null, {timeout: 180000});
+    assert.deepEqual(await page.$$eval('.opt-group', groups => groups.map(g => g.open)), [false, false, false], 'settings fold when results arrive');
+    const applyBox = await page.$eval('[data-apply]', b => { const r = b.getBoundingClientRect(), p = document.getElementById('optimizer-panel').getBoundingClientRect(); return {bottom: r.bottom, panel: p.bottom}; });
+    assert(applyBox.bottom <= applyBox.panel, 'Apply build visible without scrolling');
+    await page.waitForFunction(() => document.querySelector('#gun-canvas').classList.contains('solution-preview'));
+    assert(await page.$$eval('#gun-canvas .slot-tile.changed', tiles => tiles.length) > 0, 'previewed attachments shown on tiles');
+    assert.match(await page.textContent('#cap'), /^PREVIEW · /);
+    assert.equal(await page.$eval('#solution-badge', b => b.hidden), false);
+    await page.hover('.result-score-info');
+    assert.match(await page.textContent('#optimizer-score-tooltip'), /default build is 0/);
+    await page.click('#builder-tab');
+    assert.equal(await page.$$eval('#gun-canvas .slot-tile.changed', tiles => tiles.length), 0, 'Builder tab shows the equipped build');
+    assert.doesNotMatch(await page.textContent('#cap'), /PREVIEW/);
+    await page.click('#optimizer-tab');
+    await page.click('#requirements-group>summary');
+    assert(await page.$eval('#requirements-group', g => g.open), 'a folded group reopens');
+    checks.push('progress bar, settings fold, solution preview on workbench, relative score info');
+    await page.click('#save-result-build');
+    await page.fill('#save-build-name', 'UI audit exact result');
+    await page.click('#save-build');
+    assert.match(await page.textContent('#saved-build-status'), /^Saved UI audit exact result/);
+    for (const button of await page.$$('[data-delete-build]')) await button.click();
+    await page.keyboard.press('Escape');
+    checks.push('Exact ordinary result saves to the cookie library');
+
+    assert.deepEqual(errors, []);
+    console.log(JSON.stringify({passed: true, url, checks}, null, 2));
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exit(1); });

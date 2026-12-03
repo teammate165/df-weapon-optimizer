@@ -25,6 +25,13 @@ FIRING_KICK_PROFILES = json.loads(
 M250_ID = '18040000003'
 MONOLITH_ID = 'local-m250-monolith-magazine'
 MONOLITH_NAME = 'HVK Monolith Magazine'
+# Rarity the DFTTK snapshot omits for player-selectable parts ('紫' = purple).
+# The Workshop colours tiles and orders part lists by it.
+RARITY_OVERRIDES = {
+    '13020000628': '紫',  # AN-94 Heavy Buffer Long Barrel
+    '13020000629': '紫',  # AN-94 Quick Release Short Barrel
+    MONOLITH_ID: '紫',
+}
 
 
 def add_m250_monolith(weapon):
@@ -93,6 +100,10 @@ def pack(weapon_id):
                     ], 'modes': ['bd']},
                 ]
                 break
+    objects = weapon['display']['objects']
+    for item_id, rarity in RARITY_OVERRIDES.items():
+        if item_id in objects:
+            objects[item_id]['rarityId'] = rarity
     return weapon
 
 

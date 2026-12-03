@@ -19,7 +19,7 @@ RUNTIME = '.scratch/calibration-check'
 
 NODE = [
     'agility_optimizer', 'bounded_gate', 'branch_native_ranges', 'branch_screening', 'choice_groups',
-    'deterministic-recoil-norm', 'exact_beta_pool', 'exact_ordinary_workers', 'exhaustive_attachment_gate',
+    'deterministic-recoil-norm', 'exact_ordinary_workers', 'exhaustive_attachment_gate',
     'exhaustive_screening_study', 'full-ordinary-search-pruning', 'generate_run', 'native_chart_intervals',
     'optimizer_constraints', 'optimizer_selection', 'parallel_search', 'part_comparisons', 'saved_builds',
     'scoring_bounds', 'screening_ranking_workers', 'shared_gate', 'shared_stats', 'subtree_counting',

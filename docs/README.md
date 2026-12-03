@@ -13,6 +13,7 @@ Documents marked *generated* are written by a script; refresh them through that 
 - [GitHub Pages deployment](builder/github_pages.md): export, preview, hardware acceleration testing and catalog Exact ordinary checks; dated releases are in the [release log](archive/pages_release_log.md)
 - [Progress reporting](builder/progress_reporting.md): compact reporting formats and token measurements
 - [Solution preview](builder/solution_preview.md): shared solution presentation and context lifecycle
+- [Workshop UI standards](builder/ui_standards.md): shared UI modules (dialogs, popovers, toggles, charts, stat registry), CSS tokens and layout rules for live-site changes
 - [Weapon composition](builder/weapon_composition.md): composed art, [portrait loading/cache](builder/weapon_composition.md#portrait-loading-and-browser-caching) and [portrait audit](builder/weapon_composition.md#builder-portrait-audit)
 
 ## Optimization

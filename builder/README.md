@@ -1,5 +1,7 @@
 # Weapon workshop
 
+Before changing the UI, read the [Workshop UI standards](../docs/builder/ui_standards.md): shared modules in `ui/`, the stat registry `stat-definitions.js`, CSS tokens and layout rules.
+
 Automatic attachment selection excludes dedicated bipods and Collapsible Bipod Grip `13140000038`. Explicit user locks and manual mounting remain supported. This eligibility policy is shared by the local exact study and automatic choice generation.
 
 For server-free GitHub Pages hosting, run `python tools/build_github_pages.py`.

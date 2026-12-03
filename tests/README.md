@@ -18,7 +18,7 @@ Prerequisites: the calibration runtime in `.scratch/calibration-check/` (see [bu
 | Bounds and pruning | `branch_screening`, `branch_native_ranges`, `native_chart_intervals`, `scoring_bounds`, `bounded_gate`, `deterministic-recoil-norm`, `v8-norm-floor` (`--jitless`) |
 | Coordinate passes / Anytime | `optimizer_constraints`, `anytime_optimizer`, `parallel_search`, `optimizer_selection`, `agility_optimizer` |
 | Shared model and stats | `shared_stats`, `shared_gate`, `choice_groups`, `exhaustive_attachment_gate`, `exhaustive_screening_study`, `screening_ranking_workers`, `scoring_fast_paths`, `calibration_reference` |
-| Builder UI modules | `generate_run`, `part_comparisons`, `saved_builds`, `exact_beta_pool` |
+| Builder UI modules | `generate_run`, `part_comparisons`, `saved_builds` |
 | Local server / data sync | `test_builder_server.py` (run after any `builder_server.py` or overlay change), `test_dfttk_sync.py`, `test_operation_prices.py`, `test_scoring_runtime.py`, `test_shared_runtime.py` |
 | Recoil analysis | `test_firing_timeline.py`, `test_recoil_generator.py`, `test_special_effects.py` (drives `special_effects.mjs`, `timed_recoil.mjs`) |
 
@@ -31,9 +31,10 @@ These need Playwright from `.scratch/browser-qa/node_modules`, installed Chrome,
 | Test | Checks |
 |---|---|
 | `github_pages.cjs` | release smoke: load, presets, worker graph, no `/api/` calls, desktop + mobile. Run for every deploy |
+| `builder_ui_browser.cjs` | Workshop UI regressions: socket rails at 1920/1440/1366/1024 and mobile, slot-group switch, registry stat labels, dialog closing, saving an Exact ordinary result. Run for every UI change ([standards](../docs/builder/ui_standards.md)) |
 | `exact_ordinary_browser.cjs --staged` | staged proof, replay, timeout, cancel |
 | `exact_ordinary_webgpu_browser.cjs` | hardware acceleration vs CPU vs forced GPU failure |
-| `exact_beta_browser.cjs`, `anytime_browser.cjs`, `parallel_search_browser.cjs`, `preset_weights_browser.cjs`, `exhaustive_local_browser.cjs` | feature-specific checks |
+| `anytime_browser.cjs`, `parallel_search_browser.cjs`, `preset_weights_browser.cjs`, `exhaustive_local_browser.cjs` | feature-specific checks |
 
 ## Known failures (2026-12-02)
 
@@ -45,6 +46,7 @@ These need Playwright from `.scratch/browser-qa/node_modules`, installed Chrome,
 | `scoring_fast_paths` (with a current export) | `TypeError` in `gunStabilityTiming` (`tools/gun_stability.mjs:175`, `kernel.s(...)`) | Exports built after the firing-kick-profile work include `firingKickProfile`, and the fallback evaluator path crashes on it. Passes on older exports that lack the profile. Real bug in uncommitted Gun Stability code |
 | `test_recoil_generator.py` | custom-targets case returns `not_found` | Legacy offline generator |
 | `test_special_effects.py` | assertion inside `special_effects.mjs` | Not investigated |
+| `anytime_browser.cjs` | `assert(d.tactical_evaluated>0)` | Same cause as `anytime_optimizer` above. Fails identically on the pre-audit export (2026-12-02) |
 
 `exact_ordinary_native_oracle` was fixed on 2026-12-02. Its fixture asserted zero preflight cuts for every Gun Stability RMS limit, but vertical RMS now has a sound preflight lower bound (`verticalRmsLowerBound`). The zero-cut assertion now applies to horizontal RMS only. When you fix a known failure, remove it from `KNOWN_FAILING` in `tools/run_tests.py` and from this table.
 

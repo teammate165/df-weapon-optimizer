@@ -20,4 +20,5 @@ a site build that still contained the retired research pages.
 - `optimized_exact_dag_workers.mjs`, `optimized_exact_dag_browser.cjs`: exact-DAG worker and browser validation. See `docs/archive/exact_dag_screening.md`.
 - `bipod_grip_policy.mjs`: bipod/grip policy check on the exact DAG. See `docs/optimization/category_rules.md`.
 - `exhaustive_screening_browser.cjs`: screening study page validation. See `docs/archive/m4a1_exhaustive_screening_feasibility.md`.
+- `exact_beta_pool.mjs`, `exact_beta_browser.cjs`: exact-beta merge rules and browser path (archived with `builder/archive/exact-beta-*.js` on 2026-12-02).
 - `solver_diagnostics_browser.cjs`: solver diagnostics page smoke test. See `docs/archive/m4a1_solver_efficiency_20261117.md`.

@@ -674,6 +674,8 @@ The cutoff test rendered all three cards at **298.47 s** after Generate. Max and
 
 ### Static-client beta implementation
 
+> Archived 2026-12-02: the Workshop never sent a request this path accepted, so `exact-beta-*.js` and their tests moved to `builder/archive/` and `tests/archive/`. Exact ordinary supersedes it. The text below is historical.
+
 The static exporter includes the validated M4A1 proof modules, catalog and runtime checks, and a versioned Worker entry point. The beta is exposed by `?exact-beta=1` and the 300-second exact option. The ordinary M4A1 Detonation scope requires Insight 3/7 as the sole lock, Lowest Recoil on the 20-shot fixture, and no stat floors or custom budgets. Lock-free and other unsupported requests follow the normal anytime route. Missing Worker assets and changed proof inputs keep the exact route from issuing a certificate.
 
 The browser tests load the real exported app at a project subpath and use Generate, Cancel, result cards, Apply Build and download. The complete case first cancels an active exact search, then starts a fresh Worker and compares the proven build, calibration and cost for each category with the audited 60% reference. The unsupported-request test launches zero exact Workers. Blocking the exact Worker URL tests fallback on startup failure. The unflagged static smoke test verifies that the beta option is absent.

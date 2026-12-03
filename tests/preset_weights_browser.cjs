@@ -164,6 +164,8 @@ const fs=require('node:fs/promises');
    assert.equal(replay[2].optimization,undefined);
    assert.deepEqual(replay[2].build.config,exported.request.config);
    await page.click('#optimizer-tab');
+   // Results fold the settings groups; reopen them as a user would.
+   for(const group of await page.$$('.opt-group:not([open])>summary'))await group.click();
    await page.click('#reset-optimizer-weights');
    if(preset==='recoil')await method.selectOption('exact_ordinary_staged');
    await page.click('#builder-tab');

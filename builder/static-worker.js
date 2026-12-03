@@ -3,7 +3,6 @@ import * as curves from './runtime/curves.mjs';
 import * as kernel from './runtime/kernel.mjs';
 import {t as calculate} from './runtime/attributes.mjs';
 import {mergeAnytimeResults} from './model/anytime_optimizer.mjs';
-import {screeningPlan,studyCount,screenPartition} from './model/exhaustive_screening_study.mjs';
 import {sharedExactIncumbents} from './model/exact_ordinary_incumbents.mjs';
 const modules={curves,kernel,calculate};
 async function loadJSON(path) {
@@ -83,7 +82,7 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
           }
         }
       }
-    }else result=action==='screening-plan'?screeningPlan(input,modules):action==='screening-count'?studyCount(input,modules):action==='screening-partition'?screenPartition(input,modules,data.partition):action==='merge-search'?mergeAnytimeResults(data.outputs,input,modules):await executeModel(input,modules);
+    }else result=action==='merge-search'?mergeAnytimeResults(data.outputs,input,modules):await executeModel(input,modules);
     self.postMessage({id,result});
   }catch(error){self.postMessage({id,error:error.message});}
   finally{data.calibrationPort?.close();}

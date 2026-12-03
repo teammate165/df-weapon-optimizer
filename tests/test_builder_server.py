@@ -5,10 +5,15 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from builder_server import execute
+from builder_server import execute, pack
 
 
 class BuilderTests(unittest.TestCase):
+    def test_rarity_overlay_marks_purple_parts(self):
+        for weapon_id, item_id in (('18010000052', '13020000628'), ('18010000052', '13020000629'),
+                                   ('18040000003', 'local-m250-monolith-magazine')):
+            self.assertEqual(pack(weapon_id)['display']['objects'][item_id]['rarityId'], '紫', item_id)
+
     def test_gun_stability_matches_live_dfttk_kick_replay(self):
         request = dict(weapon_id='18010000001', mode='bd', shot_count=2)
         stock = execute('evaluate', request)['stats']['current']['recoil']

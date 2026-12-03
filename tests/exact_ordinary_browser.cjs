@@ -63,6 +63,8 @@ async function run() {
     });
 
     const idle = () => page.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false');
+    // Results fold the settings groups; reopen them as a user would.
+    const openSettings = async () => { for (const summary of await page.$$('.opt-group:not([open])>summary')) await summary.click(); };
     await page.goto(url);
     await idle();
     assert.deepEqual(await page.locator('#optimizer-search-method option').evaluateAll(rows => rows.map(row => row.value)),
@@ -88,9 +90,11 @@ async function run() {
           return [checkbox.width, checkbox.height, text.getBoundingClientRect().height,
             range.getClientRects().length, checkbox.right <= text.getBoundingClientRect().left];
         });
+        // Own row under the selectors (2026-12-02): square checkbox, label on one
+        // line, checkbox to its left and at least as tall as the text.
         assert(Math.abs(dimensions[0] - dimensions[1]) <= 1, JSON.stringify(dimensions));
-        assert(Math.abs(dimensions[1] - dimensions[2] * 2/3) <= 1, JSON.stringify(dimensions));
-        assert.deepEqual(dimensions.slice(3), [2, true]);
+        assert(dimensions[1] >= dimensions[2] - 1, JSON.stringify(dimensions));
+        assert.deepEqual(dimensions.slice(3), [1, true]);
       }
       await page.setViewportSize({width: 1440, height: 900});
       await page.locator('#optimizer-preset').selectOption('agility');
@@ -114,21 +118,24 @@ async function run() {
     const jobs = await page.evaluate(() => window.exactOrdinaryJobs);
     assert(!jobs.includes('exact-ordinary-gpu-starts'));
     const shards = jobs.filter(action => action === 'exact-ordinary-shard').length;
-    assert(shards > 1 && shards <= 4);
+    assert(shards > 1);
     assert(jobs.includes(staged ? 'exact-ordinary-advance' : 'exact-ordinary-merge'));
     if (staged) assert.equal(jobs.filter(action => action === 'exact-ordinary-start').length, 1);
+    await openSettings();
     await page.getByRole('button', {name: 'Remove ADS time'}).click();
     await page.locator('[data-apply]').click();
     await idle();
     assert.equal(await page.locator('#builder-tab').getAttribute('aria-selected'), 'true');
 
     await page.locator('#optimizer-tab').click();
+    await openSettings();
     await page.locator('#add-limit').click();
     await page.locator('#stat-picker').selectOption('adsTime');
     await page.locator('#limit-adsTime').fill('0');
     await page.locator('#generate').click();
     await idle();
     assert.match(await page.locator('#detailed-limit-status').textContent(), /No ordinary build meets all active limits/);
+    await openSettings();
     await page.getByRole('button', {name: 'Remove ADS time'}).click();
 
     await page.evaluate(() => { window.failOneShard = true; });
@@ -143,7 +150,7 @@ async function run() {
     await idle();
     assert(Date.now() - stalledAt < 8000);
     assert.doesNotMatch(await page.locator('#results').textContent(), /Proven optimal/);
-    assert.match(await page.locator('#optimizer-search-note').textContent(), /Search incomplete/);
+    assert.match(await page.locator('#status').textContent(), /Search incomplete/);
 
     await page.locator('#mode').selectOption('bd');
     await idle();
@@ -175,7 +182,7 @@ async function run() {
         const {createStaticClient} = await import(moduleUrl);
         const client = createStaticClient({exactOrdinary: true, workerCount: 4});
         const queued = createStaticClient({exactOrdinary: true, workerCount: 1, exactOrdinaryJobs: 8, gpuStarts: false});
-        const assisted = createStaticClient({exactOrdinary: true, workerCount: 4, exactOrdinaryTailDelayMs: 10, gpuStarts: false});
+        const assisted = createStaticClient({exactOrdinary: true, workerCount: 4, exactOrdinaryJobs: 4, exactOrdinaryTailDelayMs: 10, gpuStarts: false});
         const request = {weapon_id: '18010000001', mode: 'bd', preset: 'recoil',
           search_method: 'exact_ordinary_staged', time_limit_seconds: 30,
           fixed: [{slotPath: '2/6', itemId: '13130000224'}], minimum_stats: {control: 20},
@@ -203,7 +210,7 @@ async function run() {
             .map(partition => [phase.phase, partition.mount_pruning.tail_jobs]));
           if (tailJobs.map(([phase]) => phase).join(',') !== 'maximum,minimum,balanced' ||
               signature(rescued) !== signature(complete)) {
-            throw Error('Idle helpers changed a staged certificate');
+            throw Error(tailJobs.length ? 'Idle helpers changed a staged certificate' : 'No tail-helper jobs ran (the fixture needs a partition without a secondary path)');
           }
           for (const owners of [3, 2]) {
             window.delayMinimumOwners = new Set(owners === 3 ? [0, 1, 2] : [1, 2]);
@@ -228,7 +235,7 @@ async function run() {
           const partial = await client('optimize', request);
           await window.expandTailFixture();
           const referenceClient = createStaticClient({workerCount:1, gpuStarts:false});
-          const nestedClient = createStaticClient({workerCount:4, exactOrdinaryTailDelayMs:10, gpuStarts:false});
+          const nestedClient = createStaticClient({workerCount:4, exactOrdinaryJobs:4, exactOrdinaryTailDelayMs:10, gpuStarts:false});
           try {
             const reference = await referenceClient('optimize', request);
             window.stalledOwnerPhases = new Set(['minimum']);

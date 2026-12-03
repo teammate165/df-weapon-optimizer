@@ -17,7 +17,7 @@ provide data and score semantics rather than separate preview layouts.
 - Keep the same two-row structure on desktop and mobile. Apply and Save actions
   remain beneath the preview, with Max/Balanced/Min selection for every automatic preset/mode.
 
-Scoring information belongs beside the preset heading, outside optimizer results. The preview Accuracy cell contains only raw effective Accuracy points; it has no icon or tooltip. The preset heading has an information button. Hover, keyboard focus or click
+Scoring information belongs beside the objective selector. The Relative score cell has one information button explaining that the score is improvement over the default build on the chosen objective (default 0, higher is better) and not an in-game stat. The four stat cells contain only raw effective points; they have no icon or tooltip. The preset heading has an information button. Hover, keyboard focus or click
 opens a short card explaining effective Accuracy points versus the relative
 objective score. Agility explains `100 - (0.50 * handling_loss + 0.30 * hip_spread_loss + 0.20 * recoil_loss)`;
 recoil identifies its overall score as the ADS recoil proxy. The current accuracy

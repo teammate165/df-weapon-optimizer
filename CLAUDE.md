@@ -33,7 +33,8 @@ python tools/run_sweep.py new|run|status|skip ...    # certified all-weapon swee
 
 **Request flow.**
 - `builder/app.js` → `deployment.js` picks `local-client.js` (POST `/api/optimize` and `/api/evaluate` to `tools/builder_server.py`) or `static-client.js`.
-- The Pages build swaps in `pages-deployment.js`, so the static client runs `static-worker.js` / `exact-beta-worker.js` in the browser.
+- The Pages build swaps in `pages-deployment.js`, so the static client runs `static-worker.js` in the browser.
+- UI code follows `docs/builder/ui_standards.md`. Use the shared modules in `builder/ui/` (dialogs, popovers, toggle groups, formatting, SVG) and the stat registry `builder/stat-definitions.js`; do not re-implement them.
 - The server spawns `node tools/builder_bridge.mjs`. For `search_method` `exact_ordinary(_staged)` it runs `exact_ordinary_node_pool.mjs` (32 partition jobs across `exact_ordinary_thread.mjs` workers, optional WebGPU starts). Otherwise it calls `builder_model.mjs` → `optimizer_engine.mjs` → `pass_optimizer.mjs` (Coordinate passes) or `anytime_optimizer.mjs`.
 - Streamed requests are logged to `.scratch/exact-ordinary-tracking/*.jsonl`.
 
@@ -49,6 +50,6 @@ python tools/run_sweep.py new|run|status|skip ...    # certified all-weapon swee
 - Within a partition it walks mounts with bound-based cuts (`exact_ordinary_bounds.mjs`, `exact_ordinary_mount_bounds.mjs`, `branch_score_bounds.mjs`), then scores full candidates.
 - Every pruning bound must be sound (`docs/optimization/pruning_proofs.md`). The oracle (`tests/exact_ordinary_native_oracle.mjs`) checks results against exhaustive fixtures, and it is also the engine behind sweeps.
 
-**Misleading names that are live:** `tools/scip_mount_model.mjs` (mount compiler), `tools/scip_linear_model.mjs`, `tools/exhaustive_screening_study.mjs`, and the `docs/optimization/*.mjs` modules (shipped as `exact-beta/`, imported by the solver). The SCIP solver itself is retired, in `tools/archive/`.
+**Misleading names that are live:** `tools/scip_mount_model.mjs` (mount compiler), `tools/scip_linear_model.mjs`, and `docs/optimization/{deterministic-norm,ordered-axis-intervals,chart-fixture-runtime}.mjs` (shipped as `optimization/`, imported by the Exact ordinary solver). The SCIP solver itself is retired, in `tools/archive/`.
 
 **Branches/deploy:** see the `deploy-live` and `push-source` skills. The live site is the export pushed to `main`; `source` is everything else.
