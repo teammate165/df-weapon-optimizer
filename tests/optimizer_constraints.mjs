@@ -8,7 +8,7 @@ import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
 
-const root = process.argv[2] ?? fileURLToPath(new URL('../.scratch/pages-public-beta/data/', import.meta.url));
+const root = process.argv[2] ?? fileURLToPath(new URL('../.scratch/github-pages-site/data/', import.meta.url));
 const read = path => JSON.parse(readFileSync(join(root,path),'utf8'));
 const {shop,prices} = read('catalog.json');
 const pack = read('weapons/18010000001.json');

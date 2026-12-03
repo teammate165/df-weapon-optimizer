@@ -1,4 +1,5 @@
 const {chromium}=require('../.scratch/browser-qa/node_modules/playwright');
+const {requireSite}=require('./site_check.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 
@@ -15,7 +16,7 @@ const fs=require('node:fs/promises');
   const slider=metric=>page.locator(`#optimizer-weight-${metric}`);
   const number=metric=>page.locator(`#optimizer-value-${metric}`);
   const values=()=>page.locator('[data-weight]').evaluateAll(inputs=>inputs.map(input=>Number(input.value)));
-  await page.goto(url,{waitUntil:'domcontentloaded'});
+  await requireSite(url);await page.goto(url,{waitUntil:'domcontentloaded'});
   await idle();
   await page.click('#optimizer-tab');
   await page.locator('#optimizer-weights summary').click();

@@ -5,23 +5,26 @@ description: Publish the builder to the live GitHub Pages site. Use when the use
 
 # Deploy to live
 
-The live site (https://teammate165.github.io/df-weapon-optimizer/) is the generated export pushed to branch `main` of the same `origin`. Pushes to `source` never deploy. **Live is always built from a committed `source` HEAD**, so live and source cannot drift; the Pages commit names the source SHA it was built from.
+The live site (https://teammate165.github.io/df-weapon-optimizer/) is the generated export pushed to branch `main` of the same `origin`. Pushes to `source` never deploy. **Live is always built from a committed `source` HEAD**, so live and source cannot drift. `build_github_pages.py --release` enforces it, and the export's `release.json` records the `source` commit and `dirty: false`.
 
 Finish the deploy once asked. Unrelated dirty files are not a reason to stop: commit what belongs to the request, leave the rest uncommitted, and say so in the report.
 
 ## Steps
 
 1. **Commit and push source.** Run the [push-source](../push-source/SKILL.md) skill for the changes being released. Done when `git rev-list --count origin/source..source` is 0 and `git status --short -- builder tools docs/optimization data` shows nothing that the release needs.
-2. **Fresh Pages checkout from `origin/main`.**
+2. **Clean source worktree and fresh Pages checkout.** Another session's uncommitted work in the primary checkout must not reach live, so build from a worktree of the pushed commit:
    ```powershell
    git fetch origin
    $sha = git rev-parse --short source
+   git worktree add --detach .scratch/src-$sha source
    git worktree add --detach .scratch/pages-release-$sha origin/main
+   python .scratch/src-$sha/tools/local_inputs.py   # copies the gitignored SQLite and runtime into the worktree
    ```
-3. **Build the export into it** (the build preserves `.git`):
+3. **Build the export** from the source worktree (the build preserves the Pages checkout's `.git`):
    ```powershell
-   python tools/build_github_pages.py --public --output .scratch/pages-release-$sha
+   python .scratch/src-$sha/tools/build_github_pages.py --release --output .scratch/pages-release-$sha
    ```
+   Done when `release.json` shows `"source"` = the full `source` SHA and `"dirty": false`.
 4. **Review the diff for drift.** `git -C .scratch/pages-release-$sha status --short` and `diff --stat`. Expected: files touched by the source commits since the last deploy, plus site-wide asset-version token changes. Any *removed or reverted* live behaviour (a deleted feature, an option disappearing) means `main` holds work that never reached `source`: port it to `source` first, then rebuild. Done when every changed file maps to a source change.
 5. **Preview and test the export** on a free port (the preview server fixes the `.mjs` MIME type that breaks `python -m http.server` on Windows):
    ```powershell
@@ -38,7 +41,7 @@ Finish the deploy once asked. Unrelated dirty files are not a reason to stop: co
    ```
 7. **Watch the Pages workflow.** `gh run list --branch main --limit 1`, then `gh run watch <id>`. A "couldn't find the uploaded artifact" failure is a known GitHub flake: `gh run rerun <id> --failed`.
 8. **Verify live.** Compare `https://teammate165.github.io/df-weapon-optimizer/release.json` with the export's `release.json`, then rerun `node tests/github_pages.cjs` with `STATIC_SITE_URL` set to the live URL. Done when both match and pass.
-9. **Clean up.** Stop the preview server, then `git worktree remove .scratch/pages-release-$sha`.
+9. **Clean up.** Stop the preview server, then `git worktree remove --force` both `.scratch/pages-release-$sha` and `.scratch/src-$sha`.
 
 ## Report
 

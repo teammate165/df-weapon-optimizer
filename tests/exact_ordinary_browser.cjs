@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
+const {requireSite}=require('./site_check.cjs');
 
 const url = process.env.STATIC_SITE_URL ?? 'http://127.0.0.1:8798/pages-catalog-exact/';
 const staged = true;
@@ -65,7 +66,7 @@ async function run() {
     const idle = () => page.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false');
     // Results fold the settings groups; reopen them as a user would.
     const openSettings = async () => { for (const summary of await page.$$('.opt-group:not([open])>summary')) await summary.click(); };
-    await page.goto(url);
+    await requireSite(url);await page.goto(url,{waitUntil:'domcontentloaded'});
     await idle();
     assert.deepEqual(await page.locator('#optimizer-search-method option').evaluateAll(rows => rows.map(row => row.value)),
       ['exact_ordinary_staged', 'coordinate_passes']);

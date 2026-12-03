@@ -1,4 +1,5 @@
 const {chromium}=require('../.scratch/browser-qa/node_modules/playwright');
+const {requireSite}=require('./site_check.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 (async()=>{
  const local=process.env.ANYTIME_LOCAL==='1',url=process.env.ANYTIME_SITE_URL||process.env.STATIC_SITE_URL||'http://127.0.0.1:8770/github-pages-site/';
@@ -6,7 +7,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
  try{
   const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[],wasm=[];
   page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().endsWith('.wasm'))wasm.push(r.url());});
-  await page.goto(url);await page.waitForFunction(()=>document.body.getAttribute('aria-busy')==='false'&&document.querySelector('.slot-tile'),null,{timeout:60000});
+  await requireSite(url);await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>document.body.getAttribute('aria-busy')==='false'&&document.querySelector('.slot-tile'),null,{timeout:60000});
   const checked=await page.evaluate(async local=>{
    let client,release=null;
    if(local){const {createLocalClient}=await import('./local-client.js');client=createLocalClient();}

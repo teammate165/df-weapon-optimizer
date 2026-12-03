@@ -1,6 +1,7 @@
 ﻿const {chromium}=require('../.scratch/browser-qa/node_modules/playwright');const assert=require('node:assert/strict'),fs=require('node:fs');
+const {requireSite}=require('./site_check.cjs');
 (async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
- const page=await browser.newPage(),url=process.env.STATIC_SITE_URL||'http://127.0.0.1:8770/github-pages-site/',errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(url);
+ const page=await browser.newPage(),url=process.env.STATIC_SITE_URL||'http://127.0.0.1:8770/github-pages-site/',errors=[];page.on('pageerror',e=>errors.push(e.message));await requireSite(url);await page.goto(url,{waitUntil:'domcontentloaded'});
  const report=await page.evaluate(async()=>{
   const release=await fetch('./release.json').then(r=>r.json()),{createStaticClient,searchWorkerCount}=await import(`./static-client.js?v=${release.version}`),runs=[],counts=[[1,8],[2,8],[4,8],[8,2],[8,8]].map(([hardwareConcurrency,deviceMemory])=>searchWorkerCount({hardwareConcurrency,deviceMemory}));
   const NativeWorker=Worker;let spawned=0,terminated=0,active=0,peak=0;

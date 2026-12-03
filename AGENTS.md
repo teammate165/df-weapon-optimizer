@@ -28,6 +28,7 @@ Use repository paths, data identifiers, game versions, and reproducible in-game 
 - **Fixes are global.** Cover both search methods (Coordinate passes, Exact ordinary) and preflight, for all major and detailed stat limits. Add no per-weapon special cases.
 - **Defaults:** Detonation, Compound Bow excluded, 32 partitions, 6 workers per case, 4 cases at once, hardware acceleration (WebGPU) on, Coordinate passes as the Workshop default. Keep worker counts unchanged when diagnosing speed.
 - **When something regresses, first ask what changed since the last fast run** (`git diff` the solver files). Check local fixtures before blaming missing data.
+- **Parallel sessions:** each agent session works in its own worktree and branch. See the `push-source` skill.
 - **Finish what was asked.** "Push to live" or "push" means complete the release (see skills). Dirty unrelated files are reported, not a reason to stop.
 - **Previews must actually load** in a browser before you share the link.
 - **Reports:** lead with the verdict, give measured numbers in a table, link evidence files, separate verified from hypothesis and live from local. No ETAs for open proofs. Check status when asked: no polling watchers or pop-ups.

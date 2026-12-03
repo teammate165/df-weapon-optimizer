@@ -7,12 +7,15 @@
 Data-dependent tests need a current Pages export (python tools/build_github_pages.py
 --public --output .scratch/<dir>); a stale export trips the oracle's fixture
 self-checks. Browser tests (*.cjs) are not run here; see tests/README.md.
+The gitignored inputs are checked first (tools/local_inputs.py).
 """
 import argparse
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+import local_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = '.scratch/calibration-check'
@@ -31,9 +34,24 @@ NODE_DATA = ['exact_ordinary_bounds', 'exact_ordinary_choice_groups', 'exact_ord
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects']
-# Known failing on 2026-12-02; see tests/README.md. Reported, but they do not fail the run.
-KNOWN_FAILING = {'anytime_optimizer', 'exact_ordinary_awp_handling', 'scoring_fast_paths', 'test_exhaustive_stream',
-                 'test_recoil_generator', 'test_special_effects'}
+# The single list of known failures: test -> (failure, notes). Reported, but they do not
+# fail the run. Browser tests are listed too, though this runner does not start them.
+# When you fix one, delete its entry; `--known` prints the list.
+KNOWN_FAILING = {
+    'anytime_optimizer': ('`tactical_evaluated > 0`', 'Likely the tactical search stage was removed or renamed in '
+                          'the uncommitted solver work. Hypothesis'),
+    'test_exhaustive_stream': ("`'search_tactical'` missing from progress stages", 'Same hypothesis'),
+    'exact_ordinary_awp_handling': ('"native AWM witness must support gunStabilityHorizontalRms"',
+                                    'Open: horizontal RMS on the AWM witness'),
+    'scoring_fast_paths': ('`TypeError` in `gunStabilityTiming` (`tools/gun_stability.mjs:175`, `kernel.s(...)`), '
+                           'with a current export', 'Exports built after the firing-kick-profile work include '
+                           '`firingKickProfile`, and the fallback evaluator path crashes on it. Passes on older exports '
+                           'that lack the profile'),
+    'test_recoil_generator': ('custom-targets case returns `not_found`', 'Legacy offline generator'),
+    'test_special_effects': ('assertion inside `special_effects.mjs`', 'Not investigated'),
+    'anytime_browser.cjs': ('`assert(d.tactical_evaluated>0)`', 'Same cause as anytime_optimizer. Fails '
+                            'identically on the pre-audit export (2026-12-02)'),
+}
 
 
 def main():
@@ -41,7 +59,14 @@ def main():
     parser.add_argument('filter', nargs='?', default='')
     parser.add_argument('--data', help='Pages export data dir for data-dependent solver tests')
     parser.add_argument('--timeout', type=int, default=300)
+    parser.add_argument('--known', action='store_true', help='print the known failures and exit')
     args = parser.parse_args()
+    if args.known:
+        for name, (failure, notes) in KNOWN_FAILING.items():
+            print(f'{name}: {failure}. {notes}')
+        return
+    if not local_inputs.report():
+        sys.exit('Set up the missing inputs first: python tools/local_inputs.py')
 
     jobs = [(name, ['node', f'tests/{name}.mjs']) for name in NODE + ['anytime_optimizer']]
     jobs += [(name, ['node', f'tests/{name}.mjs', *extra]) for name, extra in NODE_WITH_ARGS.items()]

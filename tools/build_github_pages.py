@@ -4,9 +4,25 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
+import local_inputs
+
+if gaps := [f'  {path}: {setup}' for path, setup in local_inputs.INPUTS if not (local_inputs.ROOT / path).exists()]:
+    sys.exit('Missing local inputs (python tools/local_inputs.py copies them into a worktree):\n' + '\n'.join(gaps))
 from builder_server import ROOT, REFERENCE, catalog, pack
+
+SHIPPED = ('builder', 'tools', 'docs/optimization')  # Source folders the export is built from.
+
+
+def source_state():
+    """The commit the export is built from, and whether shipped source differs from it."""
+    git = lambda *args: subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True,
+                                       check=True).stdout.strip()
+    changes = git('status', '--porcelain', '--', *SHIPPED)
+    return git('rev-parse', 'HEAD'), changes
 
 
 def version_browser_assets(destination):
@@ -29,7 +45,9 @@ def version_browser_assets(destination):
         source = path.read_text('utf-8')
         source = reference.sub(lambda m: f'{m[1]}{m[2]}?v={version}{m[1]}', source)
         path.write_text(source, 'utf-8')
-    (destination / 'release.json').write_text(json.dumps({'version': version}), 'utf-8')
+    commit, changes = source_state()
+    (destination / 'release.json').write_text(json.dumps({'version': version, 'source': commit,
+                                                          'dirty': bool(changes)}), 'utf-8')
     return version
 
 
@@ -194,5 +212,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(__doc__)
     parser.add_argument('--output', type=Path, default=ROOT / '.scratch/github-pages-site')
     parser.add_argument('--public', action='store_true', help='Accepted for compatibility; retired research pages and solver runtimes are no longer exported')
+    parser.add_argument('--release', action='store_true',
+                        help='Live release: refuse to build unless builder/, tools/ and docs/optimization/ match HEAD')
     args = parser.parse_args()
+    if args.release:
+        commit, changes = source_state()
+        if changes:
+            sys.exit('Release builds come from a commit. Uncommitted shipped source:\n' + changes +
+                     '\nBuild from a clean worktree of source (see .claude/skills/deploy-live).')
     build(args.output, public=args.public)

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-No package manager, bundler, linter or CI. Use plain Python 3.11 and Node 24 from the repo root (PowerShell on Windows).
+No package manager or bundler. Guardrail: `tools/check_syntax.py` runs as the pre-commit hook (enable once per clone: `git config core.hooksPath .githooks`) and in CI on `source`. Use plain Python 3.11 and Node 24 from the repo root (PowerShell on Windows).
 
 ```powershell
 python tools/builder_server.py                       # local Workshop at http://127.0.0.1:8766 (needs delta_force_weapons.sqlite + .scratch/calibration-check)
@@ -14,7 +14,8 @@ python tools/verify_calibration_reference.py         # (re)create the calibratio
 python tools/build_github_pages.py --public --output .scratch/<dir>   # static site export (seconds)
 python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # serve an export (correct .mjs MIME)
 
-python tools/run_tests.py                            # fast Node + Python suite
+python tools/local_inputs.py                         # check gitignored inputs; in a worktree, copy them from the primary checkout
+python tools/run_tests.py                            # fast Node + Python suite (--known lists known failures)
 python tools/run_tests.py --data .scratch/<dir>/data # + solver tests that need an export
 python tools/run_tests.py <substring>                # filter by test name
 node tests/<name>.mjs [args]                         # one Node test (args per tests/README.md)
@@ -23,7 +24,7 @@ python -m unittest discover -s tests -p test_<name>.py   # one Python test
 python tools/run_sweep.py new|run|status|skip ...    # certified all-weapon sweeps (see arsenal-sweep skill)
 ```
 
-`tests/README.md` lists known failures and browser tests (`*.cjs`, Playwright from `.scratch/browser-qa/node_modules`, `STATIC_SITE_URL`).
+`tests/README.md` maps tests and lists browser tests (`*.cjs`, Playwright from `.scratch/browser-qa/node_modules`, `STATIC_SITE_URL`).
 
 ## Architecture
 

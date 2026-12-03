@@ -130,7 +130,7 @@ assert.equal(minimumReader.priceCeiling(), 65);
 assert.equal(minimumReader.eligibleCost(65), true);
 assert.equal(minimumReader.eligibleCost(66), false);
 
-const root = process.argv[2] ?? fileURLToPath(new URL('../.scratch/pages-public-beta/data/', import.meta.url));
+const root = process.argv[2] ?? fileURLToPath(new URL('../.scratch/github-pages-site/data/', import.meta.url));
 const {shop, prices} = JSON.parse(readFileSync(join(root, 'catalog.json'), 'utf8'));
 const pack = JSON.parse(readFileSync(join(root, 'weapons/18010000038.json'), 'utf8'));
 const runtime = new URL('../.scratch/calibration-check/', import.meta.url);

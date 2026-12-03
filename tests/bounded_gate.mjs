@@ -37,5 +37,5 @@ for(const [id,budget,presetName,floors] of [['18020000002',80,'recoil',false],['
  const certificate={...preset.screeningBound,lower:()=>null},result=exhaustiveAttachmentGate({pack,shop:catalog.shop,prices:catalog.prices,request},modules,{...preset,screeningBound:certificate});
  assert.equal(result.diagnostics.scoring.pruned,0);assert(result.diagnostics.scoring.unsupported_fallbacks>0);assert.equal(result.diagnostics.scoring.full_evaluations,result.diagnostics.scoring.considered);
 }
-fs.writeFileSync('.scratch/subtree-counting/bounded-parity.json',JSON.stringify({passed:true,reports},null,2));
+fs.mkdirSync('.scratch/subtree-counting',{recursive:true});fs.writeFileSync('.scratch/subtree-counting/bounded-parity.json',JSON.stringify({passed:true,reports},null,2));
 console.log('Bounded scoring preserves exact candidate sets and both-stage counts, including floors, Agility and unsupported fallbacks; full source scoring calls saved equal the reported prunes.');

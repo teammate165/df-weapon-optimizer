@@ -36,4 +36,4 @@ for(const [id,budget,name,mode,floor] of [
  rows.push({id,budget,preset:name,mode,floor:!!floor,candidates:optimized.candidates.length,before_ms:before,after_ms:after,before_median_ms:median(before),after_median_ms:median(after),speedup:median(before)/median(after),stat_reuse:stats});
  console.log(id+' '+name+' '+mode+' exact parity; median '+median(before).toFixed(2)+' -> '+median(after).toFixed(2)+' ms');
 }
-fs.writeFileSync('.scratch/shared-stats/gate-parity.json',JSON.stringify({passed:true,scope:'Alternating runs, first pair warmup, three timed pairs; scoped budgets only',rows},null,2));
+fs.mkdirSync('.scratch/shared-stats',{recursive:true});fs.writeFileSync('.scratch/shared-stats/gate-parity.json',JSON.stringify({passed:true,scope:'Alternating runs, first pair warmup, three timed pairs; scoped budgets only',rows},null,2));

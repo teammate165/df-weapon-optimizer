@@ -36,18 +36,8 @@ These need Playwright from `.scratch/browser-qa/node_modules`, installed Chrome,
 | `exact_ordinary_webgpu_browser.cjs` | hardware acceleration vs CPU vs forced GPU failure |
 | `anytime_browser.cjs`, `parallel_search_browser.cjs`, `preset_weights_browser.cjs`, `exhaustive_local_browser.cjs` | feature-specific checks |
 
-## Known failures (2026-12-02)
+## Known failures
 
-| Test | Failure | Notes |
-|---|---|---|
-| `anytime_optimizer` | `tactical_evaluated > 0` | Likely the same cause as below: the tactical search stage was removed or renamed in the uncommitted solver work. Hypothesis |
-| `test_exhaustive_stream.py` | `'search_tactical'` missing from progress stages | Same hypothesis |
-| `exact_ordinary_awp_handling` | "native AWM witness must support gunStabilityHorizontalRms" | Open: horizontal RMS on the AWM witness |
-| `scoring_fast_paths` (with a current export) | `TypeError` in `gunStabilityTiming` (`tools/gun_stability.mjs:175`, `kernel.s(...)`) | Exports built after the firing-kick-profile work include `firingKickProfile`, and the fallback evaluator path crashes on it. Passes on older exports that lack the profile. Real bug in uncommitted Gun Stability code |
-| `test_recoil_generator.py` | custom-targets case returns `not_found` | Legacy offline generator |
-| `test_special_effects.py` | assertion inside `special_effects.mjs` | Not investigated |
-| `anytime_browser.cjs` | `assert(d.tactical_evaluated>0)` | Same cause as `anytime_optimizer` above. Fails identically on the pre-audit export (2026-12-02) |
-
-`exact_ordinary_native_oracle` was fixed on 2026-12-02. Its fixture asserted zero preflight cuts for every Gun Stability RMS limit, but vertical RMS now has a sound preflight lower bound (`verticalRmsLowerBound`). The zero-cut assertion now applies to horizontal RMS only. When you fix a known failure, remove it from `KNOWN_FAILING` in `tools/run_tests.py` and from this table.
+`KNOWN_FAILING` in [tools/run_tests.py](../tools/run_tests.py) is the single list, with each failure and its notes (browser tests included). Print it with `python tools/run_tests.py --known`. When you fix one, delete its entry.
 
 Retired research tests are in [archive/](archive/README.md) and are not maintained.

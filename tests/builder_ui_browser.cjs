@@ -2,6 +2,7 @@
 // served by tools/serve_github_pages_preview.py; set STATIC_SITE_URL.
 //   node tests/builder_ui_browser.cjs
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
+const {requireSite}=require('./site_check.cjs');
 const assert = require('node:assert/strict');
 
 const url = process.env.STATIC_SITE_URL || 'http://127.0.0.1:8770/github-pages-site/';
@@ -31,7 +32,7 @@ const tileLayout = () => {
     for (const [width, height] of [[1920, 1080], [1440, 900], [1366, 768], [1024, 768]]) {
       const page = await browser.newPage({viewport: {width, height}});
       page.on('pageerror', e => errors.push(e.message));
-      await page.goto(url, {waitUntil: 'domcontentloaded'}); await ready(page);
+      await requireSite(url);await page.goto(url,{waitUntil:'domcontentloaded'}); await ready(page);
       const layout = await page.evaluate(tileLayout);
       assert.deepEqual(layout.overlaps, [], `${width}x${height} overlapping socket tiles`);
       assert.deepEqual(layout.outside, [], `${width}x${height} socket tiles outside the workbench`);
