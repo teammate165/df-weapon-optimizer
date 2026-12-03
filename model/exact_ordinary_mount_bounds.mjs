@@ -1,6 +1,6 @@
-import {createBranchScoreBound} from './branch_score_bounds.mjs?v=4c87df6972dd4511';
-import {isAsh12AimOffset} from './exact_ordinary_bounds.mjs?v=4c87df6972dd4511';
-import {shortfall, statIds} from './optimizer_policy.mjs?v=4c87df6972dd4511';
+import {createBranchScoreBound} from './branch_score_bounds.mjs?v=591546d318edf69f';
+import {isAsh12AimOffset} from './exact_ordinary_bounds.mjs?v=591546d318edf69f';
+import {shortfall, statIds} from './optimizer_policy.mjs?v=591546d318edf69f';
 
 const chartTargets = new Set(['GRecoil_H', 'GRecoil_V']);
 const kickTargets = ['GGunkickRandom', 'GGunkickSpring'];
@@ -172,7 +172,12 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
   function prepareStats() {
     try {
       const feasibility = statFeasibilityFor(pack, request, modules);
-      if (!feasibility) return null;
+      if (!feasibility) {
+        statDiagnostics.status = request.stat_limits?.gunStabilityHorizontalRms !== undefined ||
+          request.stat_limits?.gunStabilityVerticalRms !== undefined
+          ? 'rms_not_supported_by_mount_bound' : 'no_supported_stat_limits';
+        return null;
+      }
       const boundedTargets = new Set(feasibility.targets);
       const ignoredTargets = new Set([...otherTargets, ...recoilTargets]);
       if (boundedTargets.has(velocityTune)) boundedTargets.add('GBullet_Velocity');
@@ -184,11 +189,14 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
         }
         return [node, ranges];
       }));
-      return createBranchScoreBound({pack, request, compiled: {...compiled, nodes}, ...modules,
+      const prepared = createBranchScoreBound({pack, request, compiled: {...compiled, nodes}, ...modules,
         preset: scorer, nativeStatIntervals: true, discreteStatCurves: true, budgetMainStats: true,
         statFeasibility: feasibility, calibrationRanges: node => envelopes.get(node), maxEntries: 4096,
         onUnsupported: reason => { statDiagnostics.reason = reason; }});
+      statDiagnostics.status = prepared ? 'bounded' : 'unsupported_context';
+      return prepared;
     } catch (error) {
+      statDiagnostics.status = 'unsupported';
       statDiagnostics.reason = error.message;
       return null;
     }
@@ -238,6 +246,15 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
     priceBudget: usePrices ? compiled.budget : undefined,
     rootLowerLoss: () => rootLowerLoss,
     cutCount: () => stats.cuts,
+    getProgressStats: () => {
+      const priceBoundProgress = priceBound?.getStats();
+      return {status: stats.status, stat_feasibility_status: statDiagnostics.status,
+        stat_feasibility_cuts: statDiagnostics.cuts, stat_feasibility_reason: statDiagnostics.reason,
+        bound_evaluations: priceBoundProgress?.evaluations ?? 0,
+        bound_cache_hits: priceBoundProgress?.cache_hits ?? 0,
+        bound_activation_hits: priceBoundProgress?.activation_hits ?? 0,
+        bound_declined: priceBoundProgress?.declined ?? 0};
+    },
     prune(branch) {
       // Keep root coverage even when a witness only becomes available later.
       const root = nodes === undefined;
@@ -347,7 +364,9 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
       }
       if (cutoff === -Infinity) return false;
       if (priceBound === undefined) priceBound = prepare(nodes, false, priceStats);
-      const lower = priceBound?.lower(branch);
+      // phaseLower was computed for this exact branch and budget. Reuse its
+      // conservative loss floor instead of rebuilding the same branch key.
+      const lower = Number.isFinite(phaseLower?.loss) ? phaseLower.loss : priceBound?.lower(branch);
       if (lower == null || lower <= cutoff) return false;
       stats.price_cuts++;
       stats.cuts++;

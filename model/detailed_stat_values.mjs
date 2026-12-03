@@ -1,9 +1,10 @@
-﻿import {detailedStats,detailedValue} from '../detailed-stats.mjs?v=4c87df6972dd4511';
-import {addGunStability} from './gun_stability.mjs?v=4c87df6972dd4511';
+﻿import {detailedStats,detailedValue} from '../detailed-stats.mjs?v=591546d318edf69f';
+import {addGunStability} from './gun_stability.mjs?v=591546d318edf69f';
 
-export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel,curves}){
+export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel,curves,stopOnViolation=false}){
   const entries=Object.entries(limits);
   if(!entries.length)return null;
+  const stabilityCache=new Map();
   const chart=calculate.screeningChartContract;
   const projectADS=chart?.version===1&&chart.calculate===calculate&&chart.kernel?.u===kernel.u;
   return (build,tunes,state)=>{
@@ -20,9 +21,16 @@ export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel,c
         kick??=kickDetails(pack,state??kernel.u(pack,build,{...options,includeAmmo:false,ammoItemId:null}));
         value=kick[id];
       }else if(id==='gunStabilityHorizontalRms'||id==='gunStabilityVerticalRms'){
-        current??=calculate(pack,{...options,resolvedLoadout:build,preservePrecision:true,trajectoryShotCount:20}).current;
         kick??=state??kernel.u(pack,build,{...options,includeAmmo:false,ammoItemId:null});
-        if(curves)addGunStability(pack,current,kick,{curves,kernel});
+        if(curves){
+          current??={weaponStats:{
+            fireRateRpm:kernel.r({baseFireIntervalSeconds:pack.weapon.fireControl.fireIntervalSeconds,
+              value:kick.value,legacyFireRateMultiplier:kernel.s(pack,kick.appliedParts)
+                .reduce((rate,row)=>rate*(1+(Number(row.override.baseStatModifiers?.fireRate)||0)),1)}),
+            magazineCapacity:Math.floor(kick.value('GMagCapacity',pack.weapon.ammunition.clipCapacity)),
+          },recoil:{}};
+          addGunStability(pack,current,kick,{curves,kernel,resultCache:stabilityCache});
+        }
         value=detailedValue(current,id);
       }else{
         current??=calculate(pack,{...options,resolvedLoadout:build,preservePrecision:true,trajectoryShotCount:2}).current;
@@ -31,6 +39,7 @@ export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel,c
       detailedValues[id]=value;
       const gap=detailedStats[id].direction==='min'?limit-value:value-limit;
       detailedViolation+=Number.isFinite(value)?Math.max(0,gap)/Math.max(1,limit):Infinity;
+      if(stopOnViolation&&detailedViolation!==0)break;
     }
     return {detailedValues,detailedViolation};
   };

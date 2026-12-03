@@ -1,4 +1,4 @@
-﻿export const detailedStats = {
+export const detailedStats = {
   adsTime: {label:'ADS time', unit:'ms', direction:'max', path:['handling','adsTimeMs']},
   adsSpeed: {label:'ADS movement speed', unit:'m/s', direction:'min', path:['handling','adsMoveSpeed']},
   velocity: {label:'Muzzle velocity', unit:'m/s', direction:'min', path:['weaponStats','muzzleVelocityMps']},

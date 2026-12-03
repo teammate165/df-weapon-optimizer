@@ -1,6 +1,6 @@
 # Delta Weapon Workshop
 
-Static weapon builder and experimental recoil optimizer. Calculations run in a
+Static weapon builder and experimental recoil optimizer. Calculations run in
 browser module Web Workers (one to eight, sized to the device). No backend,
 credentials, game-server API, special response headers, or image files.
 
@@ -10,12 +10,16 @@ External assets may change or become unavailable. These assets belong to their
 respective owners. This is an independent, unofficial project.
 
 Source model: dfttk snapshot `20261108-an94-bd-shop.1`. Global/Garena validation,
-prices and translations remain provisional. Both presets use parallel time-limited top-K search in browser workers.
-Ordinary builds, patch/laser completions and source-scored calibration share the total search budget.
-Each worker retains at most 256 ordinary and 512 complete builds; the merged pool is capped at 512.
-Workers share one compute deadline and can overlap in the builds explored. Legal combinations can remain unexplored.
-Results are best found, with no global-optimum claim. Lowest Recoil uses the experimental 40/20/40 recoil pattern, camera stability, and gun stability weights.
+prices and translations remain provisional.
+
+Generate offers two search methods. **Coordinate passes** (default) improves one
+attachment or calibration at a time and labels its results Best found.
+**Exact ordinary** (Lowest Recoil) proves Max, Min and Balanced across ordinary
+attachments and legal calibration, and labels each result certified or Best found
+when its time budget ends first.
 Saved builds stay in this browser's cookies; JSON export provides a backup.
 
-Published with GitHub Actions to GitHub Pages. Local preview:
-`python -m http.server 8080` then visit http://localhost:8080/.
+Generated from the `source` branch by `tools/build_github_pages.py`; do not edit
+this branch by hand. Published with GitHub Actions to GitHub Pages. Local preview
+(serves `.mjs` with the correct MIME type):
+`python tools/serve_github_pages_preview.py --directory <parent-dir> --port 8770`.

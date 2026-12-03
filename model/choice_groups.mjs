@@ -1,4 +1,4 @@
-import {isOptic} from './optimizer_mounts.mjs?v=4c87df6972dd4511';
+import {isOptic} from './optimizer_mounts.mjs?v=591546d318edf69f';
 
 const patchSockets=new Set([30,32,33,34,35]);
 const viewOnlyTargets=new Set(['ScopeCameraTuneDistance','ScopeZoomTuneRate']);

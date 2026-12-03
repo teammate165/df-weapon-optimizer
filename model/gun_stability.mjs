@@ -1,9 +1,11 @@
 // DFTTK impact-model-6 weapon-motion projection, without breath or camera drift.
-// Provenance and replay settings are in docs/absolute_kick_and_sway_sources.md.
+// Provenance and replay settings are in docs/recoil/absolute_kick_and_sway_sources.md.
 const shots = 20;
 const samples = 64;
 const curveStepMs = 2;
 const translationDecay = Math.exp(-curveStepMs / 80);
+const verticalCoefficients = new WeakMap();
+const verticalRmsBounds = new WeakMap();
 
 function seededRandom(seed) {
   return () => {
@@ -91,6 +93,103 @@ function stepToward(current, target, range, scale) {
   return current + Math.min(Math.max(low, high), Math.max(Math.min(low, high), target - current));
 }
 
+function verticalRmsCoefficients(profile, intervals) {
+  let cache = verticalCoefficients.get(profile);
+  if (!cache) verticalCoefficients.set(profile, cache = new Map());
+  const key = JSON.stringify(intervals);
+  const known = cache.get(key);
+  if (known) return known;
+
+  const springScales = {random: 0, spring: 1, horizontal: 0, vertical: 1};
+  const spring = verticalMotion(profile, springScales, intervals);
+  const residual = verticalMotion({...profile, firstFireKeep: {rows: []}}, springScales, intervals);
+  const randomVertical = verticalMotion(profile, {random: 1, spring: 0, horizontal: 0, vertical: 1}, intervals);
+  if (!spring || !residual || !randomVertical) return null;
+  const {axisScales: axis = {}, randomKick, springKicks} = profile;
+  if (!randomKick) return null;
+  const sideSpring = springKicks?.leftRight;
+  const coefficients = [];
+  for (let sample = 0; sample < samples; sample++) {
+    const random = seededRandom(1 + sample * 7919);
+    random(); // Match the breath-phase draw in kickRms.
+    let pitch = 0;
+    for (let shot = 0; shot < shots; shot++) {
+      if (shot) pitch = decay(pitch, intervals[shot - 1], randomKick.blendOutPitchSeconds);
+      coefficients.push({residual: residual[shot], held: spring[shot] - residual[shot],
+        random: randomVertical[shot] - 2.5 * pitch});
+      random(); // Yaw draw.
+      pitch = stepToward(pitch,
+        draw(randomKick.pitch, axis.randomPitch ?? 1, random), randomKick.stepPitch,
+        axis.stepRangePitch ?? 1);
+      if (springKicks?.up) random();
+      random(); // Side-spring direction draw.
+      if (sideSpring) random(); // Side-spring magnitude draw.
+    }
+  }
+  const result = {coefficients, count: samples * shots};
+  if (cache.size >= 512) cache.clear();
+  cache.set(key, result);
+  return result;
+}
+
+// Conservative minimum vertical RMS over independent scale intervals. The
+// trajectory is affine in spring*vertical, spring, and random*vertical.
+// Relaxing correlations between those products can only lower this bound.
+export function verticalRmsLowerBound(profile, intervals, randomRange, springRange, verticalRange) {
+  if (!profile || !intervals?.length || !randomRange || !springRange || !verticalRange) return null;
+  let bounds = verticalRmsBounds.get(profile);
+  if (!bounds) verticalRmsBounds.set(profile, bounds = new Map());
+  const key = JSON.stringify([intervals, randomRange, springRange, verticalRange]);
+  if (bounds.has(key)) return bounds.get(key);
+  const coefficients = verticalRmsCoefficients(profile, intervals);
+  if (!coefficients) return null;
+  const productRange = (a, b) => {
+    const values = [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]];
+    return [Math.min(...values), Math.max(...values)];
+  };
+  const springVertical = productRange(springRange, verticalRange);
+  const randomVertical = productRange(randomRange, verticalRange);
+  let squared = 0;
+  for (const row of coefficients.coefficients) {
+    let low = 0, high = 0;
+    let first = row.residual * springVertical[0], second = row.residual * springVertical[1];
+    low += Math.min(first, second);
+    high += Math.max(first, second);
+    first = row.held * springRange[0]; second = row.held * springRange[1];
+    low += Math.min(first, second);
+    high += Math.max(first, second);
+    first = row.random * randomVertical[0]; second = row.random * randomVertical[1];
+    low += Math.min(first, second);
+    high += Math.max(first, second);
+    const minimumAbsolute = low <= 0 && high >= 0 ? 0 : Math.min(Math.abs(low), Math.abs(high));
+    squared += minimumAbsolute * minimumAbsolute;
+  }
+  const result = Math.max(0, Math.sqrt(squared / coefficients.count) - 1e-9);
+  if (bounds.size >= 4096) bounds.clear();
+  bounds.set(key, result);
+  return result;
+}
+
+export function gunStabilityTiming(pack, state, kernel, curves) {
+  const kick = pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId]?.kickScales;
+  const legacyFireRateMultiplier = kernel.s(pack, state.appliedParts).reduce((rate, row) =>
+    rate * (1 + (Number(row.override.baseStatModifiers?.fireRate) || 0)), 1);
+  const rpm = kernel.r({baseFireIntervalSeconds: pack.weapon.fireControl.fireIntervalSeconds,
+    value: state.value, legacyFireRateMultiplier});
+  const baseRpm = 60 / pack.weapon.fireControl.fireIntervalSeconds;
+  const fireControl = kernel.n(pack, state.appliedParts, rpm / baseRpm, null, kernel.t(pack, state.value));
+  if (!['Auto', 'Single'].includes(fireControl.selectedFireMode) ||
+      Math.floor(state.value('GMagCapacity', pack.weapon.ammunition.clipCapacity)) < shots ||
+      ['unmodeled', 'modeOnly'].includes(fireControl.scheduleStatus)) return null;
+  const supportedRules = ['firstShotsRpm', 'intervalScaleSequence', 'repeatedBurst'];
+  if (fireControl.fireScheduleRules?.some(rule => !supportedRules.includes(rule.mode))) return null;
+  const timing = {...fireControl, fireRate: rpm};
+  const intervals = Array.from({length: shots - 1}, (_, index) => curves.u(timing, index + 2));
+  if (intervals.some(ms => !Number.isFinite(ms) || ms <= 0)) return null;
+  const reference = kick?.gunKickScale || 1;
+  return {intervals, reference, randomDefault: kick?.randomKickScale || 1};
+}
+
 export function kickRms(profile, scales, intervals) {
   const vertical = verticalMotion(profile, scales, intervals);
   if (!vertical?.every(Number.isFinite)) return null;
@@ -129,26 +228,26 @@ export function kickRms(profile, scales, intervals) {
   };
 }
 
-export function addGunStability(pack, current, state, {curves, kernel}) {
+export function addGunStability(pack, current, state, {curves, kernel, resultCache}) {
   if (!pack.firingKickProfile) return;
-  const rpm = current.weaponStats.fireRateRpm;
-  const baseRpm = 60 / pack.weapon.fireControl.fireIntervalSeconds;
-  const fireControl = kernel.n(pack, state.appliedParts, rpm / baseRpm, null, kernel.t(pack, state.value));
-  if (fireControl.selectedFireMode !== 'Auto' || current.weaponStats.magazineCapacity < shots ||
-      ['unmodeled', 'modeOnly'].includes(fireControl.scheduleStatus)) return;
-  const supportedRules = ['firstShotsRpm', 'intervalScaleSequence', 'repeatedBurst'];
-  if (fireControl.fireScheduleRules?.some(rule => !supportedRules.includes(rule.mode))) return;
-  const timing = {...fireControl, fireRate: rpm};
-  const intervals = Array.from({length: shots - 1}, (_, index) => curves.u(timing, index + 2));
-  if (intervals.some(ms => !Number.isFinite(ms) || ms <= 0)) return;
+  const timing = gunStabilityTiming(pack, state, kernel, curves);
+  if (!timing) return;
+  const {intervals, reference} = timing;
   const kick = pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId]?.kickScales;
-  const reference = kick?.gunKickScale || 1;
   const scales = {
     random: state.value('GGunkickRandom', kick?.randomKickScale || 1),
     spring: state.value('GGunkickSpring', kick?.springKickScale || 1),
     horizontal: state.value('GGunKickH', reference) * state.value('GGunkickH', 1) / reference,
     vertical: state.value('GGunKickV', reference) * state.value('GGunkickV', 1) / reference,
   };
-  const result = kickRms(pack.firingKickProfile, scales, intervals);
+  const cacheKey = resultCache ? JSON.stringify([scales, intervals]) : null;
+  let result = cacheKey === null ? undefined : resultCache.get(cacheKey);
+  if (result === undefined) {
+    result = kickRms(pack.firingKickProfile, scales, intervals);
+    if (cacheKey !== null && result) {
+      if (resultCache.size >= 16384) resultCache.clear();
+      resultCache.set(cacheKey, result);
+    }
+  }
   if (result && Object.values(result).every(Number.isFinite)) Object.assign(current.recoil, result);
 }

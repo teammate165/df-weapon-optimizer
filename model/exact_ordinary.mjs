@@ -1,23 +1,23 @@
-import {createCalibrationStatEvaluator} from './shared_stats.mjs?v=4c87df6972dd4511';
-import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=4c87df6972dd4511';
-import {retainsFixedSlots} from './optimizer_mounts.mjs?v=4c87df6972dd4511';
-import {compileMounts} from './scip_mount_model.mjs?v=4c87df6972dd4511';
-import {createMountSearch} from './mount_search.mjs?v=4c87df6972dd4511';
-import {createChoiceGroups} from './choice_groups.mjs?v=4c87df6972dd4511';
-import {configKey} from './exhaustive_attachment_gate.mjs?v=4c87df6972dd4511';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=4c87df6972dd4511';
-import {presets} from './optimizer_presets.mjs?v=4c87df6972dd4511';
-import {firingTimingChoices, firingTimingSlotOrder, timedRecoil} from './timed_recoil.mjs?v=4c87df6972dd4511';
+import {createCalibrationStatEvaluator} from './shared_stats.mjs?v=591546d318edf69f';
+import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=591546d318edf69f';
+import {retainsFixedSlots} from './optimizer_mounts.mjs?v=591546d318edf69f';
+import {compileMounts} from './scip_mount_model.mjs?v=591546d318edf69f';
+import {createMountSearch} from './mount_search.mjs?v=591546d318edf69f';
+import {createChoiceGroups} from './choice_groups.mjs?v=591546d318edf69f';
+import {configKey} from './exhaustive_attachment_gate.mjs?v=591546d318edf69f';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=591546d318edf69f';
+import {presets} from './optimizer_presets.mjs?v=591546d318edf69f';
+import {firingTimingChoices, firingTimingSlotOrder, timedRecoil} from './timed_recoil.mjs?v=591546d318edf69f';
 import {createOrdinaryChartMemo, createOrdinaryControls, cutsSmallLegacyGrid, prepareOrdinaryBound,
   prepareOrdinaryStatBound, ordinaryConstrainedTuneTargets, restrictOrdinaryScoreRanges,
-  reduceOrdinaryStatControls} from './exact_ordinary_bounds.mjs?v=4c87df6972dd4511';
-import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=4c87df6972dd4511';
-import {createExactOrdinaryPhase, ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=4c87df6972dd4511';
+  reduceOrdinaryStatControls} from './exact_ordinary_bounds.mjs?v=591546d318edf69f';
+import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=591546d318edf69f';
+import {createExactOrdinaryPhase, ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=591546d318edf69f';
 import {partitionExactMounts, restrictExactMountPartition, exactMountPartitionContains,
   exactMountPartitionRestrictions, excludeRootOccupancyConflicts, exactComboChoices, partitionExactIdentities,
-  validateExactMountPartitions, exactMountChoices, withExactPartitionChoices} from './exact_ordinary_partitions.mjs?v=4c87df6972dd4511';
-import {reuseEquivalentCoverSubtrees} from './exact_ordinary_subtrees.mjs?v=4c87df6972dd4511';
-import {deterministicNorm, deterministicNormFloor} from '../exact-beta/deterministic-norm.mjs?v=4c87df6972dd4511';
+  validateExactMountPartitions, exactMountChoices, withExactPartitionChoices} from './exact_ordinary_partitions.mjs?v=591546d318edf69f';
+import {reuseEquivalentCoverSubtrees} from './exact_ordinary_subtrees.mjs?v=591546d318edf69f';
+import {deterministicNorm, deterministicNormFloor} from '../optimization/deterministic-norm.mjs?v=591546d318edf69f';
 
 function stronger(a, b) {
   if (a.loss !== b.loss) return a.loss < b.loss;
@@ -469,7 +469,8 @@ export function solveExactOrdinary(input, modules, {
   const {settings, mode, fixed, limit, resolve, scorer, patternConstraint, compiled, restrictions: baseRestrictions, locked} =
     prepareExactOrdinary(input, modules, Boolean(phase));
   const hasStatFloors = Object.keys(settings.minimums).length > 0;
-  const detailedStatsFor = createDetailedStatEvaluator(pack, mode, settings.detailedLimits, modules);
+  const detailedStatsFor = createDetailedStatEvaluator(pack, mode, settings.detailedLimits,
+    {...modules, stopOnViolation: true});
   const constrainedTargets = ordinaryConstrainedTuneTargets(settings.detailedLimits);
   let referenceState;
   const baselineState = () => referenceState ??= kernel.u(pack, curves.o(pack, []),
@@ -563,10 +564,19 @@ export function solveExactOrdinary(input, modules, {
     if (now >= deadline) throw timeout;
     if (now - lastProgress < 250) return;
     lastProgress = now;
+    const mountStats = mountBound?.getProgressStats();
     input.onProgress?.({phase: 'exact_ordinary', category: phase?.kind, evaluated, tree_nodes: nodes, layouts, candidates: archive.size,
       calibration_evaluations: evaluated, best_loss: maximumPhase ? maximumLoss() : maximum?.loss,
       elapsed_ms: now-start, calibration_ms: calibrationMs + (layoutStarted === undefined ? 0 : now-layoutStarted),
       mount_bound_cuts: mountBound?.cutCount() ?? 0, price_ceiling_cuts: pruning.price_ceiling_cuts ?? 0,
+      mount_bound_status: mountStats?.status,
+      mount_stat_bound_status: mountStats?.stat_feasibility_status,
+      mount_stat_bound_cuts: mountStats?.stat_feasibility_cuts ?? 0,
+      mount_stat_bound_reason: mountStats?.stat_feasibility_reason,
+      mount_bound_evaluations: mountStats?.bound_evaluations ?? 0,
+      mount_bound_cache_hits: mountStats?.bound_cache_hits ?? 0,
+      mount_bound_activation_hits: mountStats?.bound_activation_hits ?? 0,
+      mount_bound_declined: mountStats?.bound_declined ?? 0,
       root_lower_loss: maximumPhase ? mountBound?.rootLowerLoss() ?? 0 : undefined,
       scored_per_second: evaluated * 1000 / (now - start)});
   };

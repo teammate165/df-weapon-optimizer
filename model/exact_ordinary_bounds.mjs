@@ -1,14 +1,18 @@
-import {createOrderedAxisIntervals} from '../exact-beta/ordered-axis-intervals.mjs?v=4c87df6972dd4511';
-import {createNativeChartInterval} from './branch_score_bounds.mjs?v=4c87df6972dd4511';
-import {timedRecoil} from './timed_recoil.mjs?v=4c87df6972dd4511';
-import {shortfall, statIds} from './optimizer_policy.mjs?v=4c87df6972dd4511';
+import {createOrderedAxisIntervals} from '../optimization/ordered-axis-intervals.mjs?v=591546d318edf69f';
+import {createNativeChartInterval} from './branch_score_bounds.mjs?v=591546d318edf69f';
+import {timedRecoil} from './timed_recoil.mjs?v=591546d318edf69f';
+import {gunStabilityTiming, verticalRmsLowerBound} from './gun_stability.mjs?v=591546d318edf69f';
+import {shortfall, statIds} from './optimizer_policy.mjs?v=591546d318edf69f';
 
 const axes = ['GRecoil_H', 'GRecoil_V'];
 const kickTargets = ['GGunkickRandom', 'GGunkickSpring'];
+const stabilityScaleTargets = [...kickTargets, 'GGunKickV', 'GGunkickV'];
+const fireTimingTargets = new Set(['FireInterval', 'GRateOfFire', 'FireCD', 'FireDelayTime', 'ChamberTime',
+  'FireRateMode', 'GMagCapacity']);
 const opticTargets = new Set(['ScopeCameraTuneDistance', 'ScopeZoomTuneRate']);
 const inertTargets = new Set(['GBreathScale', 'AimMoveGunSway', 'GBullet_Velocity',
   'GMovement_ADSSpeed', ...opticTargets]);
-const otherTargets = new Set([...kickTargets, ...inertTargets, 'GAiming_ADSTime']);
+const otherTargets = new Set([...stabilityScaleTargets, ...inertTargets, 'GAiming_ADSTime']);
 const adsTarget = 'GAiming_ADSTime';
 const adsSpeedTarget = 'GMovement_ADSSpeed';
 const numberKey = value => Object.is(value, -0) ? '-0' : String(value);
@@ -17,18 +21,23 @@ const numberKey = value => Object.is(value, -0) ? '-0' : String(value);
 const reducibleStatInputs = {
   adsTime: adsTarget, adsSpeed: adsSpeedTarget, velocity: 'GBullet_Velocity',
   breath: 'GBreathScale', movementSway: 'AimMoveGunSway',
+  gunStabilityVerticalRms: stabilityScaleTargets,
 };
 
 export function ordinaryConstrainedTuneTargets(limits) {
-  return new Set(Object.keys(limits).map(id => reducibleStatInputs[id]).filter(Boolean));
+  return new Set(Object.keys(limits).flatMap(id => {
+    const targets = reducibleStatInputs[id];
+    return targets === undefined ? [] : Array.isArray(targets) ? targets : [targets];
+  }));
 }
 
 export function restrictOrdinaryScoreRanges(controls, statBound, rejects) {
   if (!statBound) return null;
+  const edgeIndices = statBound.edgeIndices ?? statBound.indices;
   let offsets;
   for (const control of controls) {
     const {index, functions, positions} = control;
-    if (!statBound.indices.has(index) || positions.length < 2 ||
+    if (!edgeIndices.has(index) || positions.length < 2 ||
         !functions.some(({target}) => axes.includes(target) || kickTargets.includes(target))) continue;
     const end = positions.length - 1;
     // A rejected prefix or suffix contains no feasible position for any
@@ -56,7 +65,7 @@ export function restrictOrdinaryScoreRanges(controls, statBound, rejects) {
 
 export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, limits, minimums,
   baselineState, tableCache}) {
-  const {kernel, calculate} = modules;
+  const {kernel, calculate, curves} = modules;
   const stateContract = kernel.u?.screeningStateContract;
   const chartContract = calculate?.screeningChartContract;
   if (stateContract?.version !== 1 || stateContract.evaluate !== kernel.u) return null;
@@ -64,6 +73,7 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
   if (controls.some(({functions}) => functions.some(({target}) =>
     !axes.includes(target) && !otherTargets.has(target)))) return null;
   const indices = new Set();
+  const edgeIndices = new Set();
   const checks = [];
   const ranges = controls.map(({positions}) => [0, positions.length - 1]);
   const fixed = kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}});
@@ -117,7 +127,10 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
           return 0;
         }
       });
-      for (const {writers} of intervals) for (const {index} of writers) indices.add(index);
+      for (const {writers} of intervals) for (const {index} of writers) {
+        indices.add(index);
+        edgeIndices.add(index);
+      }
     } catch {
       // Unsupported native operations leave feasibility to candidate evaluation.
     }
@@ -137,6 +150,59 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
   const spring = [kickTargets[1], behavior?.kickScales?.springKickScale || 1];
   add('randomKick', [random], range => range);
   add('springKick', [spring], range => range);
+  if (limits.gunStabilityVerticalRms !== undefined && pack.firingKickProfile &&
+      !controls.some(({functions}) => functions.some(({target}) => fireTimingTargets.has(target)))) {
+    try {
+      const timing = gunStabilityTiming(pack, fixed, kernel, curves);
+      if (timing) {
+        const randomInterval = intervalFor(...random);
+        const springInterval = intervalFor(...spring);
+        const verticalKick = intervalFor('GGunKickV', timing.reference);
+        const verticalModifier = intervalFor('GGunkickV', 1);
+        let previousVerticalInputs, previousVerticalRange;
+        const multiplyRanges = (a, b, divisor = 1) => {
+          const values = [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]]
+            .map(value => value / divisor);
+          return [Math.min(...values), Math.max(...values)];
+        };
+        const verticalRange = () => {
+          const kick = verticalKick.range(), modifier = verticalModifier.range();
+          if (!previousVerticalInputs || previousVerticalInputs[0] !== kick || previousVerticalInputs[1] !== modifier) {
+            previousVerticalInputs = [kick, modifier];
+            previousVerticalRange = multiplyRanges(kick, modifier, timing.reference);
+          }
+          return previousVerticalRange;
+        };
+        for (const {index} of [...randomInterval.writers, ...springInterval.writers,
+          ...verticalKick.writers, ...verticalModifier.writers]) {
+          indices.add(index);
+          // RMS is not monotonic along these controls, so don't binary-trim
+          // their slider prefixes/suffixes using the edge-only stat helper.
+          edgeIndices.delete(index);
+        }
+        let previousRmsInputs, previousRmsFeasibility;
+        checks.push(() => {
+          try {
+            const randomRange = randomInterval.range(), springRange = springInterval.range();
+            const kickRange = verticalKick.range(), modifierRange = verticalModifier.range();
+            const ranges = [randomRange, springRange, kickRange, modifierRange];
+            if (previousRmsInputs && ranges.every((range, index) => previousRmsInputs[index] === range)) {
+              return previousRmsFeasibility;
+            }
+            const lower = verticalRmsLowerBound(pack.firingKickProfile, timing.intervals,
+              randomRange, springRange, verticalRange());
+            previousRmsInputs = ranges;
+            previousRmsFeasibility = lower !== null && lower > limits.gunStabilityVerticalRms ? -1 : 0;
+            return previousRmsFeasibility;
+          } catch {
+            return 0;
+          }
+        });
+      }
+    } catch {
+      // Unsupported native tuning operations leave RMS feasibility to the leaf evaluator.
+    }
+  }
   if (limits.horizontal !== undefined || limits.vertical !== undefined) {
     const base = baselineState();
     const ratio = (value, denominator) => denominator ? value / denominator : 1;
@@ -162,7 +228,7 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
     }
     return known;
   };
-  return checks.length ? {indices, ranges, classify, rejects: () => classify() < 0} : null;
+  return checks.length ? {indices, edgeIndices, ranges, classify, rejects: () => classify() < 0} : null;
 }
 
 // A union of singleton recoil-axis cells gives the lightest possible loss

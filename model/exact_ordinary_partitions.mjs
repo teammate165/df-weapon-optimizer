@@ -129,6 +129,7 @@ export function excludeRootOccupancyConflicts(pack, compiled, restrictions, part
 
 export function exactComboChoices(pack, compiled, restrictions, resolve, fixedPaths = new Set()) {
   const defaultSlots = resolve([]).slots.filter(slot => slot.options.length);
+  const defaultPaths = new Set(defaultSlots.map(({slotPath}) => slotPath));
   const candidates = new Map();
   for (const {path, item, value, cost} of compiled.players.values()) {
     if (path.includes('/') || fixedPaths.has(path) || typeof value !== 'string' || restrictions.get(value) === 0 ||
@@ -139,10 +140,13 @@ export function exactComboChoices(pack, compiled, restrictions, resolve, fixedPa
     const visible = new Set(build.slots.map(slot => slot.slotPath));
     const removed = defaultSlots.filter(({slotPath}) =>
       slotPath !== path && !slotPath.startsWith(path + '/') && !visible.has(slotPath));
-    if (!occupies && !removed.length) continue;
+    const added = build.slots.filter(({slotPath, options}) => options.length && !defaultPaths.has(slotPath));
+    if (!occupies && !removed.length && !added.length) continue;
     const group = candidates.get(path) ?? {items: [], affected: 0};
     group.items.push(item);
-    group.affected = Math.max(group.affected, occupies ?? 0, removed.reduce((sum, slot) => sum + slot.options.length, 0));
+    group.affected = Math.max(group.affected, occupies ?? 0,
+      removed.reduce((sum, slot) => sum + slot.options.length, 0),
+      added.reduce((sum, slot) => sum + slot.options.length, 0));
     candidates.set(path, group);
   }
   const order = [...candidates.keys()].sort((a, b) =>
