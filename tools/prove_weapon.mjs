@@ -16,7 +16,8 @@
 //            proving so old and new code trees run alike; the pool also reads DF_PROOF_PRIORITY
 //            (on Windows a windowless process otherwise runs on efficiency cores only)
 // --request  JSON object merged into the request (stat limits, locks)
-// Writes {weaponId, weapon, mode, code, wall_s, certified, proven, phases, result} to --out (or stdout);
+// Writes {weaponId, weapon, mode, code, request, wall_s, certified, proven, phases, result} to --out (or stdout);
+// request is the merged request, so tools/compare_proofs.mjs can refuse to compare proofs of different problems;
 // phases[].worker_use = {busy_ms, cpu_ms, idle_ms} summed over workers (cpu < busy: runnable but not scheduled).
 // Compare two outputs with tools/compare_proofs.mjs.
 import {appendFileSync, writeFileSync} from 'node:fs';
@@ -71,7 +72,7 @@ const onProgress = flags.progress ? event => {
 
 const result = await runExactOrdinaryNodePool({pack, shop, prices, request, ...(ordinary_starts ? {ordinary_starts} : {}),
   ...(onProgress ? {onProgress} : {})}, modules, runtimeUrl, {staged: true, jobs, workers, gpuStarts: Boolean(flags.gpu)});
-const summary = {weaponId: flags.weapon, weapon: name, mode: flags.mode, code, wall_s: (Date.now() - t0) / 1000,
+const summary = {weaponId: flags.weapon, weapon: name, mode: flags.mode, code, request, wall_s: (Date.now() - t0) / 1000,
   certified: result.solver?.exhausted === true, proven: result.solver?.proven,  // certified = every phase exhausted (oracle rule)
   phases: result.solver?.phases?.map(phase => ({phase: phase.phase, ms: Math.round(phase.elapsed_ms), nodes: phase.nodes,
     evaluated: phase.evaluated, worker_use: phase.worker_use})), result};

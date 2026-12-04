@@ -25,4 +25,6 @@ means reading its referenced file.
 - Before working, set `Status: claimed`.
 - On completion, append `## Answer`, set `Status: resolved`, and add a
   summary and ticket link to the map's Decisions-so-far.
+- Research findings: `.scratch/<effort>/research/NN-<slug>.md`, linked from the ticket's Answer. No research branches: `.scratch/` is local-only.
+- `Status: shelved` parks a ticket off the frontier until the map's fog says when to revisit it.
 - Wayfinding lifecycle states are separate from the triage vocabulary.

@@ -13,6 +13,12 @@ working tree fails the commit. Takes well under a second.
 Also enforces the hard word limit on the always-loaded agent instructions (CLAUDE.md, AGENTS.md):
 detail belongs in .claude/reference/, reached by a pointer line.
 
+Two more guardrails:
+- Per-weapon special cases: maintained tools/ code may not name a weapon id (an 11-digit '18...' literal),
+  because fixes are global (AGENTS.md). Builder UI art (builder/) is exempt. KNOWN_WEAPON_CASES lists the
+  existing violations by file and line text until the TODO.md item removes them; never add to it.
+- TODO.md budget: at most TODO_BUDGET bytes. While it is over budget, a commit may not make it larger.
+
     python tools/check_syntax.py            # every maintained file
     python tools/check_syntax.py --staged   # only files staged for commit (the pre-commit hook)
     node --experimental-vm-modules --no-warnings tools/check_imports.mjs [--staged] [--root <checkout>]
@@ -21,6 +27,7 @@ Needs only Node and Python, no local data. Retired code under */archive/ is skip
 Enable the hook once per clone: git config core.hooksPath .githooks
 """
 import argparse
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -31,6 +38,17 @@ FOLDERS = ('builder', 'tools', 'tests', 'docs/optimization')
 SUFFIXES = {'.js', '.mjs', '.cjs', '.py'}
 WORD_LIMITED = ('CLAUDE.md', 'AGENTS.md')
 WORD_LIMIT = 100
+TODO_BUDGET = 15 * 1024
+WEAPON_ID = re.compile(r'''['"]18\d{9}['"]''')
+# Existing violations, tracked by the TODO.md item "Remove per-weapon special cases from the exact bounds".
+KNOWN_WEAPON_CASES = {
+    ('tools/branch_score_bounds.mjs', "['18040000003','18040000004'].includes(pack.weaponId)"),
+    ('tools/branch_score_bounds.mjs', "pack.weaponId==='18040000003'&&node.item==='local-m250-monolith-magazine'"),
+    ('tools/exact_ordinary_bounds.mjs', "pack.weaponId === '18010000012' && item === '13020000603'"),
+    ('tools/exact_ordinary_bounds.mjs', "pack.weaponId === '18040000004' && projectedCharts"),
+    ('tools/exact_ordinary_subtrees.mjs', "pack.weaponId === '18040000003' && mode === 'bd'"),
+    ('tools/scip_mount_model.mjs', "(pack.baseWeaponId??pack.weaponId)==='18020000046'"),
+}
 
 
 def maintained(path):
@@ -78,6 +96,38 @@ def word_limit_errors():
     return errors
 
 
+def read(name, staged):
+    if staged:
+        result = subprocess.run(['git', 'show', f':{name}'], cwd=ROOT, capture_output=True)
+        return result.stdout.decode('utf-8', 'replace') if result.returncode == 0 else ''
+    return (ROOT / name).read_text(encoding='utf-8', errors='replace')
+
+
+def weapon_case_errors(names, staged):
+    errors = []
+    for name in names:
+        if not (name.startswith('tools/') and name.endswith(('.js', '.mjs', '.cjs'))):
+            continue
+        for number, line in enumerate(read(name, staged).splitlines(), 1):
+            if WEAPON_ID.search(line) and not any(name == known and text in line
+                                                   for known, text in KNOWN_WEAPON_CASES):
+                errors.append(f'{name}:{number}: names a weapon id; derive the condition from pack data '
+                              '(fixes are global, AGENTS.md)')
+    return errors
+
+
+def todo_budget_errors(staged):
+    size = len(read('TODO.md', staged).encode('utf-8'))
+    if size <= TODO_BUDGET:
+        return []
+    head = subprocess.run(['git', 'show', 'HEAD:TODO.md'], cwd=ROOT, capture_output=True)
+    before = len(head.stdout) if head.returncode == 0 else 0
+    if size > before:
+        return [f'TODO.md: {size} bytes, over the {TODO_BUDGET}-byte budget and larger than HEAD ({before}); '
+                'move measurements to the linked docs or the backlog history']
+    return []
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--staged', action='store_true', help='check only staged files')
@@ -87,14 +137,14 @@ def main():
         imports = pool.submit(import_errors, args.staged)
         errors = [error for error in pool.map(check, names) if error]
         imports_failed, imports_report = imports.result()
-    limit_errors = word_limit_errors()
+    limit_errors = word_limit_errors() + weapon_case_errors(names, args.staged) + todo_budget_errors(args.staged)
     for error in errors:
         print(error, file=sys.stderr)
     for error in limit_errors:
         print(error, file=sys.stderr)
     print(f'syntax: {len(names) - len(errors)} of {len(names)} files ok')
     print(imports_report, file=sys.stderr if imports_failed else sys.stdout)
-    print(f'word limit: {len(WORD_LIMITED) - len(limit_errors)} of {len(WORD_LIMITED)} files ok')
+    print(f'word limit, weapon ids, TODO budget: {"ok" if not limit_errors else f"{len(limit_errors)} errors"}')
     sys.exit(1 if errors or limit_errors or imports_failed else 0)
 
 

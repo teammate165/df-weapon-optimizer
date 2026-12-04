@@ -4,6 +4,9 @@
 //
 // A certificate row is (label, proof, cost, loss, score, handling, config, tunes) per result; configs are compared
 // as sorted slotPath=itemId so mount order does not matter. Exit 1 when the certificates differ.
+// The two proofs must answer the same problem (weapon, mode, budget, weights, locks, limits): the recorded request,
+// or result.weights for outputs written before prove_weapon recorded it. Otherwise it lists the differing fields
+// and exits 3 without a certificate verdict.
 import {readJson} from './proof_cli.mjs';
 
 const files = process.argv.slice(2);
@@ -12,6 +15,25 @@ if (files.length !== 2 || files.some(file => file.startsWith('--'))) {
   process.exit(2);
 }
 const [a, b] = files.map(readJson);
+// Search knobs change how a proof runs, not which problem it answers.
+const knobs = new Set(['search_method', 'time_limit_seconds', 'hardware_acceleration']);
+const problem = proof => {
+  const request = proof.request ?? {weapon_id: proof.weaponId, mode: proof.mode};
+  const fields = Object.fromEntries(Object.entries(request).filter(([key]) => !knobs.has(key)));
+  return {...fields, weights: proof.result?.weights ?? fields.weights};
+};
+const recorded = [a, b].every(proof => proof.request);
+// An output without a recorded request can only be checked on weapon, mode and weights.
+const comparable = q => recorded ? q : {weapon_id: q.weapon_id, mode: q.mode, weights: q.weights};
+const qa = comparable(problem(a)), qb = comparable(problem(b));
+const differing = [...new Set([...Object.keys(qa), ...Object.keys(qb)])]
+  .filter(key => JSON.stringify(qa[key]) !== JSON.stringify(qb[key]));
+if (differing.length) {
+  console.log(`different problems, no certificate verdict: ${files[0]} vs ${files[1]}`);
+  for (const key of differing) console.log(`  ${key}: A ${JSON.stringify(qa[key])}
+  ${' '.repeat(key.length)}  B ${JSON.stringify(qb[key])}`);
+  process.exit(3);
+}
 const certificate = proof => proof.result.results.map(row => ({label: row.label ?? row.category ?? row.name, proof: row.proof,
   cost: row.cost, loss: row.loss, score: row.score, handling: row.handling,
   config: (row.config ?? []).map(mount => mount.slotPath + '=' + mount.itemId).sort(), tunes: row.tunes}));
