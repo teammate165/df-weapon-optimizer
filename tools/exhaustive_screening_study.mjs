@@ -20,6 +20,7 @@ function context(input,modules){
  if(!groups.enabled)throw Error('Expected native equivalent-choice grouping');
  groups.constrain(compiled);
  const restrictions=new Map();
+ // Research tool (retired from the export): predates merging tactical/patch choices into the main search, so it still restricts them to 0.
  for(const p of compiled.players.values())if(typeof p.value==='string'&&groups.isTactical(p.path,p.item)&&!fixed.some(f=>f.slotPath===p.path&&f.itemId===p.item))restrictions.set(p.value,0);
  const dominance={enabled:false,reason:'disabled_for_exhaustive_population',rules:[],block_rules:[]};
  return {compiled,groups,restrictions,preset,resolve,dominance};

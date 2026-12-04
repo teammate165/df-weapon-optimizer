@@ -23,14 +23,16 @@ RUNTIME = '.scratch/calibration-check'
 NODE = [
     'agility_optimizer', 'bounded_gate', 'branch_native_ranges', 'branch_screening', 'choice_groups',
     'deterministic-recoil-norm', 'exact_ordinary_workers', 'exhaustive_attachment_gate',
-    'exhaustive_screening_study', 'full-ordinary-search-pruning', 'generate_run', 'native_chart_intervals',
+    'exhaustive_screening_study', 'full-ordinary-search-pruning', 'generate_run', 'integer_addend_fold',
+    'native_chart_intervals',
     'optimizer_constraints', 'optimizer_selection', 'parallel_search', 'part_comparisons', 'saved_builds',
     'scoring_bounds', 'screening_ranking_workers', 'shared_gate', 'shared_stats', 'subtree_counting',
 ]
 NODE_WITH_ARGS = {'calibration_reference': [RUNTIME]}
 NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
-NODE_DATA = ['exact_ordinary_bounds', 'exact_ordinary_choice_groups', 'exact_ordinary_mount_bounds',
-             'scoring_fast_paths', 'exact_ordinary_native_oracle', 'exact_ordinary_awp_handling']
+NODE_DATA = ['exact_ordinary_bounds', 'exact_ordinary_stat_checks', 'exact_ordinary_choice_groups', 'exact_ordinary_mount_bounds',
+             'scoring_fast_paths', 'exact_ordinary_native_oracle', 'exact_ordinary_awp_handling',
+             'detailed_stat_limit_order', 'coordinate_cross_check', 'stat_directions']
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects']
@@ -38,19 +40,7 @@ PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'tes
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
 KNOWN_FAILING = {
-    'anytime_optimizer': ('`tactical_evaluated > 0`', 'Likely the tactical search stage was removed or renamed in '
-                          'the uncommitted solver work. Hypothesis'),
-    'test_exhaustive_stream': ("`'search_tactical'` missing from progress stages", 'Same hypothesis'),
-    'exact_ordinary_awp_handling': ('"native AWM witness must support gunStabilityHorizontalRms"',
-                                    'Open: horizontal RMS on the AWM witness'),
-    'scoring_fast_paths': ('`TypeError` in `gunStabilityTiming` (`tools/gun_stability.mjs:175`, `kernel.s(...)`), '
-                           'with a current export', 'Exports built after the firing-kick-profile work include '
-                           '`firingKickProfile`, and the fallback evaluator path crashes on it. Passes on older exports '
-                           'that lack the profile'),
     'test_recoil_generator': ('custom-targets case returns `not_found`', 'Legacy offline generator'),
-    'test_special_effects': ('assertion inside `special_effects.mjs`', 'Not investigated'),
-    'anytime_browser.cjs': ('`assert(d.tactical_evaluated>0)`', 'Same cause as anytime_optimizer. Fails '
-                            'identically on the pre-audit export (2026-12-02)'),
 }
 
 

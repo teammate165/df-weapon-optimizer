@@ -137,10 +137,23 @@ function verticalRmsCoefficients(profile, intervals) {
 // Relaxing correlations between those products can only lower this bound.
 export function verticalRmsLowerBound(profile, intervals, randomRange, springRange, verticalRange) {
   if (!profile || !intervals?.length || !randomRange || !springRange || !verticalRange) return null;
-  let bounds = verticalRmsBounds.get(profile);
-  if (!bounds) verticalRmsBounds.set(profile, bounds = new Map());
-  const key = JSON.stringify([intervals, randomRange, springRange, verticalRange]);
-  if (bounds.has(key)) return bounds.get(key);
+  // Hot path: solver range splits call this millions of times with few distinct inputs. Resolve the
+  // interval timeline by identity first, then key the result by the six range endpoints only.
+  let byTimeline = verticalRmsBounds.get(profile);
+  if (!byTimeline) verticalRmsBounds.set(profile, byTimeline = {identity: new WeakMap(), content: new Map()});
+  let bounds = byTimeline.identity.get(intervals);
+  if (!bounds) {
+    const timelineKey = JSON.stringify(intervals);
+    bounds = byTimeline.content.get(timelineKey);
+    if (!bounds) byTimeline.content.set(timelineKey, bounds = {root: new Map(), size: 0});
+    byTimeline.identity.set(intervals, bounds);
+  }
+  // Nested maps keyed by the endpoints themselves (SameValueZero, like the former string key),
+  // looked up without allocating on the hit path.
+  const r0 = randomRange[0], r1 = randomRange[1], s0 = springRange[0], s1 = springRange[1];
+  const v0 = verticalRange[0], v1 = verticalRange[1];
+  const known = bounds.root.get(r0)?.get(r1)?.get(s0)?.get(s1)?.get(v0)?.get(v1);
+  if (known !== undefined) return known;
   const coefficients = verticalRmsCoefficients(profile, intervals);
   if (!coefficients) return null;
   const productRange = (a, b) => {
@@ -165,8 +178,16 @@ export function verticalRmsLowerBound(profile, intervals, randomRange, springRan
     squared += minimumAbsolute * minimumAbsolute;
   }
   const result = Math.max(0, Math.sqrt(squared / coefficients.count) - 1e-9);
-  if (bounds.size >= 4096) bounds.clear();
-  bounds.set(key, result);
+  if (bounds.size >= 4096) {bounds.root = new Map(); bounds.size = 0;}
+  const endpoints = [r0, r1, s0, s1, v0, v1];
+  let node = bounds.root;
+  for (let i = 0; i < 5; i++) {
+    let next = node.get(endpoints[i]);
+    if (!next) node.set(endpoints[i], next = new Map());
+    node = next;
+  }
+  node.set(endpoints[5], result);
+  bounds.size++;
   return result;
 }
 
@@ -178,8 +199,10 @@ export function gunStabilityTiming(pack, state, kernel, curves) {
     value: state.value, legacyFireRateMultiplier});
   const baseRpm = 60 / pack.weapon.fireControl.fireIntervalSeconds;
   const fireControl = kernel.n(pack, state.appliedParts, rpm / baseRpm, null, kernel.t(pack, state.value));
-  if (!['Auto', 'Single'].includes(fireControl.selectedFireMode) ||
-      Math.floor(state.value('GMagCapacity', pack.weapon.ammunition.clipCapacity)) < shots ||
+  // The 20-shot string continues past a smaller magazine without a reload, so every build of a
+  // weapon with modeled timing has a value. Burst uses its repeatedBurst schedule. Mode comes from
+  // the mounted parts, so attachments that enable a fire mode are covered.
+  if (!['Auto', 'Single', 'Burst'].includes(fireControl.selectedFireMode) ||
       ['unmodeled', 'modeOnly'].includes(fireControl.scheduleStatus)) return null;
   const supportedRules = ['firstShotsRpm', 'intervalScaleSequence', 'repeatedBurst'];
   if (fireControl.fireScheduleRules?.some(rule => !supportedRules.includes(rule.mode))) return null;

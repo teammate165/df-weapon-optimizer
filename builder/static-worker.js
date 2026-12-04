@@ -29,7 +29,7 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
     if(ordinarySearch&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const searching=['optimize','prepare-search','merge-search'].includes(action);
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
-    const ordinaryStarts=ordinarySearch&&request.search_method==='exact_ordinary_staged'&&request.weapon_id==='18010000038'&&request.mode==='bd';
+    const ordinaryStarts=ordinarySearch&&request.search_method==='exact_ordinary_staged'&&request.mode==='bd';
     if((searching||ordinaryStarts)&&!starts.has(request.weapon_id)){try{starts.set(request.weapon_id,await loadJSON(`./data/solver-starts/${request.weapon_id}.json`));}catch{starts.set(request.weapon_id,{starts:[]});}}
     if(action==='prepare-search'){self.postMessage({id,result:{ready:true}});return;}
     const input={action,request,pack:packs.get(request.weapon_id),solver_starts:starts.get(request.weapon_id),shop:catalog.shop,prices:catalog.prices,provenance:catalog.provenance,onProgress:progress=>self.postMessage({id,progress}),search_variant:data.search?.variant,search_deadline:data.search?.deadline,collect_candidates:data.search?.collect,search_worker_index:data.search?.index,search_worker_count:data.search?.count};
@@ -53,9 +53,9 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
       else if(action==='exact-ordinary-gpu-starts'){
         if(!navigator.gpu)result={byPartition:new Map(),report:{status:'fallback',candidates:0,shortlisted:0,reason:'Hardware acceleration is unavailable'}};
         else{
-          const [{rankGpuStarts},{gpuPatternScores}]=await Promise.all([
+          const [{rankGpuStarts},{openGpuPatternScorer}]=await Promise.all([
             import('./model/ordinary_gpu_rank.mjs'),import('./model/ordinary_gpu_pattern.mjs')]);
-          result=await rankGpuStarts(input,modules,data.plan,data.deadline,rows=>gpuPatternScores(navigator.gpu,rows));
+          result=await rankGpuStarts(input,modules,data.plan,data.deadline,()=>openGpuPatternScorer(navigator.gpu));
         }
       }
       else if(action==='exact-ordinary-shard')result=exact.solveExactOrdinary(input,modules,{

@@ -6,6 +6,26 @@ const ignoredTuneTargets = new Set(['GBreathScale', 'GAiming_ADSTime']);
 const cachedRanges = new WeakMap();
 const tableIds = new WeakMap();
 let nextTableId = 0;
+const tableBits = new WeakMap();
+const negativeZero = (_, value) => Object.is(value, -0) ? '-0' : value;
+
+// The exact binary64 bits of a position table's values in row order, as UTF-16
+// code units. Tables are immutable once built (the range memo above relies on
+// that too), so each table is encoded once.
+function encodeTable(table) {
+  let text = tableBits.get(table);
+  if (text !== undefined) return text;
+  let count = 0;
+  for (const row of table) count += row.length;
+  const values = new Float64Array(count);
+  let at = 0;
+  for (const row of table) for (let i = 0; i < row.length; i++) values[at++] = row[i];
+  const units = new Uint16Array(values.buffer);
+  text = '';
+  for (let i = 0; i < units.length; i += 8192) text += String.fromCharCode.apply(null, units.subarray(i, i + 8192));
+  tableBits.set(table, text);
+  return text;
+}
 
 function tableRange(table, axis, lo, hi, memoize) {
   let lower = table[lo][axis], upper = lower;
@@ -163,6 +183,64 @@ export function createOrderedAxisIntervals({pack, build, mode, controls, fixed, 
     assert(Number.isFinite(a) && Number.isFinite(b));
     return [Math.min(a, b), Math.max(a, b)];
   }
+  // orderedAxisRange(box, axis)[0] when every control is a singleton: the same
+  // binary64 operations in the same order, without allocation. A range box
+  // takes orderedAxisRange itself; both throw on the same inputs.
+  orderedAxisRange.singletonValue = (box, axis) => {
+    const {base, multA, multC, prefix, terms} = folds[axis];
+    let sum = prefix;
+    for (let i = 0; i < terms.length; i++) {
+      const term = terms[i];
+      if (term.control === undefined) sum += term.value;
+      else {
+        const range = box[term.control];
+        if (range[0] !== range[1]) return orderedAxisRange(box, axis)[0];
+        sum += tables[term.control][range[0]][axis];
+      }
+    }
+    const value = tuneModifier === 'Addend' ? ((base + sum) * multA) * multC : (base * (1 + sum)) * multC;
+    assert(Number.isFinite(value));
+    return value;
+  };
+  // singletonValue(box, axis) for every position of `control` (other controls
+  // fixed) into out[]. The sum before the control's term is formed once and the
+  // later terms are added in program order per position, so each value is the
+  // same operation sequence as singletonValue. Returns false (out unspecified)
+  // when another control is a range or a value is not finite; the caller then
+  // evaluates position by position, which throws where it always did.
+  orderedAxisRange.singletonSweep = (box, axis, control, out) => {
+    const {base, multA, multC, prefix, terms} = folds[axis];
+    let before = prefix, at = -1;
+    for (let i = 0; i < terms.length; i++) {
+      const term = terms[i];
+      if (term.control === control) { at = i; break; }
+      if (term.control === undefined) before += term.value;
+      else {
+        const range = box[term.control];
+        if (range[0] !== range[1]) return false;
+        before += tables[term.control][range[0]][axis];
+      }
+    }
+    for (let i = at < 0 ? terms.length : at + 1; i < terms.length; i++) {
+      const term = terms[i];
+      if (term.control !== undefined && box[term.control][0] !== box[term.control][1]) return false;
+    }
+    const table = tables[control];
+    for (let p = 0; p < table.length; p++) {
+      let sum = before;
+      if (at >= 0) {
+        sum += table[p][axis];
+        for (let i = at + 1; i < terms.length; i++) {
+          const term = terms[i];
+          sum += term.control === undefined ? term.value : tables[term.control][box[term.control][0]][axis];
+        }
+      }
+      const value = tuneModifier === 'Addend' ? ((base + sum) * multA) * multC : (base * (1 + sum)) * multC;
+      if (!Number.isFinite(value)) return false;
+      out[p] = value;
+    }
+    return true;
+  };
   orderedAxisRange.extremePositions = (box, axis, maximum = false) => {
     const {base, multA, multC} = folds[axis];
     if ((tuneModifier === 'Addend' ? multA : base) < 0 || multC < 0 ||
@@ -173,12 +251,20 @@ export function createOrderedAxisIntervals({pack, build, mode, controls, fixed, 
   };
   orderedAxisRange.minimizingPositions = (box, axis) => orderedAxisRange.extremePositions(box, axis);
   // Encode the entire immutable ordered program, including the native
-  // position tables and the sign of zero in the program's operands.
-  orderedAxisRange.inputKey = () => JSON.stringify([initialValues, plans, tables],
-    (_, value) => Object.is(value, -0) ? '-0' : value);
+  // position tables and the sign of zero in the program's operands. The key
+  // equals JSON.stringify([initialValues, plans, tables]) (with -0 kept apart)
+  // up to a one-to-one renaming: the JSON header holds the table shapes, and
+  // the table values, all finite, follow as their exact binary64 bits, which
+  // tell -0 from 0 just as the replacer does.
+  orderedAxisRange.inputKey = () => {
+    let key = JSON.stringify([initialValues, plans, tables.map(table => table.map(row => row.length))],
+      negativeZero) + '|';
+    for (const table of tables) key += encodeTable(table);
+    return key;
+  };
   orderedAxisRange.programKey = () => JSON.stringify([initialValues, plans, tables.map(table => {
     if (!tableIds.has(table)) tableIds.set(table, nextTableId++);
     return tableIds.get(table);
-  })], (_, value) => Object.is(value, -0) ? '-0' : value);
+  })], negativeZero);
   return orderedAxisRange;
 }

@@ -5,10 +5,11 @@ import {fileURLToPath} from 'node:url';
 import {createMountSearch} from '../tools/mount_search.mjs';
 import {LinearModel} from '../tools/scip_linear_model.mjs';
 import {partitionExactMounts, restrictExactMountPartition, exactMountPartitionContains, excludeRootOccupancyConflicts,
-  validateExactMountPartitions,exactMountPartitionRestrictions} from '../tools/exact_ordinary_partitions.mjs';
+  validateExactMountPartitions,exactMountPartitionRestrictions,splitExactPartition,
+  validateExactPartitionSplits} from '../tools/exact_ordinary_partitions.mjs';
 import {compileMounts} from '../tools/scip_mount_model.mjs';
 import {solveExactOrdinary, planExactOrdinaryPartitions, combineExactOrdinaryShards,
-  advanceExactOrdinaryPhases} from '../tools/exact_ordinary.mjs';
+  advanceExactOrdinaryPhases, combineExactOrdinarySplit} from '../tools/exact_ordinary.mjs';
 import {runExactOrdinaryNodePool} from '../tools/exact_ordinary_node_pool.mjs';
 import {sharedExactIncumbents} from '../tools/exact_ordinary_incumbents.mjs';
 import {createExactOrdinaryPhase} from '../tools/exact_ordinary_phase.mjs';
@@ -86,6 +87,61 @@ assert.throws(() => validateExactMountPartitions(mixedModel(), new Map(), [
   ...thirdPlan, {...thirdPlan.find(row => row.id === 6), id: 7},
 ]), /Incomplete/);
 
+// Walk splits only redistribute: an owner that hands away a piece every `every`
+// nodes, and pieces that split again, enumerate every layout of the parent
+// exactly once between them.
+function splitLayouts(model, parent, every, priority) {
+  const rows = [], pieces = [];
+  const run = partition => {
+    const compiled = model();
+    const restrictions = restrictExactMountPartition(compiled, new Map(), partition);
+    let nodes = 0, serial = 0;
+    const split = {requested: () => nodes % every === every - 1, give: raw => {
+      const piece = raw && splitExactPartition(compiled, new Map(), partition, raw, serial + 1);
+      if (!piece) return false;
+      serial++;
+      pieces.push(piece);
+      run(piece);
+      return true;
+    }};
+    for (const config of createMountSearch(compiled).enumerate(restrictions, () => { nodes++; }, {split, priority})) {
+      assert(exactMountPartitionContains(partition, config));
+      rows.push(signature(config));
+    }
+  };
+  run(parent);
+  validateExactPartitionSplits(model(), new Map(), parent, pieces);
+  return {rows: rows.sort(), pieces};
+}
+for (const every of [1, 2, 3, 5]) {
+  const whole = {id: 0, path: null, choices: []};
+  const {rows, pieces} = splitLayouts(mixedModel, whole, every);
+  assert.deepEqual(rows, mixedLayouts);
+  assert(pieces.length > 0);
+  for (const partition of mixedPlan) {
+    const expected = mixedLayouts.filter(row => exactMountPartitionContains(partition,
+      row.split(',').filter(Boolean).map(text => ({slotPath: text.split('|')[0], itemId: text.split('|')[1]}))));
+    assert.deepEqual(splitLayouts(mixedModel, partition, every).rows, expected);
+  }
+  if (pieces.length > 1) {
+    const siblings = pieces.filter(piece => piece.split_of === pieces[0].split_of);
+    if (siblings.length > 1) assert.throws(() => validateExactPartitionSplits(mixedModel(), new Map(), whole,
+      [...pieces, {...siblings[1], id: 'copy', split_of: siblings[0].split_of}]), /Overlapping/);
+  }
+}
+// A preferred item walked before the empty choice of a path the parent requires:
+// the untried empty choice is no piece, so the split moves deeper.
+const preferB = (path, item) => item === 'B' ? -1 : item === null ? 0 : 1;
+for (const every of [1, 2, 3]) {
+  for (const parent of [{id: 0, path: '2', choices: ['B']}, {id: 1, path: '2', choices: ['A', 'B']}]) {
+    const expected = mixedLayouts.filter(row => row.split(',').some(text => parent.choices.includes(text.split('|')[1]) &&
+      text.startsWith('2|')));
+    assert.deepEqual(splitLayouts(mixedModel, parent, every, preferB).rows, expected);
+  }
+}
+assert.throws(() => validateExactPartitionSplits(mixedModel(), new Map(), mixedPlan[1],
+  [{...mixedPlan[1], path: '2', choices: ['B'], id: '1.1', split_of: 1}]), /outside its parent/);
+
 const size = 12 * BigUint64Array.BYTES_PER_ELEMENT;
 const buffer = new SharedArrayBuffer(size);
 const writer = sharedExactIncumbents(buffer), reader = sharedExactIncumbents(buffer);
@@ -140,7 +196,8 @@ const m4a1Input = {pack: m4a1, shop, prices, request: {mode: 'bd', budget: 800}}
 const m4a1Plan = planExactOrdinaryPartitions(m4a1Input, modules, {workers: 6, jobs: 32, staged: true});
 const ownsChoice = (row,path,id) => exactMountPartitionRestrictions(row)
   .some(([slot,choices])=>slot===path&&choices.length===1&&choices[0]===id);
-assert(m4a1Plan.every(row=>row.path==='2/6'));
+// Combo attachments split first (the integral stock in 38 removes slots), then firing timing (2/6).
+assert(m4a1Plan.every(row=>row.path==='38'));
 assert(m4a1Plan.some(row=>ownsChoice(row,'2/6','13130000169')));
 assert(m4a1Plan.some(row=>ownsChoice(row,'38','13030000178')));
 const m4a1Mounts = compileMounts(m4a1Input, kernel);
@@ -219,6 +276,45 @@ for (const result of [partial, expiredMerged]) {
   assert(result.results.every(row => row.proof !== 'Proven optimal'));
   assert.deepEqual(result.solver.proven, {maximum: false, minimum: false, balanced: false});
 }
+// Forced walk splits on a real pack: owner plus pieces give the same certificates.
+const splitShards = (partition, every, phase) => {
+  const out = [];
+  const run = part => {
+    let calls = 0;
+    const pending = [];
+    out.push(solveExactOrdinary(input, modules, {partition: part, collectArchive: true, phase,
+      split: {requested: () => ++calls % every === 0, give: piece => { if (piece) pending.push(piece); }}}));
+    for (const piece of pending) run(piece);
+  };
+  run(partition);
+  return out;
+};
+let splitCount = 0;
+for (const every of [7, 40]) {
+  const combined = partitions.map(partition => {
+    const parts = splitShards(partition, every);
+    splitCount += parts.length - 1;
+    return parts.length === 1 ? parts[0] : combineExactOrdinarySplit(input, modules, partition, parts);
+  });
+  const result = combineExactOrdinaryShards(partitions, combined, input, modules);
+  assert.deepEqual(ranks(result), ranks(serial));
+  assert.equal(result.solver.exhausted, true);
+}
+assert(splitCount > 0);
+{
+  const parts = splitShards(partitions[0], 7);
+  if (parts.length > 2) {
+    assert.throws(() => combineExactOrdinarySplit(input, modules, partitions[0], parts.slice(0, -1)), /Duplicate|coverage/);
+  }
+}
+const splitStaged = await runExactOrdinaryNodePool({
+  pack: reduced, shop, prices,
+  request: {mode:'bd', budget:shop.weapons[reduced.weaponId].gunsmithLimit, preset:'recoil',
+    search_method:'exact_ordinary_staged', time_limit_seconds:0,
+    fixed:[{slotPath:'2/6', itemId:'13130000224'}], minimum_stats:{control:20},
+    pattern_reduction_percent:5},
+}, modules, runtime, {workers:4, staged:true, splitAfterMs:0});
+assert.deepEqual(ranks(splitStaged), ranks(staged));
 assert.throws(() => combineExactOrdinaryShards(partitions, [...shards, shards[0]], input, modules), /Unexpected/);
 assert.throws(() => combineExactOrdinaryShards(partitions.slice(1), shards.slice(1), input, modules), /Incomplete/);
 const controller = new AbortController();

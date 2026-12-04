@@ -21,6 +21,9 @@ Documents marked *generated* are written by a script; refresh them through that 
 - [Problem definition](optimization/problem_definition.md): current implementation map, release gates, research contract, exact-search partition identity and burst capture protocol
 - [Category rules](optimization/category_rules.md): Max, Minimum Acceptable (60%) and strict Balanced rules, with the calibrated G18 reference and M4A1 study evidence
 - [Pruning proofs](optimization/pruning_proofs.md): soundness obligations for bounds and pruning
+- [Solver performance](optimization/solver_performance.md): where proof time goes, solver standards, the workflow for speed changes, and the WebGPU verdict
+- [Solver modularity review](optimization/solver_modularity_review.md): architecture map, silent-degradation sites, special cases, and the ten prioritized refactors
+- [Computation audit](optimization/computation_audit.md): measured hot spots per mount node, layout and scored build, with prototyped exact speedups and a ranked list of what to change next
 - [Equivalent attachment groups](optimization/equivalent_attachment_groups.md): equivalent sights, lasers, magwells and patches
 - [Recoil generator](optimization/recoil_generator.md): Lowest Recoil objective, speed tiers, 40/20/40 weights, Coordinate passes and request format
 - [Highest Agility](optimization/agility_optimizer.md)

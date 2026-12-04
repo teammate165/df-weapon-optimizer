@@ -1,8 +1,8 @@
 import {readFile} from 'node:fs/promises';
 import {availableParallelism} from 'node:os';
 import {Worker} from 'node:worker_threads';
-import {combineExactOrdinaryShards, combineExactOrdinaryTail, planExactOrdinaryPartitions,
-  planExactOrdinaryTail, runExactOrdinaryPhases} from './exact_ordinary.mjs';
+import {combineExactOrdinaryShards, combineExactOrdinarySplit, planExactOrdinaryPartitions,
+  runExactOrdinaryPhases} from './exact_ordinary.mjs';
 import {rankOrdinaryGpuStarts} from './exact_ordinary_gpu_starts.mjs';
 import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './exact_ordinary_progress.mjs';
 
@@ -15,6 +15,9 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
   jobs = workers,
   staged = false,
   gpuStarts = process.env.DF_GPU_STARTS === '1',
+  // A job must run this long before an idle worker may split it; also the
+  // wait before asking again a job that had nothing to give.
+  splitAfterMs = 1000,
 } = {}) {
   const start = Date.now();
   if (staged && !input.solver_starts && input.request.mode === 'bd') {
@@ -48,28 +51,44 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
       gpuReport = report;
     }
     const incumbentBuffer = new SharedArrayBuffer(slots * BigUint64Array.BYTES_PER_ELEMENT);
-    const active = new Map();
+    // Jobs are whole partitions (owners) or pieces split from a running job
+    // (docs/optimization/problem_definition.md#splitting-an-open-partition). A
+    // partition reports once its owner and every piece split from it are done.
+    const roots = new Map(partitions.map(partition => [partition.id, {partition, open: 1, shards: [], jobs: []}]));
+    const queue = partitions.map(partition => ({partition, root: roots.get(partition.id), owner: true}));
+    for (const job of queue) job.root.jobs.push(job);
     const reports = [];
     const failures = new Map();
     const snapshots = new Map();
-    const running = new Set();
-    const partitionWorkers = new Map();
-    const tailHelpers = new Map();
-    const assistedPartitions = new Set();
-    const parentResults = new Set();
-    let timer, lastProgress = start, abort;
-    let cursor = 0, closed = false;
-    let tailAttempted = false, tailPlanning = false, tailStartedAt;
+    const lanes = [];
+    let timer, lastProgress = start, abort, closed = false, openRoots = partitions.length, splitJobs = 0;
+    let soleRoot, soleSince;
+    let resolveDone;
+    const done = new Promise(resolve => { resolveDone = resolve; });
+    const rootSnapshot = root => {
+      const owner = root.jobs[0].progress;
+      if (!owner) return undefined;
+      const sum = key => root.jobs.reduce((total, job) => total + (job.progress?.[key] ?? 0), 0);
+      return {...owner, exhausted: false, tree_nodes: sum('tree_nodes'), layouts: sum('layouts'),
+        evaluated: sum('evaluated'), calibration_evaluations: sum('evaluated')};
+    };
     function publishProgress(force = false) {
       const now = Date.now();
       if (!onProgress || (!force && now - lastProgress < 250)) return;
       lastProgress = now;
+      for (const root of roots.values()) {
+        if (root.open > 0 && !root.failed) {
+          const row = rootSnapshot(root);
+          if (row) snapshots.set(root.partition.id, row);
+        }
+      }
       const partition_progress = partitions.map(({id}) => {
-        const row = snapshots.get(id);
-        return {id, state: failures.has(id) ? 'failed' : row?.exhausted ? 'closed' :
-          running.has(id) ? 'running' : row ? 'incomplete' : 'pending',
+        const row = snapshots.get(id), root = roots.get(id);
+        return {id, state: root.failed ? 'failed' : row?.exhausted ? 'closed' :
+          root.jobs.some(job => job.running) ? 'running' : row ? 'incomplete' : 'pending',
           tree_nodes: row?.tree_nodes ?? 0, layouts: row?.layouts ?? 0, evaluated: row?.evaluated ?? 0,
           root_lower_loss: row?.root_lower_loss,
+          jobs: root.jobs.filter(job => job.running).length,
           mount_bound_evaluations: row?.mount_bound_evaluations ?? 0,
           mount_bound_cache_hits: row?.mount_bound_cache_hits ?? 0,
           mount_bound_activation_hits: row?.mount_bound_activation_hits ?? 0,
@@ -77,163 +96,171 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
           mount_stat_bound_status: row?.mount_stat_bound_status,
           mount_stat_bound_cuts: row?.mount_stat_bound_cuts ?? 0};
       });
-      const helpers = [...tailHelpers.values()];
-      const tail = helpers.length ? {id: helpers[0].parentId,
-        elapsed_ms: performance.now() - tailStartedAt,
-        tree_nodes: snapshots.get(helpers[0].parentId)?.tree_nodes ?? 0,
-        helpers: helpers.length,
-        helper_nodes: helpers.reduce((sum, helper) => sum + (helper.progress?.tree_nodes ?? 0), 0)} : undefined;
+      let tail;
+      if (soleRoot) {
+        const running = soleRoot.jobs.filter(job => job.running);
+        tail = {id: soleRoot.partition.id, elapsed_ms: performance.now() - soleSince,
+          tree_nodes: soleRoot.jobs[0].progress?.tree_nodes ?? 0, jobs: running.length,
+          helpers: running.filter(job => !job.owner).length,
+          helper_nodes: soleRoot.jobs.filter(job => !job.owner)
+            .reduce((sum, job) => sum + (job.progress?.tree_nodes ?? 0), 0)};
+      }
       onProgress({...exactOrdinaryProgress(partitions, snapshots, phase, performance.now() - passStart),
-        partition_progress, tail_partition: tail, gpu_starts: gpuReport});
+        partition_progress, active_jobs: lanes.filter(lane => lane.job).length, workers: lanes.length,
+        split_jobs: splitJobs, tail_partition: tail, gpu_starts: gpuReport});
     }
-    const stopTailHelpers = () => {
-      for (const worker of tailHelpers.keys()) worker.terminate();
-      tailHelpers.clear();
+    const finishRoot = root => {
+      openRoots--;
+      if (!root.failed) {
+        try {
+          const report = root.shards.length === 1 ? root.shards[0]
+            : combineExactOrdinarySplit(payload, modules, root.partition, root.shards, phase?.kind);
+          reports.push(report);
+          snapshots.set(root.partition.id, exactOrdinaryShardProgress(report));
+        } catch (error) {
+          root.failed = true;
+          failures.set(root.partition.id, error.message ?? String(error));
+        }
+      }
+      const open = [...roots.values()].filter(row => row.open > 0);
+      if (open.length === 1 && soleRoot !== open[0]) {
+        soleRoot = open[0];
+        soleSince = performance.now();
+      } else if (open.length !== 1) soleRoot = undefined;
+      publishProgress(true);
+      if (!openRoots) resolveDone();
     };
-    const tryAssistTail = async () => {
-      if (tailAttempted || tailPlanning || closed || cursor < partitions.length || running.size !== 1 ||
-          signal?.aborted || Date.now() >= deadlineEpochMs) return;
-      const parentId = running.values().next().value;
-      const parent = partitions.find(row => row.id === parentId);
-      if (!parent) return;
-      const count = Math.min(3, workers - 1);
-      if (count < 2) return;
-      tailAttempted = true;
-      tailPlanning = true;
-      tailStartedAt = performance.now();
-      try {
-        const children = planExactOrdinaryTail(payload, modules, parent, count);
-        if (children.length < 2 || parentResults.has(parentId) || closed) return;
-        const outputs = await Promise.all(children.map(child => new Promise((resolve, reject) => {
-          let worker;
-          try {
-            worker = new Worker(new URL('./exact_ordinary_thread.mjs', import.meta.url), {
-              workerData: {input: payload, runtime: runtime.href, deadlineEpochMs, incumbentBuffer,
-                phase, progress: Boolean(onProgress)},
-              execArgv: workerArgs.length === process.execArgv.length ? undefined : workerArgs,
-            });
-          } catch (error) {
-            reject(error);
-            return;
-          }
-          tailHelpers.set(worker, {parentId, childId: child.id});
-          worker.on('message', message => {
-            if (message.progress) {
-              const entry = tailHelpers.get(worker);
-              if (entry) entry.progress = message.progress;
-              publishProgress();
-            } else if (message.result) resolve(message.result);
-            else if (message.error !== undefined) reject(Error(message.error));
-          });
-          worker.once('error', reject);
-          worker.once('exit', code => {
-            tailHelpers.delete(worker);
-            if (code !== 0) reject(Error(`Exact ordinary tail helper exited (${code})`));
-          });
-          worker.postMessage({partition: child});
-        })));
-        if (parentResults.has(parentId) || closed) return;
-        const merged = combineExactOrdinaryTail(payload, modules, parent, children, outputs, phase?.kind);
-        if (!merged) return;
-        assistedPartitions.add(parentId);
-        running.delete(parentId);
-        partitionWorkers.get(parentId)?.terminate();
-        reports.push(merged);
-        snapshots.set(parentId, exactOrdinaryShardProgress(merged));
-        publishProgress(true);
-      } catch {
-        // The owner continues its exact search if tail helpers fail or time out.
-      } finally {
-        tailPlanning = false;
-        stopTailHelpers();
+    const endJob = (job, result, error) => {
+      job.running = false;
+      if (result) job.progress = exactOrdinaryShardProgress(result);
+      const {root} = job;
+      if (error !== undefined && !root.failed) {
+        root.failed = true;
+        failures.set(root.partition.id, error);
+      } else if (result) root.shards.push(result);
+      if (--root.open === 0) finishRoot(root);
+    };
+    const now = () => Date.now();
+    // Each idle worker asks the longest-running job for one piece of its untried domain.
+    const requestSplits = () => {
+      if (closed || queue.length || signal?.aborted || now() >= deadlineEpochMs) return;
+      const idle = lanes.filter(lane => !lane.job && !lane.dead).length;
+      let need = idle - lanes.filter(lane => lane.splitPending).length;
+      if (need <= 0) return;
+      const t = now();
+      const victims = lanes.filter(lane => lane.job && !lane.splitPending && t - lane.job.startedAt >= splitAfterMs &&
+        t >= lane.noSplitUntil).sort((a, b) => a.job.startedAt - b.job.startedAt);
+      for (const lane of victims) {
+        if (need-- <= 0) break;
+        lane.splitPending = true;
+        Atomics.store(lane.splitFlag, 0, 1);
       }
     };
-    const runWorker = () => new Promise(resolve => {
-      let partition, worker;
+    const dispatch = () => {
+      if (closed) return;
+      for (const lane of lanes) {
+        if (lane.job || lane.dead) continue;
+        if (signal?.aborted || now() >= deadlineEpochMs) break;
+        let job;
+        while ((job = queue.shift()) && job.root.failed) endJob(job);
+        if (!job) break;
+        lane.job = job;
+        job.running = true;
+        job.startedAt = now();
+        lane.noSplitUntil = 0;
+        try {
+          lane.worker.postMessage({partition: job.partition,
+            rankedStarts: job.owner ? rankedStarts?.get(job.partition.id) : undefined});
+        } catch (error) {
+          lane.job = undefined;
+          endJob(job, undefined, error.message ?? String(error));
+        }
+      }
+      requestSplits();
+    };
+    const startLane = () => {
+      const lane = {splitFlag: new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)),
+        splitPending: false, noSplitUntil: 0, cacheLease: 0};
       const cacheReply = phase?.kind === 'maximum' && payload.request.mode === 'bd'
         ? new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)) : null;
-      let cacheLease = 0;
       const releaseCache = () => {
-        reservedMountCacheBytes -= cacheLease;
-        cacheLease = 0;
+        reservedMountCacheBytes -= lane.cacheLease;
+        lane.cacheLease = 0;
       };
-      const fail = error => {
-        if (partition && !closed) {
-          running.delete(partition.id);
-          if (!assistedPartitions.has(partition.id)) failures.set(partition.id, error.message ?? String(error));
-        }
-        partition = undefined;
-        resolve();
+      lane.releaseCache = releaseCache;
+      const settle = (result, error) => {
+        const job = lane.job;
+        lane.job = undefined;
+        lane.splitPending = false;
+        Atomics.store(lane.splitFlag, 0, 0);
+        releaseCache();
+        if (job && !closed) endJob(job, result, error);
       };
-      const next = () => {
-        if (closed || signal?.aborted || Date.now() >= deadlineEpochMs || cursor >= partitions.length) {
-          partition = undefined;
-          worker?.terminate();
-          resolve();
-          return;
-        }
-        partition = partitions[cursor++];
-        try {
-          running.add(partition.id);
-          partitionWorkers.set(partition.id, worker);
-          worker.postMessage({partition, rankedStarts: rankedStarts?.get(partition.id)});
-        } catch (error) {
-          fail(error);
-        }
+      const worker = lane.worker = new Worker(new URL('./exact_ordinary_thread.mjs', import.meta.url), {
+        workerData: {input: payload, runtime: runtime.href, deadlineEpochMs, incumbentBuffer, phase,
+          progress: Boolean(onProgress), cacheReply, splitFlag: lane.splitFlag.buffer},
+        // Node permits Workers to inherit V8 flags such as --jitless,
+        // though it rejects the same flags in an explicit execArgv.
+        execArgv: workerArgs.length === process.execArgv.length ? undefined : workerArgs,
+      });
+      const die = error => {
+        if (lane.dead) return;
+        lane.dead = true;
+        settle(undefined, error);
+        if (closed) return;
+        dispatch();
+        if (lanes.every(row => row.dead)) for (const job of queue.splice(0)) endJob(job, undefined, error);
       };
-      try {
-        worker = new Worker(new URL('./exact_ordinary_thread.mjs', import.meta.url), {
-          workerData: {input: payload, runtime: runtime.href, deadlineEpochMs, incumbentBuffer, phase,
-            progress: Boolean(onProgress), cacheReply},
-          // Node permits Workers to inherit V8 flags such as --jitless,
-          // though it rejects the same flags in an explicit execArgv.
-          execArgv: workerArgs.length === process.execArgv.length ? undefined : workerArgs,
-        });
-      } catch (error) {
-        partition = partitions[cursor++];
-        fail(error);
-        return;
-      }
-      active.set(worker, releaseCache);
-      worker.on('error', fail);
+      worker.on('error', error => die(error.message ?? String(error)));
       worker.on('exit', releaseCache);
-      worker.on('exit', code => fail(Error(`Exact ordinary worker exited before reporting (${code})`)));
+      worker.on('exit', code => die(`Exact ordinary worker exited before reporting (${code})`));
       worker.on('message', message => {
         if (message.mountCacheGrowth !== undefined && cacheReply) {
           const bytes = message.mountCacheGrowth;
-          const grant = !closed && partition && Atomics.load(cacheReply, 0) === 0 &&
+          const grant = !closed && lane.job && Atomics.load(cacheReply, 0) === 0 &&
             Number.isSafeInteger(bytes) && bytes > 0 && bytes <= mountCacheGrowthBudget - reservedMountCacheBytes;
           if (grant) {
-            cacheLease += bytes;
+            lane.cacheLease += bytes;
             reservedMountCacheBytes += bytes;
           }
           Atomics.store(cacheReply, 0, grant ? 1 : -1);
           Atomics.notify(cacheReply, 0);
           return;
         }
-        if (!partition || closed) return;
-        if (message.result || message.error !== undefined) {
-          running.delete(partition.id);
-          parentResults.add(partition.id);
-          if (tailPlanning) stopTailHelpers();
-          releaseCache();
-          if (message.result && !assistedPartitions.has(partition.id)) {
-            reports.push(message.result);
-            snapshots.set(partition.id, exactOrdinaryShardProgress(message.result));
-          } else if (message.error !== undefined && !assistedPartitions.has(partition.id)) {
-            failures.set(partition.id, message.error);
-          }
-          next();
+        if (!lane.job || closed) return;
+        if (message.split !== undefined) {
+          lane.splitPending = false;
+          if (message.split) {
+            // The owner has already stopped short of this piece, so it must be searched.
+            const job = {partition: message.split, root: lane.job.root, owner: false};
+            job.root.open++;
+            job.root.jobs.push(job);
+            queue.push(job);
+            splitJobs++;
+          } else lane.noSplitUntil = now() + splitAfterMs;
+          dispatch();
+        } else if (message.result || message.error !== undefined) {
+          settle(message.result, message.error);
+          dispatch();
         } else if (message.progress) {
-          snapshots.set(partition.id, message.progress);
+          lane.job.progress = message.progress;
           publishProgress();
         }
       });
-      next();
-    });
-    const tailPoll = setInterval(() => { void tryAssistTail(); }, 250);
+      lanes.push(lane);
+    };
+    for (let i = 0; i < Math.min(workers, partitions.length); i++) {
+      try {
+        startLane();
+      } catch (error) {
+        if (!lanes.length) throw error;
+        break;
+      }
+    }
+    dispatch();
+    const splitPoll = setInterval(dispatch, 250);
     try {
-      const races = [Promise.all(Array.from({length: Math.min(workers, partitions.length)}, runWorker))];
+      const races = [done];
       if (Number.isFinite(deadlineEpochMs)) races.push(new Promise(resolve => {
         // Allow workers to deliver their partial archives after the shared deadline.
         timer = setTimeout(resolve, Math.max(0, deadlineEpochMs - Date.now()) + 1500);
@@ -252,12 +279,11 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
       return reports;
     } finally {
       closed = true;
-      clearInterval(tailPoll);
-      stopTailHelpers();
+      clearInterval(splitPoll);
       clearTimeout(timer);
       if (abort) signal.removeEventListener('abort', abort);
-      await Promise.allSettled([...active].map(async ([worker, releaseCache]) => {
-        try { await worker.terminate(); } finally { releaseCache(); }
+      await Promise.allSettled(lanes.map(async lane => {
+        try { await lane.worker.terminate(); } finally { lane.releaseCache(); }
       }));
       passTimes.set(phase?.kind, performance.now() - passStart);
     }

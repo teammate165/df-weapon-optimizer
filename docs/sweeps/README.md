@@ -12,7 +12,47 @@ Catalog sweeps run the staged Exact ordinary solver per weapon and mode and repl
 | [PSG-1 Detonation proof](psg1_detonation_proof.md) | Max proof work and the asymmetric kick mount bound. |
 | [Exact ordinary slow configurations](exact_ordinary_slow_configurations.md) | User-reported SVCH and AN-94 slow proofs. |
 
-## Latest arsenal sweep (2026-11-30)
+## Regression-set recheck (2026-12-04)
+
+All five regression weapons were certified on the merged code. That code adds audit items #1–#9 and #11, the RMS and riser rules, patch packages (layers 1–3) and runtime splitting of open partitions. Settings: Detonation, 6 workers, 32 partitions, GPU on, no time limit, 4 cases at once, Coordinate cross-check on. Certificates for M4A1, SR-25, CI-19 and QJB 201 match the [patch re-sweep](#patch-re-sweep-2026-12-03). MP5 was not in that sweep; it matches the 2026-12-04 pre-patch-package proof (`.scratch/patch-packages/proofs/old-18020000001.json`). The cross-check passed 5 of 5, with no errors or declines. Sweep: `.scratch/regression-20261204-063422`.
+
+| Weapon | 2026-12-03 | 2026-12-04 | Certificates |
+|---|---:|---:|---|
+| SR-25 `18050000007` | 7,254 s | 603 s | identical |
+| QJB 201 `18040000004` | 6,687 s | 578 s | identical |
+| M4A1 `18010000001` | 5,363 s | 525 s | identical |
+| CI-19 `18010000038` | 2,893 s | 383 s | identical |
+| MP5 `18020000001` | – | 18 s | identical (proof) |
+
+Both runs had 4 cases sharing the machine, so wall times are comparable only roughly.
+
+## Patch re-sweep (2026-12-03)
+
+The 2026-11-30 sweeps ran code (`e64cc62`) that removed every patch, handguard panel and laser from Exact ordinary yet still labelled results Proven optimal (fixed in `64294cc`; [details](../optimization/solver_performance.md)). Their Detonation certificates for weapons offering such parts are superseded by this re-sweep. It certified all 47 affected weapons with the current code, including the interchangeable-patch-slot symmetry cut, with sweep defaults (4 cases, 6 workers, 32 partitions, GPU starts). [Manifest](../../.scratch/detonation-patches-20261203-114711/status.json) · [Old vs new per weapon](../../.scratch/detonation-patches-20261203-114711/compare_20261130.txt)
+
+| Category | Better than 2026-11-30 | Same | Higher loss |
+| --- | ---: | ---: | ---: |
+| Max | 43 | 4 | 0 |
+| Min | 24 | 18 | 5 |
+| Balanced | 17 | 23 | 7 |
+
+Every Min or Balanced row with a higher loss is also cheaper: Min is the cheapest build reaching 60% of Max's gain, and Balanced sits between Min and Max, so both move when Max improves (for example CI-19 Max 23.2705 → 21.3787; M4A1 30.1094 → 22.8100; `18010000043` 28.6386 → 19.9792).
+
+24 of 47 cases took over 10 minutes (15.9 CPU-case hours in all). Slowest:
+
+| Weapon | Time | Note |
+| --- | ---: | --- |
+| SR-25 `18050000007` | 120.9 min | Max 94 min; mount-bound cache misses |
+| QJB 201 `18040000004` | 111.5 min | |
+| M4A1 `18010000001` | 89.4 min | Max 43 min, Balanced 46 min; mount-bound cache misses (47% hit rate) |
+| K416 `18010000013` | 80.4 min | |
+| Vector | 53.6 min | |
+| M250 `18040000003` | 49.4 min | |
+| CI-19 `18010000038` | 48.2 min | layout scoring dominates |
+
+Follow-ups: the integer-addend fold and per-target memo in `branch_score_bounds.mjs` (1.27–1.31× on M4A1's heaviest partition, counters identical) and the combo-first partition order are being checked on these cases; see TODO.md.
+
+## Arsenal sweep (2026-11-30; patch weapons superseded above)
 
 The unlimited WebGPU-enabled sweep certified 67 of the 68 planned weapons. AS Val was stopped on request, Compound Bow was excluded, and no solver cases remain active. The sweep used four concurrent solves, six CPU workers per weapon, and 32 requested partitions. WebGPU ranked starting builds; CPU traversal and native replay produced the certificates. Keep the frozen source and data with the reports when comparing another run. [Sweep manifest](../../.scratch/detonation-arsenal-webgpu-20261130-021217/status.json) · [Runner](../../.scratch/detonation-arsenal-webgpu-20261130-021217/run.py) · [AS Val skip record](../../.scratch/detonation-arsenal-webgpu-20261130-021217/skipped.json)
 

@@ -6,7 +6,7 @@ import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
 import {solveExactOrdinary} from '../tools/exact_ordinary.mjs';
 import {generatePasses} from '../tools/pass_optimizer.mjs';
-import {createDetailedStatEvaluator} from '../tools/detailed_stat_values.mjs';
+import {createDetailedStatEvaluator, ignoredStatLimits} from '../tools/detailed_stat_values.mjs';
 import {detailedStats} from '../builder/detailed-stats.mjs';
 
 const data = process.argv[2];
@@ -44,6 +44,16 @@ const nativeState = kernel.u(pack, nativeBuild, {mode: 'bd', tacticalEffective: 
 const detailValues = createDetailedStatEvaluator(pack, 'bd',
   Object.fromEntries(Object.keys(detailedStats).map(id => [id, 0])), {calculate, kernel})(nativeBuild, {}, nativeState).detailedValues;
 for (const [id, definition] of Object.entries(detailedStats)) {
+  if (ignoredStatLimits(pack, {[id]: 0}).length) {
+    // The AWM has no firing-kick data, so Gun Stability RMS cannot be measured: the limit is ignored and reported.
+    const result = solveExactOrdinary({pack, shop, prices, request: {
+      mode: 'bd', preset: 'recoil', budget: shop.weapons[pack.weaponId].gunsmithLimit,
+      time_limit_seconds: 0, stat_limits: {[id]: 0}, search_method: 'exact_ordinary',
+    }}, {curves, kernel, calculate});
+    assert(!result.solver.infeasible && result.results.some(row => row.status === 'best_found'), `${id} must be ignored`);
+    assert.deepEqual(result.ignored_stat_limits, [id]);
+    continue;
+  }
   const limit = detailValues[id];
   assert(Number.isFinite(limit), `native AWM witness must support ${id}`);
   const input = {pack, shop, prices, request: {

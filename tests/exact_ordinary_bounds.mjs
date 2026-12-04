@@ -47,8 +47,12 @@ function compare(input, runtime) {
   assert.equal(pruned.solver.layouts, direct.solver.layouts);
   assert(combined.solver.layouts <= direct.solver.layouts);
   assert.deepEqual(pruned.pattern_constraint, direct.pattern_constraint);
-  assert.deepEqual(pruned.results, direct.results);
-  assert.deepEqual(combined.results, direct.results);
+  // Without calibration pruning every tuning is kept, so an exact tie can report the smaller
+  // canonical tuning of a score-invariant control (pruning_proofs.md#exact-ties). Scores,
+  // configurations and everything else must still match.
+  const untuned = results => results.map(({tunes, recoil_path, ...row}) => row);
+  assert.deepEqual(untuned(pruned.results), untuned(direct.results));
+  assert.deepEqual(combined.results, pruned.results);
   reports.push({id: pack.weaponId, mode, budget, cap, layouts: pruned.solver.layouts, direct: direct.solver.evaluated,
     pruned: pruned.solver.evaluated, combined: combined.solver.evaluated, proof: pruned.results[0].proof,
     cuts: pruned.solver.pruning, mountCuts: combined.solver.mount_pruning?.cuts});

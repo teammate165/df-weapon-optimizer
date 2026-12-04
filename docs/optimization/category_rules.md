@@ -5,6 +5,7 @@ The category rules below supersede the fixed threshold and linear utility used i
 - **Maximum Performance** maximizes G. On an exact gain tie, prefer the cheaper build.
 - **Minimum Acceptable** minimizes attachment cost among builds with G ≥ 0.5 × the maximum achievable G. On a cost tie, prefer the larger gain.
 - **Balanced** maximizes G / cost among builds with positive gain. Positive gain at zero cost takes precedence, with the larger gain preferred. A 0/0 default has no meaningful ratio. When nothing improves on stock, the reference reports no Minimum Acceptable or Balanced upgrade. Outputs may coincide.
+- **Exact ties (Exact ordinary).** When builds tie exactly on loss, Handling and price, the certified build is the one with the smallest canonical key (sorted slot and attachment identities, then tuning positions) among the builds kept by the phase that proves the category. Worker and partition counts, shard order and timing do not change it. [Proof and scope](pruning_proofs.md#exact-ties).
 
 For the current full ordinary M4A1 research solver, Balanced uses a strict price window between the two certified endpoint builds and maximizes gain per point within it. The unrestricted Balanced rule above describes the historical reference runs. [Current rule and evidence](#strict-balanced-price-window).
 

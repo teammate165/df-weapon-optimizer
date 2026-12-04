@@ -51,12 +51,15 @@ for(const mode of ['sol','mp','bd'])for(const id of ['13160000005','13160000006'
 console.log('Laser variants and picker comparison parity passed');
 
 const fixed=[{slotPath:'11',itemId:'13210000013'}];
-const infeasible=await executeModel({...input,prices:{'13210000013':1},action:'optimize',
+// Risers need no optic: with only the riser affordable, the riser alone is a valid build.
+const riserOnly=await executeModel({...input,prices:{'13210000013':1},action:'optimize',
  request:{mode:'sol',budget:1,passes:1,fixed}},modules);
-assert(infeasible.results.every(r=>r.status==='not_found'),'riser cannot bypass missing optic quotes/budget; timed search does not claim an infeasibility proof');
+const riserRow=riserOnly.results.find(r=>r.status==='best_found');
+assert(riserRow&&riserRow.mounted.some(m=>m.slotPath==='11'&&m.itemId==='13210000013')&&
+ !riserRow.mounted.some(m=>m.slotPath.startsWith('11/')&&m.itemId.startsWith('1311')),'an empty riser is a valid generated build');
 const locked=[...fixed,{slotPath:'11/50',itemId:'13110000040'}];
 assert.deepEqual([...completeRiserOptics(pack,resolve(locked),resolve,locked)].map(b=>b.config),[resolve(locked).config]);
-console.log('Required optic cost, missing quotes and locked optic checks passed');
+console.log('Empty riser, missing quotes and locked optic checks passed');
 
 if(process.argv[3]) {
  const jadPack=JSON.parse(fs.readFileSync(process.argv[3]));
@@ -93,6 +96,8 @@ for(const mode of ['sol','mp','bd'])for(const mount of [
  const evaluated=await executeModel({...input,action:'evaluate',request:{mode,config:[mount],compare_slot:mount.slotPath}},modules);
  const row=evaluated.comparisons.find(row=>row.itemId===mount.itemId);
  assert.equal(row.tactical.included,false);
- assert.deepEqual(evaluated.stats.current,calculate(pack,{mode,resolvedLoadout:build,tacticalEffective:false,tunes:evaluated.tunes,preservePrecision:true,trajectoryShotCount:20}).current);
+ // evaluate adds detailed recoil stats (tools/builder_model.mjs) on top of the calculator result; compare the rest.
+ const {adsHorizontalSpan,adsVerticalSpan,gunStabilityHorizontalRms,gunStabilityVerticalRms,randomKick,springKick,...recoil}=evaluated.stats.current.recoil;
+ assert.deepEqual({...evaluated.stats.current,recoil},calculate(pack,{mode,resolvedLoadout:build,tacticalEffective:false,tunes:evaluated.tunes,preservePrecision:true,trajectoryShotCount:20}).current);
 }
 console.log('Bipods default OFF: both optimizer presets and totals exclude deployed bonuses in all modes');

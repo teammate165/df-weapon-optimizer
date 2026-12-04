@@ -3,7 +3,7 @@ import {solveExactOrdinary} from './exact_ordinary.mjs';
 import {sharedExactIncumbents} from './exact_ordinary_incumbents.mjs';
 import {nodeNormRuntime, v8NormFloorFor} from '../docs/optimization/v8-norm-floor.mjs';
 
-const {input, runtime, deadlineEpochMs, incumbentBuffer, phase, progress, cacheReply} = workerData;
+const {input, runtime, deadlineEpochMs, incumbentBuffer, phase, progress, cacheReply, splitFlag} = workerData;
 const [curves, kernel, {t: calculate}] = await Promise.all(['curves', 'kernel', 'attributes']
   .map(name => import(new URL(name + '.mjs', runtime))));
 if (progress) input.onProgress = event => parentPort.postMessage({progress: event});
@@ -20,10 +20,21 @@ const reserveMountCache = cacheReply ? bytes => {
   }
   return Atomics.load(cacheReply, 0) === 1;
 } : undefined;
+// The pool raises splitFlag[0] when a worker is idle; the walk answers with one
+// piece of its untried domain (or null) and never visits that piece itself.
+const splitRequest = splitFlag ? new Int32Array(splitFlag) : null;
+const split = splitRequest ? {
+  requested: () => Atomics.load(splitRequest, 0) === 1,
+  give: piece => {
+    Atomics.store(splitRequest, 0, 0);
+    parentPort.postMessage({split: piece});
+  },
+} : undefined;
 parentPort.on('message', ({partition, rankedStarts}) => {
   try {
     const result = solveExactOrdinary(input, {curves, kernel, calculate}, {
       partition, phase, deadlineEpochMs, collectArchive: true, sharedIncumbents, rankedStarts, variableNormLower, reserveMountCache,
+      split,
     });
     parentPort.postMessage({result});
   } catch (error) {

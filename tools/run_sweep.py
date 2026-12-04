@@ -7,12 +7,17 @@ editing tools/ while a sweep runs never changes the code it measures.
 
     python tools/run_sweep.py new detonation --mode bd            # plan + snapshot
     python tools/run_sweep.py run .scratch/detonation-<stamp>      # start or resume
-    python tools/run_sweep.py status .scratch/detonation-<stamp>   # compact table
+    python tools/run_sweep.py status .scratch/detonation-<stamp>   # compact table + diagnostics
     python tools/run_sweep.py skip .scratch/detonation-<stamp> 18040000003 --reason "stalled"
 
 Files in the sweep directory: config.json, plan.json, status.json (live
 manifest), skipped.json, <id>-<mode>-<attempt>.json (oracle report) and .log
 (progress lines, readable by tools/solver_monitor.mjs).
+
+Each certified case is cross-checked against a short Coordinate passes solve
+(tools/coordinate_cross_check.mjs, a few seconds per case): if Coordinate finds
+a legal build with a lower Max loss, the case fails with "coordinate beats
+certificate" and the report keeps both builds. Disable with `new --no-cross-check`.
 """
 import argparse
 import json
@@ -21,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -28,6 +34,26 @@ ROOT = Path(__file__).resolve().parents[1]
 COMPOUND_BOW = '18150000001'
 MODES = {'bd': 'Detonation', 'sol': 'Operations', 'mp': 'Warfare'}
 SNAPSHOT_DIRS = ('builder', 'docs/optimization', 'tests', 'tools')
+GPU_MODULE = '.scratch/node-gpu-benchmark'  # Node WebGPU (tools/ordinary_gpu_pattern_process.mjs)
+
+
+def link_gpu_module(source):
+    """Link the repo's Node WebGPU module into a snapshot (junction on Windows, symlink elsewhere).
+
+    Never delete through the link: remove the link itself (os.rmdir / os.unlink), not its target."""
+    module = ROOT / GPU_MODULE
+    if not (module / 'node_modules/webgpu').is_dir():
+        print(f'WARNING: {GPU_MODULE}/node_modules/webgpu is missing; GPU start ranking will fall back to CPU.',
+              flush=True)
+        return False
+    link = source / GPU_MODULE
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == 'nt':
+        import _winapi
+        _winapi.CreateJunction(str(module), str(link))
+    else:
+        os.symlink(module, link, target_is_directory=True)
+    return True
 
 
 def read_json(path, default=None):
@@ -85,6 +111,8 @@ def cmd_new(args):
     for rel in SNAPSHOT_DIRS:
         shutil.copytree(ROOT / rel, source / rel, ignore=shutil.ignore_patterns('__pycache__', 'archive'))
     shutil.copytree(runtime, source / '.scratch/calibration-check')
+    if args.gpu:
+        link_gpu_module(source)
     (source / 'data').mkdir()
     for path in (ROOT / 'data').glob('*.json'):  # fixtures the oracle and solver read (kick profiles, spans)
         shutil.copy2(path, source / 'data' / path.name)
@@ -121,7 +149,7 @@ def cmd_new(args):
                                             capture_output=True, text=True).stdout.strip()),
                   data=str(data), modes=args.mode, seconds=args.seconds, workers=args.workers,
                   partitions=args.partitions, concurrency=args.concurrency, gpu=args.gpu,
-                  excluded=sorted(excluded))
+                  cross_check=args.cross_check, excluded=sorted(excluded))
     write_json(sweep / 'config.json', config)
     write_json(sweep / 'plan.json', plan)
     write_json(sweep / 'skipped.json', [])
@@ -194,6 +222,14 @@ def cmd_run(args):
                 result.update(elapsed_seconds=row['wall_ms'] / 1000, gpu=solver.get('gpu_starts'),
                               phases=[dict(phase=p['phase'], seconds=p['elapsed_ms'] / 1000)
                                       for p in solver.get('phases', [])])
+                check = row.get('cross_check')
+                if check:
+                    result['cross_check'] = dict(status=check['status'], reason=check.get('reason'),
+                                                 certified_loss=(check.get('certified') or {}).get('loss'),
+                                                 coordinate_loss=(check.get('coordinate') or {}).get('loss'),
+                                                 seconds=check.get('elapsed_ms', 0) / 1000)
+                if row.get('error'):
+                    result['error'] = row['error'].splitlines()[0][:200]
             except (OSError, ValueError, KeyError, AssertionError, TypeError) as error:
                 result['error'] = str(error)
             if code or not certified(result):
@@ -216,6 +252,7 @@ def cmd_run(args):
                     '--staged', '--require-certificates', f"--weapon={row['id']}", f"--mode={row['mode']}",
                     f"--seconds={config['seconds']}", f"--workers={config['workers']}",
                     f"--partitions={config['partitions']}",
+                    *(['--cross-check'] if config.get('cross_check', True) else []),
                     *([f"--start-report={row['start_report']}"] if row.get('start_report') else []),
                 ], cwd=source, stdout=stdout, stderr=stderr, env=env, **flags)
             active[child.pid] = (child, dict(weapon=row['weapon'], id=row['id'], mode=row['mode'], pid=child.pid,
@@ -239,6 +276,64 @@ def last_progress(log):
     return lines[-1][:110] if lines else ''
 
 
+def case_diagnostics(sweep, result):
+    """Error/decline/fallback counters, domain reductions and cross-check of one finished case."""
+    try:
+        row = read_json(sweep / result['report'])[-1]['full_budget_catalog']['cases'][0]
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return Counter(), None, result.get('cross_check')
+    solver = row.get('solver') or {}
+    counts = Counter()
+
+    def walk(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key == 'domain_reductions':
+                    continue
+                if isinstance(item, (int, float)) and not isinstance(item, bool):
+                    if item and (key.endswith('_errors') or key in ('declined', 'native_fallbacks')):
+                        counts[key] += item
+                else:
+                    walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(solver.get('phases') or solver)  # the top level repeats the last phase
+    return counts, solver.get('domain_reductions'), row.get('cross_check') or result.get('cross_check')
+
+
+def print_diagnostics(sweep, results):
+    gpu = Counter((r.get('gpu') or {}).get('status', 'none') for r in results)
+    reasons = Counter(((r.get('gpu') or {}).get('reason') or '').splitlines()[0][:60]
+                      for r in results if (r.get('gpu') or {}).get('status') == 'fallback')
+    line = 'GPU starts: ' + ', '.join(f'{key} {gpu[key]}' for key in ('ranked', 'fallback', 'skipped', 'none') if gpu[key])
+    if gpu['fallback']:
+        line += '  !! FALLBACK: ' + '; '.join(f'{reason} ({n})' for reason, n in reasons.most_common(2))
+    print(line or 'GPU starts: no finished cases')
+    errors, reductions, checks, flagged, unrecorded = Counter(), Counter(), Counter(), {}, 0
+    for r in results:
+        counts, domain, check = case_diagnostics(sweep, r)
+        errors.update(counts)
+        for key in counts:
+            flagged.setdefault(key, []).append(r['weapon'])
+        if domain is None:
+            unrecorded += 1
+        else:
+            reductions.update(domain)
+        checks[(check or {}).get('status', 'not run')] += 1
+    if errors:
+        print('Errors/declines: !! ' + ', '.join(f"{key} {n} ({', '.join(flagged[key][:3])})"
+                                               for key, n in errors.most_common()))
+    else:
+        print('Errors/declines: none (*_errors, mount-bound declined, calibration native_fallbacks all 0)')
+    print('Domain reductions: ' + (', '.join(f'{key} {n}' for key, n in sorted(reductions.items())) or 'none') +
+          (f'  ({unrecorded} cases predate search-scope accounting)' if unrecorded else '') +
+          ('  !! UNEXPLAINED' if reductions['unexplained'] else ''))
+    line = 'Coordinate cross-check: ' + ', '.join(f'{key} {n}' for key, n in sorted(checks.items()))
+    print(line + ('  !! COORDINATE BEATS A CERTIFICATE' if checks['failed'] else ''))
+
+
 def cmd_status(args):
     sweep = Path(args.sweep).resolve()
     plan = read_json(sweep / 'plan.json')
@@ -254,6 +349,9 @@ def cmd_status(args):
     print(f"{sweep.name}: {status['state']} (runner {'alive' if alive else 'not running'})")
     print(f'| planned | certified | failed/open | active | queued | skipped |')
     print(f'| {len(plan)} | {len(ok)} | {len(bad)} | {len(status["active"])} | {max(queued, 0)} | {len(skipped)} |')
+    if results:
+        print()
+        print_diagnostics(sweep, results)
     if status['active']:
         print('\nActive:')
         for entry in status['active']:
@@ -262,7 +360,10 @@ def cmd_status(args):
     if bad:
         print('\nNot certified:')
         for r in bad:
-            print(f"- {r['weapon']} {r['mode']}: open={r.get('open')} errors={r.get('errors')} {r.get('error', '')}")
+            check = r.get('cross_check') or {}
+            beaten = (f" (certified {check.get('certified_loss')}, coordinate {check.get('coordinate_loss')})"
+                      if check.get('status') == 'failed' else '')
+            print(f"- {r['weapon']} {r['mode']}: open={r.get('open')} errors={r.get('errors')} {r.get('error', '')}{beaten}")
     if ok and args.slowest:
         print(f'\nSlowest {args.slowest} certified:')
         for r in sorted(ok, key=lambda r: -r.get('elapsed_seconds', 0))[:args.slowest]:
@@ -306,6 +407,8 @@ def main():
     new.add_argument('--partitions', type=int, default=32, help='partitions per phase (default 32)')
     new.add_argument('--concurrency', type=int, default=4, help='cases at once (default 4)')
     new.add_argument('--no-gpu', dest='gpu', action='store_false', help='disable hardware acceleration starts')
+    new.add_argument('--no-cross-check', dest='cross_check', action='store_false',
+                     help='skip the Coordinate passes cross-check of each certified Max')
     run = sub.add_parser('run', help='start or resume a sweep (re-adopts live solver processes)')
     run.add_argument('sweep')
     status = sub.add_parser('status', help='print a compact status table')

@@ -7,7 +7,7 @@ description: Commit and push project work to the `source` branch. Use when the u
 
 `source` holds code, docs, tests and data exports. `main` is the generated site (see [deploy-live](../deploy-live/SKILL.md)).
 
-**One worktree per agent session.** Several sessions often work on this repo at once. Do your work in your own worktree on its own branch (`orca-cli` makes one; then run `python tools/local_inputs.py` there), and leave the primary checkout to the human. To publish, rebase onto `origin/source` and push `HEAD:source`. Then every file in your diff is yours, and step 2 is a plain `git add`. If you are in the primary checkout alongside another session's uncommitted work, stage only your own hunks and test the commit in a clean worktree before pushing.
+**Shared checkout.** Several sessions often work in this checkout at once. Stage only your own hunks, and test the commit in a clean worktree before pushing.
 
 ## Steps
 

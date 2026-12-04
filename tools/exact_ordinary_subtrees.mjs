@@ -4,6 +4,7 @@ import {exactMountPartitionRestrictions} from './exact_ordinary_partitions.mjs';
 const covers = ['13160000007', '13160000008', '13160000016'];
 const hostedCoverSlots = ['4/19', '4/20'];
 const m250CoverSlots = ['19', '20'];
+const unsupportedCover = 'Unsupported cover operation';
 
 function constraintSignature(model, swap = new Map()) {
   const memo = new Map();
@@ -57,7 +58,7 @@ export function reuseEquivalentCoverSubtrees(input, compiled, modules, restricti
             o.operation !== 'StaticAttributeModify' || o.scope !== 'NONE' ||
             !/^(?:WeaponMainAttribute\.MainAttrValues|DisplayAttrValues)\.[2-6]$/.test(o.target) ||
             !['Addend','Mult_A','Mult_C'].includes(o.modifier) || !Number.isFinite(o.value)) {
-          throw Error('Unsupported cover operation');
+          throw Error(unsupportedCover);
         }
         return [o.target, o.modifier, Object.is(o.value,-0) ? '-0' : o.value];
       });
@@ -77,7 +78,12 @@ export function reuseEquivalentCoverSubtrees(input, compiled, modules, restricti
       if (other.cost <= best.cost) continue;
       let sameProgram;
       try { sameProgram = program(best) === program(other); }
-      catch { continue; }
+      catch (error) {
+        // An unsupported operation is expected. Count any other exception,
+        // which silently skips a reusable cover pair.
+        if (error?.message !== unsupportedCover) result.program_errors = (result.program_errors ?? 0) + 1;
+        continue;
+      }
       if (!sameProgram) continue;
       canonical ??= constraintSignature(compiled.model);
       const sameLegality = canonical === constraintSignature(compiled.model,

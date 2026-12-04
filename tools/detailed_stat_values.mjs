@@ -1,8 +1,16 @@
 ﻿import {detailedStats,detailedValue} from '../builder/detailed-stats.mjs';
 import {addGunStability} from './gun_stability.mjs';
 
+// Gun Stability RMS needs the weapon's firing-kick data. Without it the limit cannot be measured on
+// any build of the weapon, so it is ignored (and reported) rather than making every build fail.
+const rmsStatIds=['gunStabilityHorizontalRms','gunStabilityVerticalRms'];
+export function ignoredStatLimits(pack,limits={}){
+  return pack.firingKickProfile?[]:Object.keys(limits??{}).filter(id=>rmsStatIds.includes(id));
+}
+
 export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel,curves,stopOnViolation=false}){
-  const entries=Object.entries(limits);
+  const ignored=new Set(ignoredStatLimits(pack,limits));
+  const entries=Object.entries(limits).filter(([id])=>!ignored.has(id));
   if(!entries.length)return null;
   const stabilityCache=new Map();
   const chart=calculate.screeningChartContract;
@@ -10,7 +18,10 @@ export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel,c
   return (build,tunes,state)=>{
     const options={mode,tacticalEffective:true,tunes};
     const aiming=state&&projectADS?pack.handling.aimingProfiles[state.references.aimingProfileId]:null;
-    let current,kick;
+    // `stability` holds only the fields Gun Stability needs; `current` is the full calculator result.
+    // Sharing one variable made limits after an RMS limit read the partial object (null values).
+    let current,stability,kick,native;
+    const nativeState=()=>native??=state??kernel.u(pack,build,{...options,includeAmmo:false,ammoItemId:null});
     const detailedValues={};
     let detailedViolation=0;
     for(const [id,limit] of entries){
@@ -18,20 +29,20 @@ export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel,c
       if(id==='adsTime'&&aiming){
         value=Math.floor(Math.fround(state.value('GAiming_ADSTime',aiming.adsOnTimeSeconds))*1000);
       }else if(id==='randomKick'||id==='springKick'){
-        kick??=kickDetails(pack,state??kernel.u(pack,build,{...options,includeAmmo:false,ammoItemId:null}));
+        kick??=kickDetails(pack,nativeState());
         value=kick[id];
       }else if(id==='gunStabilityHorizontalRms'||id==='gunStabilityVerticalRms'){
-        kick??=state??kernel.u(pack,build,{...options,includeAmmo:false,ammoItemId:null});
+        const kickState=nativeState();
         if(curves){
-          current??={weaponStats:{
+          stability??={weaponStats:{
             fireRateRpm:kernel.r({baseFireIntervalSeconds:pack.weapon.fireControl.fireIntervalSeconds,
-              value:kick.value,legacyFireRateMultiplier:kernel.s(pack,kick.appliedParts)
+              value:kickState.value,legacyFireRateMultiplier:kernel.s(pack,kickState.appliedParts)
                 .reduce((rate,row)=>rate*(1+(Number(row.override.baseStatModifiers?.fireRate)||0)),1)}),
-            magazineCapacity:Math.floor(kick.value('GMagCapacity',pack.weapon.ammunition.clipCapacity)),
+            magazineCapacity:Math.floor(kickState.value('GMagCapacity',pack.weapon.ammunition.clipCapacity)),
           },recoil:{}};
-          addGunStability(pack,current,kick,{curves,kernel,resultCache:stabilityCache});
-        }
-        value=detailedValue(current,id);
+          addGunStability(pack,stability,kickState,{curves,kernel,resultCache:stabilityCache});
+          value=detailedValue(stability,id);
+        }else value=detailedValue(current,id);
       }else{
         current??=calculate(pack,{...options,resolvedLoadout:build,preservePrecision:true,trajectoryShotCount:2}).current;
         value=detailedValue(current,id);

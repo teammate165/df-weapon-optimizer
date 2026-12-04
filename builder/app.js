@@ -551,7 +551,8 @@ $('generate').onclick=async()=>{
   const match=result.results.find(row=>row.status==='best_found');
   const noMatch=result.solver?.infeasible?'No ordinary build meets all active limits.':'No matching build found within the search budget.';
   if(r.stat_limits){
-   updateLimitFeedback(match?'A build meets all active limits.':noMatch);
+   const ignored=result.ignored_stat_limits?.length?' Gun Stability limits were ignored: this weapon has no firing-kick data.':'';
+   updateLimitFeedback((match?'A build meets all active limits.':noMatch)+ignored);
   }
   state.results={...result,request:r};state.resultIndex=0;
   clearInterval(progress);renderResults();foldSettings(false);

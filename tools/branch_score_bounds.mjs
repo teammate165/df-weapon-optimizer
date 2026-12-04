@@ -1,4 +1,5 @@
-import {nativeTimingTargets,sourceChartCoefficients} from './timed_recoil.mjs';
+import {sourceChartCoefficients} from './timed_recoil.mjs';
+import {nativeTimingTargets,branchScoreTargets as targets,branchChartTargets,branchRecoilTargets,branchShakeKickTargets,branchKickTargets,branchFireTargetPattern as fireTarget} from './stat_targets.mjs';
 import {createFiniteKickMinimum,fixedKickFactors,foldedAddGroups,foldedProductGroups,nativeCurveRange} from './branch_native_ranges.mjs';
 import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs';
 
@@ -9,10 +10,10 @@ const widen=a=>{if(a.some(x=>!Number.isFinite(x)||Math.abs(x)>1e12))throw Error(
 const add=(a,b)=>widen([a[0]+b[0],a[1]+b[1]]);
 const mul=(a,b)=>{const v=[a[0]*b[0],a[0]*b[1],a[1]*b[0],a[1]*b[1]];return widen([Math.min(...v),Math.max(...v)]);};
 const absoluteMin=a=>a[0]<=0&&a[1]>=0?0:Math.min(Math.abs(a[0]),Math.abs(a[1]));
-const targets=['GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunkickRandom','GGunkickSpring','GAiming_ADSTime','GSprintToFireTime','GSpread_Hip'];
 const main=['2','3','4','5','6'],stat=id=>'WeaponMainAttribute.MainAttrValues.'+id;
 const fields=['addend','multA','multC'];
-const fireTarget=/(?:FireCD|FireInterval|GRateOfFire|FireDelayTime|FireRateMode|GFiremode|DefaultFireMode|SuppportFireModes|bEnableVariableFireRate)/i;
+// fireTarget (branchFireTargetPattern) disagrees with nativeTimingTargets
+// (no ChamberTime; extra fire-mode targets); see stat_targets.mjs.
 const handlingMain=stat('5');
 
 function exactMainAddend(atoms) {
@@ -211,7 +212,46 @@ function budgetedAddendRange(groups, allowance, original) {
  return lower<=upper?[lower,upper]:original;
 }
 
-export function createBranchScoreBound({pack,request,compiled,kernel,curves,calculate,preset,calibrationRanges=null,kickCalibrationTable=null,nativeChartIntervals=false,nativeStatIntervals=false,discreteStatCurves=false,nativeContexts=false,portableScore=false,budgetMainStats=false,variableNormLower=null,patternOnly=false,nativeTimingOrders=false,maxEntries=2048,maxKeyChars=256*1024,refreshCache=false,reserveMountCache,onUnsupported=null,diagnoseComponents=false,statFeasibility=null,jointHandling=false}){
+// Integer-addend fold (performance only). It is used for a target when every
+// atom the target can receive is a safe-integer Addend (no Mult_A, Mult_C or
+// initial) and the summed magnitudes of all those atoms stay below 2^52.
+// Then every partial sum either native fold forms (short or regrouped) is an
+// exact binary64 integer, so foldedAddGroups returns exactly
+// [static + sum of group minima, static + sum of group maxima], where an
+// optional group also offers the empty alternative 0. Mult_A folds to [0,0]
+// and Mult_C to [1,1]. tests/integer_addend_fold.mjs checks the equality.
+// groups: [[{index, atoms}]], atoms = {addend,multA,multC,initial} or undefined.
+export function integerAddendPlan(staticAtoms,groups){
+ const additive=atoms=>!atoms||!(atoms.multA?.length||atoms.multC?.length||atoms.initial?.length)&&
+  (atoms.addend??[]).every(atom=>atom.every(Number.isSafeInteger));
+ if(!additive(staticAtoms)||groups.some(rows=>rows.some(row=>!additive(row.atoms))))return null;
+ let magnitude=0;
+ const sums=atoms=>{let lo=0,hi=0;for(const atom of atoms?.addend??[]){lo+=atom[0];hi+=atom[1];magnitude+=Math.max(Math.abs(atom[0]),Math.abs(atom[1]));}return [lo,hi];};
+ const groupStart=new Int32Array(groups.length+1),rowIndex=[],rowLo=[],rowHi=[];
+ groups.forEach((rows,g)=>{groupStart[g]=rowIndex.length;for(const row of rows){const [lo,hi]=sums(row.atoms);rowIndex.push(row.index);rowLo.push(lo);rowHi.push(hi);}});
+ groupStart[groups.length]=rowIndex.length;
+ const [staticLo,staticHi]=sums(staticAtoms);
+ // Each partial magnitude sum below 2^52 is exact, and rounding is monotone.
+ if(!(magnitude<2**52))return null;
+ return {groupStart,rowIndex:Int32Array.from(rowIndex),rowLo:Float64Array.from(rowLo),rowHi:Float64Array.from(rowHi),staticLo,staticHi};
+}
+// act[index]: 0 absent, 1 optional, 2 required. Same occupancy error as the general fold.
+export function integerAddendFold(plan,act){
+ let lo=plan.staticLo,hi=plan.staticHi;
+ const {groupStart,rowIndex,rowLo,rowHi}=plan;
+ for(let g=0;g<groupStart.length-1;g++){
+  let required=-1,glo=0,ghi=0;
+  for(let r=groupStart[g];r<groupStart[g+1];r++){
+   const code=act[rowIndex[r]];
+   if(code===2){if(required>=0)throw Error('Inconsistent branch occupancy');required=r;}
+   else if(code===1){if(rowLo[r]<glo)glo=rowLo[r];if(rowHi[r]>ghi)ghi=rowHi[r];}
+  }
+  if(required>=0){lo+=rowLo[required];hi+=rowHi[required];}else{lo+=glo;hi+=ghi;}
+ }
+ return [lo,hi];
+}
+
+export function createBranchScoreBound({pack,request,compiled,kernel,curves,calculate,preset,calibrationRanges=null,kickCalibrationTable=null,nativeChartIntervals=false,nativeStatIntervals=false,discreteStatCurves=false,nativeContexts=false,portableScore=false,budgetMainStats=false,variableNormLower=null,patternOnly=false,nativeTimingOrders=false,maxEntries=2048,maxKeyChars=256*1024,refreshCache=false,reserveMountCache,onUnsupported=null,diagnoseComponents=false,statFeasibility=null,jointHandling=false,errors=null}){
  const certificate=preset.branchScoring,c=kernel.u?.screeningStateContract,chart=calculate?.screeningChartContract,plan=preset.solverPlan,mode=request.mode;
  if(c?.version!==1||c.evaluate!==kernel.u||certificate?.raw!==preset.raw||certificate?.score!==preset.score||certificate?.objectives!==preset.objectives||request.firing==='spam'||!['agility','recoil'].includes(plan?.kind))return null;
  if(!statFeasibility&&plan.triggerPattern&&(!nativeStatIntervals||!portableScore||!preset.triggerPattern))return null;
@@ -230,7 +270,7 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
   if(nativeContexts&&(!nativeChartIntervals||!pack.weapon.fireControl.sdkTiming||request.ammoItemId))
    throw Error('Unsupported native timing contract');
   if(base.operations.some(op=>op.scope==='TacticalEffective'))throw Error('Conditional weapon operations');
-  const scoreTargets=statFeasibility?.targets??(patternOnly?targets.slice(0,2):plan.kind==='recoil'?targets.slice(0,6):targets),wanted=new Set(scoreTargets),items=new Map(),paths=new Map(),profiles=new Set([baseRefs.adsRecoilProfileId]),spreads=new Set([baseRefs.waistSpreadProfileId]);
+  const scoreTargets=statFeasibility?.targets??(patternOnly?branchChartTargets:plan.kind==='recoil'?branchRecoilTargets:targets),wanted=new Set(scoreTargets),items=new Map(),paths=new Map(),profiles=new Set([baseRefs.adsRecoilProfileId]),spreads=new Set([baseRefs.waistSpreadProfileId]);
   const handlingFloor=request.minimum_stats?.handling;
   const conditionHandling=jointHandling&&nativeStatIntervals&&calibrationRanges&&!statFeasibility&&!patternOnly&&Number.isFinite(handlingFloor);
   if(conditionHandling)wanted.add(handlingMain);
@@ -274,7 +314,7 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
    return buckets;
   }
   const baseAtoms=nativeStatIntervals?rawBuckets(base.operations):null;
-  const kickAxes=targets.slice(4,6);
+  const kickAxes=branchKickTargets;
   const kickMappings=mappings.filter(({map})=>kickAxes.includes(map.target));
   const [kickMap, pairedKickMap]=kickMappings;
   const behavior=pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
@@ -523,6 +563,8 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
     };
    }catch{
     // Unknown numeric programs use the existing independent stat checks.
+    // Count the exception in the caller's pruning stats so the weaker bound is visible.
+    if(errors)errors.handling_program_errors=(errors.handling_program_errors??0)+1;
     handlingRestrictions=undefined;
    }
   }
@@ -550,6 +592,144 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
   const signatureRefs=referenceTargets.map(target=>refRows
    .filter(row=>row.target===target).map(row=>[indices.get(row.active),row.id]));
   const signatureFeatures=featureRows.map(rows=>rows.map(active=>indices.get(active)));
+  const groupStart=new Int32Array(signatureGroups.length+1),groupIndex=new Int32Array(signatureGroups.reduce((n,rows)=>n+rows.length,0)),groupSemantic=new Array(groupIndex.length);
+  {let r=0;signatureGroups.forEach((rows,g)=>{groupStart[g]=r;for(const [index,semantic] of rows){groupIndex[r]=index;groupSemantic[r]=semantic;r++;}});groupStart[signatureGroups.length]=r;}
+  const act=new Uint8Array(relevant.length);
+  // Incremental semantic key (performance only). The key depends on act (plus
+  // priceKey and mainIntervals). Each signature group, reference target and
+  // feature keeps its JSON text from the previous call; only those that read a
+  // row whose act code changed since then are rebuilt, with the expressions the
+  // full build uses, and the group codes stay sorted by binary insertion.
+  // keyBase is therefore byte-identical to the inside of
+  // JSON.stringify([codes.sort(),refCode,featureCode]). Each owner's reader
+  // list maps a relevant row to the owners that read it (CSR, deduplicated).
+  const keyAct=new Uint8Array(relevant.length);
+  const keyReaders=lists=>{
+   const start=new Int32Array(relevant.length+1),last=new Int32Array(relevant.length).fill(-1),pairs=[];
+   lists.forEach((rows,owner)=>{for(const i of rows)if(last[i]!==owner){last[i]=owner;pairs.push(i,owner);}});
+   for(let k=0;k<pairs.length;k+=2)start[pairs[k]+1]++;
+   for(let i=0;i<relevant.length;i++)start[i+1]+=start[i];
+   const next=start.slice(0,relevant.length),owner=new Int32Array(pairs.length/2);
+   for(let k=0;k<pairs.length;k+=2)owner[next[pairs[k]]++]=pairs[k+1];
+   return {start,owner,dirty:new Uint8Array(lists.length),queue:new Int32Array(lists.length)};
+  };
+  const groupReaders=keyReaders(signatureGroups.map(rows=>rows.map(([index])=>index)));
+  const refReaders=keyReaders(signatureRefs.map(rows=>rows.map(([index])=>index)));
+  const featureReaders=keyReaders(signatureFeatures);
+  const groupCode=new Array(signatureGroups.length).fill(null),groupJson=new Array(signatureGroups.length).fill(null),codeOrder=[];
+  const refJson=new Array(signatureRefs.length).fill('');
+  const featureRequired=new Uint8Array(signatureFeatures.length),featurePossible=new Uint8Array(signatureFeatures.length),featureJson=new Array(signatureFeatures.length).fill('');
+  let keyFresh=true,keyBase='',codesPart='[]',refPart='[]',featurePart='[]',plainBase=null,plainKey='';
+  const queueReaders=(readers,i,n)=>{
+   for(let k=readers.start[i];k<readers.start[i+1];k++){
+    const owner=readers.owner[k];
+    if(!readers.dirty[owner]){readers.dirty[owner]=1;readers.queue[n++]=owner;}
+   }
+   return n;
+  };
+  const queueAll=readers=>{readers.dirty.fill(1);for(let o=0;o<readers.queue.length;o++)readers.queue[o]=o;return readers.queue.length;};
+  function semanticKeyBase(){
+   let groupCount=0,refCount=0,featureCount=0;
+   if(keyFresh){
+    keyFresh=false;keyAct.set(act);
+    groupCount=queueAll(groupReaders);refCount=queueAll(refReaders);featureCount=queueAll(featureReaders);
+   }else for(let i=0;i<act.length;i++){
+    const code=act[i];
+    if(code===keyAct[i])continue;
+    keyAct[i]=code;
+    groupCount=queueReaders(groupReaders,i,groupCount);
+    refCount=queueReaders(refReaders,i,refCount);
+    featureCount=queueReaders(featureReaders,i,featureCount);
+   }
+   if(!(groupCount|refCount|featureCount))return keyBase;
+   let changed=false;
+   for(let q=0;q<groupCount;q++){
+    const g=groupReaders.queue[q];
+    groupReaders.dirty[g]=0;
+    let required=false,ids,code=null;
+    for(let r=groupStart[g];r<groupStart[g+1];r++){
+     const state=act[groupIndex[r]],semantic=groupSemantic[r];
+     if(state===2){
+      required=true;
+      if(semantic!==null)code='!'+semantic;
+      break;
+     }
+     if(state!==0&&semantic!==null)(ids??=new Set()).add(semantic);
+    }
+    if(!required&&ids)code='?'+[...ids].sort((a,b)=>a-b).join(',');
+    const old=groupCode[g];
+    if(code===old)continue;
+    changed=true;
+    if(old!==null)codeOrder.splice(codeOrder.indexOf(g),1);
+    groupCode[g]=code;
+    if(code===null)continue;
+    groupJson[g]=JSON.stringify(code);
+    // Array.prototype.sort's default order is UTF-16 code-unit order, as is <.
+    let lo=0,hi=codeOrder.length;
+    while(lo<hi){const mid=(lo+hi)>>1;if(groupCode[codeOrder[mid]]<code)lo=mid+1;else hi=mid;}
+    codeOrder.splice(lo,0,g);
+   }
+   if(changed){
+    codesPart='[';
+    for(let k=0;k<codeOrder.length;k++)codesPart+=(k?',':'')+groupJson[codeOrder[k]];
+    codesPart+=']';
+   }
+   let refsChanged=false;
+   for(let q=0;q<refCount;q++){
+    const k=refReaders.queue[q];
+    refReaders.dirty[k]=0;
+    let required=false;
+    const ids=new Set();
+    for(const [index,id] of signatureRefs[k]){
+     const state=act[index];
+     if(state!==0){ids.add(id);required||=state===2;}
+    }
+    const json=JSON.stringify([required,[...ids].sort()]);
+    if(json!==refJson[k]){refJson[k]=json;refsChanged=true;}
+   }
+   if(refsChanged){refPart='['+refJson.join(',')+']';changed=true;}
+   let featuresChanged=false;
+   for(let q=0;q<featureCount;q++){
+    const f=featureReaders.queue[q];
+    featureReaders.dirty[f]=0;
+    let required=0,possible=0;
+    for(const index of signatureFeatures[f]){const state=act[index];if(state===2)required=1;if(state!==0)possible=1;}
+    featureRequired[f]=required;featurePossible[f]=possible;
+    const json=required?(possible?'[true,true]':'[true,false]'):(possible?'[false,true]':'[false,false]');
+    if(json!==featureJson[f]){featureJson[f]=json;featuresChanged=true;}
+   }
+   if(featuresChanged){featurePart='['+featureJson.join(',')+']';changed=true;}
+   if(changed||!keyBase)keyBase=codesPart+','+refPart+','+featurePart;
+   return keyBase;
+  }
+  // Integer-addend targets (see integerAddendPlan) skip the general fold.
+  const integerTargets=new Map();
+  if(nativeStatIntervals)for(const [target,plans] of bucketPlans){
+   const plan=integerAddendPlan(baseAtoms.get(target),plans.map(rows=>rows.map(row=>({index:indices.get(row.active),atoms:row.data.atoms.get(target)}))));
+   if(!plan)continue;
+   const main=target.startsWith('WeaponMainAttribute.');
+   plan.integerMain=Boolean(discreteStatCurves&&main&&Number.isSafeInteger(pack.weapon.attributes.mainAttrValues[target.split('.').at(-1)]));
+   integerTargets.set(target,plan);
+  }
+  // Per-target bucket memo (performance only). Without a price key, a target's
+  // folded native bucket depends only on the act codes of the rows in its
+  // bucket plan. Keys pack those 2-bit codes, 7 per char; the row count is
+  // fixed per target, so equal keys mean equal codes. Memory: at most
+  // targetMemoCap entries per target (a full memo is cleared), and the memo
+  // lives only as long as this bound instance.
+  const targetRowIndices=nativeStatIntervals?new Map([...bucketPlans].map(([target,plans])=>
+   [target,Int32Array.from(plans.flat(),row=>indices.get(row.active))])):null;
+  const targetMemo=nativeStatIntervals?new Map([...bucketPlans.keys()].map(target=>[target,new Map()])):null;
+  const targetMemoCap=8192;
+  stats.integer_folds=0;stats.target_memo_hits=0;stats.target_memo_misses=0;
+  const targetKey=rowIndices=>{
+   let key='',word=0,used=0;
+   for(let i=0;i<rowIndices.length;i++){
+    word=word<<2|act[rowIndices[i]];
+    if(++used===7){key+=String.fromCharCode(word);word=0;used=0;}
+   }
+   return used?key+String.fromCharCode(word):key;
+  };
   // Many mount decisions leave all score-relevant activations unchanged.
   // Reuse the most recent unbudgeted result before rebuilding its semantic key.
   const lastActivation = refreshCache ? new Uint8Array(relevant.length).fill(255) : null;
@@ -586,16 +766,49 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
    stats.cache_reserved_estimated_bytes=(stats.cache_reserved_estimated_bytes??0)+bytes;
    stats.cache_limits={entries:entryCap,key_chars:keyCharCap};
   }
-  function lowerComponents({interval,activation,selectedCost,depth}, useBudget = false, budget = compiled.budget, mainIntervals=null){
+  // Rows resolved to the mount search's variable indices once per index map,
+  // so activations are read by index (activationAt) instead of by name. A
+  // constant row keeps activation(constant)=2*constant (rowVariable -1). An
+  // unknown name keeps the name path, which throws where it always did.
+  let rowIndexMap=null,rowVariable=null,rowConstant=null;
+  const rowVariables=variableIndex=>{
+   if(variableIndex!==rowIndexMap){
+    rowIndexMap=variableIndex;rowVariable=new Int32Array(relevant.length);rowConstant=new Float64Array(relevant.length);
+    for(let i=0;i<relevant.length;i++){
+     const name=relevant[i];
+     if(typeof name==='number'){rowVariable[i]=-1;rowConstant[i]=2*name;continue;}
+     const v=variableIndex.get(name);
+     if(v===undefined){rowVariable=null;break;}
+     rowVariable[i]=v;
+    }
+   }
+   return rowVariable;
+  };
+  // LRU eviction through one persistent live iterator: Map iteration is in
+  // insertion order and skips deleted entries, and every key it has passed was
+  // evicted, so next() is the oldest live key, as cache.keys().next() is,
+  // without rescanning the deleted slots each time. A finished iterator stays
+  // finished, so it is recreated then.
+  let evictIterator=null;
+  const oldestKey=()=>{
+   let step=evictIterator?.next();
+   if(!step||step.done){evictIterator=cache.keys();step=evictIterator.next();}
+   return step.value;
+  };
+  // Shared read-only [lo,hi] rows for a cache miss (no per-row allocation).
+  const rowInactive=Object.freeze([0,0]),rowOptional=Object.freeze([0,1]),rowRequired=Object.freeze([1,1]);
+  const missBounds=new Array(relevant.length);
+  function lowerComponents({interval,activation,activationAt,variableIndex,selectedCost,depth}, useBudget = false, budget = compiled.budget, mainIntervals=null){
    stats.evaluations++;
    try{
     const allowance=budget-selectedCost;
     const budgeted=useBudget&&Number.isSafeInteger(allowance)&&allowance>=0;
     const reuseActivation=lastActivation&&activation&&!budgeted&&!mainIntervals;
+    const byRow=activation&&activationAt&&variableIndex?rowVariables(variableIndex):null;
     if(reuseActivation){
      let same=lastUnbudgeted!==undefined;
      for(let index=0;index<relevant.length;index++){
-      const value=activation(relevant[index]);
+      const value=byRow?(byRow[index]<0?rowConstant[index]:activationAt(byRow[index])):activation(relevant[index]);
       if(lastActivation[index]!==value) same=false;
       lastActivation[index]=value;
      }
@@ -606,48 +819,28 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
      }
      lastUnbudgeted=undefined;
     }
-    const bounds=reuseActivation?Array.from(lastActivation,value=>[Number(value===2),Number(value!==0)]):relevant.map(interval);
-    const codes=[];
+    // act[i]: 0 inactive, 1 optional, 2 required (lo=act===2, hi=act!==0).
+    if(reuseActivation)act.set(lastActivation);else if(byRow)for(let i=0;i<relevant.length;i++)act[i]=byRow[i]<0?rowConstant[i]:activationAt(byRow[i]);else if(activation)for(let i=0;i<relevant.length;i++)act[i]=activation(relevant[i]);else for(let i=0;i<relevant.length;i++){const [lo,hi]=interval(relevant[i]);act[i]=lo?2:hi?1:0;}
     if(budgeted)for(const [index,purchase] of pricedIndices){
      if(purchase.cost<=allowance)break;
-     if(bounds[index][1]&&!bounds[index][0]&&!interval(purchase.value)[0]){
-      bounds[index]=[0,0];
+     if(act[index]===1&&!interval(purchase.value)[0]){
+      act[index]=0;
       stats.unaffordable_options=(stats.unaffordable_options??0)+1;
      }
     }
-    for(const rows of signatureGroups){
-     let required=false, ids;
-     for(const [index,semantic] of rows){
-      const [lo,hi]=bounds[index];
-      if(lo&&hi){
-       required=true;
-       if(semantic!==null)codes.push('!'+semantic);
-       break;
-      }
-      if(hi&&semantic!==null)(ids??=new Set()).add(semantic);
-     }
-     if(!required&&ids)codes.push('?'+[...ids].sort((a,b)=>a-b).join(','));
-    }
-    const refCode=signatureRefs.map(rows=>{
-     let required=false;
-     const ids=new Set();
-     for(const [index,id] of rows){
-      const [lo,hi]=bounds[index];
-      if(hi){ids.add(id);required||=Boolean(lo);}
-     }
-     return [required,[...ids].sort()];
-    });
-    const featureCode=signatureFeatures.map(rows=>[rows.some(index=>bounds[index][0]),rows.some(index=>bounds[index][1])]);
+    const base=semanticKeyBase();
     const priceCosts=pricedRows.length&&depth<=8&&budgeted&&allowance<=400
-     ?new Map(pricedRows.filter(row=>bounds[indices.get(row.active)][1]&&!interval(row.purchase.value)[0])
+     ?new Map(pricedRows.filter(row=>act[indices.get(row.active)]!==0&&!interval(row.purchase.value)[0])
        .map(row=>[row,row.purchase.cost])):null;
     // Keep the actual option identities when prices participate. The usual
     // semantic key intentionally merges equivalent effects across sockets.
     const priceKey=priceCosts?.size?[allowance,
      pricedRows.map(row=>priceCosts.has(row)?1:0).join(''),
-     bounds.map(([lo,hi])=>lo?2:hi?1:0).join('')]:null;
-    const key=JSON.stringify(mainIntervals?[codes.sort(),refCode,featureCode,priceKey,mainIntervals]:
-     priceKey?[codes.sort(),refCode,featureCode,priceKey]:[codes.sort(),refCode,featureCode]);
+     Array.prototype.join.call(act,'')]:null;
+    // The plain key string is reused while its base is unchanged, so its hash is computed once.
+    if(base!==plainBase){plainBase=base;plainKey='['+base+']';}
+    const key=mainIntervals?'['+base+','+JSON.stringify(priceKey)+','+JSON.stringify(mainIntervals)+']':
+     priceKey?'['+base+','+JSON.stringify(priceKey)+']':plainKey;
     if(cache.has(key)){
      stats.cache_hits++;
      const value=cache.get(key);
@@ -655,6 +848,8 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
      if(reuseActivation)lastUnbudgeted=value;
      return value;
     }
+    const bounds=missBounds;
+    for(let i=0;i<act.length;i++)bounds[i]=act[i]===2?rowRequired:act[i]!==0?rowOptional:rowInactive;
     const spreadRefs=refRows.filter(row=>row.target==='WaistShootSpreadId'&&bounds[indices.get(row.active)][1]),requiredSpread=spreadRefs.some(row=>bounds[indices.get(row.active)][0]);
     const spreadIds=[...(requiredSpread?[]:[baseRefs.waistSpreadProfileId]),...spreadRefs.map(row=>row.id)];
     const fallback=target=>{
@@ -670,6 +865,26 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
     for(const target of wanted){
      const original=baseNumeric.buckets.get(target),bucket={addend:point(original?.addend??0),multA:point(original?.multA??0),multC:point(original?.multC??1),initial:point(original?.initial??(target.startsWith('WeaponMainAttribute.')?pack.weapon.attributes.mainAttrValues[target.split('.').at(-1)]:0)),hasInitial:original?.initial!==undefined};
      if(nativeStatIntervals){
+      let memoKey;
+      const integerPlan=!priceKey&&integerTargets.get(target);
+      if(integerPlan){
+       stats.integer_folds++;
+       bucket.addend=integerAddendFold(integerPlan,act);bucket.multA=[0,0];bucket.multC=[1,1];
+       if(integerPlan.integerMain)integerMains.add(target);
+       numeric.set(target,bucket);
+       continue;
+      }
+      if(!priceKey){
+       memoKey=targetKey(targetRowIndices.get(target));
+       const saved=targetMemo.get(target).get(memoKey);
+       if(saved!==undefined){
+        stats.target_memo_hits++;
+        if(saved.integer)integerMains.add(target);
+        numeric.set(target,{...saved.bucket});
+        continue;
+       }
+       stats.target_memo_misses++;
+      }
       const fieldsOf=(data,field)=>data?.[field]??[];
       const staticAtoms=baseAtoms.get(target);
       const alternatives=[ [staticAtoms] ],optionCosts=priceKey?[[0]]:null;
@@ -716,6 +931,11 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
       for(const value of initials){
        bucket.initial=hull(bucket.initial,point(value));bucket.hasInitial=true;
       }
+      if(memoKey!==undefined){
+       const memo=targetMemo.get(target);
+       if(memo.size>=targetMemoCap)memo.clear();
+       memo.set(memoKey,{bucket:{...bucket},integer:Boolean(integerMains?.has(target))});
+      }
       numeric.set(target,bucket);
       continue;
      }
@@ -758,7 +978,7 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
       // Main stats with only exact integer addends can visit this finite grid.
       // Evaluate the original delta expression at each integer in the hull.
       let lo=Infinity,hi=-Infinity;
-      const keepValues=finiteScales&&(plan.chartPattern?targets.slice(2,6):targets.slice(0,6)).includes(map.target)&&
+      const keepValues=finiteScales&&(plan.chartPattern?branchShakeKickTargets:branchRecoilTargets).includes(map.target)&&
        map.mappingType==='DeltaMappingThenScale'&&mappingCounts.get(map.target)===1&&
        !b.hasInitial&&[b.addend,b.multA,b.multC].every(singleton);
       const exactValues=keepValues?[]:null;
@@ -817,9 +1037,9 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
      pattern=Math.min(...[...profiles].map(id=>preset.triggerPattern.lower(id,values.GRecoil_H,values.GRecoil_V)));
     }else if(geometry.length){
      let requiredMask=0,possibleMask=0;
-     for(let i=0;i<featureCode.length;i++){
-      if(featureCode[i][0])requiredMask|=1<<i;
-      if(featureCode[i][1])possibleMask|=1<<i;
+     for(let i=0;i<signatureFeatures.length;i++){
+      if(featureRequired[i])requiredMask|=1<<i;
+      if(featurePossible[i])possibleMask|=1<<i;
      }
      const allowed=reachableTimelines(requiredMask,possibleMask);
      const refs=refRows.filter(row=>row.target==='AimingId.RecoilId'&&bounds[indices.get(row.active)][1]),required=refs.some(row=>bounds[indices.get(row.active)][0]),ids=new Set([...(required?[]:[baseRefs.adsRecoilProfileId]),...refs.map(row=>row.id)]);
@@ -906,7 +1126,7 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
     considerCacheGrowth(key);
     if(refreshCache&&entryCap>0&&key.length<=keyCharCap){
      while(cache.size>=entryCap||chars+key.length>keyCharCap){
-      const oldest=cache.keys().next().value;
+      const oldest=oldestKey();
       cache.delete(oldest);chars-=oldest.length;stats.evictions++;
      }
     }

@@ -4,8 +4,10 @@ import { join } from 'node:path';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import { t as calculate } from '../.scratch/calibration-check/attributes.mjs';
-import { combineExactOrdinaryShards, planExactOrdinaryPartitions, runExactOrdinaryPhases,
+import { combineExactOrdinaryShards, exactOrdinaryDomainContains, planExactOrdinaryPartitions, runExactOrdinaryPhases,
   solveExactOrdinary } from '../tools/exact_ordinary.mjs';
+import { DOMAIN_REDUCTION_REASONS } from '../tools/exact_ordinary_domain.mjs';
+import { crossCheckCertificate } from '../tools/coordinate_cross_check.mjs';
 import { runExactOrdinaryNodePool } from '../tools/exact_ordinary_node_pool.mjs';
 import { createBranchScoreBound } from '../tools/branch_score_bounds.mjs';
 import { compileMounts } from '../tools/scip_mount_model.mjs';
@@ -13,7 +15,9 @@ import { timedRecoil } from '../tools/timed_recoil.mjs';
 import { presets } from '../tools/optimizer_presets.mjs';
 import { detailedStats, detailedValue } from '../builder/detailed-stats.mjs';
 import { addGunStability } from '../tools/gun_stability.mjs';
-import { createExactOrdinaryPhase, ordinaryBalancedMerit } from '../tools/exact_ordinary_phase.mjs';
+import { createExactOrdinaryPhase, ordinaryBalancedMerit, ordinaryConfigKey,
+  ordinaryTunesKey } from '../tools/exact_ordinary_phase.mjs';
+import { sharedExactIncumbents } from '../tools/exact_ordinary_incumbents.mjs';
 import { deterministicNorm } from '../docs/optimization/deterministic-norm.mjs';
 import { nodeNormRuntime, v8NormFloorFor } from '../docs/optimization/v8-norm-floor.mjs';
 
@@ -171,8 +175,22 @@ function replay(row, model) {
   if (row.detailedValues) assert.deepEqual(row.detailedValues, exact.detailedValues);
 }
 
+// Every removal from the search domain must name a documented reason
+// (tools/exact_ordinary_domain.mjs); an unlisted or unexplained one fails here.
+function verifyDomainReductions(solver) {
+  for (const row of [solver, ...(solver.phases ?? [])]) {
+    assert(row.domain_reductions && typeof row.domain_reductions === 'object', 'Missing solver.domain_reductions');
+    for (const [reason, count] of Object.entries(row.domain_reductions)) {
+      assert(Object.hasOwn(DOMAIN_REDUCTION_REASONS, reason),
+        `Unexplained search-domain reduction "${reason}" (${count}); prove it and list it in tools/exact_ordinary_domain.mjs`);
+      assert(Number.isSafeInteger(count) && count > 0, `Invalid domain reduction count for ${reason}`);
+    }
+  }
+}
+
 function verifyCertificate(result) {
   const { solver, results } = result;
+  verifyDomainReductions(solver);
   const phases = solver.phases ?? [{ exhausted: solver.exhausted, partitions: solver.partitions }];
   for (const phase of phases) {
     if (phase.exhausted) {
@@ -319,17 +337,88 @@ const fixtures = [
     sockets: [['1', '13030000124', '13030000184'], ['2', '13020000402'],
       ['11', '13110000070', '13210000013']],
   },
+  {
+    // Interchangeable handguard panels: permuted placements tie exactly, so the
+    // patch-slot symmetry must keep the smallest tied configuration.
+    id: '18010000038', mode: 'bd', budget: 2000,
+    sockets: [['2', '13020000514'], ['3', '13040000110'], ['4/17', '13320000001', '13320000020'],
+      ['4/32', '13320000001', '13320000020'], ['4/34', '13320000001', '13320000020']],
+    restrictSockets: true,
+    verifyPatchSymmetry: true,
+  },
+  {
+    // Patch packages: five patches on three patch-only slots and four muzzle choices (five rests).
+    // {001, 005, -} and {020, 010, 010} have equal totals at different prices (layer 1);
+    // 015 (+4 Accuracy) is dominated by 001 (+1 Control) under Lowest Recoil (layer 3).
+    id: '18010000038', mode: 'bd', budget: 2000,
+    sockets: [['1', '13030000175', '13030000180', '13030000181', '13030000189'], ['2', '13020000514'],
+      ['3', '13040000110'], ...['4/32', '4/34', '4/35'].map(path => [path, '13320000001', '13320000005',
+        '13320000010', '13320000015', '13320000020'])],
+    restrictSockets: true,
+    verifyPatchPackages: true,
+  },
+  {
+    // An Accuracy floor (44 without patches) makes Accuracy `higher`: two 015 (+4 each) are needed, so 015 must not be dropped.
+    id: '18010000038', mode: 'bd', budget: 2000, minimum_stats: {accuracy: 52},
+    sockets: [['2', '13020000514'], ['3', '13040000110'],
+      ...['4/32', '4/34', '4/35'].map(path => [path, '13320000001', '13320000015', '13320000020'])],
+    restrictSockets: true,
+    verifyPatchPackages: 'floor',
+  },
+  {
+    // The twin sorts before the original, and the stock partitions put the two in different shards.
+    id: '18010000001', mode: 'bd', budget: 280,
+    sockets: [['1', '13030000109'], ['3', '13040000103-twin', '13040000104', '13040000105'],
+      ['4/8', '13140000021']],
+    twin: ['13040000104', '13040000103-twin'],
+    verifyTies: true,
+  },
 ];
+
+// A twin copies an attachment's operations, tuning and price, so every build that
+// uses one ties exactly with the same build using the other.
+function cloneAttachment(pack, original, twin) {
+  pack.parts[twin] = structuredClone(pack.parts[original]);
+  if (pack.effectsByItemId?.[original]) pack.effectsByItemId[twin] = structuredClone(pack.effectsByItemId[original]);
+  pack.display.objects[twin] = structuredClone(pack.display.objects[original]);
+  if (pack.display.strings?.[original]) pack.display.strings[twin] = pack.display.strings[original];
+  for (const provider of Object.values(pack.assembly.socketProviders)) {
+    for (const socket of provider.sockets ?? []) {
+      if (socket.optionItemIds?.includes(original)) socket.optionItemIds.push(twin);
+    }
+  }
+  shop.partCosts[twin] = shop.partCosts[original];
+  prices[twin] = prices[original];
+}
+
+const certificate = result => result.results.filter(row => row.status === 'best_found')
+  .map(row => ({ label: row.label, cost: row.cost, loss: row.loss, handling: row.handling,
+    config: ordinaryConfigKey(row.config), tunes: ordinaryTunesKey(row.tunes) }));
 
 const report = [];
 async function verifyFixture(fixture) {
   const { id, mode, budget, cap, sockets, fixed = [], minimum_stats, stat_limits, feasible } = fixture;
   const pack = loadPack(id);
+  if (fixture.twin) cloneAttachment(pack, ...fixture.twin);
   const firingKickProfiles = JSON.parse(readFileSync('data/dfttk_firing_kick_profiles.json', 'utf8')).profiles;
   if (firingKickProfiles[id]) pack.firingKickProfile = firingKickProfiles[id];
   const allowed = new Set(sockets.flatMap(([, ...choices]) => choices));
   for (const [item, display] of Object.entries(pack.display.objects)) {
     if (!allowed.has(item)) display.playerSelectable = false;
+  }
+  if (fixture.restrictSockets) {
+    // Offer each declared item only at the sockets that declare it.
+    const declared = new Map();
+    for (const [path, ...choices] of sockets) {
+      const socket = path.split('/').at(-1);
+      declared.set(socket, new Set([...(declared.get(socket) ?? []), ...choices]));
+    }
+    for (const provider of Object.values(pack.assembly.socketProviders)) {
+      for (const socket of provider.sockets ?? []) {
+        const items = declared.get(String(socket.socketId)) ?? new Set();
+        socket.optionItemIds = socket.optionItemIds?.filter(item => !allowed.has(String(item)) || items.has(String(item)));
+      }
+    }
   }
   if (fixture.verifyBalancedCovers) {
     const covers = sockets.at(-1).slice(1);
@@ -406,7 +495,7 @@ async function verifyFixture(fixture) {
     for (const tunes of tuneGrid(controls)) {
       const exact = model.score(config, tunes);
       evaluations++;
-      if (exact.eligible) rows.push(exact);
+      if (exact.eligible) rows.push({ ...exact, configKey: ordinaryConfigKey(config) });
     }
   }
   const expected = oracleCategories(rows);
@@ -425,6 +514,7 @@ async function verifyFixture(fixture) {
   const runtime = { ...modules, curves: { ...curves, n: positions } };
   function verifyResult(result) {
     assert(result.solver.exhausted);
+    verifyDomainReductions(result.solver);
     if (fixture.portableLegacyNorm) assert.equal(result.recoil_norm, deterministicNorm.version);
     if (stat_limits) assert.deepEqual(result.stat_limits, stat_limits);
     const present = result.results.filter(row => row.status === 'best_found');
@@ -444,7 +534,110 @@ async function verifyFixture(fixture) {
   }
   const direct = solveExactOrdinary(input, runtime);
   verifyResult(direct);
+  // A thrown bound or evaluator fast path degrades silently into slower search; none may occur here.
+  // Every caught bound or check exception is counted as pruning.*_errors (layout_bound_errors,
+  // stat_check_errors, kick_tree_errors, handling_program_errors, cover_program_errors, ...).
+  const thrown = Object.entries(direct.solver.pruning).filter(([key, value]) => key.endsWith('_errors') && value);
+  assert.deepEqual(thrown, [], 'a bound or check threw: ' + JSON.stringify(thrown));
+  const mounts = direct.solver.mount_pruning ?? {};
+  for (const [name, stats] of [['loss', mounts], ['price', mounts.price_bound], ['handling', mounts.handling_bound],
+    ['stat', mounts.stat_feasibility]]) assert.equal(stats?.declined ?? 0, 0, `mount ${name} bound threw`);
+  assert.equal(direct.solver.calibration?.native_fallbacks ?? 0, 0, 'calibration fast path fell back');
   if (fixture.verifyOpticReduction) assert(direct.solver.evaluated < evaluations);
+  if (fixture.verifyPatchSymmetry) {
+    // The optimum uses a panel, permuted placements tie, and the reduction cuts
+    // them without changing any certified build (docs/optimization/pruning_proofs.md).
+    const panels = new Set(sockets.slice(2).flatMap(([, ...items]) => items));
+    assert(expected.get('Max').configKey && JSON.parse(expected.get('Max').configKey)
+      .some(([, item]) => panels.has(item)), 'The patch fixture optimum must mount a panel');
+    const reference = certificate(direct);
+    for (const row of reference) {
+      const tied = rows.filter(other => compare(other, expected.get(row.label)) === 0).map(other => other.configKey).sort();
+      assert.equal(row.config, tied[0], 'Not the canonical tied build');
+    }
+    assert(rows.some(row => rows.some(other => other !== row && compare(row, other) === 0 &&
+      other.configKey !== row.configKey)), 'The patch fixture must have permuted ties');
+    assert(direct.solver.pruning.symmetric_patch_cuts > 0, 'Patch-slot symmetry made no cut');
+    // Layer 1 patch packages also drop permuted placements (equal totals), so compare with packages off.
+    const symmetryOnly = solveExactOrdinary(input, runtime, {patchPackages: false});
+    const plain = solveExactOrdinary(input, runtime, {patchSymmetry: false, patchPackages: false});
+    verifyResult(symmetryOnly);
+    verifyResult(plain);
+    assert.equal(plain.solver.pruning.symmetric_patch_cuts, undefined);
+    assert.deepEqual(certificate(symmetryOnly), reference, 'Patch-slot symmetry changed a certificate');
+    assert.deepEqual(certificate(plain), reference, 'Patch-slot symmetry changed a certificate');
+    assert(symmetryOnly.solver.layouts < plain.solver.layouts);
+    for (const jobs of [1, 4, 8]) {
+      const parts = planExactOrdinaryPartitions(input, runtime, { workers: Math.min(jobs, 4), jobs, staged: true });
+      for (const patchSymmetry of [true, false]) {
+        const result = await runExactOrdinaryPhases(parts, phase => parts.map(partition => solveExactOrdinary(input,
+          runtime, { phase, partition, collectArchive: true, variableNormLower, patchSymmetry })), input, runtime);
+        verifyCertificate(result);
+        verifyResult(result);
+        assert.deepEqual(certificate(result), reference, `staged ${parts.length} (symmetry ${patchSymmetry})`);
+      }
+    }
+  }
+  if (fixture.verifyPatchPackages) {
+    // Equal-total and dominated packages are dropped and the forecast cuts whole rests,
+    // without changing any certified build (docs/optimization/pruning_proofs.md#patch-packages).
+    const reference = certificate(direct);
+    for (const row of reference) {
+      const tied = rows.filter(other => compare(other, expected.get(row.label)) === 0).map(other => other.configKey).sort();
+      assert.equal(row.config, tied[0], 'Not the canonical tied build');
+    }
+    const cuts = direct.solver.pruning;
+    if (fixture.verifyPatchPackages === 'floor') {
+      // 015 is the only patch that raises Accuracy: it must stay, and with it the floor's optimum.
+      assert(JSON.parse(reference[0].config).some(([, item]) => item === '13320000015'), 'The floor needs 015');
+    } else {
+      assert(cuts.equal_patch_package_cuts > 0, 'Layer 1 made no cut');
+      assert(cuts.dominated_patch_package_cuts > 0, 'Layer 3 made no cut');
+    }
+    for (const options of [{patchPackages: false}, {patchDominance: false}, {patchForecast: false},
+      {patchPackages: false, patchSymmetry: false}]) {
+      const plain = solveExactOrdinary(input, runtime, options);
+      verifyResult(plain);
+      assert.deepEqual(certificate(plain), reference, 'Patch packages changed a certificate ' + JSON.stringify(options));
+      if (options.patchPackages === false && fixture.verifyPatchPackages !== 'floor') {
+        assert(direct.solver.layouts < plain.solver.layouts);
+      }
+      if (options.patchDominance === false) assert.equal(plain.solver.pruning.dominated_patch_package_cuts, 0);
+    }
+    // Forecast soundness: every optimistic bound is at most the exhaustive best loss of its rest
+    // (the layouts that differ from it only in free patch slots). Mount bounds off, so many rests reach it.
+    const patches = new Set(sockets.slice(3).flatMap(([, ...items]) => items));
+    const restOf = key => JSON.stringify(JSON.parse(key).filter(([, item]) => !patches.has(item)));
+    const bestByRest = new Map();
+    for (const row of rows) bestByRest.set(restOf(row.configKey), Math.min(bestByRest.get(restOf(row.configKey)) ?? Infinity, row.loss));
+    let forecastCuts = 0, forecasts = 0;
+    const onPatchForecast = ({config, lower}) => {
+      if (!config || lower === undefined) return;
+      forecasts++;
+      const best = bestByRest.get(restOf(ordinaryConfigKey(config)));
+      assert(best !== undefined && lower <= best, 'Patch forecast above its rest optimum ' + JSON.stringify({lower, best}));
+    };
+    const maxRow = direct.results.find(row => row.label === 'Max');
+    for (const phase of [{kind: 'maximum'}, {kind: 'maximum', incumbent: maxRow}]) {
+      const partitions = planExactOrdinaryPartitions(input, runtime, { workers: 1, jobs: 1, staged: true });
+      const shard = solveExactOrdinary(input, runtime, { phase, partition: partitions[0], collectArchive: true,
+        variableNormLower, pruneMounts: false, onPatchForecast });
+      forecastCuts += shard.solver.pruning.patch_forecast_cuts;
+    }
+    assert(forecasts > 0, 'No patch forecast was evaluated');
+    for (const jobs of [1, 4, 8]) {
+      const parts = planExactOrdinaryPartitions(input, runtime, { workers: Math.min(jobs, 4), jobs, staged: true });
+      for (const patchPackages of [true, false]) {
+        const result = await runExactOrdinaryPhases(parts, phase => parts.map(partition => solveExactOrdinary(input,
+          runtime, { phase, partition, collectArchive: true, variableNormLower, patchPackages })), input, runtime);
+        verifyCertificate(result);
+        verifyResult(result);
+        assert.deepEqual(certificate(result), reference, `staged ${parts.length} (patch packages ${patchPackages})`);
+        if (patchPackages) forecastCuts += result.solver.phases.reduce((sum, pass) => sum + (pass.pruning.patch_forecast_cuts ?? 0), 0);
+      }
+    }
+    if (fixture.verifyPatchPackages !== 'floor') assert(forecastCuts > 0, 'The patch forecast made no cut');
+  }
   if (fixture.deriveAdsLimits) assert(direct.solver.pruning.stat_restricted_score_controls > 0);
   if (fixture.deriveAdsLimits || fixture.deriveLimit || fixture.verifyStatCuts) {
     const calibrationOnly = solveExactOrdinary(input, runtime, {pruneMounts: false});
@@ -498,10 +691,96 @@ async function verifyFixture(fixture) {
     assert(partial.results.every(row => row.proof !== 'Proven optimal' && row.status !== 'not_found'));
     for (const row of partial.results.filter(row => row.status === 'best_found')) replay(row, model);
   }
+  if (fixture.verifyTies) {
+    // On an exact (loss, handling, cost) tie the certified build is the smallest canonical
+    // configuration, whatever the partitioning, shard arrival order or incumbent timing.
+    const tied = label => rows.filter(row => compare(row, expected.get(label)) === 0);
+    assert([...expected.keys()].some(label => new Set(tied(label).map(row => row.configKey)).size > 1),
+      'The tie fixture must have exactly tied configurations');
+    const reference = certificate(direct);
+    for (const row of reference) {
+      assert.equal(row.config, tied(row.label).map(row => row.configKey).sort()[0], 'Not the canonical tied build');
+    }
+    const runs = [];
+    for (const reverse of [false, true]) {
+      const parts = planExactOrdinaryPartitions(input, runtime, { workers: 4 });
+      const shards = parts.map(partition => solveExactOrdinary(input, runtime, { partition, collectArchive: true }));
+      runs.push(['partitions', reverse, combineExactOrdinaryShards(parts, reverse ? shards.reverse() : shards, input, runtime)]);
+    }
+    // Seed every legal layout (as hardware-ranked starts would) in one of the two orders.
+    const starts = [...selections(sockets)].reverse().filter(config =>
+      equipmentKey(model.resolve(config).config) === equipmentKey(config) &&
+      fixed.every(lock => config.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId)));
+    async function staged(input) {
+      const results = [];
+      for (const jobs of [1, 4, 8]) {
+        for (const reverse of [false, true]) {
+          const parts = planExactOrdinaryPartitions(input, runtime, { workers: Math.min(jobs, 4), jobs, staged: true });
+          // Solve in either order against one shared incumbent, so cuts differ between runs.
+          const result = await runExactOrdinaryPhases(parts, phase => {
+            const sharedIncumbents = sharedExactIncumbents(new SharedArrayBuffer((budget + 2) * 8));
+            const order = reverse ? parts.slice().reverse() : parts;
+            const shards = order.map(partition => solveExactOrdinary(input, runtime, { phase, partition,
+              collectArchive: true, variableNormLower, sharedIncumbents, rankedStarts: reverse ? starts : [] }));
+            return reverse ? shards : shards.reverse();
+          }, input, runtime);
+          verifyCertificate(result);
+          verifyResult(result);
+          results.push(['staged ' + parts.length, reverse, result]);
+        }
+      }
+      return results;
+    }
+    runs.push(...await staged(input));
+    for (const [name, reverse, result] of runs) {
+      assert.deepEqual(certificate(result), reference, `${name} (reverse ${reverse}) reported another tied build`);
+    }
+    // A stored start reorders Max tuning, so Max may keep another position of a
+    // score-invariant control than later phases do. Certified rows still come from
+    // their own phase, and configurations do not depend on tuning reductions.
+    const max = direct.results.find(row => row.label === 'Max');
+    const tunes = structuredClone(max.tunes);
+    for (const row of model.resolve(max.config).mounted) {
+      for (const id of pack.parts[row.itemId]?.tuneIds ?? []) {
+        const control = curves.c(pack, row, id);
+        if (control && control.enabled !== false) (tunes[row.slotPath] ??= {})[id] = positions(control)[0];
+      }
+    }
+    const solver_starts = { weapon_id: id, starts: [{ preset: 'recoil', source_mode: mode, config: max.config, tunes }] };
+    const started = await staged({ ...input, solver_starts });
+    const first = certificate(started[0][2]);
+    assert.deepEqual(first.map(row => row.config), reference.map(row => row.config));
+    for (const [name, reverse, result] of started) {
+      assert.deepEqual(certificate(result), first, `${name} (reverse ${reverse}, stored start) reported another tied build`);
+    }
+  }
   return { id, mode, layouts, evaluations, eligible: rows.length, categories: [...expected.keys()] };
 }
 
 for (const fixture of fixtures) report.push(await verifyFixture(fixture));
+
+{
+  // Search scope: every reason is documented, and a request without exclusions keeps
+  // the CI-19 handguard panels in the domain (the 2026-11-30 sweep searched without them).
+  assert(Object.isFrozen(DOMAIN_REDUCTION_REASONS));
+  for (const [reason, proof] of Object.entries(DOMAIN_REDUCTION_REASONS)) {
+    assert(typeof proof === 'string' && /pruning_proofs\.md#|equivalent_attachment_groups\.md#|request\.|shop\.|price/.test(proof),
+      `Reason ${reason} must point to its proof or request field`);
+  }
+  const id = '18010000038';
+  const request = { mode: 'bd', budget: shop.weapons[id].gunsmithLimit, time_limit_seconds: 0 };
+  const panels = ['13320000001', '13320000020'];
+  const keys = [...compileMounts({ pack: loadPack(id), request, shop, prices }, kernel).players.keys()]
+    .filter(key => panels.includes(key.split('|')[1]));
+  assert(keys.length >= panels.length, 'CI-19 must offer the handguard panels');
+  for (const staged of [false, true]) {
+    const { contains, domain_reductions } = exactOrdinaryDomainContains({ pack: loadPack(id), request, shop, prices },
+      modules, keys, { staged });
+    for (const key of keys) assert(contains[key], `CI-19 ${key} left the Exact ordinary domain (staged ${staged})`);
+    verifyDomainReductions({ domain_reductions });
+  }
+  report.push({ search_scope: { id, panel_choices: keys.length } });
+}
 
 if (options.includes('--staged-parity')) {
   const pack = loadPack('18010000001');
@@ -689,11 +968,23 @@ if (options.includes('--full-budget-catalog')) {
           replay(row, model);
           if (mode === 'mp') assert.equal(row.label, 'Max', 'Warfare should return only unpriced Max');
         }
-        cases.push({ id, request, wall_ms: performance.now() - start,
+        const wall_ms = performance.now() - start;
+        // Sweep guardrail (tools/coordinate_cross_check.mjs): a short Coordinate passes
+        // solve must not beat a certified Max. Not part of the case's wall time.
+        const certifiedMax = result.results.find(row => row.label === 'Max' && row.proof === 'Proven optimal');
+        // A Coordinate failure leaves the certificate standing; it is reported, not fatal.
+        const cross_check = options.includes('--cross-check') && certifiedMax
+          ? await crossCheckCertificate({ pack, request, shop, prices }, modules, certifiedMax,
+            { passes: Number(optionValue('cross-check-passes', '12')) })
+            .catch(error => ({ status: 'error', reason: error.message ?? String(error) })) : undefined;
+        if (cross_check) console.error(`${id} ${mode} cross-check ${cross_check.status}: certified ${certifiedMax.loss}, ` +
+          `coordinate ${cross_check.coordinate?.loss} (${Math.round(cross_check.elapsed_ms)} ms)`);
+        cases.push({ id, request, wall_ms,
           cpu_ms: (cpu.user + cpu.system) / 1000, peak_rss_kib: process.resourceUsage().maxRSS,
           solver: result.solver, pattern_constraint: result.pattern_constraint,
           witnesses: result.results.map(({ label, status, proof, cost, loss, handling, components, config, tunes }) =>
-            ({ label, status, proof, cost, loss, handling, pattern: components?.pattern, config, tunes })) });
+            ({ label, status, proof, cost, loss, handling, pattern: components?.pattern, config, tunes })),
+          ...(cross_check && { cross_check }), ...(cross_check?.status === 'failed' && { error: cross_check.reason }) });
       } catch (error) {
         cases.push({ id, request, wall_ms: performance.now() - start, error: error.stack ?? String(error) });
       }
@@ -704,7 +995,7 @@ if (options.includes('--full-budget-catalog')) {
     }
   }
   const errors = cases.filter(row => row.error).length;
-  const certified = cases.filter(row => row.solver?.exhausted).length;
+  const certified = cases.filter(row => row.solver?.exhausted && !row.error).length;
   if (!subtreeReference || errors) report.push({ full_budget_catalog: { certified,
     open: cases.length - certified - errors, errors, total: cases.length, planned, cases } });
   if (errors || options.includes('--require-certificates') && certified !== cases.length) process.exitCode = 1;

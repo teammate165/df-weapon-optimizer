@@ -78,7 +78,7 @@ assert(fullOrdinary || expected);
 const paths = [
   ...['category-search', 'chart-fixture-runtime', 'ordered-axis-intervals', 'm4-active-controls', 'deterministic-norm', 'm4-chart-axis-boxes', 'm4-chart-contexts']
     .map(name => 'docs/optimization/' + name + '.mjs'),
-  ...['timed_recoil', 'optimizer_presets', 'horizontal_speed', 'scoring_bounds', 'optimizer_policy', 'branch_score_bounds', 'branch_native_ranges']
+  ...['timed_recoil', 'stat_targets', 'optimizer_presets', 'horizontal_speed', 'scoring_bounds', 'optimizer_policy', 'branch_score_bounds', 'branch_native_ranges']
     .map(name => 'tools/' + name + '.mjs'),
   ...['attributes', 'curves', 'kernel', 'laser_effects']
     .map(name => '.scratch/calibration-check/' + name + '.mjs'),

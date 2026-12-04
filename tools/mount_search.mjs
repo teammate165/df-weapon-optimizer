@@ -11,6 +11,12 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
  // One-request constraints are already enforced by each group's choice domain.
  // All remaining policy constraints participate in feasibility and cache keys.
  const constraints=m.constraints.filter(c=>!c.name.startsWith('c_')&&!c.name.startsWith('one_request_')).map(c=>({...c,terms:[...c.expression.terms].map(([v,a])=>[index.get(v),a])}));
+ // possible() reads the same terms in the same order from typed arrays. A term
+ // whose variable or coefficient a typed array cannot hold keeps the pair loop.
+ for(const c of constraints){
+  const flat=c.terms.every(([i,a])=>(i|0)===i&&i>=0&&typeof a==='number');
+  c.termIndices=flat?Int32Array.from(c.terms,([i])=>i):null;c.termCoefficients=flat?Float64Array.from(c.terms,([,a])=>a):null;
+ }
  // Residual arithmetic must be exact to share states. Decimal/oversized
  // policies retain literal enumeration and its existing numeric comparisons.
  const integerPolicy=constraints.every(c=>{
@@ -70,7 +76,10 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
     if(incremental)dirty.delete(j);
     const c=constraints[j];stats.constraint_evaluations=(stats.constraint_evaluations??0)+1;
     let lower=c.expression.constant,upper=lower;
-    for(const [i,a] of c.terms){bounds(i);lower+=a*(a<0?high[i]:low[i]);upper+=a*(a<0?low[i]:high[i]);}
+    const indices=c.termIndices;
+    // The check before bounds(i) is its own early return, so skipped calls change nothing.
+    if(indices){const coefficients=c.termCoefficients;for(let t=0;t<indices.length;t++){const i=indices[t],a=coefficients[t];if(incremental?!valid[i]:epochs[i]!==epoch)bounds(i);lower+=a*(a<0?high[i]:low[i]);upper+=a*(a<0?low[i]:high[i]);}}
+    else for(const [i,a] of c.terms){bounds(i);lower+=a*(a<0?high[i]:low[i]);upper+=a*(a<0?low[i]:high[i]);}
     if(c.sense!=='<='&&upper<c.bound-1e-8||c.sense!=='>='&&lower>c.bound+1e-8){if(incremental)failed.add(j);return false;}
    }
    return true;
@@ -84,13 +93,17 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
   const choose=(depth,chosen)=>{let changed=false;for(const p of groups[depth]){const value=p===chosen?1:0;if(assigned[p.index]!==value){assigned[p.index]=value;changed=true;}}if(changed)invalidate(depth);};
   const restore=depth=>{let changed=false;for(const p of groups[depth]){const value=restrictions.get(p.value)??-1;if(assigned[p.index]!==value){assigned[p.index]=value;changed=true;}}if(changed)invalidate(depth);};
   const activation=name=>{if(typeof name==='number')return 2*name;const i=index.get(name);if(i===undefined)throw Error('Unknown Boolean bound');bounds(i);return low[i]?2:high[i];};
+  // The same value as activation(name) for the variable at index i, without the name lookup.
+  const activationAt=i=>{bounds(i);return low[i]?2:high[i];};
   const interval=name=>{if(typeof name==='number')return [name,name];const value=activation(name);return [Number(value===2),Number(value!==0)];};
-  return {assigned,domains,skipTo,bounds,low,high,possible,choose,restore,interval,activation,get epoch(){return epoch;},tick};
+  return {assigned,domains,skipTo,bounds,low,high,possible,choose,restore,interval,activation,activationAt,get epoch(){return epoch;},tick};
  }
 
  function* enumerate(restrictions=new Map(),tick=()=>{},{prune,stats={},priority,priceBudget,priceCeiling,pruneLeaves=false,
-  pruneBeforeFeasibility=false,pause}={}){
+  pruneBeforeFeasibility=false,pause,admit,split}={}){
   const s=session(restrictions,tick,stats);
+  // Activation reads incremental bounds, which are current right after `choose`.
+  if(!incremental)admit=undefined;
   if(priority)for(let i=0;i<groups.length;i++)s.domains[i].sort((a,b)=>priority(groups[i][0].path,a?.item??null)-priority(groups[i][0].path,b?.item??null));
   const suffixCosts=new Array(groups.length+1);
   let minimumSuffixCost;
@@ -121,15 +134,32 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
   const remaining=new Uint16Array(groups.length+1);for(let i=groups.length-1;i>=0;i--)remaining[i]=remaining[i+1]+(s.domains[i].length>1?1:0);
   const config=[];
   const scoreFirst=incremental&&pruneBeforeFeasibility;
+  // Work splitting (docs/optimization/problem_definition.md#splitting-an-open-partition):
+  // on request, offer the untried siblings (`rest`) at the shallowest open depth. When
+  // `split.give` accepts them (returns true) this walk never visits them.
+  // `loopIndex[d]` is the sibling being walked at depth d (-1 when depth d has
+  // no open loop) and `loopEnd[d]` is where that loop stops. `give(null)` means
+  // nothing was handed away.
+  const loopIndex=split?new Int32Array(groups.length).fill(-1):null,loopEnd=split?new Int32Array(groups.length):null,chosenAt=split?new Array(groups.length).fill(null):null;
+  function offerSplit(depth){
+   for(let d=0;d<depth;d++){
+    const i=loopIndex[d];
+    if(i<0||loopEnd[d]<=i+1)continue;
+    if(split.give({prefix:Array.from({length:d},(_,k)=>[groups[k][0].path,chosenAt[k]?.item??null]),
+     path:groups[d][0].path,rest:s.domains[d].slice(i+1,loopEnd[d]).map(choice=>choice?.item??null)})){loopEnd[d]=i+1;return;}
+   }
+   split.give(null);
+  }
   function cut(depth,selectedCost){
-   if(!(pruneLeaves||depth<groups.length)||!prune?.({depth,remaining:remaining[depth],interval:s.interval,activation:s.activation,selectedCost,
+   if(!(pruneLeaves||depth<groups.length)||!prune?.({depth,remaining:remaining[depth],interval:s.interval,activation:s.activation,
+    activationAt:s.activationAt,variableIndex:index,selectedCost,
     suffixCosts:suffixCosts[depth],minimumCompletionCost:minimumSuffixCost&&selectedCost+minimumSuffixCost[depth]}))return false;
    stats.pruned_branches=(stats.pruned_branches??0)+1;
    return true;
   }
   function* walk(depth,selectedCost){
    const end=s.skipTo[depth];
-   for(;depth<end;depth++){const chosen=s.domains[depth][0];if(chosen){config.push({slotPath:chosen.path,itemId:chosen.item});selectedCost+=chosen.cost;}}
+   for(;depth<end;depth++){const chosen=s.domains[depth][0];if(split)chosenAt[depth]=chosen;if(chosen){config.push({slotPath:chosen.path,itemId:chosen.item});selectedCost+=chosen.cost;}}
    tick();
    // A pause preserves stack and constraint state even between legal leaves.
    if(pause?.())yield null;
@@ -140,9 +170,15 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
    if(scoreFirst&&cut(depth,selectedCost))return;
    if(!s.possible())return;
    if(!scoreFirst&&cut(depth,selectedCost))return;
-   if(depth===groups.length){yield config.slice();return;}
-   const parentLength=config.length;
-   for(const chosen of s.domains[depth]){
+   // Every ancestor choice is feasible here, so a split prefix is a reachable assignment.
+   if(split?.requested())offerSplit(depth);
+   // `admit` may reject an assignment that has a legal, equivalent twin elsewhere in the domain.
+   if(depth===groups.length){if(admit&&!admit(depth,config,s.activation))return;yield config.slice();return;}
+   const parentLength=config.length,domain=s.domains[depth];
+   if(split)loopEnd[depth]=domain.length;
+   for(let i=0;i<(split?loopEnd[depth]:domain.length);i++){
+    const chosen=domain[i];
+    if(split){loopIndex[depth]=i;chosenAt[depth]=chosen;}
     const childCost=selectedCost+(chosen?.cost??0);
     if(minimumSuffixCost&&childCost+minimumSuffixCost[depth+1]>priceCeiling()){
      stats.price_ceiling_cuts=(stats.price_ceiling_cuts??0)+1;
@@ -150,9 +186,11 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
     }
     s.choose(depth,chosen);
     if(chosen)config.push({slotPath:chosen.path,itemId:chosen.item});
+    if(admit&&!admit(depth,config,s.activation)){config.length=parentLength;continue;}
     yield* walk(depth+1,childCost);
     config.length=parentLength;
    }
+   if(split)loopIndex[depth]=-1;
    s.restore(depth);
   }
   yield* walk(0,0);
@@ -226,5 +264,5 @@ export function createMountSearch(compiled,{incremental=true,priorityPaths=[]}={
   }
   const total=walk(0);return {total,stats};
  }
- return {enumerate,count};
+ return {enumerate,count,paths:groups.map(choices=>choices[0].path)};
 }

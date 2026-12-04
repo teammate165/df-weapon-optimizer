@@ -18,7 +18,8 @@ class SpecialEffectsTests(unittest.TestCase):
             jad.write_text(json.dumps(pack('18070000003')), 'utf-8')
             subprocess.run(['node', str(ROOT / 'tests/special_effects.mjs'), str(fixture), str(jad)], check=True)
 
-    def test_generated_riser_requires_optic_and_round_trips(self):
+    def test_locked_riser_round_trips(self):
+        # Risers need no optic (docs/mechanics/special_effects_and_lasers.md); the locked riser must stay and replay.
         fixed = [dict(slotPath='11', itemId='13210000013'),
                  dict(slotPath='4/17', itemId='13160000006')]
         result = execute('optimize', dict(weapon_id='18010000001', mode='mp', fixed=fixed, passes=1))
@@ -27,8 +28,6 @@ class SpecialEffectsTests(unittest.TestCase):
         mounted = best['mounted']
         for lock in fixed:
             self.assertTrue(any(m['slotPath'] == lock['slotPath'] and m['itemId'] == lock['itemId'] for m in mounted))
-        for riser in [m for m in mounted if m['itemId'] in ('13210000012', '13210000013', '13210000014')]:
-            self.assertTrue(any(m['slotPath'].startswith(riser['slotPath'] + '/') and m['itemId'].startswith('1311') for m in mounted))
         evaluated = execute('evaluate', dict(weapon_id='18010000001', mode='mp', config=best['config'], tunes=best['tunes']))
         self.assertEqual(evaluated['effective_stats'], best['stats'])
         self.assertEqual(evaluated['cost'], best['cost'])

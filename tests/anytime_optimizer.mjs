@@ -42,9 +42,19 @@ try{
     for(const [key,min] of Object.entries(request.minimum_stats??{}))assert(row.stats[key]>=min-1e-8);
    }
   }
-  if(id==='18010000001'&&request.time_limit_seconds===5){const d=result.attachment_gate.budgets[0];assert(d.tactical_evaluated>0);assert(d.calibration_evaluations>0);assert(d.choice_groups.enabled);assert(d.choice_groups.options_after<d.choice_groups.options_before);assert(d.choice_groups.grouped_tactical_configs>0);assert(result.results.some(row=>row.status==='best_found'&&Object.keys(row.tunes).length));assert.equal(d.budget,800);}
+  if(id==='18010000001'&&request.time_limit_seconds===5){const d=result.attachment_gate.budgets[0];assert(d.calibration_evaluations>0);assert(d.choice_groups.enabled);assert(d.choice_groups.options_after<d.choice_groups.options_before);assert(d.choice_groups.grouped_tactical_configs>0);assert(result.results.some(row=>row.status==='best_found'&&Object.keys(row.tunes).length));assert.equal(d.budget,800);}
   reports.push({id,request,elapsed_ms:ms,gate:result.attachment_gate,solver:result.solver,results:result.results.map(row=>({label:row.label,status:row.status,cost:row.cost,loss:row.loss}))});
   console.log(id+' '+request.mode+' '+request.preset+': bounded pools, total deadline, source replay and '+(request.minimum_stats?.control===1000?'honest not-found':'valid results')+' pass ('+ms.toFixed(0)+' ms)');
+ }
+ // Tactical/patch moves belong to the one attachment search: without stored starts, CI-19's Max
+ // (certified 21.3787 with six handguard panels) must mount at least one panel (13320000001/13320000020).
+ {
+  const pack=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/weapons/18010000038.json'));
+  const result=await generate({pack,shop:catalog.shop,prices:catalog.prices,solver_starts:{starts:[]},request:{mode:'bd',preset:'recoil',time_limit_seconds:5}},modules);
+  const max=result.results.find(row=>row.label==='Max');
+  assert.equal(max?.status,'best_found');assert(result.attachment_gate.budgets[0].choice_groups.grouped_tactical_configs>0);
+  assert(max.config.some(c=>['13320000001','13320000020'].includes(c.itemId)),'CI-19 Max without a handguard panel');
+  console.log('18010000038 bd recoil: merged search mounts patches without stored starts (Max loss '+max.loss.toFixed(4)+')');
  }
  // Explicit cancellation remains distinct from the normal time limit.
  const pack=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/weapons/18010000001.json')),controller=new AbortController();let events=0;

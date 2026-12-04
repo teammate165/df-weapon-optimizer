@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {createDetailedStatEvaluator,addKickDetails} from '../tools/detailed_stat_values.mjs';
+import {createDetailedStatEvaluator,addKickDetails,ignoredStatLimits} from '../tools/detailed_stat_values.mjs';
 import {addGunStability} from '../tools/gun_stability.mjs';
 import {detailedStats,detailedValue} from '../builder/detailed-stats.mjs';
 import {createCalibrationStatEvaluator} from '../tools/shared_stats.mjs';
@@ -67,7 +67,8 @@ for(const {id} of stockCatalog.weapons){
         addKickDetails(native,pack,build,options,kernel);
         addGunStability(pack,native,state,{curves,kernel});
         for(const [limits,evaluate] of [[projectedLimits,allProjected],[mixedLimits,mixed],[mixedLimits,fallback]]){
-          const entries=Object.entries(limits);
+          // RMS limits are ignored on weapons without firing-kick data (tools/detailed_stat_values.mjs).
+          const ignored=ignoredStatLimits(pack,limits),entries=Object.entries(limits).filter(([key])=>!ignored.includes(key));
           const detailedValues=Object.fromEntries(entries.map(([key])=>[key,detailedValue(native,key)]));
           const detailedViolation=entries.reduce((sum,[key,limit])=>{
             const value=detailedValues[key],gap=detailedStats[key].direction==='min'?limit-value:value-limit;

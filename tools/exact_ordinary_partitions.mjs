@@ -63,6 +63,53 @@ export function withExactPartitionChoices(partition, path, choices) {
   return {...partition, extra_dimensions};
 }
 
+// The piece of `parent` that a walk split hands away (tools/mount_search.mjs
+// `split`): the walk prefix pinned to its current choices and, at the split
+// path, the owner's untried walk choices (`rest`). The owner's walk domain is
+// the parent's choices less its proven shard reductions, plus the empty choice,
+// which is infeasible where the parent requires an item; so `rest` is kept
+// only where it lies in the parent. Returns null when nothing is left.
+export function splitExactPartition(compiled, restrictions, parent, {prefix, path, rest}, serial) {
+  const base = parent ?? {id: 0, path: null, choices: []};
+  const dimensions = exactMountPartitionRestrictions(base);
+  const domain = slot => dimensions.find(([other]) => other === slot)?.[1] ?? exactMountChoices(compiled, restrictions, slot);
+  let piece = base;
+  for (const [slot, item] of prefix) {
+    if (slot === path || !domain(slot).includes(item)) throw Error('Invalid exact ordinary split prefix');
+    piece = withExactPartitionChoices(piece, slot, [item]);
+  }
+  const allowed = domain(path);
+  const remaining = rest.filter(item => allowed.includes(item));
+  if (!remaining.length) return null;
+  return {...withExactPartitionChoices(piece, path, remaining), id: `${base.id}.${serial}`, split_of: base.id};
+}
+
+// A split piece lies inside its parent, and pieces split from one parent are
+// pairwise disjoint (some shared path has disjoint choices).
+export function validateExactPartitionSplits(compiled, restrictions, root, pieces) {
+  const byId = new Map([[root.id, root], ...pieces.map(piece => [piece.id, piece])]);
+  if (byId.size !== pieces.length + 1) throw Error('Duplicate exact ordinary split piece');
+  const dimensions = new Map([...byId].map(([id, part]) => [id, new Map(exactMountPartitionRestrictions(part))]));
+  const domain = (id, slot) => dimensions.get(id).get(slot) ?? exactMountChoices(compiled, restrictions, slot);
+  for (const piece of pieces) {
+    const parent = byId.get(piece.split_of);
+    if (!parent || parent === piece) throw Error('Exact ordinary split piece without a parent');
+    for (const [slot, items] of dimensions.get(piece.id)) {
+      const allowed = domain(parent.id, slot);
+      if (!items.length || new Set(items).size !== items.length || items.some(item => !allowed.includes(item))) {
+        throw Error('Exact ordinary split piece outside its parent');
+      }
+    }
+  }
+  for (let a = 0; a < pieces.length; a++) for (let b = a + 1; b < pieces.length; b++) {
+    if (pieces[a].split_of !== pieces[b].split_of) continue;
+    const left = dimensions.get(pieces[a].id), right = dimensions.get(pieces[b].id);
+    if (![...left].some(([slot, items]) => right.has(slot) && !items.some(item => right.get(slot).includes(item)))) {
+      throw Error('Overlapping exact ordinary split pieces');
+    }
+  }
+}
+
 export function partitionExactIdentities(domains, rules, jobs, preferredPath) {
   let leaves = [{partition:{id:0,path:null,choices:[]}, weight:1}];
   const domain = (partition, path) => exactMountPartitionRestrictions(partition)
@@ -127,9 +174,15 @@ export function excludeRootOccupancyConflicts(pack, compiled, restrictions, part
   return allowed;
 }
 
+// Attachments that change the choices outside their own subtree: they occupy another socket, add or
+// remove slots elsewhere, or change which items an existing slot accepts (an AN-94 barrel adds foregrips).
+// Slots an item adds under itself (patches, grip mounts, stock pads, a riser's raised optic and tactical
+// slots, scope covers) are flattened into that item's own choices: they travel with the item in every
+// partition and are not a reason to split first.
 export function exactComboChoices(pack, compiled, restrictions, resolve, fixedPaths = new Set()) {
+  const options = slot => new Set(slot.options.map(option => typeof option === 'string' ? option : option.itemId));
   const defaultSlots = resolve([]).slots.filter(slot => slot.options.length);
-  const defaultPaths = new Set(defaultSlots.map(({slotPath}) => slotPath));
+  const defaultOptions = new Map(defaultSlots.map(slot => [slot.slotPath, options(slot)]));
   const candidates = new Map();
   for (const {path, item, value, cost} of compiled.players.values()) {
     if (path.includes('/') || fixedPaths.has(path) || typeof value !== 'string' || restrictions.get(value) === 0 ||
@@ -137,16 +190,23 @@ export function exactComboChoices(pack, compiled, restrictions, resolve, fixedPa
     const occupies = pack.assembly.extraOccupancy?.[item]?.occupiedSocketIds?.length;
     const build = resolve([{slotPath: path, itemId: item}]);
     if (!build.config.some(row => row.slotPath === path && row.itemId === item)) continue;
+    const own = slotPath => slotPath === path || slotPath.startsWith(path + '/');
     const visible = new Set(build.slots.map(slot => slot.slotPath));
-    const removed = defaultSlots.filter(({slotPath}) =>
-      slotPath !== path && !slotPath.startsWith(path + '/') && !visible.has(slotPath));
-    const added = build.slots.filter(({slotPath, options}) => options.length && !defaultPaths.has(slotPath));
-    if (!occupies && !removed.length && !added.length) continue;
+    const removed = defaultSlots.filter(({slotPath}) => !own(slotPath) && !visible.has(slotPath));
+    let added = 0, changed = 0;
+    for (const slot of build.slots) {
+      if (!slot.options.length || own(slot.slotPath)) continue;
+      const before = defaultOptions.get(slot.slotPath);
+      if (!before) { added += slot.options.length; continue; }
+      const after = options(slot);
+      for (const option of after) if (!before.has(option)) changed++;
+      for (const option of before) if (!after.has(option)) changed++;
+    }
+    if (!occupies && !removed.length && !added && !changed) continue;
     const group = candidates.get(path) ?? {items: [], affected: 0};
     group.items.push(item);
     group.affected = Math.max(group.affected, occupies ?? 0,
-      removed.reduce((sum, slot) => sum + slot.options.length, 0),
-      added.reduce((sum, slot) => sum + slot.options.length, 0));
+      removed.reduce((sum, slot) => sum + slot.options.length, 0), added, changed);
     candidates.set(path, group);
   }
   const order = [...candidates.keys()].sort((a, b) =>

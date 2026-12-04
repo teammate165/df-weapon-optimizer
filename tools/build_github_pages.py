@@ -114,7 +114,7 @@ def build(destination, public=False):
     style += '\n.default-slot-icon,.slot-tile.active .default-slot-icon{background-color:transparent;opacity:.8}\n'
     css.write_text(style, 'utf-8')
     (destination / 'assets/slot-icons.js').write_text(icons.replace('"dfttk-slot-icons.webp"', json.dumps(atlas)), 'utf-8')
-    modules = ['screening_rank', 'builder_model', 'gun_stability', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'anytime_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'exhaustive_attachment_gate', 'mount_search', 'scoring_bounds', 'branch_score_bounds', 'branch_native_ranges', 'shared_stats', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'horizontal_speed']
+    modules = ['screening_rank', 'builder_model', 'gun_stability', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'anytime_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'exhaustive_attachment_gate', 'mount_search', 'scoring_bounds', 'branch_score_bounds', 'branch_native_ranges', 'shared_stats', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'stat_targets', 'stat_directions', 'horizontal_speed']
     (destination / 'model').mkdir(exist_ok=True)
     for name in modules:
         target = destination / f'model/{name}.mjs'
@@ -127,7 +127,7 @@ def build(destination, public=False):
         else:
             shutil.copyfile(ROOT / f'tools/{name}.mjs', target)
     for name in ('exact_ordinary', 'exact_ordinary_bounds', 'exact_ordinary_mount_bounds',
-                 'exact_ordinary_partitions', 'exact_ordinary_phase', 'exact_ordinary_subtrees',
+                 'exact_ordinary_partitions', 'exact_ordinary_phase', 'exact_ordinary_subtrees', 'exact_ordinary_symmetry', 'exact_ordinary_patch_packages', 'exact_ordinary_domain',
                  'ordinary_gpu_rank', 'ordinary_gpu_pattern', 'exact_ordinary_progress', 'exact_ordinary_incumbents'):
         source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
         source = source.replace('../docs/optimization/', '../optimization/')

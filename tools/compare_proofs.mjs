@@ -1,0 +1,50 @@
+// Compare two tools/prove_weapon.mjs outputs: identical certificates (yes/no) and a per-phase time and nodes table.
+//
+//   node tools/compare_proofs.mjs <a.json> <b.json>
+//
+// A certificate row is (label, proof, cost, loss, score, handling, config, tunes) per result; configs are compared
+// as sorted slotPath=itemId so mount order does not matter. Exit 1 when the certificates differ.
+import {readJson} from './proof_cli.mjs';
+
+const files = process.argv.slice(2);
+if (files.length !== 2 || files.some(file => file.startsWith('--'))) {
+  console.error('Usage: node tools/compare_proofs.mjs <a.json> <b.json>');
+  process.exit(2);
+}
+const [a, b] = files.map(readJson);
+const certificate = proof => proof.result.results.map(row => ({label: row.label ?? row.category ?? row.name, proof: row.proof,
+  cost: row.cost, loss: row.loss, score: row.score, handling: row.handling,
+  config: (row.config ?? []).map(mount => mount.slotPath + '=' + mount.itemId).sort(), tunes: row.tunes}));
+const ca = certificate(a), cb = certificate(b);
+const identical = JSON.stringify(ca) === JSON.stringify(cb);
+const certified = proof => proof.certified ?? proof.result?.solver?.exhausted === true;
+
+for (const [name, proof, file] of [['A', a, files[0]], ['B', b, files[1]]])
+  console.log(`${name} ${file}: ${proof.weapon ?? proof.weaponId} ${proof.mode}, ${proof.wall_s} s, ` +
+    `${certified(proof) ? 'certified' : 'NOT certified'}, proven ${JSON.stringify(proof.result.solver?.proven)}`);
+console.log(`identical certificates: ${identical ? 'yes' : 'NO'} (${ca.length} results)`);
+
+const phases = proof => new Map((proof.phases ?? proof.result.solver?.phases?.map(phase => ({phase: phase.phase,
+  ms: Math.round(phase.elapsed_ms), nodes: phase.nodes})) ?? []).map(phase => [phase.phase, phase]));
+const pa = phases(a), pb = phases(b);
+const rows = [...new Set([...pa.keys(), ...pb.keys()])].map(phase => {
+  const x = pa.get(phase), y = pb.get(phase);
+  return [phase, x?.ms ?? '-', y?.ms ?? '-', x && y && x.ms ? (y.ms / x.ms).toFixed(2) : '-', x?.nodes ?? '-', y?.nodes ?? '-'];
+});
+rows.push(['wall s', a.wall_s, b.wall_s, a.wall_s ? (b.wall_s / a.wall_s).toFixed(2) : '-', '', '']);
+const table = [['phase', 'A ms', 'B ms', 'B/A', 'A nodes', 'B nodes'], ...rows].map(row => row.map(String));
+const widths = table[0].map((_, column) => Math.max(...table.map(row => row[column].length)));
+for (const row of table) console.log(row.map((cell, column) => column ? cell.padStart(widths[column]) : cell.padEnd(widths[column])).join('  '));
+
+for (let index = 0; index < Math.max(ca.length, cb.length); index++) {
+  const x = ca[index], y = cb[index];
+  if (JSON.stringify(x) === JSON.stringify(y)) {
+    console.log(`  ${x.label}: ${x.proof}, loss ${x.loss}, cost ${x.cost}`);
+    continue;
+  }
+  console.log(`  ${x?.label ?? y?.label} differs:`);
+  for (const key of new Set([...Object.keys(x ?? {}), ...Object.keys(y ?? {})]))
+    if (JSON.stringify(x?.[key]) !== JSON.stringify(y?.[key]))
+      console.log(`    ${key}: A ${JSON.stringify(x?.[key])}\n    ${' '.repeat(key.length)}  B ${JSON.stringify(y?.[key])}`);
+}
+process.exitCode = identical ? 0 : 1;

@@ -17,9 +17,9 @@ class AnytimeStreamTests(unittest.TestCase):
                 request = dict(weapon_id='18070000005', mode=mode, preset=preset, budget=5000000, time_limit_seconds=2)
                 result = execute('optimize', request, lambda event: events.append(event) if event else None)
                 phases = [event['phase'] for event in events]
-                self.assertIn('search_attachments', phases)
-                self.assertIn('search_tactical', phases)
-                self.assertEqual(phases[-1], 'calibration')
+                # Tactical/patch moves are part of search_attachments (no stage of their own).
+                self.assertEqual([p for i, p in enumerate(phases) if i == 0 or phases[i - 1] != p],
+                                 ['search_attachments', 'calibration'])
                 self.assertFalse(result['attachment_gate']['complete'])
                 self.assertEqual(result['solver']['time_limit_scope'], 'total_search')
                 self.assertEqual(result['solver']['name'], 'Anytime')

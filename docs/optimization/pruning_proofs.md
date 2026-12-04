@@ -79,7 +79,8 @@ Both audited x64 instruction selectors map Float64Sqrt to the same scalar square
 
 The research objective version `binary64-normalized-hypot-v1` defines its own two-argument norm. It takes the larger absolute input as the scale, divides the smaller by that scale with binary64 arithmetic, and computes the binary64 sum (s=1+r^2). The final product is the correctly rounded binary64 square root of (s) times the scale, rounded in that multiplication. This specifies the individual operations and intermediate rounding points. It is a versioned normalized norm, with no promise that an implementation-approximated Math.hypot elsewhere gives the same bits. [ECMAScript Number arithmetic](https://tc39.es/ecma262/multipage/ecmascript-data-types-and-values.html#sec-ecmascript-language-types-number-type).
 
-Since (1 le s le 2), (s 	imes 2^{52}) is an exactly representable integer and the square root lies on the binary64 grid of spacing (2^{-52}) when rounded. With integer (N=(s 	imes 2^{52}) 	imes 2^{52}), find (k=lfloorsqrt{N}floor). The exact integer comparison (4N>(2k+1)^2) determines whether to round up. Equality is impossible because the right side is odd. A native Math.sqrt estimate is accepted only after integer comparisons verify the floor root, with integer Newton iteration as fallback. Thus the host estimate cannot affect the returned bits.
+Since (1 le s le 2), (s 	imes 2^{52}) is an exactly representable integer and the square root lies on the binary64 grid of spacing (2^{-52}) when rounded. With integer (N=(s 	imes 2^{52}) 	imes 2^{52}), find (k=lfloorsqrt{N}
+floor). The exact integer comparison (4N>(2k+1)^2) determines whether to round up. Equality is impossible because the right side is odd. A native Math.sqrt estimate is accepted only after integer comparisons verify the floor root, with integer Newton iteration as fallback. Thus the host estimate cannot affect the returned bits.
 
 For each pair of axis intervals, bound the smaller absolute component from below, the larger absolute component from below and from above, and divide the smaller lower by the larger upper. Division is monotone for nonnegative numerator and positive denominator. The deterministic square root, binary64 addition and multiplication, and final nonnegative weighted score are monotone on these inputs. The resulting norm lower bound uses the same versioned arithmetic as the scorer, including both normalization constants and the final product. If the lower scale is zero, the norm lower bound is zero. This proof is independent of runtime Math.hypot and does not need a V8 version or launch flag.
 
@@ -336,3 +337,329 @@ reached a deadline supplies no reusable exclusion.
 A timeout or failed shard closes no new phase. Earlier completed phases
 remain proven. An interrupted Max phase can return provisional price
 categories from its witnessed rows. [Independent oracle and phase parity](../../tests/exact_ordinary_native_oracle.mjs).
+
+## Interchangeable patch slots
+
+Handguard panels and patches multiply the mount domain without changing what
+the scorer sees: six slots with five patches each give 6^6 = 46,656
+placements but only 462 multisets. `tools/exact_ordinary_symmetry.mjs` keeps
+one placement of each multiset. It is a domain reduction, not a bound: it
+drops a build only when a legal build with the same native state, the same
+price and a strictly smaller canonical configuration key exists.
+
+**Pure patch item** (derived from the catalog, no item list): no sockets,
+tunes, bound ammo or laser selection; not named in coupling, extra occupancy
+or special fire; not a sight or magwell (the same-price groups below may keep
+a requested one over a smaller id); and at every node where it can mount in a candidate slot,
+the native `collect` program is the same multiset of `StaticAttributeModify`
+operations with scope `NONE` on `WeaponMainAttribute.MainAttrValues.[2-6]` or
+`DisplayAttrValues.[2-6]`, each a safe-integer `Addend` or a `Mult_A` of 0.
+Panels, patches, some rail covers and some muzzles qualify on current packs. **Candidate slot**: not locked, no default or forced-mount rule, no
+extra occupancy from any item of its host, and no model row other than the
+one-choice, retention, one-mount, budget, laser and ammo rows reads its
+choices or nodes. The whole pack must write only safe-integer `Addend` values
+(|v| ≤ 2^20) to those targets, from any source including tunes; otherwise the
+reduction is off.
+
+**Equal native state.** The native fold keeps per target `addend`, `multA`
+and `multC` and returns `(initial + addend) * (1 + multA) * multC`. Moving a
+pure patch to another candidate slot moves its operation block within the
+mount order and leaves the order of all other blocks unchanged, because the
+patch hosts nothing. Integer additions below 2^53 are exact in any order.
+Adding `±0` to the `multA` sum, which starts at `+0`, leaves every partial sum
+unchanged. Patches write no `multC` or `initial`. So every bucket, main and
+display attribute, mapped value and reference is bit-identical. The patch is
+outside special fire, so `kernel.s`/`kernel.n` fire control, the chart,
+camera, kick, handling, stat floors, detailed limits and Gun Stability are
+identical too. Only `appliedParts` order differs, and it is read only through
+special-fire overrides.
+
+**Equal legality and price.** Price is per item, so a permutation keeps it.
+The rows that read a candidate slot treat every slot and item alike, except
+retention: patch `x` at slot `q` needs an equipped node, that is, an active
+host whose slot `q` offers `x`. With no rule and no occupancy at `q`, that
+node is equipped exactly when its host is active. The reduction swaps a patch
+into a slot only when the global choice exists, it is not restricted for the
+whole request, and some host offering it is *definitely* active under the
+partial assignment (mount-model activation 2). This keeps the reduction
+independent of partitions.
+
+**The rule.** Order values as item id in code-unit order, with empty after
+every item. Sort the candidate slots by path in code-unit order. When the
+walk fixes a candidate slot, and again at each complete layout, it rejects
+the assignment if two decided slots `p < q` hold patch-or-empty values
+`v(p) > v(q)` and each value is definitely legal in the other slot. The
+swap gives a legal build with the same state and price. The canonical key is
+the JSON text of sorted `[slotPath, itemId]` rows, and its first differing
+row is at `p`: there the swapped build has the smaller item, or an item where
+the original has none (a row with a smaller path, or `,` against `]`, sorts
+first). So the swap is strictly smaller. Every completion of the partial
+assignment keeps that swap, so the cut is sound at interior nodes.
+
+**Certificates are unchanged.** Let `B` be the build a phase certified
+without this reduction: the smallest key among the tied builds the other
+reductions keep. Suppose the rule drops `B`. Let `B'` be the smallest key in
+`B`'s permutation class; the rule keeps it, it ties `B` exactly and its key
+is smaller, so some other reduction drops `B'`. The sight and magwell groups
+cannot, because `B'` holds the same sights and magwells in the same slots as
+`B`. Equivalent covers can drop `B'` only for a strictly
+costlier cover in a slot where a cheaper cover has the same program and
+legality; replacing it gives a legal build with `B`'s state at a lower price.
+That build beats `B` in Max and Min, and in Balanced it either has higher
+merit or contradicts certified Min (as in the cover proof). Either way `B`
+was not certified, a contradiction. So the rule never drops a certified
+build, and every build it drops has a kept-or-better twin. Mount bounds, suffix price tables, witness-backed price
+cuts and partitions enclose a superset of the walked builds, so they stay
+sound. Seeds and stored starts are not filtered; a seed loses exact ties to
+full-search builds.
+
+**Evidence.** Native brute force over every patch placement (CI-19 with the
+six-slot handguard: 46,656 placements; M4A1 stock and tuned stock with grip:
+7,776 each) found 0 differences in state, mapped values, references, scorer
+components, objectives, calculator output, Gun Stability and sampled charts
+within a multiset. Random legal builds on CI-19, M4A1, 725 and R93 (4,000
+each) gave 15,466 rule swaps; every twin passed the compiled model and the
+native resolver at the same price with a smaller key and identical outputs.
+The oracle's panel fixture (CI-19, barrel `13020000514`, two panels on three
+slots) asserts that the optimum mounts a panel, that permuted builds tie,
+that the reduction cuts, and that direct and staged (1, 4 and 8 jobs)
+certificates equal the exhaustive smallest tied build with the reduction on
+and off. [Panel fixture](../../tests/exact_ordinary_native_oracle.mjs).
+
+## Patch packages
+
+`tools/exact_ordinary_patch_packages.mjs` treats the pure patches of one
+layout as a package. It reuses the [patch-slot](#interchangeable-patch-slots)
+definitions unchanged (`preparePatchBlock`): pure patch item, candidate slot,
+the block (candidate slots sorted by path) and `accepts(b, r, activation)`.
+The **free slots** of a layout are the block slots that hold a pure patch or
+nothing; the **rest** is every other row. A package is the assignment on the
+free slots; its **totals** are the per-target sums of its items' Addends
+(main and display attributes 2-6). It adds three cuts.
+
+**Equal totals give equal native state.** The native fold of a target is
+`(initial + addend) * (1 + multA) * multC`. A pure patch writes only
+safe-integer Addends and `Mult_A` 0 to those targets, and an Addend on
+`MainAttrValues.k` is also added to the direct-rule targets of `k` that have
+no curve mapping (kernel `F`). So every bucket a package reaches is the rest's
+bucket plus a package total. Integer sums below 2^53 are exact in any order,
+and `±0` leaves `multA` unchanged. Two packages with equal totals therefore
+give bit-identical buckets, main and display attributes, mapped values and
+references, for every tuning. Pure patches are outside special fire, and
+`appliedParts` is read only through special-fire overrides (and the output
+fingerprint), so fire control, the chart, camera, kick, Handling, floors,
+detailed limits and Gun Stability are identical too. This extends the
+permutation argument above from moved items to different items.
+
+**Twin legality and the key order.** A twin replaces the package by another
+assignment `Q` of the same free slots, each value empty or `accepts`-legal
+under the walk's activation (a global choice whose host is definitely
+active). As in the symmetry proof, the rows that read a candidate slot treat
+items alike except retention, which `accepts` covers; the budget row holds
+when `Q` costs no more. The rest is unchanged, so the canonical keys of the
+two builds first differ at a free slot. Item ids compare in code units with
+empty last (the module requires every compiled path to be a safe identity, so
+JSON text order is code-unit order). Neither depends on partitions,
+incumbents or workers.
+
+**Layer 1 (equal totals, always on).** When the walk has decided the last
+block slot, and again at each layout, drop the package `P` if some twin `Q`
+has the same totals on every target and costs less, or costs the same with a
+smaller key over the free slots. Every completion of `Q` has the same state
+as the matching completion of `P` at no higher price and a strictly earlier
+place in `compareOrdinaryRows`. It needs no declarations.
+
+**Layer 3 (dominance, declared directions).** `tools/stat_directions.mjs`
+declares, per main stat, how raising it alone moves each reader of a request:
+the preset's objectives in lexicographic order (Lowest Recoil: `ads_recoil`
+reads Control and Stability as `higher`, Handling and Accuracy as `ignore`;
+`handling` reads Handling as `higher`), the pattern cap, each
+`minimum_stats` floor (`higher` on its own stat) and each detailed limit
+(which main stats feed it). Display attributes are `ignore`. Readers combine
+per stat: `ignore` yields, equal directions stay, anything else is `any`;
+undeclared is `any`. Drop `P` if some twin `Q` costs less, or the same with a
+smaller key, and its totals cover `P`'s: `>=` on `higher` targets, `<=` on
+`lower`, equal on `any`, free on `ignore`. Going from `P`'s totals to `Q`'s
+is a chain of single-unit moves of one attribute; by the declarations no
+move makes any reader of the request worse, for every completion and every
+tuning (patches have no tunes, so both layouts have the same grid). So the
+`Q` build meets every floor, cap and limit that the `P` build meets, and its
+best row is at least as good in loss and in Handling at no higher price,
+hence strictly earlier in `compareOrdinaryRows` by price or key. Max and Min
+then prefer it. In Balanced its merit is at least as high; if it is
+ineligible because its price is at or below certified Min, it would have
+contradicted Min (as in the cover proof).
+
+**Certificates are unchanged.** Every build dropped by layers 1 and 3 has a
+strictly preferred twin in the full domain (by price, else by key; the
+score is never worse). As in the symmetry proof, a twin that another
+reduction drops has a strictly preferred build in turn: sight and magwell
+groups treat `B` and its twin alike (pure patches are neither), equivalent
+covers only swap in a strictly cheaper cover, and the tuning reductions keep
+a row at least as good on all three scores. The order is total and the
+domain finite, so the build a phase certified without these cuts is kept.
+
+**The declarations are checked, not proven from the code.** The guardrail
+`tests/stat_directions.mjs` moves each main attribute by +1 and -1 (and
+each display attribute alone) through the native calculator on stock and
+random builds with random tuning, for both presets, Lowest Recoil with
+single-shot firing, the pattern component, the floors and every detailed
+stat, and fails on any move against a declaration; clamps may hold a value
+flat. 2026-12-04: 69 weapons × 20 builds, 0 violations (default run: 10
+weapons × 12 builds). The declarations also rest on the attribute rules they
+were checked with: `packStatDirections` makes a stat `any` for any pack whose
+rule (direct targets, mapped targets and mapping types) differs from
+`attributeRuleShapes`, or whose curve leaves its trend on a 1/8 grid 64
+units past its points. All 69 weapons × 3 modes × 5 stats match.
+
+**Forecast (bound, Max, Min and Balanced).** For a layout, let `F` be its
+free slots that the resolved layout has, and `O(b)` the pure patches among
+slot `b`'s resolved options. The rest fixes every host (pure patches host
+nothing), so every layout with the same rest has the same `F` and `O`; a
+layout holding a non-pure option at `b` has that item in its rest. Using
+the primary objective's directions alone (loss), require every `any` target
+to be zero on all of `O`. A slot is **raising** if the empty slot does not
+cover everything it offers; each raising slot needs an offered patch that
+covers everything it offers and the empty slot (`own`). If one patch `m`
+offered at every raising slot covers everything they offer and the empty
+slot (`uniform`), and the patches they offer that move a `higher` or
+`lower` target cost at least `p > 0`, at most `k = floor((budget - rest
+price) / p)` of those fit; `P*` is the rest plus `m` in the first
+`min(k, |raising|)` raising slots. Otherwise `P*` is the rest plus each
+raising slot's `own`. Every layout with the same rest has free-slot totals
+covered by `P*`'s: non-raising slots and patches moving no read target are
+covered by empty, every other item by `m` (at most `k` of them) or by its
+slot's `own`. By the declarations its loss is at least `P*`'s for every
+tuning. The forecast takes `P*`'s root layout bound over the whole tuning
+grid (no stat-limit restriction, `prepareOrdinaryBound`), which is at most
+`P*`'s best loss. If it exceeds the Max cutoff, or `stage.mountCut` rejects
+it at the rest price (every completion costs at least that), the layout is
+cut before its own bound or scoring. The comparison is the same strict one
+as the layout cut, so a tied build is never cut. One bound per rest is
+cached and compared with the current cutoff each time. `P*` need not be
+legal or affordable; it must only resolve unchanged (else no forecast).
+The cut is per layout, not per walk branch: a walk order with the
+patch-only slots last, cutting the node where only they remain, closed
+CI-19 p5 Max in 92-122 s against 68 s per layout (fewer layouts, but the
+order weakened the mount bounds), so it was not kept.
+
+**Disable conditions.** No block (as for symmetry), an unsafe compiled path,
+a price that is not a non-negative safe integer, an Addend above 2^20, a
+frontier over 2^15 (total, price) states for one free-slot shape (that shape
+keeps every package), a nonzero `any` loss target, a raising slot without
+`own`, `P*` that the resolver changes, or an unbounded layout (a bound that
+throws is counted in `patch_forecast_errors`): each turns the part off. Undeclared readers (another
+preset, an unknown detailed stat) make every stat `any`, which leaves layer 1
+only. Seeds and stored starts are not filtered.
+
+**Evidence.** Oracle fixtures ([native oracle](../../tests/exact_ordinary_native_oracle.mjs)):
+CI-19 with four muzzles and five patches on three patch-only slots, where
+`{001, 005, -}` and `{020, 010, 010}` have equal totals at different prices
+and 015 (+4 Accuracy) is dominated by 001 under Lowest Recoil; and the same
+with an Accuracy floor of 52 (44 without patches), where two 015 must stay.
+The first asserts layer-1, layer-3 and forecast cuts; both assert the
+canonical tied certificate, identical certificates with packages,
+dominance, forecast and symmetry off, and staged with 1, 4 and 8 jobs. The
+first also records every forecast with mount bounds off and asserts each is
+at most the exhaustive best loss of its rest. Measured effect:
+[solver performance](solver_performance.md#changes-and-measured-effect).
+
+## Exact ties
+
+All Exact ordinary archives, shard merges, phase incumbents and category
+choices use one order, `compareOrdinaryRows` in
+`tools/exact_ordinary_phase.mjs`: loss, then handling, then price. On an
+exact tie in all three, a build found by the full search precedes a seed or
+replayed start. Then the smaller canonical configuration key (sorted
+`slotPath`/`itemId` pairs in code-unit order) wins, then the smaller
+canonical tuning key (slot and control keys sorted). Shards merge in
+partition order.
+
+**The certified build on an exact tie** is the smallest key among the tied
+builds that the proving phase keeps after the dominance reductions below.
+The argument:
+
+1. No incumbent cut removes a build that ties the final optimum. Every
+   incumbent comparison is strict, or keeps equality: layout, kick-node and
+   tuning-box loss cuts (`lower > incumbent`), the small legacy grid, the Max
+   phase cut, the Min same-price cut, the Balanced merit cut and merit price
+   ceiling (equal merit stays), and the mount loss, price, phase and budget
+   cuts. Shared incumbents are witness-backed and also compared strictly.
+   The Max program memo replays only traversals that scored nothing and
+   whose cuts were strict at a cutoff no stronger than the current one.
+   Pattern-cap, stat-limit and floor cuts remove only infeasible builds.
+   Incumbent timing therefore changes which other builds are scored, never
+   whether a tied build is scored.
+2. Reductions that drop tied builds depend only on the layout and request.
+   They do not depend on incumbents, partitions or workers:
+   - same-price sight and magwell groups keep the requested or smallest item;
+   - equivalent covers drop only strictly costlier items, which never tie on price;
+   - interchangeable patch slots keep the smallest key of each permutation class
+     ([below](#interchangeable-patch-slots));
+   - patch packages drop only packages with a cheaper or smaller-key twin that is
+     at least as good ([below](#patch-packages));
+   - inert, optic-only and Ash-12 aim-offset controls keep the first ordered position;
+   - handling- and stat-dominance keep the first extreme position in that order.
+
+   The order puts the requested (or default) position first. Max with a
+   stored solver start puts the start's position first instead.
+3. Seeds, hardware-ranked starts and replayed starts can carry tunings
+   outside the reduced grid. The reductions are dominance-sound, so the
+   same layout's reduced grid holds a build at least as good on all three
+   scores, and a tie goes to that full-search build.
+4. Phases can order tuning differently (point 2), and each phase scores a
+   timing-dependent subset of the builds that the other phases prove.
+   Each certified category therefore takes its witness from the merged
+   archive of the phase that proved it. Its price is then locked against
+   tied rows from later phases. A strictly better row still contradicts
+   the certificate and fails the run.
+
+So a certified build, including its tuning, depends only on the request,
+the catalog and the stored starts. Worker count, partition count, shard
+arrival order and incumbent timing do not change it. A stored start can
+change the reported position of a score-invariant control in Max. *Best
+found* results carry no such guarantee.
+
+This change cuts nothing new and makes no cut weaker. It only selects among
+exactly tied witnesses. The oracle's tie fixture adds a twin of a stock with
+the same operations and price, in a partitioned slot. It solves directly,
+with reversed partition shards, and staged with 1, 4 and 8 requested jobs,
+each in both shard orders with a shared incumbent and seeded starts, then
+again with a stored start. Every run must report the same builds and tunes,
+with the exhaustive smallest tied configuration.
+[Tie regression](../../tests/exact_ordinary_native_oracle.mjs).
+
+## Search-scope accounting
+
+Every Exact ordinary removal of a legal attachment or tuning choice records a
+reason in `solver.domain_reductions` (summed over partitions, workers and
+phases; request-level reasons are counted once). The allowed reasons are the
+frozen list in `tools/exact_ordinary_domain.mjs`, each pointing to its proof
+or request field. A removal the solver cannot attribute is reported as
+`unexplained`. The oracle fails on any reason outside the list and checks that
+a request without exclusions keeps the CI-19 handguard panels in the domain.
+The 2026-11-30 sweep (solver_performance.md) removed patches and lasers with no
+such reason and still certified its results.
+
+Three shard-level reductions have no section above:
+
+- **Partition.** Each shard drops the choices outside its partition.
+  `validateExactMountPartitions` checks that the partitions cover every legal
+  choice of each split path exactly once, so their union is the full domain.
+  A piece split from a running job
+  ([splitting an open partition](problem_definition.md#splitting-an-open-partition))
+  is a partition of that job's remaining walk. Owner and pieces walk exactly the
+  owner's walk domain, and `validateExactPartitionSplits` checks that each piece
+  lies inside its parent and that sibling pieces are disjoint. Splitting removes
+  nothing.
+- **Occupancy conflict.** When a partition requires a root item, another root
+  choice that occupies the required item's socket, or whose socket every
+  required item occupies, cannot mount with it (`extraOccupancy`). Dropping it
+  removes only illegal builds of that shard.
+- **Equivalent cover.** In a rail-cover slot outside the partition paths, a
+  cover is dropped when a strictly cheaper cover has the same native program at
+  every host and swapping the two leaves every model row unchanged. The swap
+  gives a legal build with the same state at a lower price, which is better in
+  Max and Min. In Balanced it has higher merit or would contradict certified
+  Min. A tie is impossible because the prices differ.
+  [Cover fixtures](../../tests/exact_ordinary_native_oracle.mjs).

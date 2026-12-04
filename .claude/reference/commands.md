@@ -1,0 +1,32 @@
+# Commands
+
+Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit) runs as the pre-commit hook and in CI on `source`.
+
+```powershell
+python tools/builder_server.py                       # local Workshop at http://127.0.0.1:8766 (needs delta_force_weapons.sqlite + .scratch/calibration-check)
+python tools/verify_calibration_reference.py         # (re)create the calibration runtime in .scratch/calibration-check
+python tools/build_github_pages.py --public --output .scratch/<dir>   # static site export (seconds)
+python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # serve an export (correct .mjs MIME)
+
+python tools/local_inputs.py                         # check gitignored inputs; in a worktree, copy them from the primary checkout
+python tools/run_tests.py                            # fast Node + Python suite (--known lists known failures)
+python tools/run_tests.py --data .scratch/<dir>/data # + solver tests that need an export
+python tools/run_tests.py <substring>                # filter by test name
+node tests/<name>.mjs [args]                         # one Node test (args per tests/README.md)
+python -m unittest discover -s tests -p test_<name>.py   # one Python test
+
+python tools/run_sweep.py new|run|status|skip ...    # certified all-weapon sweeps (see arsenal-sweep skill)
+```
+
+Proof dev tools (Node only, not shipped; usage in each file's header; workflow in `docs/optimization/solver_performance.md`):
+
+```powershell
+node tools/snapshot_code.mjs <dir> [--ref <commit>]  # freeze a code tree (+ WebGPU junction); --clean removes it safely
+node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <dir>] [--data <dir>] [--workers 6] [--gpu] [--start-report <json>] [--seconds 0] [--progress <file>] [--out <json>]
+node tools/compare_proofs.mjs <a.json> <b.json>      # identical certificates? per-phase ms and nodes
+node tools/replay_build.mjs --result <json> --weapon <id> [--label Max] [--code <dir>]   # native replay
+node tools/show_partition_plan.mjs --weapon <id> [--code <dir>] [--jobs 32]
+node tools/compare_sweeps.mjs <new sweep dir> <old sweep dir>
+```
+
+`tests/README.md` maps tests and lists browser tests (`*.cjs`, Playwright from `.scratch/browser-qa/node_modules`, `STATIC_SITE_URL`).

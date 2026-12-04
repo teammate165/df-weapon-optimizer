@@ -9,7 +9,7 @@ The goal is a shorter **time to close** (certified proof) with results that stay
 
 ## Steps
 
-1. **Ask what changed first.** Find the last fast run of the same case (`docs/sweeps/`, `TODO.md`, old sweep `status.json`), then `git log`/`git diff` the solver files since then (`tools/exact_ordinary*.mjs`, `tools/branch_score_bounds.mjs`, `tools/scoring_bounds.mjs`, `tools/gun_stability.mjs`, `tools/detailed_stat_values.mjs`). A regression with a recent diff is a bisect, not a research project. Done when you can name the comparison baseline (run + commit).
+1. **Ask what changed first.** Find the last fast run of the same case (`docs/sweeps/`, `TODO.md`, old sweep `status.json`), then `git log`/`git diff` the solver files since then (`tools/exact_ordinary*.mjs`, `tools/branch_score_bounds.mjs`, `tools/scoring_bounds.mjs`, `tools/gun_stability.mjs`, `tools/detailed_stat_values.mjs`). Before bisecting, replay the current code's best build through the baseline commit's evaluate (`tools/replay_build.mjs`): if it beats the baseline's certificate, the fast run was wrong, not fast (CI-19, 2026-12-03), and you diagnose the current proof as it stands. A regression with a recent diff and a valid baseline is a bisect, not a research project. Done when you can name a baseline (run + commit) whose certificate survives that replay.
 2. **Read the evidence, not the headline.** Sources:
    - UI solves: `.scratch/exact-ordinary-tracking/<run>.jsonl` (request + progress events)
    - Sweep cases: `<sweep>/<id>-<mode>-N.log` and `.json`
@@ -23,6 +23,8 @@ The goal is a shorter **time to close** (certified proof) with results that stay
    - Reduced exhaustive parity fixtures
    - The native oracle on a current export: `node tests/exact_ordinary_native_oracle.mjs <export>/data --catalog`
    - Native replay of returned builds
+
+   Measure on the regression set in `docs/optimization/solver_performance.md` (workflow step 7), old and new under the same load; full sweeps only when the user asks.
 
    A broad bound that is "valid but slower" is a regression: revert it. Done when time to close drops and every certificate matches.
 6. **Record.** One section per case in `docs/sweeps/<case>.md` (or the existing stall report): cause, evidence paths, before/after numbers, and what remains unmeasured. Add or close the matching TODO.md item.

@@ -1,9 +1,17 @@
-// Production is a time-limited bounded-shortlist search. The exhaustive SCIP
-// implementation remains available separately for reference/proof experiments.
+// Search-method dispatch for the non-exact engines. Exact ordinary requests are
+// routed to the partitioned pool by the hosts (tools/builder_bridge.mjs,
+// builder/static-client.js) before reaching this function.
 import {generateAnytime} from './anytime_optimizer.mjs';
 import {generatePasses} from './pass_optimizer.mjs';
 
+// A missing method keeps the documented programmatic fallback (Anytime).
+const engines={coordinate_passes:generatePasses,anytime:generateAnytime};
+
 export function generate(input,runtime){
-  return input.request.search_method==='coordinate_passes'
-    ?generatePasses(input,runtime):generateAnytime(input,runtime);
+  const method=input.request.search_method??'anytime';
+  const engine=Object.hasOwn(engines,method)?engines[method]:null;
+  if(!engine)throw Error(['exact_ordinary','exact_ordinary_staged'].includes(method)
+    ?`Search method ${method} must run on the Exact ordinary pool`
+    :`Unknown search method: ${method}`);
+  return engine(input,runtime);
 }

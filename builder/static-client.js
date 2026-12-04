@@ -143,7 +143,8 @@ export function createStaticClient({workerCount=searchWorkerCount(),
    const staged=request.search_method==='exact_ordinary_staged';
    let gpuReport, rankedStarts;
    if(staged&&(request.hardware_acceleration??gpuStarts)){
-    const timeout=Math.min(2500,(deadline-Date.now())/4);
+    // rankGpuStarts bounds its own sampling and GPU wait; this also covers worker and module startup.
+    const timeout=Math.min(7000,(deadline-Date.now())/4);
     gpuReport={status:'skipped',candidates:0,shortlisted:0,reason:'Insufficient search time'};
     if(timeout>=150){
      let gpuWorker,gpuTimer;

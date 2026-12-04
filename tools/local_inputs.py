@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # (path, how to create it in the primary checkout). Copied into worktrees in this order.
 INPUTS = [
-    ('delta_force_weapons.sqlite', 'download the SQLite dataset linked in AGENTS.md to the repo root'),
+    ('delta_force_weapons.sqlite', 'download the SQLite dataset linked in .claude/reference/research.md to the repo root'),
     ('.scratch/calibration-check', 'python tools/verify_calibration_reference.py'),
     ('data/stat_curves/responses.json', 'uv run --no-project --with matplotlib tools/generate_stat_curves.py'),
 ]
