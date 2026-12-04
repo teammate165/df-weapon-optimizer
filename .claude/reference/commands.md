@@ -29,6 +29,6 @@ node tools/show_partition_plan.mjs --weapon <id> [--code <dir>] [--jobs 32]
 node tools/compare_sweeps.mjs <new sweep dir> <old sweep dir>
 ```
 
-On Windows a windowless proof process runs on efficiency cores only (about half speed). `$env:DF_PROOF_PRIORITY='above_normal'` before `run_sweep.py run` or `builder_server.py` opts Exact ordinary pools into performance cores ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).
+On Windows a windowless proof process runs on efficiency cores only (about half speed). Exact ordinary pools therefore raise their process to above-normal priority by default, which keeps them on performance cores; `$env:DF_PROOF_PRIORITY='normal'` before `run_sweep.py run` or `builder_server.py` opts out (e.g. while gaming) ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).
 
 `tests/README.md` maps tests and lists browser tests (`*.cjs`, Playwright from `.scratch/browser-qa/node_modules`, `STATIC_SITE_URL`).

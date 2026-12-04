@@ -9,11 +9,10 @@ import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './exact_ordinar
 // Windows 11 runs a windowless background process (a sweep case, the Workshop
 // bridge) on the efficiency cores only of a hybrid CPU, after about 3 s. An
 // above-normal priority class keeps the workers on performance cores too
-// (docs/optimization/solver_performance.md#core-use-2026-12-04). Opt in with
-// DF_PROOF_PRIORITY=above_normal (an os.constants.priority name without
-// PRIORITY_); by default the process priority is left alone.
-export function applyProofPriority(name = process.env.DF_PROOF_PRIORITY) {
-  if (!name) return undefined;
+// (docs/optimization/solver_performance.md#core-use-2026-12-04). That is the
+// default; DF_PROOF_PRIORITY names another os.constants.priority class without
+// PRIORITY_ (normal to opt out).
+export function applyProofPriority(name = process.env.DF_PROOF_PRIORITY || 'above_normal') {
   const value = constants.priority['PRIORITY_' + name.toUpperCase()];
   if (value === undefined) throw Error(`Unknown DF_PROOF_PRIORITY ${name}`);
   try {

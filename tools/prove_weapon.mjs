@@ -12,7 +12,7 @@
 // --seconds  time limit, 0 = until certified
 // --progress append one whole JSON progress line at most every --progress-seconds (default 20 s),
 //            with the process CPU time so far (cpu_ms, all threads) for core-use estimates
-// --priority os.constants.priority name without PRIORITY_ (e.g. above_normal) for this process, set before
+// --priority os.constants.priority name without PRIORITY_ (default above_normal; normal to opt out), set before
 //            proving so old and new code trees run alike; the pool also reads DF_PROOF_PRIORITY
 //            (on Windows a windowless process otherwise runs on efficiency cores only)
 // --request  JSON object merged into the request (stat limits, locks)
@@ -29,7 +29,7 @@ const usage = `node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <ro
   [--priority <name>] [--request <json>] [--out <json>]`;
 const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['gpu'], defaults: {weapon: undefined, mode: 'bd',
   code: REPO, data: undefined, runtime: undefined, workers: '6', jobs: '32', 'start-report': undefined, seconds: '0',
-  progress: undefined, 'progress-seconds': '20', priority: undefined, request: '{}', out: undefined}});
+  progress: undefined, 'progress-seconds': '20', priority: 'above_normal', request: '{}', out: undefined}});
 const workers = Number(flags.workers), jobs = Number(flags.jobs), seconds = Number(flags.seconds);
 if (!(workers >= 1 && jobs >= 1 && seconds >= 0)) fail('--workers/--jobs must be >= 1 and --seconds >= 0', usage);
 
