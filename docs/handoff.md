@@ -29,7 +29,7 @@
 
 ## Next action
 
-Finish browser runtime splitting. Then run `/mattpocock-skills:retro` on this session, which the user asked for.
+Finish browser runtime splitting. The retro is done: its fixes are the "Worktree and subagent workflow" item in [TODO.md](../TODO.md) ([details](workflow_retro_2026-12-04.md)). Doing items 1–3 first makes step 1 below safer.
 
 1. Review the partial patch, then finish or redo it on a branch or worktree from `d96f8ab`. Spec and rules: `.scratch/parallel-base4/common.md` (local), plus the design above.
 2. Acceptance:
