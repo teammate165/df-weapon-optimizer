@@ -22,11 +22,13 @@ Proof dev tools (Node only, not shipped; usage in each file's header; workflow i
 
 ```powershell
 node tools/snapshot_code.mjs <dir> [--ref <commit>]  # freeze a code tree (+ WebGPU junction); --clean removes it safely
-node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <dir>] [--data <dir>] [--workers 6] [--gpu] [--start-report <json>] [--seconds 0] [--progress <file>] [--out <json>]
+node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <dir>] [--data <dir>] [--workers 6] [--gpu] [--start-report <json>] [--seconds 0] [--progress <file>] [--priority above_normal] [--out <json>]
 node tools/compare_proofs.mjs <a.json> <b.json>      # identical certificates? per-phase ms and nodes
 node tools/replay_build.mjs --result <json> --weapon <id> [--label Max] [--code <dir>]   # native replay
 node tools/show_partition_plan.mjs --weapon <id> [--code <dir>] [--jobs 32]
 node tools/compare_sweeps.mjs <new sweep dir> <old sweep dir>
 ```
+
+On Windows a windowless proof process runs on efficiency cores only (about half speed). `$env:DF_PROOF_PRIORITY='above_normal'` before `run_sweep.py run` or `builder_server.py` opts Exact ordinary pools into performance cores ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).
 
 `tests/README.md` maps tests and lists browser tests (`*.cjs`, Playwright from `.scratch/browser-qa/node_modules`, `STATIC_SITE_URL`).

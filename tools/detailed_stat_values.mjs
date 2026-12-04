@@ -4,8 +4,13 @@ import {addGunStability} from './gun_stability.mjs';
 // Gun Stability RMS needs the weapon's firing-kick data. Without it the limit cannot be measured on
 // any build of the weapon, so it is ignored (and reported) rather than making every build fail.
 const rmsStatIds=['gunStabilityHorizontalRms','gunStabilityVerticalRms'];
+// Detailed stat ids every engine ignores as limits on this weapon: Gun Stability needs firing-kick data.
+export function ignoredStatIds(pack){
+  return pack.firingKickProfile?[]:[...rmsStatIds];
+}
 export function ignoredStatLimits(pack,limits={}){
-  return pack.firingKickProfile?[]:Object.keys(limits??{}).filter(id=>rmsStatIds.includes(id));
+  const ignored=ignoredStatIds(pack);
+  return Object.keys(limits??{}).filter(id=>ignored.includes(id));
 }
 
 export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel,curves,stopOnViolation=false}){

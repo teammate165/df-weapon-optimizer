@@ -7,6 +7,7 @@
 //     [--phase minimum|balanced --certificate <full staged result JSON>]
 //
 // --scan runs every partition (sequentially) and prints one line each, to find the slow ones.
+// --options '<JSON>' passes extra solveExactOrdinary options, e.g. '{"patchForecast":false}' to measure one cut.
 // --certificate alone (Max phase) starts Max from the certified Max row, the incumbent a proof ends with.
 // --phase profiles Min or Balanced. The phase starts from the certified Max/Min/Balanced rows in
 // --certificate (a staged result with `results`, or `{result: {results}}`), i.e. with the final incumbents,
@@ -25,6 +26,7 @@ const {values: args} = parseArgs({options: {
   seconds: {type: 'string', default: '25'}, partition: {type: 'string', default: '0'},
   request: {type: 'string', default: '{}'}, scan: {type: 'boolean', default: false},
   runtime: {type: 'string'}, phase: {type: 'string', default: 'maximum'}, certificate: {type: 'string'},
+  options: {type: 'string', default: '{}'},
 }});
 if (!args.data || !args.weapon) throw Error('Pass --data <export>/data and --weapon <id>');
 const runtime = args.runtime ?? join(fileURLToPath(new URL('..', import.meta.url)), '.scratch/calibration-check');
@@ -57,7 +59,7 @@ if (args.phase === 'maximum' && args.certificate) {
 
 function run(index) {
   const started = performance.now();
-  const {solver, price_archive: archive} = solveExactOrdinary(input, modules, {partition: partitions[index], phase,
+  const {solver, price_archive: archive} = solveExactOrdinary(input, modules, {...JSON.parse(args.options), partition: partitions[index], phase,
     collectArchive: true, deadlineEpochMs: Date.now() + Number(args.seconds) * 1000});
   // The partition's best row, to compare closing partitions across code versions.
   const best = archive.reduce((a, b) => !a || compareOrdinaryRows(b, a) < 0 ? b : a, null);

@@ -338,6 +338,72 @@ A timeout or failed shard closes no new phase. Earlier completed phases
 remain proven. An interrupted Max phase can return provisional price
 categories from its witnessed rows. [Independent oracle and phase parity](../../tests/exact_ordinary_native_oracle.mjs).
 
+## Fixed-factor product sets
+
+The native kernel starts each target's `multC` at 1 and multiplies it by
+every `Mult_C` operation in operation order (`multC *= value`). A
+`DeltaMappingThenScale` mapping then multiplies it by the curve value, and
+the getter returns `((initial + addend) * (1 + multA)) * multC`. The mount
+bound encloses the folded product (`foldedProductGroups`). Two non-identity
+factors are exact because binary64 multiplication commutes. Three or more
+get a rounding allowance, so the interval is no longer a point. The finite
+norm grid ([admitted stat mappings](#category-specific-ordinary-phases))
+needs a point, so such a target fell back to the zero norm floor.
+
+Optic risers `13210000012` and `13210000013` write `Mult_C` 1.04 to both
+camera axes (`GRecoil_HShake`, `GRecoil_VShake`) and both kick axes. With
+the weapon's own factors, a riser layout has three or more camera factors, so
+its camera term was 0 in every mount bound. On MP5 p18 the leaf bound of a
+riser layout was 46.44, against a layout bound of 63.89 and a cutoff of
+46.58. Only the per-layout [patch forecast](#patch-packages) cut these
+layouts.
+
+**The set.** `finiteProductValues` lists every value the native fold can
+take. It applies when every `Mult_C` atom a branch can activate for a camera,
+kick or (non-chart presets) recoil target is a fixed positive finite number.
+It chooses one alternative per path group, including absence, and enumerates
+every order of the chosen factors. Identity factors are dropped, since
+`x * 1` is `x`. Orders use the subset recursion: `values(S)` is the union
+over `x` in `S` of `values(S without x) * x`, with `values({}) = {1}`. The
+last multiplication of any order is by some `x` applied to a fold of the
+others. By induction the set holds the native value for the actual mount
+order. Equal factors give equal remainders and are skipped once. Tune ranges
+are not fixed atoms and keep the enclosure. More than 10 factors, 64
+alternative combinations or 64 distinct values also keep the enclosure.
+
+**The bound.** For each integer stat value `s` in the main-stat grid, the
+target's candidates are `scaleBase * (p * curve(s))` for every `p` in its
+set, in the native operation order. As before, `scaleBase` is
+`(base + addend) * (1 + multA)`. It requires point `addend` and `multA` and
+no initial write. The paired axes keep their shared `s` and take their `p`
+independently. Every pair goes to the same native norm as the scorer, and the
+smallest result is used. The actual mount order gives one `p` for each axis,
+so the actual native norm is among the pairs. This needs no monotonicity of
+`Math.hypot`. With a single `p` per axis it is the previous finite-grid
+bound.
+
+The fixed kick floor ([category-specific phases](#category-specific-ordinary-phases))
+already enumerated fold orders, by recursion over permutations. It now uses
+the same subset recursion, which gives the same set. It also allows up to 10
+fixed kick factors instead of 6. Two stacked risers with an optic reach 7.
+
+This is a bound, not a domain reduction. It removes no choice, so it has no
+`domain_reductions` reason. Its cuts use the existing strict comparisons, so
+tied builds stay searchable and certificates are unchanged.
+
+**Evidence.** `tests/branch_native_ranges.mjs` compares the set with brute
+force over every selection and permutation. It checks 504 sets, including a
+riser stack and an optional second riser, and a seven-factor kick floor.
+The oracle's riser fixture is CI-19 with a muzzle, a stock, an optic or the
+multipurpose riser at `11`, a riser or optic at `11/50`, an optic at
+`11/50/41`, and empty risers allowed. It runs the staged mount bound to each
+of its 20 layouts. Each leaf bound must be at most the layout's exhaustive
+best loss and within 2 of it; the earlier enclosure left the double-riser
+layout 17 points below. The fixture also asserts that product sets were used
+and that staged results with 1 and 4 jobs match the exhaustive certificate.
+[Native oracle](../../tests/exact_ordinary_native_oracle.mjs). Measured
+effect: [solver performance](solver_performance.md#changes-and-measured-effect).
+
 ## Interchangeable patch slots
 
 Handguard panels and patches multiply the mount domain without changing what

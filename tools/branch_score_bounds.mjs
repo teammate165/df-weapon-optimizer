@@ -1,6 +1,6 @@
 import {sourceChartCoefficients} from './timed_recoil.mjs';
 import {nativeTimingTargets,branchScoreTargets as targets,branchChartTargets,branchRecoilTargets,branchShakeKickTargets,branchKickTargets,branchFireTargetPattern as fireTarget} from './stat_targets.mjs';
-import {createFiniteKickMinimum,fixedKickFactors,foldedAddGroups,foldedProductGroups,nativeCurveRange} from './branch_native_ranges.mjs';
+import {createFiniteKickMinimum,finiteProductValues,fixedKickFactors,foldedAddGroups,foldedProductGroups,nativeCurveRange} from './branch_native_ranges.mjs';
 import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs';
 
 // Outward-enclosed real arithmetic, including an allowance for native fold
@@ -260,6 +260,8 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
  if(patternOnly&&(!plan.chartPattern||!nativeChartIntervals||!nativeStatIntervals||!nativeContexts))return null;
  const stats={supported:true,evaluations:0,cache_hits:0,declined:0,entries_peak:0,key_chars_peak:0,saturated:false};
  if(discreteStatCurves)stats.discrete_norms=0;
+ // Targets whose mapped values feed the finite norm minimum (mappedNorm below).
+ const finiteNormTargets=new Set(discreteStatCurves&&portableScore?(plan.chartPattern?branchShakeKickTargets:branchRecoilTargets):[]);
  for(const n of [maxEntries,maxKeyChars])if(!Number.isSafeInteger(n)||n<0)throw Error('Branch cache limits must be nonnegative safe integers');
  const cache=new Map();let chars=0;
  if(refreshCache)stats.evictions=0;
@@ -901,7 +903,11 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
       const addends=byField('addend');
       bucket.addend=foldedAddGroups(addends);
       bucket.multA=foldedAddGroups(byField('multA'));
-      bucket.multC=foldedProductGroups(byField('multC'));
+      const products=byField('multC');
+      bucket.multC=foldedProductGroups(products);
+      // The finite norm below can use the exact native fold values instead of this enclosure.
+      // Shared by the memoized copies of this bucket, so the values are computed once.
+      if(finiteNormTargets.has(target)&&bucket.multC[0]!==bucket.multC[1])bucket.multCGroups={groups:products};
       const initials=byField('initial').flat(2);
       if(discreteStatCurves&&target.startsWith('WeaponMainAttribute.')&&!initials.length&&
        Number.isSafeInteger(pack.weapon.attributes.mainAttrValues[target.split('.').at(-1)])&&
@@ -980,9 +986,16 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
       let lo=Infinity,hi=-Infinity;
       const keepValues=finiteScales&&(plan.chartPattern?branchShakeKickTargets:branchRecoilTargets).includes(map.target)&&
        map.mappingType==='DeltaMappingThenScale'&&mappingCounts.get(map.target)===1&&
-       !b.hasInitial&&[b.addend,b.multA,b.multC].every(singleton);
-      const exactValues=keepValues?[]:null;
-      const scaleBase=keepValues?(fallback(map.target)[0]+b.addend[0])*(1+b.multA[0]):0;
+       !b.hasInitial&&[b.addend,b.multA].every(singleton)&&(singleton(b.multC)||b.multCGroups!==undefined);
+      // Fixed factors reach only these native values (pruning_proofs.md#fixed-factor-product-sets).
+      const fold=keepValues&&!singleton(b.multC)?b.multCGroups:null;
+      if(fold&&fold.values===undefined)fold.values=finiteProductValues(fold.groups);
+      const products=!keepValues?null:fold?fold.values:[b.multC[0]];
+      if(products&&!singleton(b.multC))stats.product_sets=(stats.product_sets??0)+1;
+      // One row of `width` candidate values per integer stat (one per possible Mult_C fold value).
+      const width=products?.length??0;
+      const exactValues=products?[]:null;
+      const scaleBase=products?(fallback(map.target)[0]+b.addend[0])*(1+b.multA[0]):0;
       for(let offset=0;offset<=input[1]-input[0];offset++){
        const at=input[0]+offset;
        let value=curveValues.get(at);
@@ -993,9 +1006,9 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
         curveValues.set(at,value);
        }
        lo=Math.min(lo,value);hi=Math.max(hi,value);
-       if(exactValues)exactValues.push(scaleBase*(b.multC[0]*value));
+       if(exactValues)for(let k=0;k<width;k++)exactValues.push(scaleBase*(products[k]*value));
       }
-      if(exactValues)finiteScales.set(map.target,{id,origin:input[0],values:exactValues});
+      if(exactValues)finiteScales.set(map.target,{id,origin:input[0],length:Math.max(0,input[1]-input[0]+1),width,values:exactValues});
       range=[lo,hi];
      }else{
       if(delta){
@@ -1053,11 +1066,14 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
     }else pattern=mappedNorm('GRecoil_H','GRecoil_V');
     function mappedNorm(horizontal,vertical){
      const x=finiteScales?.get(horizontal),y=finiteScales?.get(vertical);
-     if(x&&y&&x.id===y.id&&x.origin===y.origin&&x.values.length===y.values.length){
+     if(x&&y&&x.id===y.id&&x.origin===y.origin&&x.length===y.length){
       // Preserve the shared integer stat across the two native norm inputs.
       const evaluate=preset.norm??Math.hypot;
       let minimum=Infinity;
-      for(let i=0;i<x.values.length;i++)minimum=Math.min(minimum,evaluate(x.values[i],y.values[i]));
+      // Each axis can hold any of its possible Mult_C fold values (independent orders).
+      const xs=x.values,ys=y.values,xw=x.width,yw=y.width;
+      for(let i=0;i<x.length;i++)for(let a=i*xw;a<(i+1)*xw;a++)for(let b=i*yw;b<(i+1)*yw;b++)
+       minimum=Math.min(minimum,evaluate(xs[a],ys[b]));
       if(Number.isFinite(minimum)){stats.discrete_norms++;return minimum;}
      }
      return norm(values[horizontal],values[vertical]);

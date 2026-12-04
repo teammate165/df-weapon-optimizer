@@ -79,6 +79,11 @@ export async function generatePasses(input, runtime) {
   const noImprovementLimit = passes <= 6 ? 1 : passes <= 12 ? 2 : 3;
   const results=[];
   const cache=new Map();
+  // Oldest-first eviction through one persistent live iterator (as in branch_score_bounds.mjs):
+  // Map iteration is in insertion order and skips deleted entries, and every key it has passed was
+  // evicted, so next() is cache.keys().next() without rescanning deleted slots. Recreated once done.
+  let evictIterator=null;
+  const oldestKey=()=>{let step=evictIterator?.next();if(!step||step.done){evictIterator=cache.keys();step=evictIterator.next();}return step.value;};
   let frontier=[],evaluated=0,lastProgress=-Infinity;
   const runs=[];
   const report=(direction,pass,budget,best,force=false)=>{
@@ -151,7 +156,7 @@ export async function generatePasses(input, runtime) {
         if(ranking)metrics.objectives=ranking;
         if(!Number.isFinite(metrics.score)||metrics.objectives?.some(v=>!Number.isFinite(v)))throw Error('Non-finite optimizer objective');
         evaluated++;
-        if(cache.size>=20000)cache.delete(cache.keys().next().value);
+        if(cache.size>=20000)cache.delete(oldestKey());
         cache.set(key,metrics);
       }
       const effectiveTunes=[];

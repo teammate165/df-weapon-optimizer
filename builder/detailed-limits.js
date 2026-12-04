@@ -7,6 +7,9 @@ export function createDetailedLimits(root,onChange){
   const rows=root.querySelector('#limit-rows');
   const fields=new Map();
   let current;
+  // Limits the solver ignores on this weapon (Gun Stability without firing-kick data).
+  let ignored=new Set();
+  const ignoredReason='Not available: this weapon has no firing-kick data';
 
   function closePicker(){
     menu.hidden=true;
@@ -16,16 +19,21 @@ export function createDetailedLimits(root,onChange){
   function refreshPicker(){
     picker.replaceChildren(new Option('Select a stat...', ''));
     for(const [id,stat] of Object.entries(detailedStats)){
-      if(!fields.has(id))picker.add(new Option(stat.label,id));
+      if(fields.has(id))continue;
+      const option=new Option(ignored.has(id)?stat.label+' (no firing-kick data)':stat.label,id);
+      option.disabled=ignored.has(id);
+      if(option.disabled)option.title=ignoredReason;
+      picker.add(option);
     }
-    add.disabled=picker.options.length===1;
+    add.disabled=![...picker.options].some(option=>option.value&&!option.disabled);
   }
 
-  function update(stats){
+  function update(stats,ignoredIds){
     current=stats;
+    if(ignoredIds){ignored=new Set(ignoredIds);refreshPicker();}
     for(const [id,{label,reference}] of fields){
       const value=detailedValue(current,id);
-      const text=Number.isFinite(value)?'Current build '+formatDetailed(id,value):'Current build value unavailable';
+      const text=ignored.has(id)?ignoredReason+'; this limit is ignored':Number.isFinite(value)?'Current build '+formatDetailed(id,value):'Current build value unavailable';
       label.title=text;
       reference.textContent=text;
     }

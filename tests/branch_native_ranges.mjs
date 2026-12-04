@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createFiniteKickMinimum, foldedAddGroups, foldedProductGroups, nativeCurveRange,
+import {createFiniteKickMinimum, finiteProductValues, foldedAddGroups, foldedProductGroups, nativeCurveRange,
   fixedKickFactors} from '../tools/branch_native_ranges.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 
@@ -109,6 +109,45 @@ assert.equal(exactKickFloor(factors, threeTables, scales), threeWriterMinimum);
 assert.equal(exactKickFloor(factors, [...threeTables].reverse(), scales), threeWriterMinimum);
 assert.equal(exactKickFloor(factors, [...threeTables, tables[0]], scales), null);
 
+// Fixed-factor product sets (pruning_proofs.md#fixed-factor-product-sets): exactly the native
+// left folds from 1 over every alternative choice and every order, e.g. a riser's 1.04 camera
+// factor with an optional second riser in its top socket.
+let productSets = 0;
+for (const groups of [
+  [[[.76, .88, 1.04, .68]], [[1.04], []], [[.9], [1.1, .95]]],
+  [[[.6384]], [[1.04]], [[1.04], [], [1]]],
+  [[[1.0000000000000002, .997, .3333333333333333]], [[3.0000000000000004], [.1]], [[1.04, 1.04, .88]]],
+  [[[]], [[], []]],
+]) {
+  const expected = new Set();
+  for (const values of selections(groups)) for (const order of permutations(values)) expected.add(order.reduce((a, b) => a * b, 1));
+  const values = finiteProductValues(groups.map(group => group.map(atoms => atoms.map(point))));
+  assert.deepEqual(values, [...expected].sort((a, b) => a - b));
+  const [lo, hi] = foldedProductGroups(groups.map(group => group.map(atoms => atoms.map(point))));
+  assert(values.every(value => lo <= value && value <= hi));
+  productSets++;
+}
+for (let trial = 0; trial < 500; trial++) {
+  const factors = Array.from({length: 1 + trial % 7}, (_, i) => [.76, .88, 1.04, .68, 1.0000001, .9][(trial * 7 + i * 3) % 6] *
+    (1 + ((trial * 31 + i * 17) % 13) / 97));
+  const expected = new Set([...permutations(factors)].map(order => order.reduce((a, b) => a * b, 1)));
+  assert.deepEqual(finiteProductValues([[factors.map(point)]]), [...expected].sort((a, b) => a - b));
+  productSets++;
+}
+assert.equal(finiteProductValues([[[[.9, .92]]]]), null, 'a tune range is not a fixed factor');
+assert.equal(finiteProductValues([[[point(-1.04)]]]), null);
+assert.equal(finiteProductValues([[Array(11).fill(point(1.04))]]), null, 'over the factor cap');
+// Seven fixed kick factors (two risers with an optic stack) stay within the kick enumeration.
+const sevenFactors = [.76, .88, 1.04, .68, .76, .88, 1.04];
+let sevenMinimum = Infinity;
+for (const order of permutations(sevenFactors)) for (const scale of scales) for (const left of tables[0].values) {
+  for (const right of tables[1].values) {
+    const product = order.reduce((a, b) => a * b, 1) * scale;
+    sevenMinimum = Math.min(sevenMinimum, Math.hypot((1.1 * (1 + (left + right))) * product, (.8 * (1 + (left + right))) * product));
+  }
+}
+assert.equal(exactKickFloor(sevenFactors, tables, scales), sevenMinimum);
+
 const profiles = [
   {points: [
     {inputValue: -2, outputValue: -.5, leaveTangent: 9, interpolationMode: 'RCIM_Cubic'},
@@ -130,4 +169,4 @@ for (const curve of profiles) for (let lo = -4; lo <= 5; lo++) for (let hi = lo;
     curvesChecked++;
   }
 }
-console.log(folds + ' native fold orders and ' + curvesChecked + ' native curve values enclosed.');
+console.log(folds + ' native fold orders, ' + productSets + ' exact product sets and ' + curvesChecked + ' native curve values enclosed.');

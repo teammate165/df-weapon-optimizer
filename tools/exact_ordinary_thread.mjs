@@ -30,14 +30,22 @@ const split = splitRequest ? {
     parentPort.postMessage({split: piece});
   },
 } : undefined;
+// Job wall and thread CPU time: CPU short of wall means the OS kept this
+// runnable thread waiting (pool worker_use; solver_performance.md#core-use-2026-12-04).
+const threadCpuMs = () => {
+  const usage = process.threadCpuUsage?.();
+  return usage ? (usage.user + usage.system) / 1000 : NaN;
+};
 parentPort.on('message', ({partition, rankedStarts}) => {
+  const startMs = performance.now(), startCpuMs = threadCpuMs();
+  const use = () => ({wall_ms: performance.now() - startMs, cpu_ms: threadCpuMs() - startCpuMs});
   try {
     const result = solveExactOrdinary(input, {curves, kernel, calculate}, {
       partition, phase, deadlineEpochMs, collectArchive: true, sharedIncumbents, rankedStarts, variableNormLower, reserveMountCache,
       split,
     });
-    parentPort.postMessage({result});
+    parentPort.postMessage({result, use: use()});
   } catch (error) {
-    parentPort.postMessage({error: error?.message ?? String(error)});
+    parentPort.postMessage({error: error?.message ?? String(error), use: use()});
   }
 });

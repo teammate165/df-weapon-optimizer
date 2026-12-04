@@ -1,10 +1,28 @@
 import {readFile} from 'node:fs/promises';
-import {availableParallelism} from 'node:os';
+import {availableParallelism, constants, getPriority, setPriority} from 'node:os';
 import {Worker} from 'node:worker_threads';
 import {combineExactOrdinaryShards, combineExactOrdinarySplit, planExactOrdinaryPartitions,
   runExactOrdinaryPhases} from './exact_ordinary.mjs';
 import {rankOrdinaryGpuStarts} from './exact_ordinary_gpu_starts.mjs';
 import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './exact_ordinary_progress.mjs';
+
+// Windows 11 runs a windowless background process (a sweep case, the Workshop
+// bridge) on the efficiency cores only of a hybrid CPU, after about 3 s. An
+// above-normal priority class keeps the workers on performance cores too
+// (docs/optimization/solver_performance.md#core-use-2026-12-04). Opt in with
+// DF_PROOF_PRIORITY=above_normal (an os.constants.priority name without
+// PRIORITY_); by default the process priority is left alone.
+export function applyProofPriority(name = process.env.DF_PROOF_PRIORITY) {
+  if (!name) return undefined;
+  const value = constants.priority['PRIORITY_' + name.toUpperCase()];
+  if (value === undefined) throw Error(`Unknown DF_PROOF_PRIORITY ${name}`);
+  try {
+    if (getPriority() !== value) setPriority(value);
+  } catch {
+    // Raising priority needs privileges outside Windows; the proof is unaffected.
+  }
+  return getPriority();
+}
 
 // One coordinator budget covers concurrent pools in this Node process.
 const mountCacheGrowthBudget = 96 * 1024 * 1024;
@@ -20,6 +38,7 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
   splitAfterMs = 1000,
 } = {}) {
   const start = Date.now();
+  const processPriority = applyProofPriority();
   if (staged && !input.solver_starts && input.request.mode === 'bd') {
     try {
       input = {...input, solver_starts: JSON.parse(await readFile(
@@ -38,6 +57,7 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
   const slots = Number.isSafeInteger(cap) && cap >= 0 && cap < 100000 ? cap + 2 : 1;
   const allFailures = new Map();
   const passTimes = new Map();
+  const workerUse = new Map();
   const workerArgs = process.execArgv.filter(arg => !arg.startsWith('--input-type'));
   let gpuReport;
   async function runPass(phase) {
@@ -63,6 +83,8 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
     const lanes = [];
     let timer, lastProgress = start, abort, closed = false, openRoots = partitions.length, splitJobs = 0;
     let soleRoot, soleSince;
+    // Lane time with a job (busy), its thread CPU time, and lane time without a job (idle).
+    const use = {busy_ms: 0, cpu_ms: 0, idle_ms: 0};
     let resolveDone;
     const done = new Promise(resolve => { resolveDone = resolve; });
     const rootSnapshot = root => {
@@ -167,6 +189,7 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
         lane.job = job;
         job.running = true;
         job.startedAt = now();
+        use.idle_ms += performance.now() - lane.idleSince;
         lane.noSplitUntil = 0;
         try {
           lane.worker.postMessage({partition: job.partition,
@@ -180,7 +203,7 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
     };
     const startLane = () => {
       const lane = {splitFlag: new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)),
-        splitPending: false, noSplitUntil: 0, cacheLease: 0};
+        splitPending: false, noSplitUntil: 0, cacheLease: 0, idleSince: performance.now()};
       const cacheReply = phase?.kind === 'maximum' && payload.request.mode === 'bd'
         ? new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)) : null;
       const releaseCache = () => {
@@ -191,6 +214,7 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
       const settle = (result, error) => {
         const job = lane.job;
         lane.job = undefined;
+        lane.idleSince = performance.now();
         lane.splitPending = false;
         Atomics.store(lane.splitFlag, 0, 0);
         releaseCache();
@@ -228,6 +252,10 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
           return;
         }
         if (!lane.job || closed) return;
+        if (message.use) {
+          use.busy_ms += message.use.wall_ms;
+          use.cpu_ms += message.use.cpu_ms;
+        }
         if (message.split !== undefined) {
           lane.splitPending = false;
           if (message.split) {
@@ -285,7 +313,10 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
       await Promise.allSettled(lanes.map(async lane => {
         try { await lane.worker.terminate(); } finally { lane.releaseCache(); }
       }));
-      passTimes.set(phase?.kind, performance.now() - passStart);
+      const passEnd = performance.now();
+      passTimes.set(phase?.kind, passEnd - passStart);
+      for (const lane of lanes) if (!lane.job) use.idle_ms += passEnd - lane.idleSince;
+      workerUse.set(phase?.kind, Object.fromEntries(Object.entries(use).map(([key, ms]) => [key, Math.round(ms)])));
     }
   }
   const result = staged ? await runExactOrdinaryPhases(partitions, runPass, input, modules)
@@ -295,6 +326,7 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
     pass.workers = Math.min(workers, partitions.length);
     pass.partition_count = partitions.length;
     if (jobs > workers) pass.elapsed_ms = passTimes.get(pass.phase) ?? 0;
+    if (workerUse.has(pass.phase)) pass.worker_use = workerUse.get(pass.phase);
     for (const part of pass.partitions) {
       const error = allFailures.get(pass.phase)?.get(part.id);
       if (error) part.error = error;
@@ -304,5 +336,6 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
   result.solver.partition_count = partitions.length;
   result.solver.elapsed_ms = Date.now() - start;
   if (gpuReport) result.solver.gpu_starts = gpuReport;
+  if (processPriority !== undefined) result.solver.process_priority = processPriority;
   return result;
 }

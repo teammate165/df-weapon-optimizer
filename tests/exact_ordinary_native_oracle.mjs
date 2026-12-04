@@ -11,6 +11,8 @@ import { crossCheckCertificate } from '../tools/coordinate_cross_check.mjs';
 import { runExactOrdinaryNodePool } from '../tools/exact_ordinary_node_pool.mjs';
 import { createBranchScoreBound } from '../tools/branch_score_bounds.mjs';
 import { compileMounts } from '../tools/scip_mount_model.mjs';
+import { createExactOrdinaryMountBound } from '../tools/exact_ordinary_mount_bounds.mjs';
+import { createMountSearch } from '../tools/mount_search.mjs';
 import { timedRecoil } from '../tools/timed_recoil.mjs';
 import { presets } from '../tools/optimizer_presets.mjs';
 import { detailedStats, detailedValue } from '../builder/detailed-stats.mjs';
@@ -366,6 +368,17 @@ const fixtures = [
     verifyPatchPackages: 'floor',
   },
   {
+    // Optic risers (pruning_proofs.md#fixed-factor-product-sets): the multipurpose riser and the
+    // riser in its top socket each scale camera and kick by 1.04, so camera has more than two fixed
+    // Mult_C factors. The staged mount bound must use their exact native fold values and stay below
+    // every layout's exhaustive optimum.
+    id: '18010000038', mode: 'bd', budget: 2000,
+    sockets: [['1', '13030000189'], ['3', '13040000110'], ['11', '13110000052', '13210000013'],
+      ['11/50', '13210000012', '13110000052'], ['11/50/41', '13110000043']],
+    restrictSockets: true,
+    verifyProductSets: true,
+  },
+  {
     // The twin sorts before the original, and the stock partitions put the two in different shards.
     id: '18010000001', mode: 'bd', budget: 280,
     sockets: [['1', '13030000109'], ['3', '13040000103-twin', '13040000104', '13040000105'],
@@ -637,6 +650,43 @@ async function verifyFixture(fixture) {
       }
     }
     if (fixture.verifyPatchPackages !== 'floor') assert(forecastCuts > 0, 'The patch forecast made no cut');
+  }
+  if (fixture.verifyProductSets) {
+    // Every fully decided branch: the staged mount bound (finite norms on) is at most the layout's
+    // exhaustive best loss, and the riser layouts use exact Mult_C product sets.
+    const compiled = compileMounts({pack, shop, prices, request, allowEmptyRisers: true}, kernel);
+    const scorer = presets.recoil.create({pack, request, ...runtime, mode, resolve: model.resolve});
+    let lastLower;
+    const mountBound = createExactOrdinaryMountBound({pack, request, compiled, modules: runtime, scorer,
+      phaseCut: loss => { lastLower = loss; return false; }, finiteKick: true, variableNormLower});
+    const bestByLayout = new Map();
+    for (const row of rows) bestByLayout.set(row.configKey, Math.min(bestByLayout.get(row.configKey) ?? Infinity, row.loss));
+    const search = createMountSearch(compiled);
+    let leaves = 0, risers = 0;
+    for (const config of search.enumerate(new Map(), undefined, {prune: mountBound.prune, pruneLeaves: true})) {
+      const best = bestByLayout.get(ordinaryConfigKey(config));
+      if (best === undefined) continue;
+      assert(Number.isFinite(lastLower) && lastLower <= best, 'Mount bound above a layout optimum ' +
+        JSON.stringify({config, lastLower, best}));
+      // Tight on risers too: with camera at its zero floor the riser stacks were about 10 points below.
+      assert(best - lastLower < 2, 'Loose mount bound ' + JSON.stringify({config, lastLower, best}));
+      leaves++;
+      if (config.some(row => row.slotPath === '11/50' && row.itemId === '13210000012')) risers++;
+    }
+    assert(leaves > 0 && risers > 0, 'The riser fixture bounded no riser layout');
+    const priced = mountBound.getStats().price_bound;
+    assert(priced?.product_sets > 0 && priced.discrete_norms > 0, 'No exact product set was used ' + JSON.stringify(priced));
+    const reference = certificate(direct);
+    for (const jobs of [1, 4]) {
+      const parts = planExactOrdinaryPartitions(input, runtime, { workers: jobs, jobs, staged: true });
+      const result = await runExactOrdinaryPhases(parts, phase => parts.map(partition => solveExactOrdinary(input,
+        runtime, { phase, partition, collectArchive: true, variableNormLower })), input, runtime);
+      verifyCertificate(result);
+      verifyResult(result);
+      assert.deepEqual(certificate(result), reference, `staged ${parts.length} (riser product sets)`);
+      assert(result.solver.phases.some(pass => pass.partitions.some(part =>
+        part.mount_pruning?.price_bound?.product_sets > 0)), 'No staged partition used a product set');
+    }
   }
   if (fixture.deriveAdsLimits) assert(direct.solver.pruning.stat_restricted_score_controls > 0);
   if (fixture.deriveAdsLimits || fixture.deriveLimit || fixture.verifyStatCuts) {

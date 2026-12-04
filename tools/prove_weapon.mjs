@@ -2,7 +2,7 @@
 //
 //   node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <root>] [--data <dir>] [--runtime <dir>]
 //        [--workers 6] [--jobs 32] [--gpu] [--start-report <oracle json>] [--seconds 0] [--progress <file>]
-//        [--progress-seconds 20] [--request <json>] [--out <json>]
+//        [--progress-seconds 20] [--priority <name>] [--request <json>] [--out <json>]
 //
 // --code     code tree to prove with (default: this checkout; see tools/snapshot_code.mjs for a frozen or older tree)
 // --data     export data dir with catalog.json + weapons/ (default .scratch/score-speed-export/data)
@@ -12,21 +12,33 @@
 // --seconds  time limit, 0 = until certified
 // --progress append one whole JSON progress line at most every --progress-seconds (default 20 s),
 //            with the process CPU time so far (cpu_ms, all threads) for core-use estimates
+// --priority os.constants.priority name without PRIORITY_ (e.g. above_normal) for this process, set before
+//            proving so old and new code trees run alike; the pool also reads DF_PROOF_PRIORITY
+//            (on Windows a windowless process otherwise runs on efficiency cores only)
 // --request  JSON object merged into the request (stat limits, locks)
-// Writes {weaponId, weapon, mode, code, wall_s, certified, proven, phases, result} to --out (or stdout).
+// Writes {weaponId, weapon, mode, code, wall_s, certified, proven, phases, result} to --out (or stdout);
+// phases[].worker_use = {busy_ms, cpu_ms, idle_ms} summed over workers (cpu < busy: runnable but not scheduled).
 // Compare two outputs with tools/compare_proofs.mjs.
 import {appendFileSync, writeFileSync} from 'node:fs';
+import {constants, getPriority, setPriority} from 'node:os';
 import {resolve} from 'node:path';
 import {baseRequest, codeImport, fail, loadRuntime, loadWeapon, parseFlags, readJson, REPO} from './proof_cli.mjs';
 
 const usage = `node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <root>] [--data <dir>] [--runtime <dir>]
   [--workers 6] [--jobs 32] [--gpu] [--start-report <json>] [--seconds 0] [--progress <file>] [--progress-seconds 20]
-  [--request <json>] [--out <json>]`;
+  [--priority <name>] [--request <json>] [--out <json>]`;
 const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['gpu'], defaults: {weapon: undefined, mode: 'bd',
   code: REPO, data: undefined, runtime: undefined, workers: '6', jobs: '32', 'start-report': undefined, seconds: '0',
-  progress: undefined, 'progress-seconds': '20', request: '{}', out: undefined}});
+  progress: undefined, 'progress-seconds': '20', priority: undefined, request: '{}', out: undefined}});
 const workers = Number(flags.workers), jobs = Number(flags.jobs), seconds = Number(flags.seconds);
 if (!(workers >= 1 && jobs >= 1 && seconds >= 0)) fail('--workers/--jobs must be >= 1 and --seconds >= 0', usage);
+
+if (flags.priority) {
+  const value = constants.priority['PRIORITY_' + flags.priority.toUpperCase()];
+  if (value === undefined) fail(`Unknown --priority ${flags.priority}`, usage);
+  setPriority(value);
+  process.env.DF_PROOF_PRIORITY = flags.priority;
+}
 
 const {name, pack, shop, prices, data} = loadWeapon(flags.data, flags.weapon);
 const {modules, runtimeUrl} = await loadRuntime(flags.runtime);
@@ -43,7 +55,7 @@ if (flags['start-report']) {
 }
 
 console.error(`Proving ${name} (${flags.weapon}) ${flags.mode} | code ${code} | data ${data} | ${workers} workers, ` +
-  `${jobs} jobs, gpu ${flags.gpu ? 'on' : 'off'}, ${seconds ? seconds + ' s limit' : 'no time limit'}` +
+  `${jobs} jobs, gpu ${flags.gpu ? 'on' : 'off'}, ${seconds ? seconds + ' s limit' : 'no time limit'}, priority ${getPriority()}` +
   (ordinary_starts ? `, ${ordinary_starts.length} start witnesses` : ''));
 const t0 = Date.now();
 let lastLog = 0;
@@ -62,7 +74,7 @@ const result = await runExactOrdinaryNodePool({pack, shop, prices, request, ...(
 const summary = {weaponId: flags.weapon, weapon: name, mode: flags.mode, code, wall_s: (Date.now() - t0) / 1000,
   certified: result.solver?.exhausted === true, proven: result.solver?.proven,  // certified = every phase exhausted (oracle rule)
   phases: result.solver?.phases?.map(phase => ({phase: phase.phase, ms: Math.round(phase.elapsed_ms), nodes: phase.nodes,
-    evaluated: phase.evaluated})), result};
+    evaluated: phase.evaluated, worker_use: phase.worker_use})), result};
 const text = JSON.stringify(summary);
 if (flags.out) writeFileSync(flags.out, text + '\n');
 else console.log(text);

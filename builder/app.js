@@ -86,7 +86,7 @@ function adopt(model){
  render();
 }
 function render(){
- detailedLimits.update(state.model.stats.current);
+ detailedLimits.update(state.model.stats.current,state.model.ignored_stat_ids??[]);
  const mode=$('mode').value,w=state.catalog.weapons.find(w=>w.id===$('weapon').value);
  $('weapon-name').textContent=w.name;$('stage-title').textContent=w.name;
  $('operations-budgets').hidden=mode!=='sol';

@@ -1,4 +1,4 @@
-import {addKickDetails} from './detailed_stat_values.mjs';
+import {addKickDetails,ignoredStatIds} from './detailed_stat_values.mjs';
 import {generate} from './optimizer_engine.mjs';
 import {statResponse} from './builder_stat_response.mjs';
 import {statIds} from './optimizer_policy.mjs';
@@ -146,5 +146,5 @@ export async function executeModel(input,modules) {
   for(const m of build.mounted.filter(m=>m.source==='equipped')) {
     if(!Number.isFinite(costs[m.itemId])) missing.push(m.itemId);else total+=costs[m.itemId];
   }
-  return {build,stats,effective_stats,controls,tunes,comparisons,response_curve,optimization,display:pack.display.objects,cost:r.mode==='mp'||missing.length?null:total,missing,tier:shop.weapons[pack.weaponId],provenance:input.provenance};
+  return {build,stats,effective_stats,ignored_stat_ids:ignoredStatIds(pack),controls,tunes,comparisons,response_curve,optimization,display:pack.display.objects,cost:r.mode==='mp'||missing.length?null:total,missing,tier:shop.weapons[pack.weaponId],provenance:input.provenance};
 }
