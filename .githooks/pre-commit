@@ -1,3 +1,5 @@
 #!/bin/sh
 # Syntax-check staged JS and Python; enforce the CLAUDE.md/AGENTS.md word limit. Enable once per clone: git config core.hooksPath .githooks
+# core.hooksPath is shared by every worktree; the generated site (branch main) has no tools/, so there is nothing to check there.
+[ -f tools/check_syntax.py ] || exit 0
 exec python tools/check_syntax.py --staged
