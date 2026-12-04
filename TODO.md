@@ -14,6 +14,7 @@ A source-model match and a client measurement establish different things. Native
 
 ## Solver
 
+- [ ] **Runtime splitting in the browser (timer hand-off, no SharedArrayBuffer).** User-approved design and acceptance tests in [handoff](docs/handoff.md#next-action); partial untested patch saved locally. Done when forced-split browser certificates equal unsplit and Node reference certificates on CI-19, QJB 201, MP5 and M4A1, and the four browser release tests pass.
 - [ ] **Complete the unlimited Detonation and Operations sweep.** Detonation certified all 68 planned weapons (Compound Bow excluded) on 2026-11-30; Operations certification remains open. [Sweep status](docs/sweeps/README.md) · [History](docs/sweeps/history.md) · [Earlier priced sweep](.scratch/arsenal-priced-gpu/status.json)
   - Measure full-proof time for the generalized heuristics, dynamic cache, budget-aware bounds and QJB 201 timing coverage. [Evidence](docs/sweeps/history.md#3-november-23-detonation-proof-sweep-34-certified-top-six-analysis)
   - Measure closure time for intact PSG-1 and PTR-32 partitions with the shared asymmetric kick bound. [PSG-1](docs/sweeps/psg1_detonation_proof.md#matched-mountlayout-bounds-and-asymmetric-kick-fix)
