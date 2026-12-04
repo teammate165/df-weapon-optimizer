@@ -1,21 +1,20 @@
-import {createOrderedAxisIntervals} from '../optimization/ordered-axis-intervals.mjs?v=591546d318edf69f';
-import {createNativeChartInterval} from './branch_score_bounds.mjs?v=591546d318edf69f';
-import {timedRecoil} from './timed_recoil.mjs?v=591546d318edf69f';
-import {gunStabilityTiming, verticalRmsLowerBound} from './gun_stability.mjs?v=591546d318edf69f';
-import {shortfall, statIds} from './optimizer_policy.mjs?v=591546d318edf69f';
+import {createOrderedAxisIntervals} from '../optimization/ordered-axis-intervals.mjs?v=caf98cfb2d5d8337';
+import {createNativeChartInterval} from './branch_score_bounds.mjs?v=caf98cfb2d5d8337';
+import {timedRecoil} from './timed_recoil.mjs?v=caf98cfb2d5d8337';
+import {gunStabilityTiming, verticalRmsLowerBound} from './gun_stability.mjs?v=caf98cfb2d5d8337';
+import {shortfall, statIds} from './optimizer_policy.mjs?v=caf98cfb2d5d8337';
+// Named sets from the stat-target registry; see stat_targets.mjs for where
+// they disagree with other modules' sets (fire timing, other targets).
+import {chartAxisTargets as axes, kickTargets, stabilityScaleTargets,
+  ordinaryFireTimingTargets as fireTimingTargets, opticTargets, ordinaryInertTargets as inertTargets,
+  ordinaryOtherTargets as otherTargets} from './stat_targets.mjs?v=caf98cfb2d5d8337';
 
-const axes = ['GRecoil_H', 'GRecoil_V'];
-const kickTargets = ['GGunkickRandom', 'GGunkickSpring'];
-const stabilityScaleTargets = [...kickTargets, 'GGunKickV', 'GGunkickV'];
-const fireTimingTargets = new Set(['FireInterval', 'GRateOfFire', 'FireCD', 'FireDelayTime', 'ChamberTime',
-  'FireRateMode', 'GMagCapacity']);
-const opticTargets = new Set(['ScopeCameraTuneDistance', 'ScopeZoomTuneRate']);
-const inertTargets = new Set(['GBreathScale', 'AimMoveGunSway', 'GBullet_Velocity',
-  'GMovement_ADSSpeed', ...opticTargets]);
-const otherTargets = new Set([...stabilityScaleTargets, ...inertTargets, 'GAiming_ADSTime']);
 const adsTarget = 'GAiming_ADSTime';
 const adsSpeedTarget = 'GMovement_ADSSpeed';
 const numberKey = value => Object.is(value, -0) ? '-0' : String(value);
+// A caught exception only weakens pruning. Count it in the solver's pruning
+// stats (created lazily, so normal output is unchanged) to make it visible.
+const countError = (errors, key) => { if (errors) errors[key] = (errors[key] ?? 0) + 1; };
 // Only these detailed-stat inputs can occur in the objective-invariant or
 // handling-only controls eligible for position reduction.
 const reducibleStatInputs = {
@@ -42,19 +41,20 @@ export function restrictOrdinaryScoreRanges(controls, statBound, rejects) {
     const end = positions.length - 1;
     // A rejected prefix or suffix contains no feasible position for any
     // setting of the other controls in their current ranges.
-    const excludedFromEdge = (size, rangeAt) => {
+    const excludedFromEdge = (size, fromStart) => {
       let lo = 0, hi = size - 1;
       while (lo < hi) {
         const middle = (lo + hi) >> 1;
-        statBound.ranges[index] = rangeAt(middle);
+        if (fromStart) statBound.setRange(index, 0, middle);
+        else statBound.setRange(index, end - middle, end);
         if (rejects()) lo = middle + 1;
         else hi = middle;
       }
       return lo;
     };
-    const first = excludedFromEdge(positions.length, i => [0, i]);
-    const last = end - excludedFromEdge(positions.length - first, i => [end - i, end]);
-    statBound.ranges[index] = [first, last];
+    const first = excludedFromEdge(positions.length, true);
+    const last = end - excludedFromEdge(positions.length - first, false);
+    statBound.setRange(index, first, last);
     if (first || last !== end) {
       (offsets ??= new Map()).set(index, first);
       control.positions = positions.slice(first, last + 1);
@@ -63,8 +63,20 @@ export function restrictOrdinaryScoreRanges(controls, statBound, rejects) {
   return offsets ?? null;
 }
 
+// The native state of a layout with every tuning control at its default
+// (`tunes: {}`). Callers may pass one shared `fixedState()` per layout; the
+// state is read-only to every caller here.
+const fixedStateOf = (kernel, pack, build, mode, fixedState) => fixedState
+  ? fixedState() : kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}});
+
+// Writers change a control's selected position range only through setRange,
+// which stamps the control. A check reruns only when one of its controls has
+// a newer stamp. Its result is a pure function of those controls' ranges, so
+// it is also memoized per layout by the ranges' integer positions.
+const statMemoLimit = 1 << 16;
+
 export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, limits, minimums,
-  baselineState, tableCache}) {
+  baselineState, tableCache, errors, fixedState}) {
   const {kernel, calculate, curves} = modules;
   const stateContract = kernel.u?.screeningStateContract;
   const chartContract = calculate?.screeningChartContract;
@@ -75,10 +87,22 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
   const indices = new Set();
   const edgeIndices = new Set();
   const checks = [];
+  // Selected position range per control, changed in place only by setRange
+  // (not exposed, so no caller can replace an array the intervals read).
   const ranges = controls.map(({positions}) => [0, positions.length - 1]);
-  const fixed = kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}});
+  const sizes = controls.map(({positions}) => positions.length);
+  const stamps = new Float64Array(controls.length);
+  let clock = 0;
+  const setRange = (index, lo, hi) => {
+    const range = ranges[index];
+    if (range[0] === lo && range[1] === hi) return;
+    range[0] = lo;
+    range[1] = hi;
+    stamps[index] = ++clock;
+  };
+  const fixed = fixedStateOf(kernel, pack, build, mode, fixedState);
   const stats = Object.fromEntries(Object.keys(minimums).map(key => [key, fixed.numeric.mainAttr[statIds[key]]]));
-  if (shortfall(stats, minimums) > 1e-8) return {indices, ranges, rejects: () => true};
+  if (shortfall(stats, minimums) > 1e-8) return {indices, setRange, rejects: () => true};
   if (!Object.keys(limits).length) return null;
   if (chartContract?.version !== 1 || chartContract.calculate !== calculate ||
       chartContract.kernel?.u !== kernel.u) return null;
@@ -95,44 +119,103 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
       controls: writers.map(control => ({...control, slotPath: control.path})),
       fixed, axes: [target], kernel, ignoredTargets: allowedTargets,
       fallback: () => base, tuneModifier, tuneAfterBase, cache: tableCache});
-    const writerIndices = writers.map(({index}) => index);
-    let previous, result;
+    // The writers' live range arrays; the interval reads but does not keep them.
+    const selected = writers.map(({index}) => ranges[index]);
+    const count = selected.length;
+    const seenLo = new Int32Array(count), seenHi = new Int32Array(count);
+    let known = false, result;
     return {writers, range: () => {
-      const selected = writerIndices.map(index => ranges[index]);
-      if (!previous || selected.some(([lo, hi], i) => previous[i][0] !== lo || previous[i][1] !== hi)) {
+      let changed = !known;
+      for (let i = 0; !changed && i < count; i++) {
+        changed = selected[i][0] !== seenLo[i] || selected[i][1] !== seenHi[i];
+      }
+      if (changed) {
         result = interval(selected, 0);
-        previous = selected;
+        known = true;
+        for (let i = 0; i < count; i++) {
+          seenLo[i] = selected[i][0];
+          seenHi[i] = selected[i][1];
+        }
       }
       return result;
     }};
+  };
+  // evaluate() returns -1 (infeasible), 0 (unknown) or 1 (feasible) for the
+  // current ranges of `writers`, and throws on an unsupported native input.
+  const addCheck = (writers, evaluate, errorKey) => {
+    const deps = [...new Set(writers.map(({index}) => index))];
+    // Mixed-radix code of the deps' [lo, hi] pairs, when it is a safe integer.
+    let radix = 1;
+    for (const index of deps) radix *= sizes[index] * sizes[index];
+    const memo = Number.isSafeInteger(radix) ? new Map() : null;
+    const key = () => {
+      let code = 0;
+      for (let i = deps.length - 1; i >= 0; i--) {
+        const index = deps[i], size = sizes[index], lo = ranges[index][0], hi = ranges[index][1];
+        if (!(lo >= 0 && lo <= hi && hi < size)) return -1;
+        code = code * size * size + lo * size + hi;
+      }
+      return code;
+    };
+    let seen = -1, value = 0;
+    checks.push(() => {
+      if (seen >= 0) {
+        let fresh = true;
+        for (let i = 0; fresh && i < deps.length; i++) fresh = stamps[deps[i]] <= seen;
+        if (fresh) return value;
+      }
+      const code = memo ? key() : -1;
+      const cached = code >= 0 ? memo.get(code) : undefined;
+      if (cached !== undefined) {
+        value = cached;
+        seen = clock;
+        return value;
+      }
+      try {
+        value = evaluate();
+      } catch {
+        seen = -1;
+        countError(errors, errorKey);
+        return 0;
+      }
+      seen = clock;
+      if (code >= 0) {
+        if (memo.size >= statMemoLimit) memo.clear();
+        memo.set(code, value);
+      }
+      return value;
+    });
   };
   const add = (id, targets, project, direction = 'max') => {
     const limit = limits[id];
     if (limit === undefined) return;
     try {
       const intervals = targets.map(target => intervalFor(...target));
-      let previous, feasibility;
-      checks.push(() => {
-        try {
-          const ranges = intervals.map(({range}) => range());
-          if (previous && ranges.every((range, i) => previous[i] === range)) return feasibility;
-          const projected = project(...ranges);
-          const lo = Math.min(...projected), hi = Math.max(...projected);
-          feasibility = !Number.isFinite(lo) || !Number.isFinite(hi) ? 0 : direction === 'min'
-            ? (hi < limit ? -1 : lo >= limit ? 1 : 0)
-            : (lo > limit ? -1 : hi <= limit ? 1 : 0);
-          previous = ranges;
-          return feasibility;
-        } catch {
-          return 0;
+      const current = new Array(intervals.length), previous = new Array(intervals.length);
+      let known = false, feasibility;
+      addCheck(intervals.flatMap(({writers}) => writers), () => {
+        let same = known;
+        for (let i = 0; i < intervals.length; i++) {
+          current[i] = intervals[i].range();
+          same &&= previous[i] === current[i];
         }
-      });
+        if (same) return feasibility;
+        const projected = project(...current);
+        const lo = Math.min(...projected), hi = Math.max(...projected);
+        feasibility = !Number.isFinite(lo) || !Number.isFinite(hi) ? 0 : direction === 'min'
+          ? (hi < limit ? -1 : lo >= limit ? 1 : 0)
+          : (lo > limit ? -1 : hi <= limit ? 1 : 0);
+        for (let i = 0; i < intervals.length; i++) previous[i] = current[i];
+        known = true;
+        return feasibility;
+      }, 'stat_check_errors');
       for (const {writers} of intervals) for (const {index} of writers) {
         indices.add(index);
         edgeIndices.add(index);
       }
     } catch {
       // Unsupported native operations leave feasibility to candidate evaluation.
+      countError(errors, 'stat_check_setup_errors');
     }
   };
   const aiming = pack.handling.aimingProfiles[fixed.references.aimingProfileId];
@@ -180,27 +263,29 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
           // their slider prefixes/suffixes using the edge-only stat helper.
           edgeIndices.delete(index);
         }
-        let previousRmsInputs, previousRmsFeasibility;
-        checks.push(() => {
-          try {
-            const randomRange = randomInterval.range(), springRange = springInterval.range();
-            const kickRange = verticalKick.range(), modifierRange = verticalModifier.range();
-            const ranges = [randomRange, springRange, kickRange, modifierRange];
-            if (previousRmsInputs && ranges.every((range, index) => previousRmsInputs[index] === range)) {
-              return previousRmsFeasibility;
-            }
-            const lower = verticalRmsLowerBound(pack.firingKickProfile, timing.intervals,
-              randomRange, springRange, verticalRange());
-            previousRmsInputs = ranges;
-            previousRmsFeasibility = lower !== null && lower > limits.gunStabilityVerticalRms ? -1 : 0;
+        const previousRmsInputs = [];
+        let previousRmsFeasibility;
+        addCheck([...randomInterval.writers, ...springInterval.writers,
+          ...verticalKick.writers, ...verticalModifier.writers], () => {
+          const randomRange = randomInterval.range(), springRange = springInterval.range();
+          const kickRange = verticalKick.range(), modifierRange = verticalModifier.range();
+          if (previousRmsInputs.length && previousRmsInputs[0] === randomRange && previousRmsInputs[1] === springRange &&
+              previousRmsInputs[2] === kickRange && previousRmsInputs[3] === modifierRange) {
             return previousRmsFeasibility;
-          } catch {
-            return 0;
           }
-        });
+          const lower = verticalRmsLowerBound(pack.firingKickProfile, timing.intervals,
+            randomRange, springRange, verticalRange());
+          previousRmsInputs[0] = randomRange;
+          previousRmsInputs[1] = springRange;
+          previousRmsInputs[2] = kickRange;
+          previousRmsInputs[3] = modifierRange;
+          previousRmsFeasibility = lower !== null && lower > limits.gunStabilityVerticalRms ? -1 : 0;
+          return previousRmsFeasibility;
+        }, 'rms_check_errors');
       }
     } catch {
       // Unsupported native tuning operations leave RMS feasibility to the leaf evaluator.
+      countError(errors, 'rms_check_setup_errors');
     }
   }
   if (limits.horizontal !== undefined || limits.vertical !== undefined) {
@@ -221,19 +306,19 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
   // A contained range can reuse its parent's proof of feasibility.
   const classify = () => {
     let known = 1;
-    for (const check of checks) {
-      const feasibility = check();
+    for (let i = 0; i < checks.length; i++) {
+      const feasibility = checks[i]();
       if (feasibility < 0) return -1;
       if (feasibility === 0) known = 0;
     }
     return known;
   };
-  return checks.length ? {indices, edgeIndices, ranges, classify, rejects: () => classify() < 0} : null;
+  return checks.length ? {indices, edgeIndices, setRange, classify, rejects: () => classify() < 0} : null;
 }
 
 // A union of singleton recoil-axis cells gives the lightest possible loss
 // floor among those cells. Each still allows all other tuning controls.
-export function cutsSmallLegacyGrid(bound, cutoff, patternCap) {
+export function cutsSmallLegacyGrid(bound, cutoff, patternCap, errors) {
   const {box} = bound;
   const size = box.reduce((count, [lo, hi]) => count * (hi - lo + 1), 1);
   if (size < 2 || size > 27 || !Number.isFinite(cutoff)) return null;
@@ -256,6 +341,7 @@ export function cutsSmallLegacyGrid(bound, cutoff, patternCap) {
   try {
     return rejected(0);
   } catch {
+    countError(errors, 'legacy_grid_errors');
     return false;
   }
 }
@@ -295,7 +381,10 @@ export function createOrdinaryChartMemo(pruning) {
 // each layout's mutable control wrappers separate from the cached domains.
 export function createOrdinaryControls(pack, request, curves) {
   const cache = new Map();
-  return (build, seedOnly, skipAimOffset = false) => {
+  // Search-scope accounting: controls whose positions this function reduces, per searched layout.
+  const stats = {optic_only: 0, aim_offset: 0};
+  const trimmed = new WeakSet();
+  const controlsFor = (build, seedOnly, skipAimOffset = false) => {
     const controls = [];
     for (const row of build.mounted) {
       const ids = pack.parts[row.itemId]?.tuneIds;
@@ -315,13 +404,19 @@ export function createOrdinaryControls(pack, request, curves) {
             ? [preferred, ...positions.filter(value => value !== preferred)] : positions;
           const functions = control.functions ?? [];
           const opticOnly = functions.length > 0 && functions.every(({target}) => opticTargets.has(target));
-          entries.push({path: row.slotPath, id, functions, positions: opticOnly ? [ordered[0]] : ordered});
+          const entry = {path: row.slotPath, id, functions, positions: opticOnly ? [ordered[0]] : ordered};
+          if (opticOnly && ordered.length > 1) trimmed.add(entry);
+          entries.push(entry);
         }
         if (cache.size >= 2048) cache.clear();
         cache.set(key, entries);
       }
       for (const entry of entries) {
         const skip = skipAimOffset && isAsh12AimOffset(pack, row.itemId, entry.id, entry.functions);
+        if (!seedOnly) {
+          if (skip && entry.positions.length > 1) stats.aim_offset++;
+          else if (trimmed.has(entry)) stats.optic_only++;
+        }
         controls.push({...entry, index: controls.length,
           functions: skip ? [] : entry.functions,
           positions: seedOnly || skip ? [entry.positions[0]] : entry.positions});
@@ -329,6 +424,8 @@ export function createOrdinaryControls(pack, request, curves) {
     }
     return controls;
   };
+  controlsFor.stats = stats;
+  return controlsFor;
 }
 
 function controlIntervals({pack, build, mode, controls, fixed, kernel, tableCache, targets, fallback,
@@ -348,7 +445,8 @@ function controlIntervals({pack, build, mode, controls, fixed, kernel, tableCach
   return {writers, box, intervals};
 }
 
-export function reduceOrdinaryStatControls({pack, build, mode, controls, modules, limits, constrainedTargets, tableCache}) {
+export function reduceOrdinaryStatControls({pack, build, mode, controls, modules, limits, constrainedTargets, tableCache,
+  errors, fixedState}) {
   if (limits.adsTime === undefined && limits.adsSpeed === undefined) return 0;
   const {kernel, calculate} = modules;
   const native = kernel.u?.screeningStateContract;
@@ -363,7 +461,7 @@ export function reduceOrdinaryStatControls({pack, build, mode, controls, modules
   const ads = limits.adsTime === undefined ? new Set() : candidates(adsTarget);
   const speed = limits.adsSpeed === undefined ? new Set() : candidates(adsSpeedTarget);
   if (!ads.size && !speed.size) return 0;
-  const fixed = kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}});
+  const fixed = fixedStateOf(kernel, pack, build, mode, fixedState);
   const reference = pack.handling.aimingProfiles[fixed.references.aimingProfileId];
   const movement = pack.handling.movementProfiles[fixed.references.movementProfileId];
   let reduced = 0;
@@ -381,6 +479,7 @@ export function reduceOrdinaryStatControls({pack, build, mode, controls, modules
       });
     } catch {
       // Keep the original grid when the native operation program is unsupported.
+      countError(errors, 'stat_reduction_errors');
     }
   };
   // Lower ADS time also improves the Handling tie-break. A speed-only
@@ -416,7 +515,26 @@ function kickTree(context, scorer) {
       const root = {minimum: context.tableCache?.get(cacheKey) ?? 0};
       const terminal = {minimum: 0}, prefixes = new Map();
       let prefixBest = Infinity;
-      const exactKick = () => scorer.norm(intervals(box, 0)[0], intervals(box, 1)[0]);
+      // singletonValue is intervals(box, axis)[0] without allocation (same operations, same order).
+      const exactKick = () => scorer.norm(intervals.singletonValue(box, 0), intervals.singletonValue(box, 1));
+      const lastCount = writers[last].positions.length;
+      // The prefix key is the lower ends of box[0..last-1] (as the former
+      // comma-joined key was), as one mixed-radix integer when that is exact.
+      const integerKey = Number.isSafeInteger(prefixCount);
+      const prefixKey = () => {
+        if (!integerKey) return box.slice(0, last).map(range => range[0]).join(',');
+        let key = 0;
+        for (let i = 0; i < last; i++) key = key * writers[i].positions.length + box[i][0];
+        return key;
+      };
+      const singletonPrefix = () => {
+        for (let i = 0; i < last; i++) if (box[i][0] !== box[i][1]) return false;
+        return true;
+      };
+      // Per-position kicks of the last selected prefix: the terminal select
+      // reads the value the prefix loop computed for the identical box.
+      let current = null;
+      const axis0 = new Float64Array(lastCount), axis1 = new Float64Array(lastCount);
       return {
         root, indices, programKey,
         select(index, position) {
@@ -424,22 +542,42 @@ function kickTree(context, scorer) {
           box[offset] = [position, position];
           try {
             if (offset === last) {
-              terminal.minimum = exactKick();
+              terminal.minimum = current !== null && current.values && current.key === prefixKey() && singletonPrefix()
+                ? current.values[position] : exactKick();
               return Number.isFinite(terminal.minimum) ? terminal : undefined;
             }
-            if (offset !== last - 1 || writers[last].positions.length > 256) return undefined;
-            const key = box.slice(0, last).map(range => range[0]).join(',');
+            if (offset !== last - 1 || lastCount > 256) return undefined;
+            const key = prefixKey();
             const known = prefixes.get(key);
-            if (known) return known;
+            if (known) {
+              current = known;
+              return known;
+            }
+            current = null;
             let minimum = Infinity;
-            for (let p = 0; p < writers[last].positions.length; p++) {
-              box[last] = [p, p];
-              minimum = Math.min(minimum, exactKick());
+            const exact = singletonPrefix();
+            const values = exact ? new Float64Array(lastCount) : null;
+            if (exact && intervals.singletonSweep(box, 0, last, axis0) && intervals.singletonSweep(box, 1, last, axis1)) {
+              for (let p = 0; p < lastCount; p++) {
+                const value = scorer.norm(axis0[p], axis1[p]);
+                values[p] = value;
+                minimum = Math.min(minimum, value);
+              }
+              // Leave the box as the position-by-position loop leaves it.
+              box[last] = [lastCount - 1, lastCount - 1];
+            } else {
+              for (let p = 0; p < lastCount; p++) {
+                box[last] = [p, p];
+                const value = exactKick();
+                if (values) values[p] = value;
+                minimum = Math.min(minimum, value);
+              }
             }
             if (!Number.isFinite(minimum)) return undefined;
             if (prefixes.size >= 16384) prefixes.clear();
-            const prefix = {minimum};
+            const prefix = {minimum, key, values};
             prefixes.set(key, prefix);
+            current = prefix;
             prefixBest = Math.min(prefixBest, minimum);
             if (prefixes.size === prefixCount) {
               root.minimum = prefixBest;
@@ -447,6 +585,7 @@ function kickTree(context, scorer) {
             }
             return prefix;
           } catch {
+            countError(context.errors, 'kick_select_errors');
             return undefined;
           }
         },
@@ -486,6 +625,7 @@ function kickTree(context, scorer) {
     }
     return {root, programKey, indices};
   } catch {
+    countError(context.errors, 'kick_tree_errors');
     return null;
   }
 }
@@ -506,6 +646,7 @@ function handlingDominance(context) {
     });
   } catch {
     // The full native tuning grid is still available.
+    countError(context.errors, 'handling_dominance_errors');
   }
   return positions;
 }
@@ -513,7 +654,7 @@ function handlingDominance(context) {
 // The allowed writes leave the chart profile, timing, and main-stat mappings
 // fixed. Unknown writes and unproved native contexts use the direct scorer.
 export function prepareOrdinaryBound({pack, build, mode, controls, modules, scorer, tableCache, memoChart,
-  projectedCharts, firing, variableNormLower}) {
+  projectedCharts, firing, variableNormLower, errors, fixedState}) {
   const {kernel, calculate} = modules;
   const stateContract = kernel.u?.screeningStateContract;
   const chartContract = calculate?.screeningChartContract;
@@ -532,7 +673,7 @@ export function prepareOrdinaryBound({pack, build, mode, controls, modules, scor
     chartControls.push({slotPath: path, id, positions, index});
   }
   try {
-    const fixed = kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}});
+    const fixed = fixedStateOf(kernel, pack, build, mode, fixedState);
     let patternKey = 'legacy', project, patternBound, raw;
     if (triggerPattern) {
       const id = fixed.references.adsRecoilProfileId;
@@ -600,7 +741,7 @@ export function prepareOrdinaryBound({pack, build, mode, controls, modules, scor
       fixed, axes, kernel, ignoredTargets: otherTargets, cache: tableCache});
     const box = chartControls.map(({positions}) => [0, positions.length - 1]);
     const byIndex = new Map(chartControls.map(({index}, axisIndex) => [index, axisIndex]));
-    const context = {pack, build, mode, controls, fixed, kernel, tableCache};
+    const context = {pack, build, mode, controls, fixed, kernel, tableCache, errors};
     let kick;
     const getKick = () => {
       if (kick === undefined) kick = variableKick ? kickTree(context, scorer) : null;
@@ -633,6 +774,8 @@ export function prepareOrdinaryBound({pack, build, mode, controls, modules, scor
       },
     };
   } catch {
+    // Unsupported contexts return null above; reaching here means the setup threw.
+    countError(errors, 'layout_bound_setup_errors');
     return null;
   }
 }

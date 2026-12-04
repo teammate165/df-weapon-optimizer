@@ -1,6 +1,6 @@
 // Presets own objective semantics; the search owns mounting, tuning and costs.
-import {detailedStats} from '../detailed-stats.mjs?v=591546d318edf69f';
-import {presets} from './optimizer_presets.mjs?v=591546d318edf69f';
+import {detailedStats} from '../detailed-stats.mjs?v=caf98cfb2d5d8337';
+import {presets} from './optimizer_presets.mjs?v=caf98cfb2d5d8337';
 export const statIds = {control:'3', handling:'5', stability:'6', accuracy:'4'};
 export function policy(request) {
   const forbidden = request.forbidden_item_ids ?? [];

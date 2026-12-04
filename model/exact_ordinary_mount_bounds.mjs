@@ -1,12 +1,10 @@
-import {createBranchScoreBound} from './branch_score_bounds.mjs?v=591546d318edf69f';
-import {isAsh12AimOffset} from './exact_ordinary_bounds.mjs?v=591546d318edf69f';
-import {shortfall, statIds} from './optimizer_policy.mjs?v=591546d318edf69f';
-
-const chartTargets = new Set(['GRecoil_H', 'GRecoil_V']);
-const kickTargets = ['GGunkickRandom', 'GGunkickSpring'];
-const recoilTargets = new Set([...chartTargets, 'GRecoil_HShake', 'GRecoil_VShake', ...kickTargets]);
-const otherTargets = new Set(['GGunkickRandom', 'GGunkickSpring', 'GBreathScale', 'GAiming_ADSTime',
-  'AimMoveGunSway', 'GBullet_Velocity', 'GMovement_ADSSpeed', 'ScopeCameraTuneDistance', 'ScopeZoomTuneRate']);
+import {createBranchScoreBound} from './branch_score_bounds.mjs?v=caf98cfb2d5d8337';
+import {isAsh12AimOffset} from './exact_ordinary_bounds.mjs?v=caf98cfb2d5d8337';
+import {shortfall, statIds} from './optimizer_policy.mjs?v=caf98cfb2d5d8337';
+// mountOtherTargets differs from exact_ordinary_bounds' ordinaryOtherTargets
+// (no GGunKickV/GGunkickV); see stat_targets.mjs.
+import {chartTargetSet as chartTargets, kickTargets, mountRecoilTargets as recoilTargets,
+  mountOtherTargets as otherTargets} from './stat_targets.mjs?v=caf98cfb2d5d8337';
 
 function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets, captureKick, ignoredTargets = otherTargets) {
   const ranges = new Map();
@@ -68,7 +66,7 @@ function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets
 
 const velocityTune = 'VelocityCalibrationMultiplier';
 
-function statFeasibilityFor(pack, request, modules) {
+function statFeasibilityFor(pack, request, modules, errors) {
   const {mode, minimum_stats: minimums = {}, stat_limits: limits = {}} = request;
   if (limits.gunStabilityHorizontalRms !== undefined || limits.gunStabilityVerticalRms !== undefined) return null;
   const main = Object.keys(minimums).map(key => [key, 'WeaponMainAttribute.MainAttrValues.' + statIds[key]]);
@@ -90,6 +88,8 @@ function statFeasibilityFor(pack, request, modules) {
           const [lo, hi] = project(api);
           return Number.isFinite(lo) && Number.isFinite(hi) && (minimum ? hi < limits[id] : lo > limits[id]);
         } catch {
+          // A thrown check never cuts; count it in the solver's pruning stats.
+          if (errors) errors.mount_stat_check_errors = (errors.mount_stat_check_errors ?? 0) + 1;
           return false;
         }
       });
@@ -150,7 +150,7 @@ function statFeasibilityFor(pack, request, modules) {
 // root after attachment restrictions, so every later node is a descendant.
 export function createExactOrdinaryMountBound({pack, request, compiled, modules, scorer, patternConstraint,
   getIncumbentLoss, getPriceLoss, phaseCut, getPriceCeiling, getPriceAtLoss, finiteKick = false, budgetMainStats = false, largerMountCache = false,
-  reserveMountCache, variableNormLower, diagnoseRootCuts = false}) {
+  reserveMountCache, variableNormLower, diagnoseRootCuts = false, errors = null}) {
   const {curves, kernel} = modules;
   const collector = kernel.u?.screeningStateContract;
   const chart = scorer.solverPlan.chartPattern;
@@ -171,7 +171,7 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
   const statDiagnostics = {cuts: 0};
   function prepareStats() {
     try {
-      const feasibility = statFeasibilityFor(pack, request, modules);
+      const feasibility = statFeasibilityFor(pack, request, modules, errors);
       if (!feasibility) {
         statDiagnostics.status = request.stat_limits?.gunStabilityHorizontalRms !== undefined ||
           request.stat_limits?.gunStabilityVerticalRms !== undefined
@@ -191,7 +191,7 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
       }));
       const prepared = createBranchScoreBound({pack, request, compiled: {...compiled, nodes}, ...modules,
         preset: scorer, nativeStatIntervals: true, discreteStatCurves: true, budgetMainStats: true,
-        statFeasibility: feasibility, calibrationRanges: node => envelopes.get(node), maxEntries: 4096,
+        statFeasibility: feasibility, calibrationRanges: node => envelopes.get(node), maxEntries: 4096, errors,
         onUnsupported: reason => { statDiagnostics.reason = reason; }});
       statDiagnostics.status = prepared ? 'bounded' : 'unsupported_context';
       return prepared;
@@ -237,7 +237,7 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
       nativeTimingOrders: chart, budgetMainStats: budgetMainStats && !patternOnly, variableNormLower,
       jointHandling,
       maxEntries, maxKeyChars, refreshCache: true, diagnoseComponents: diagnoseRootCuts,
-      reserveMountCache: diagnostics === priceStats ? reserveMountCache : undefined,
+      reserveMountCache: diagnostics === priceStats ? reserveMountCache : undefined, errors,
       onUnsupported: reason => { diagnostics.reason = reason; }});
     diagnostics.status = prepared ? 'bounded' : 'unsupported_context';
     return prepared;

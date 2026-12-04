@@ -1,21 +1,21 @@
-import {createGenerateRun, slotState} from './generate-run.mjs?v=591546d318edf69f';
-import {createClient} from './deployment.js?v=591546d318edf69f';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=591546d318edf69f';
-import {createSavedBuildStore} from './saved-builds.js?v=591546d318edf69f';
-import {slotIcons} from './assets/slot-icons.js?v=591546d318edf69f';
-import {portraits} from './assets/portraits.js?v=591546d318edf69f';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=591546d318edf69f';
-import {majorStatGroups,recoilSpanMetrics,gunStabilityMetrics,detailRows,statLabel} from './stat-definitions.js?v=591546d318edf69f';
-import {createStatResponseView} from './stat-response-view.js?v=591546d318edf69f';
-import {createRecoilChart} from './recoil-chart.js?v=591546d318edf69f';
-import {createWeaponImage} from './weapon-layers.js?v=591546d318edf69f';
-import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=591546d318edf69f';
-import {detailedStats} from './detailed-stats.mjs?v=591546d318edf69f';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=591546d318edf69f';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=591546d318edf69f';
-import {fmt,plural} from './ui/format.js?v=591546d318edf69f';
-import {initDialogs,openDialog} from './ui/dialog.js?v=591546d318edf69f';
-import {createPopover} from './ui/popover.js?v=591546d318edf69f';
+import {createGenerateRun, slotState} from './generate-run.mjs?v=caf98cfb2d5d8337';
+import {createClient} from './deployment.js?v=caf98cfb2d5d8337';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=caf98cfb2d5d8337';
+import {createSavedBuildStore} from './saved-builds.js?v=caf98cfb2d5d8337';
+import {slotIcons} from './assets/slot-icons.js?v=caf98cfb2d5d8337';
+import {portraits} from './assets/portraits.js?v=caf98cfb2d5d8337';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=caf98cfb2d5d8337';
+import {majorStatGroups,recoilSpanMetrics,gunStabilityMetrics,detailRows,statLabel} from './stat-definitions.js?v=caf98cfb2d5d8337';
+import {createStatResponseView} from './stat-response-view.js?v=caf98cfb2d5d8337';
+import {createRecoilChart} from './recoil-chart.js?v=caf98cfb2d5d8337';
+import {createWeaponImage} from './weapon-layers.js?v=caf98cfb2d5d8337';
+import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=caf98cfb2d5d8337';
+import {detailedStats} from './detailed-stats.mjs?v=caf98cfb2d5d8337';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=caf98cfb2d5d8337';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=caf98cfb2d5d8337';
+import {fmt,plural} from './ui/format.js?v=caf98cfb2d5d8337';
+import {initDialogs,openDialog} from './ui/dialog.js?v=caf98cfb2d5d8337';
+import {createPopover} from './ui/popover.js?v=caf98cfb2d5d8337';
 initDialogs();
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
@@ -86,7 +86,7 @@ function adopt(model){
  render();
 }
 function render(){
- detailedLimits.update(state.model.stats.current);
+ detailedLimits.update(state.model.stats.current,state.model.ignored_stat_ids??[]);
  const mode=$('mode').value,w=state.catalog.weapons.find(w=>w.id===$('weapon').value);
  $('weapon-name').textContent=w.name;$('stage-title').textContent=w.name;
  $('operations-budgets').hidden=mode!=='sol';
@@ -551,7 +551,8 @@ $('generate').onclick=async()=>{
   const match=result.results.find(row=>row.status==='best_found');
   const noMatch=result.solver?.infeasible?'No ordinary build meets all active limits.':'No matching build found within the search budget.';
   if(r.stat_limits){
-   updateLimitFeedback(match?'A build meets all active limits.':noMatch);
+   const ignored=result.ignored_stat_limits?.length?' Gun Stability limits were ignored: this weapon has no firing-kick data.':'';
+   updateLimitFeedback((match?'A build meets all active limits.':noMatch)+ignored);
   }
   state.results={...result,request:r};state.resultIndex=0;
   clearInterval(progress);renderResults();foldSettings(false);

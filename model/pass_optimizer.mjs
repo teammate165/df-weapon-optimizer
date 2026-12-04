@@ -1,16 +1,16 @@
-import {fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=591546d318edf69f';
-import {timedRecoil} from './timed_recoil.mjs?v=591546d318edf69f';
-import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=591546d318edf69f';
-import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=591546d318edf69f';
-import {presets} from './optimizer_presets.mjs?v=591546d318edf69f';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=591546d318edf69f';
+import {fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=caf98cfb2d5d8337';
+import {timedRecoil} from './timed_recoil.mjs?v=caf98cfb2d5d8337';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=caf98cfb2d5d8337';
+import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs?v=caf98cfb2d5d8337';
+import {presets} from './optimizer_presets.mjs?v=caf98cfb2d5d8337';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=caf98cfb2d5d8337';
 
 async function loadRuntime(directory) {
   const {pathToFileURL}=await import('node:url');
   const path=await import('node:path');
-  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=591546d318edf69f')));
-  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=591546d318edf69f')));
-  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=591546d318edf69f')));
+  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=caf98cfb2d5d8337')));
+  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=caf98cfb2d5d8337')));
+  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=caf98cfb2d5d8337')));
   return {curves,kernel,calculate};
 }
 
@@ -26,11 +26,17 @@ export async function generatePasses(input, runtime) {
   if (!['sol','bd','mp'].includes(mode)) throw Error('Unknown mode');
   if (new Set(fixed.map(x=>x.slotPath)).size !== fixed.length) throw Error('Duplicate fixed slot');
   const buildCache=new Map();
+  // JSON of each resolved build's config and sorted mounted pairs, keyed by
+  // the array or build object. Nothing mutates a resolved build's config or
+  // mounted arrays, so each string equals a fresh JSON.stringify of its key.
+  const configJson=new WeakMap(),mountedJson=new WeakMap();
   const resolve=config=>{
-    const key=JSON.stringify(config);
+    const key=configJson.get(config)??JSON.stringify(config);
     if(!buildCache.has(key)){
       if(buildCache.size>=2048)buildCache.delete(buildCache.keys().next().value);
-      buildCache.set(key,curves.o(pack,config,mode));
+      const build=curves.o(pack,config,mode);
+      configJson.set(build.config,JSON.stringify(build.config));
+      buildCache.set(key,build);
     }
     return buildCache.get(key);
   };
@@ -73,6 +79,11 @@ export async function generatePasses(input, runtime) {
   const noImprovementLimit = passes <= 6 ? 1 : passes <= 12 ? 2 : 3;
   const results=[];
   const cache=new Map();
+  // Oldest-first eviction through one persistent live iterator (as in branch_score_bounds.mjs):
+  // Map iteration is in insertion order and skips deleted entries, and every key it has passed was
+  // evicted, so next() is cache.keys().next() without rescanning deleted slots. Recreated once done.
+  let evictIterator=null;
+  const oldestKey=()=>{let step=evictIterator?.next();if(!step||step.done){evictIterator=cache.keys();step=evictIterator.next();}return step.value;};
   let frontier=[],evaluated=0,lastProgress=-Infinity;
   const runs=[];
   const report=(direction,pass,budget,best,force=false)=>{
@@ -84,15 +95,35 @@ export async function generatePasses(input, runtime) {
       evaluated,elapsed_ms:now-started,best_loss:best?.score??null});
   };
   const targetLoss=(anchor,target)=>anchor.score>=100?anchor.score:100-(100-anchor.score)*target/100;
+  // Native control resolution, cached per mounted context and tune id.
+  // curves.c reads only pack.tunes[id] and the row's itemId, socketId and
+  // hostItemId; curves.n reads only the control. The pack is fixed for this
+  // request, so each entry is a pure function of its key. Positions are
+  // resolved on first use, exactly where the uncached code called curves.n.
+  // Nothing here mutates a cached control or positions array.
+  const controlCache=new Map();
+  const controlsOf=m=>{
+    const ids=pack.parts[m.itemId]?.tuneIds;
+    if(!ids?.length)return [];
+    const key=JSON.stringify([m.itemId,m.slotPath,m.socketId,m.hostItemId,m.source]);
+    let entries=controlCache.get(key);
+    if(!entries){
+      entries=ids.map(id=>({id,control:curves.c(pack,m,id),positions:null}));
+      if(controlCache.size>=2048)controlCache.clear();
+      controlCache.set(key,entries);
+    }
+    return entries;
+  };
+  const positionsOf=entry=>entry.positions??=curves.n(entry.control);
   // Normalize tuning whenever equipment changes: old values cannot leak into a
   // replacement part with different calibration ranges.
   const cleanTunes=(build,tunes)=>{
     const out={};
-    for(const m of build.mounted)for(const id of pack.parts[m.itemId]?.tuneIds??[]){
-      const control=curves.c(pack,m,id);
+    for(const m of build.mounted)for(const entry of controlsOf(m)){
+      const {id,control}=entry;
       if(!control||control.enabled===false)continue;
       const value=tunes[m.slotPath]?.[id];
-      if(Number.isFinite(value)&&Math.abs(value-control.range.defaultValue)>1e-6&&curves.n(control).some(v=>Math.abs(v-value)<1e-6))(out[m.slotPath]??={})[id]=value;
+      if(Number.isFinite(value)&&Math.abs(value-control.range.defaultValue)>1e-6&&positionsOf(entry).some(v=>Math.abs(v-value)<1e-6))(out[m.slotPath]??={})[id]=value;
     }
     return out;
   };
@@ -113,7 +144,8 @@ export async function generatePasses(input, runtime) {
       const quote=mode==='mp'?{total:null}:cost(build);
       if(budget!==null&&(quote.total===null||quote.total>budget))return null;
       tunes=cleanTunes(build,tunes);
-      const key=JSON.stringify([build.config,tunes]);
+      // Same bytes as JSON.stringify([build.config,tunes]).
+      const key='['+(configJson.get(build.config)??JSON.stringify(build.config))+','+JSON.stringify(tunes)+']';
       let metrics=cache.get(key);
       if(!metrics){
         const state=kernel.u(pack,build,{tacticalEffective:true,mode,tunes});
@@ -124,15 +156,18 @@ export async function generatePasses(input, runtime) {
         if(ranking)metrics.objectives=ranking;
         if(!Number.isFinite(metrics.score)||metrics.objectives?.some(v=>!Number.isFinite(v)))throw Error('Non-finite optimizer objective');
         evaluated++;
-        if(cache.size>=20000)cache.delete(cache.keys().next().value);
+        if(cache.size>=20000)cache.delete(oldestKey());
         cache.set(key,metrics);
       }
       const effectiveTunes=[];
-      for(const mounted of build.mounted)for(const id of pack.parts[mounted.itemId]?.tuneIds??[]){
-        const control=curves.c(pack,mounted,id),value=tunes[mounted.slotPath]?.[id];
+      for(const mounted of build.mounted)for(const {id,control} of controlsOf(mounted)){
+        const value=tunes[mounted.slotPath]?.[id];
         if(control&&value!==undefined&&Math.abs(value-control.range.defaultValue)>1e-6)effectiveTunes.push([mounted.slotPath,id,value]);
       }
-      const signature=JSON.stringify([build.mounted.map(m=>[m.slotPath,m.itemId]).sort(),effectiveTunes.sort()]);
+      let mounted=mountedJson.get(build);
+      if(mounted===undefined)mountedJson.set(build,mounted=JSON.stringify(build.mounted.map(m=>[m.slotPath,m.itemId]).sort()));
+      // Same bytes as JSON.stringify([sorted mounted pairs,effectiveTunes.sort()]).
+      const signature='['+mounted+','+JSON.stringify(effectiveTunes.sort())+']';
       const candidate={config:build.config,tunes,...metrics,cost:quote.total,build,signature};
       if(eligible(candidate) && !frontier.some(c=>compareObjectives(c,candidate)<=0 && (c.cost??0)<=(candidate.cost??0))){
         frontier=frontier.filter(c=>!(compareObjectives(candidate,c)<=0 && (candidate.cost??0)<=(c.cost??0)));
@@ -155,10 +190,10 @@ export async function generatePasses(input, runtime) {
     const tune=(candidate,changedPath=null)=>{
       let best=candidate;
       if(!best)return null;
-      for(const mounted of best.build.mounted.filter(m=>changedPath===null||m.slotPath===changedPath||m.slotPath.startsWith(changedPath+'/')))for(const id of pack.parts[mounted.itemId]?.tuneIds??[]){
-        const control=curves.c(pack,mounted,id);
+      for(const mounted of best.build.mounted.filter(m=>changedPath===null||m.slotPath===changedPath||m.slotPath.startsWith(changedPath+'/')))for(const entry of controlsOf(mounted)){
+        const {id,control}=entry;
         if(!control||control.enabled===false)continue;
-        const positions=curves.n(control);
+        const positions=positionsOf(entry);
         // Replacement screening includes both endpoints and intermediate
         // trade-offs. Incumbent calibration searches every legal position.
         const probes=changedPath===null?positions:[...new Set([positions[0],positions[Math.floor((positions.length-1)/4)],positions[Math.floor((positions.length-1)/2)],positions[Math.floor(3*(positions.length-1)/4)],positions.at(-1),control.range.defaultValue])];
@@ -281,5 +316,6 @@ export async function generatePasses(input, runtime) {
       else seen.add(row.signature);
     }
   }
-  return {...(patternConstraint?{pattern_constraint:patternConstraint}:{}),search_method:'coordinate_passes',solver:{name:'Coordinate passes',passes,runs,evaluated,elapsed_ms:performance.now()-started,global_optimality:false},weapon_id:pack.weaponId,mode,preset:settings.preset,output_standard:settings.automatic?'max_balanced_min':'custom_targets',recoil_context:'ads',selection:!settings.automatic?'custom_targets':objectiveNames?.length>1?'lexicographic':'weighted',objective_names:objectiveNames,limitations,cheapest_gate_percent:mode==='mp'?null:cheapestGate,minimum_stats:settings.minimums,...(detailedStatsFor?{stat_limits:settings.detailedLimits}:{}),effectiveness_definition:settings.preset==='agility'?'Weighted Handling, hip-fire accuracy and ADS recoil improvement over default':'ADS recoil improvement over default; Handling breaks recoil ties',experimental:true,method:'Coordinate search; no global optimality guarantee',score_model:presets[settings.preset].description,weights,baseline,baseline_stats,baseline_score:0,baseline_loss:100,score_direction:'higher',score_definition:'Percent reduction of primary loss from the default build; default = 0; higher is better',baseline_recoil_path:baselinePath,tier,provenance:input.provenance,results};
+  const ignoredLimits=ignoredStatLimits(pack,settings.detailedLimits);
+  return {...(ignoredLimits.length?{ignored_stat_limits:ignoredLimits}:{}),...(patternConstraint?{pattern_constraint:patternConstraint}:{}),search_method:'coordinate_passes',solver:{name:'Coordinate passes',passes,runs,evaluated,elapsed_ms:performance.now()-started,global_optimality:false},weapon_id:pack.weaponId,mode,preset:settings.preset,output_standard:settings.automatic?'max_balanced_min':'custom_targets',recoil_context:'ads',selection:!settings.automatic?'custom_targets':objectiveNames?.length>1?'lexicographic':'weighted',objective_names:objectiveNames,limitations,cheapest_gate_percent:mode==='mp'?null:cheapestGate,minimum_stats:settings.minimums,...(detailedStatsFor?{stat_limits:settings.detailedLimits}:{}),effectiveness_definition:settings.preset==='agility'?'Weighted Handling, hip-fire accuracy and ADS recoil improvement over default':'ADS recoil improvement over default; Handling breaks recoil ties',experimental:true,method:'Coordinate search; no global optimality guarantee',score_model:presets[settings.preset].description,weights,baseline,baseline_stats,baseline_score:0,baseline_loss:100,score_direction:'higher',score_definition:'Percent reduction of primary loss from the default build; default = 0; higher is better',baseline_recoil_path:baselinePath,tier,provenance:input.provenance,results};
 }

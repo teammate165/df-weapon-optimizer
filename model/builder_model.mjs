@@ -1,9 +1,9 @@
-import {addKickDetails} from './detailed_stat_values.mjs?v=591546d318edf69f';
-import {generate} from './optimizer_engine.mjs?v=591546d318edf69f';
-import {statResponse} from './builder_stat_response.mjs?v=591546d318edf69f';
-import {statIds} from './optimizer_policy.mjs?v=591546d318edf69f';
-import {presets} from './optimizer_presets.mjs?v=591546d318edf69f';
-import {addGunStability} from './gun_stability.mjs?v=591546d318edf69f';
+import {addKickDetails,ignoredStatIds} from './detailed_stat_values.mjs?v=caf98cfb2d5d8337';
+import {generate} from './optimizer_engine.mjs?v=caf98cfb2d5d8337';
+import {statResponse} from './builder_stat_response.mjs?v=caf98cfb2d5d8337';
+import {statIds} from './optimizer_policy.mjs?v=caf98cfb2d5d8337';
+import {presets} from './optimizer_presets.mjs?v=caf98cfb2d5d8337';
+import {addGunStability} from './gun_stability.mjs?v=caf98cfb2d5d8337';
 
 const recoilSpanShots = 20;
 
@@ -146,5 +146,5 @@ export async function executeModel(input,modules) {
   for(const m of build.mounted.filter(m=>m.source==='equipped')) {
     if(!Number.isFinite(costs[m.itemId])) missing.push(m.itemId);else total+=costs[m.itemId];
   }
-  return {build,stats,effective_stats,controls,tunes,comparisons,response_curve,optimization,display:pack.display.objects,cost:r.mode==='mp'||missing.length?null:total,missing,tier:shop.weapons[pack.weaponId],provenance:input.provenance};
+  return {build,stats,effective_stats,ignored_stat_ids:ignoredStatIds(pack),controls,tunes,comparisons,response_curve,optimization,display:pack.display.objects,cost:r.mode==='mp'||missing.length?null:total,missing,tier:shop.weapons[pack.weaponId],provenance:input.provenance};
 }

@@ -1,29 +1,32 @@
-import {createCalibrationStatEvaluator} from './shared_stats.mjs?v=591546d318edf69f';
-import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=591546d318edf69f';
-import {retainsFixedSlots} from './optimizer_mounts.mjs?v=591546d318edf69f';
-import {compileMounts} from './scip_mount_model.mjs?v=591546d318edf69f';
-import {createMountSearch} from './mount_search.mjs?v=591546d318edf69f';
-import {createChoiceGroups} from './choice_groups.mjs?v=591546d318edf69f';
-import {configKey} from './exhaustive_attachment_gate.mjs?v=591546d318edf69f';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=591546d318edf69f';
-import {presets} from './optimizer_presets.mjs?v=591546d318edf69f';
-import {firingTimingChoices, firingTimingSlotOrder, timedRecoil} from './timed_recoil.mjs?v=591546d318edf69f';
+import {createCalibrationStatEvaluator} from './shared_stats.mjs?v=caf98cfb2d5d8337';
+import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=caf98cfb2d5d8337';
+import {retainsFixedSlots} from './optimizer_mounts.mjs?v=caf98cfb2d5d8337';
+import {compileMounts} from './scip_mount_model.mjs?v=caf98cfb2d5d8337';
+import {createMountSearch} from './mount_search.mjs?v=caf98cfb2d5d8337';
+import {createChoiceGroups} from './choice_groups.mjs?v=caf98cfb2d5d8337';
+import {configKey} from './exhaustive_attachment_gate.mjs?v=caf98cfb2d5d8337';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=caf98cfb2d5d8337';
+import {presets} from './optimizer_presets.mjs?v=caf98cfb2d5d8337';
+import {firingTimingChoices, firingTimingSlotOrder, timedRecoil} from './timed_recoil.mjs?v=caf98cfb2d5d8337';
 import {createOrdinaryChartMemo, createOrdinaryControls, cutsSmallLegacyGrid, prepareOrdinaryBound,
   prepareOrdinaryStatBound, ordinaryConstrainedTuneTargets, restrictOrdinaryScoreRanges,
-  reduceOrdinaryStatControls} from './exact_ordinary_bounds.mjs?v=591546d318edf69f';
-import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=591546d318edf69f';
-import {createExactOrdinaryPhase, ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=591546d318edf69f';
+  reduceOrdinaryStatControls} from './exact_ordinary_bounds.mjs?v=caf98cfb2d5d8337';
+import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=caf98cfb2d5d8337';
+import {compareOrdinaryRows, compareOrdinaryScores, createExactOrdinaryPhase,
+  ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=caf98cfb2d5d8337';
 import {partitionExactMounts, restrictExactMountPartition, exactMountPartitionContains,
   exactMountPartitionRestrictions, excludeRootOccupancyConflicts, exactComboChoices, partitionExactIdentities,
-  validateExactMountPartitions, exactMountChoices, withExactPartitionChoices} from './exact_ordinary_partitions.mjs?v=591546d318edf69f';
-import {reuseEquivalentCoverSubtrees} from './exact_ordinary_subtrees.mjs?v=591546d318edf69f';
-import {deterministicNorm, deterministicNormFloor} from '../optimization/deterministic-norm.mjs?v=591546d318edf69f';
+  validateExactMountPartitions, exactMountChoices, withExactPartitionChoices, splitExactPartition,
+  validateExactPartitionSplits} from './exact_ordinary_partitions.mjs?v=caf98cfb2d5d8337';
+import {reuseEquivalentCoverSubtrees} from './exact_ordinary_subtrees.mjs?v=caf98cfb2d5d8337';
+import {createPatchSymmetry} from './exact_ordinary_symmetry.mjs?v=caf98cfb2d5d8337';
+import {createPatchPackages} from './exact_ordinary_patch_packages.mjs?v=caf98cfb2d5d8337';
+import {packStatDirections, primaryObjectiveDirections, requestStatDirections} from './stat_directions.mjs?v=caf98cfb2d5d8337';
+import {addDomainReduction, mergeDomainReductions, zeroRestrictions} from './exact_ordinary_domain.mjs?v=caf98cfb2d5d8337';
+import {ordinaryPriorityTargetPattern} from './stat_targets.mjs?v=caf98cfb2d5d8337';
+import {deterministicNorm, deterministicNormFloor} from '../optimization/deterministic-norm.mjs?v=caf98cfb2d5d8337';
 
-function stronger(a, b) {
-  if (a.loss !== b.loss) return a.loss < b.loss;
-  if (a.handling !== b.handling) return a.handling < b.handling;
-  return (a.cost ?? 0) < (b.cost ?? 0);
-}
+const stronger = (a, b) => compareOrdinaryRows(a, b) < 0;
 
 function ordinaryStats(state) {
   return Object.fromEntries(Object.entries(statIds).map(([key, id]) => [key, state.numeric.mainAttr[id]]));
@@ -68,25 +71,65 @@ function prepareExactOrdinary(input, modules, groupEquivalentPrices = false) {
   const patternConstraint = createPatternConstraint(scorer, resolve, request, settings.patternReduction);
   const compiled = compileMounts({...input, allowEmptyRisers: true}, kernel);
   const groups = createChoiceGroups({pack, mode, shop, prices, kernel, curves, preset: scorer, fixed, forbiddenItems: settings.forbiddenItems});
-  groups.constrain(compiled, {preserveIdentities: true, preserveBundled: true});
+  const policyRemovals = groups.constrain(compiled, {preserveIdentities: true, preserveBundled: true});
   // Exact ordinary owns the full attachment combination stage, including
   // patches and lasers. Their mode-effective stat writes must be available to
   // feasibility bounds as well as the final native scorer.
   const restrictions = new Map();
   const locked = (path, item) => fixed.some(row => !row.keepDefault && row.slotPath === path && row.itemId === item);
+  let samePrice = 0;
   // Identical native stat programs preserve detailed limits as well as score.
   if (groupEquivalentPrices) {
     for (const [variable, value] of groups.exactPriceRestrictions(compiled, request.config)) {
       restrictions.set(variable, value);
+      if (value === 0) samePrice++;
     }
   }
-  return {settings, mode, fixed, limit, resolve, scorer, patternConstraint, compiled, restrictions, locked};
+  const domainReductions = requestDomainReductions(input, compiled, policyRemovals, restrictions, samePrice);
+  return {settings, mode, fixed, limit, resolve, scorer, patternConstraint, compiled, restrictions, locked, domainReductions};
+}
+
+// Request-level search-scope accounting (tools/exact_ordinary_domain.mjs). Runs once per prepare.
+function requestDomainReductions({request, shop, prices}, compiled, policyRemovals, restrictions, samePrice) {
+  const {mode, fixed = []} = request;
+  const reductions = {};
+  for (const [reason, count] of Object.entries(policyRemovals ?? {})) addDomainReduction(reductions, reason, count);
+  const forbidden = new Set(request.forbidden_item_ids ?? []);
+  const hidden = new Set(mode === 'bd' ? shop.hiddenItemIds : []);
+  const quotes = mode === 'bd' ? shop.partCosts : prices;
+  const locks = new Map(fixed.map(row => [row.slotPath, row.itemId]));
+  for (const {path, item, value} of compiled.players.values()) {
+    if (value === 0) {
+      const priced = mode === 'mp' || (Number.isFinite(quotes?.[item]) && quotes[item] >= 0);
+      addDomainReduction(reductions, forbidden.has(item) ? 'request_forbidden' : hidden.has(item) ? 'hidden_item' :
+        !priced ? 'unpriced_item' : 'unexplained', 1);
+    } else if (locks.has(path) && locks.get(path) !== item) addDomainReduction(reductions, 'request_lock', 1);
+  }
+  // Only the same-price grouping restricts choices at this stage; any other zero is unexplained.
+  addDomainReduction(reductions, 'same_price_sight_magwell', samePrice);
+  addDomainReduction(reductions, 'unexplained', zeroRestrictions(restrictions) - samePrice);
+  return reductions;
+}
+
+// Search-scope check: does the request-level Exact ordinary domain still hold a
+// legal build that mounts each `path|item` choice? Returns the request-level
+// reductions too (tools/exact_ordinary_domain.mjs).
+export function exactOrdinaryDomainContains(input, modules, keys, {staged = true} = {}) {
+  const {compiled, restrictions, domainReductions} = prepareExactOrdinary(input, modules, staged);
+  const search = createMountSearch(compiled);
+  const contains = Object.fromEntries(keys.map(key => {
+    const value = compiled.players.get(key)?.value;
+    return [key, typeof value === 'string' && restrictions.get(value) !== 0 &&
+      !search.enumerate(new Map(restrictions).set(value, 1)).next().done];
+  }));
+  return {contains, domain_reductions: domainReductions};
 }
 
 function ordinaryPartitionRules(pack, mode, choices, compiled, restrictions, resolve, fixedPaths) {
   const timing = firingTimingChoices(pack,mode,choices).flatMap(group =>
     [...group].sort(([a],[b])=>a.split('/').length-b.split('/').length||a.localeCompare(b)));
-  return [...timing,...exactComboChoices(pack,compiled,restrictions,resolve,fixedPaths)];
+  // Attachments that change other slots split first, then firing timing (docs/optimization/problem_definition.md#exact-search-partition-identity).
+  return [...exactComboChoices(pack,compiled,restrictions,resolve,fixedPaths),...timing];
 }
 
 export function planExactOrdinaryPartitions(input, modules, {workers = 4, jobs = workers, staged = false} = {}) {
@@ -194,7 +237,8 @@ function ordinaryResult({input, modules, archive, maximum, scorer, patternConstr
           (patternConstraint && raw.pattern > patternConstraint.maximum)) {
         throw Error('Exact ordinary result failed native score replay');
       }
-      return {...row, ...(details && {detailedValues: details.detailedValues}), label, budget, status: 'best_found',
+      const {seed, ...witness} = row;
+      return {...witness, ...(details && {detailedValues: details.detailedValues}), label, budget, status: 'best_found',
         proof: (certified ? certified.has(label) : exhausted) ? 'Proven optimal' : 'Best found',
         recoil_path: timedRecoil(pack, build, row.tunes, request, modules)};
     }) : [{label: 'Max', status: exhausted ? 'not_found' : 'unresolved',
@@ -205,7 +249,9 @@ function ordinaryResult({input, modules, archive, maximum, scorer, patternConstr
   return {weapon_id: pack.weaponId, mode, preset: 'recoil', weights: scorer.weights, baseline: scorer.baseline,
     score_direction: 'higher', proof_scope: scope, pattern_constraint: patternConstraint,
     recoil_norm: scorer.normVersion,
-    ...(detailedStatsFor && {stat_limits: detailedLimits}), results, solver};
+    ...(detailedStatsFor && {stat_limits: detailedLimits}),
+    ...(ignoredStatLimits(pack, detailedLimits).length && {ignored_stat_limits: ignoredStatLimits(pack, detailedLimits)}),
+    results, solver};
 }
 
 function mergeShards(partitions, shards, phase) {
@@ -213,6 +259,10 @@ function mergeShards(partitions, shards, phase) {
   const archive = new Map();
   let maximum;
   const pruning = {};
+  // Shards arrive as workers finish. Merge them in partition order.
+  // Split pieces have string ids ('24.1'); they sort after every numeric id.
+  const order = (a, b) => typeof a !== typeof b ? (typeof a === 'string') - (typeof b === 'string') : (a > b) - (a < b);
+  shards = [...shards].sort((a, b) => order(a.partition_id, b.partition_id));
   for (const shard of shards) {
     const partition = partitions.find(part => part.id === shard.partition_id);
     if (!partition || seen.has(shard.partition_id) || !Array.isArray(shard.price_archive) || shard.phase !== phase) {
@@ -231,7 +281,9 @@ function mergeShards(partitions, shards, phase) {
   const sum = key => shards.reduce((total, shard) => total + shard.solver[key], 0);
   const exhausted = seen.size === partitions.length && partitions.length > 0 && shards.every(shard => shard.solver.exhausted);
   const solver = {name: 'Exact ordinary', exhausted, workers: partitions.length, layouts: sum('layouts'), evaluated: sum('evaluated'), nodes: sum('nodes'),
-    pruning, elapsed_ms: Math.max(0, ...shards.map(shard => shard.solver.elapsed_ms)),
+    pruning, domain_reductions: mergeDomainReductions(...shards.map(shard => shard.solver.domain_reductions)),
+    calibration: {native_fallbacks: shards.reduce((total, shard) => total + (shard.solver.calibration?.native_fallbacks ?? 0), 0)},
+    elapsed_ms: Math.max(0, ...shards.map(shard => shard.solver.elapsed_ms)),
     partitions: partitions.map(part => {
       const shard = shards.find(row => row.partition_id === part.id);
       return {...part, exhausted: shard?.solver.exhausted ?? false, layouts: shard?.solver.layouts,
@@ -242,10 +294,11 @@ function mergeShards(partitions, shards, phase) {
 }
 
 export function combineExactOrdinaryShards(partitions, shards, input, modules) {
-  const {scorer, patternConstraint, compiled, restrictions} = prepareExactOrdinary(input, modules);
+  const {scorer, patternConstraint, compiled, restrictions, domainReductions} = prepareExactOrdinary(input, modules);
   validateExactMountPartitions(compiled, restrictions, partitions);
-  return ordinaryResult({input, modules, ...mergeShards(partitions, shards),
-    scorer, patternConstraint, budget: compiled.budget});
+  const merged = mergeShards(partitions, shards);
+  merged.solver.domain_reductions = mergeDomainReductions(domainReductions, merged.solver.domain_reductions);
+  return ordinaryResult({input, modules, ...merged, scorer, patternConstraint, budget: compiled.budget});
 }
 
 export function planExactOrdinaryTail(input, modules, parent, workers) {
@@ -294,6 +347,28 @@ export function combineExactOrdinaryTail(input, modules, parent, children, shard
     solver: {...solver, calibration_ms: shards.reduce((sum, shard) => sum + shard.solver.calibration_ms, 0),
       mount_pruning: {cuts: shards.reduce((sum, shard) => sum + (shard.solver.mount_pruning?.cuts ?? 0), 0),
         tail_jobs: children.length}}};
+}
+
+// One partition's result from its owner and every piece split from it
+// (splitExactPartition). `shards` holds the owner first; each shard lists the
+// pieces it handed away in `solver.split_pieces`.
+export function combineExactOrdinarySplit(input, modules, root, shards, phase) {
+  const {compiled, restrictions} = prepareExactOrdinary(input, modules, Boolean(phase));
+  const pieces = shards.flatMap(shard => shard.solver.split_pieces ?? []);
+  validateExactPartitionSplits(compiled, restrictions, root, pieces);
+  const ids = [root.id, ...pieces.map(piece => piece.id)];
+  if (shards.length !== ids.length || shards.some(shard => !ids.includes(shard.partition_id))) {
+    throw Error('Incomplete exact ordinary split coverage');
+  }
+  const {archive, solver, maximum} = mergeShards([root, ...pieces], shards, phase);
+  if (phase === 'maximum') solver.best_loss = maximum?.loss ?? null;
+  const owner = shards.find(shard => shard.partition_id === root.id).solver;
+  return {partition_id: root.id, price_archive: [...archive.values()], ...(phase ? {phase} : {}),
+    solver: {...solver, calibration_ms: shards.reduce((sum, shard) => sum + shard.solver.calibration_ms, 0),
+      ...(owner.root_lower_loss !== undefined ? {root_lower_loss: owner.root_lower_loss} : {}),
+      mount_pruning: {...owner.mount_pruning,
+        cuts: shards.reduce((sum, shard) => sum + (shard.solver.mount_pruning?.cuts ?? 0), 0),
+        split_jobs: shards.length}}};
 }
 
 function useStoredOrdinaryStarts(input) {
@@ -373,7 +448,7 @@ function replayOrdinaryStarts(input, modules, compiled, restrictions, scorer, pa
       const [loss, handling] = scorer.objectives(components);
       if (!Number.isFinite(loss) || !Number.isFinite(handling)) continue;
       result.push({cost, loss, handling, score: 100 - loss, components, stats,
-        config: build.config, tunes, mounted: build.mounted});
+        config: build.config, tunes, mounted: build.mounted, seed: true});
     } catch {
       // A stale start can be skipped without affecting the search domain.
     }
@@ -382,41 +457,62 @@ function replayOrdinaryStarts(input, modules, compiled, restrictions, scorer, pa
 }
 
 function* exactOrdinaryPhases(partitions, input, modules) {
-  const {scorer, patternConstraint, compiled, restrictions} = prepareExactOrdinary(input, modules, true);
+  const {scorer, patternConstraint, compiled, restrictions, domainReductions} = prepareExactOrdinary(input, modules, true);
   validateExactMountPartitions(compiled, restrictions, partitions);
   const archive = new Map();
   const certified = new Set();
   const phases = [];
-  let maximum;
-  for (const row of replayOrdinaryStarts(input, modules, compiled, restrictions, scorer, patternConstraint)) {
-    if (!archive.has(row.cost) || stronger(row, archive.get(row.cost))) archive.set(row.cost, row);
+  const locked = new Set();
+  let maximum, phaseArchive;
+  const offer = row => {
+    const existing = archive.get(row.cost);
+    // A certified price keeps its witness unless a later phase contradicts its score.
+    if (locked.has(row.cost) && compareOrdinaryScores(row, existing) >= 0) return;
+    if (!existing || stronger(row, existing)) archive.set(row.cost, row);
     if (!maximum || stronger(row, maximum)) maximum = row;
-  }
+  };
+  // A certified category reports the canonical tied witness of the phase that
+  // proved it. That phase scores every exactly tied build in its reduced domain.
+  // Other phases order tuning differently or stop at other incumbents, so their
+  // tied witnesses would make the report depend on timing.
+  const certify = row => {
+    const own = phaseArchive.get(row.cost);
+    const witness = own && compareOrdinaryScores(own, row) === 0 ? own : row;
+    archive.set(row.cost, witness);
+    locked.add(row.cost);
+    return witness;
+  };
+  for (const row of replayOrdinaryStarts(input, modules, compiled, restrictions, scorer, patternConstraint)) offer(row);
   function* run(phase) {
     const merged = mergeShards(partitions, yield phase, phase.kind);
     phases.push({phase: phase.kind, ...merged.solver});
-    for (const row of merged.archive.values()) {
-      if (!archive.has(row.cost) || stronger(row, archive.get(row.cost))) archive.set(row.cost, row);
-      if (!maximum || stronger(row, maximum)) maximum = row;
-    }
+    for (const row of merged.archive.values()) offer(row);
+    phaseArchive = merged.archive;
     return merged.solver.exhausted;
   }
   let exhausted = yield* run({kind: 'maximum', incumbent: maximum});
   if (exhausted && maximum) {
     certified.add('Max');
+    maximum = certify(maximum);
     if (maximum.cost !== null && maximum.score > 0) {
       const originalMaximum = maximum;
       exhausted = yield* run({kind: 'minimum', maximum, incumbent: categories(archive, maximum).Min ?? maximum});
       if (maximum !== originalMaximum) throw Error('Minimum phase contradicted certified Maximum');
       if (exhausted) {
         certified.add('Min');
+        const {Min: proven} = categories(archive, maximum);
+        if (proven && proven !== maximum) certify(proven);
         const {Min: minimum, Balanced: incumbent} = categories(archive, maximum);
         if (minimum && maximum.score > minimum.score) {
           exhausted = yield* run({kind: 'balanced', maximum, minimum, incumbent});
           if (maximum !== originalMaximum || categories(archive, maximum).Min !== minimum) {
             throw Error('Balanced phase contradicted certified endpoints');
           }
-          if (exhausted) certified.add('Balanced');
+          if (exhausted) {
+            certified.add('Balanced');
+            const {Balanced: proven} = categories(archive, maximum);
+            if (proven) certify(proven);
+          }
         }
       }
     }
@@ -425,6 +521,8 @@ function* exactOrdinaryPhases(partitions, input, modules) {
   for (const key of ['layouts', 'evaluated', 'nodes', 'elapsed_ms']) {
     solver[key] = phases.reduce((sum, row) => sum + row[key], 0);
   }
+  solver.domain_reductions = mergeDomainReductions(domainReductions, ...phases.map(row => row.domain_reductions));
+  solver.calibration = {native_fallbacks: phases.reduce((sum, row) => sum + row.calibration.native_fallbacks, 0)};
   solver.partitions = solver.partitions.map(part => ({
     ...part, exhausted: phases.every(phase => phase.partitions.find(row => row.id === part.id)?.exhausted),
   }));
@@ -461,13 +559,15 @@ export function advanceExactOrdinaryPhases(partitions, reports, input, modules) 
 export function solveExactOrdinary(input, modules, {
   pruneCalibration = true, pruneMounts = pruneCalibration, partition = null, collectArchive = false, deadlineEpochMs,
   sharedIncumbents, phase, diagnoseRootCuts = false, rankedStarts = [], variableNormLower, reserveMountCache,
+  patchSymmetry = true, patchPackages = true, patchDominance = true, patchForecast = true, onPatchForecast,
+  split,
 } = {}) {
-  if (phase && !collectArchive) throw Error('An ordinary phase requires a shard archive');
+  if ((phase || split) && !collectArchive) throw Error('An ordinary phase or split requires a shard archive');
   const start = performance.now();
   const {pack, request, shop, prices} = input;
   const {curves, kernel} = modules;
-  const {settings, mode, fixed, limit, resolve, scorer, patternConstraint, compiled, restrictions: baseRestrictions, locked} =
-    prepareExactOrdinary(input, modules, Boolean(phase));
+  const {settings, mode, fixed, limit, resolve, scorer, patternConstraint, compiled, restrictions: baseRestrictions, locked,
+    domainReductions: requestReductions} = prepareExactOrdinary(input, modules, Boolean(phase));
   const hasStatFloors = Object.keys(settings.minimums).length > 0;
   const detailedStatsFor = createDetailedStatEvaluator(pack, mode, settings.detailedLimits,
     {...modules, stopOnViolation: true});
@@ -475,12 +575,22 @@ export function solveExactOrdinary(input, modules, {
   let referenceState;
   const baselineState = () => referenceState ??= kernel.u(pack, curves.o(pack, []),
     {mode, tacticalEffective: false, tunes: {}});
-  const restrictions = excludeRootOccupancyConflicts(pack, compiled,
-    restrictExactMountPartition(compiled, baseRestrictions, partition), partition);
+  const baseZeros = zeroRestrictions(baseRestrictions);
+  const partitioned = restrictExactMountPartition(compiled, baseRestrictions, partition);
+  const partitionZeros = zeroRestrictions(partitioned);
+  const restrictions = excludeRootOccupancyConflicts(pack, compiled, partitioned, partition);
+  const occupancyZeros = zeroRestrictions(restrictions);
   // In Balanced, a cheaper equivalent either improves merit or would have
   // contradicted certified Minimum by matching this score at or below Min.
   const coverReuse = phase && pruneMounts
     ? reuseEquivalentCoverSubtrees(input, compiled, modules, restrictions, partition, scorer) : null;
+  // Shard-level search-scope accounting (tools/exact_ordinary_domain.mjs).
+  const domainReductions = {};
+  addDomainReduction(domainReductions, 'partition', partitionZeros - baseZeros);
+  addDomainReduction(domainReductions, 'occupancy_conflict', occupancyZeros - partitionZeros);
+  addDomainReduction(domainReductions, 'equivalent_cover', coverReuse?.excluded_choices ?? 0);
+  addDomainReduction(domainReductions, 'unexplained',
+    Math.abs(zeroRestrictions(restrictions) - occupancyZeros - (coverReuse?.excluded_choices ?? 0)));
   const priorityPaths = exactMountPartitionRestrictions(partition).map(([path]) => path);
   if (scorer.solverPlan.chartPattern && (!phase || ['maximum','balanced'].includes(phase.kind))) {
     const choices = [...compiled.players.values()]
@@ -504,7 +614,7 @@ export function solveExactOrdinary(input, modules, {
         pack.effectSets?.[part?.effectSetIds?.[mode]]?.operations ?? [];
       const tunings = (part?.tuneIds ?? []).flatMap(id => pack.tunes[id]?.functions ?? []);
       const scored = effects.concat(tunings).some(({target}) =>
-        /^(?:GRecoil_|GGunkick|AimingId\.RecoilId|FireInterval|GRateOfFire|WeaponMainAttribute\.MainAttrValues\.[36]$)/.test(target));
+        ordinaryPriorityTargetPattern.test(target));
       if (scored) affected.set(path, (affected.get(path) ?? 0) + 1);
     }
     for (const [path] of [...affected].sort(([a, countA], [b, countB]) =>
@@ -513,7 +623,22 @@ export function solveExactOrdinary(input, modules, {
     }
   }
   const search = createMountSearch(compiled, {priorityPaths});
+  // Keeps one canonical member of each class of interchangeable patch placements.
+  const symmetry = patchSymmetry ? createPatchSymmetry({pack, mode, compiled, fixed, kernel, scorer,
+    restrictions: baseRestrictions, paths: search.paths}) : null;
   const costs = mode === 'bd' ? shop.partCosts : prices;
+  // Patch packages (pruning_proofs.md#patch-packages): equal-total and dominated
+  // packages are dropped from the walk; the forecast bounds every layout of a rest at once.
+  const packages = patchPackages ? createPatchPackages({pack, mode, compiled, fixed, kernel, scorer,
+    restrictions: baseRestrictions, paths: search.paths, costs, budget: compiled.budget, dominance: patchDominance,
+    directions: packStatDirections(pack, mode, requestStatDirections({preset: 'recoil',
+      objectiveNames: scorer.objectiveNames, minimums: settings.minimums, detailedLimits: settings.detailedLimits,
+      patternCap: Boolean(patternConstraint)}), curves.r),
+    lossDirections: patchForecast ? packStatDirections(pack, mode,
+      primaryObjectiveDirections('recoil', scorer.objectiveNames), curves.r) : null}) : null;
+  const admit = symmetry && packages ? (depth, config, activation) =>
+    symmetry.admit(depth, config, activation) && packages.admit(depth, config, activation)
+    : symmetry?.admit ?? packages?.admit;
   const archive = new Map();
   const deadline = deadlineEpochMs === undefined
     ? (limit === 0 ? Infinity : start + limit * 1000)
@@ -529,8 +654,9 @@ export function solveExactOrdinary(input, modules, {
     root_pattern_cuts: 0, root_loss_cuts: 0,
     invariant_controls: 0, handling_controls: 0, chart_memo_hits: 0, chart_memo_misses: 0,
     pattern_program_cuts: 0, max_program_cuts: 0,
-    selective_legacy_checks: 0, selective_legacy_cuts: 0,
-    equivalent_cover_choices: coverReuse?.excluded_choices ?? 0};
+    selective_legacy_checks: 0, selective_legacy_cuts: 0, patch_forecast_cuts: 0,
+    equivalent_cover_choices: coverReuse?.excluded_choices ?? 0,
+    ...(coverReuse?.program_errors ? {cover_program_errors: coverReuse.program_errors} : {})};
   if (diagnoseRootCuts) pruning.root_loss_cuts_without_kick = 0;
   const memoChart = phase ? createOrdinaryChartMemo(pruning) : undefined;
   const projectedCharts = phase && scorer.solverPlan.chartPattern ? new Map() : undefined;
@@ -557,9 +683,12 @@ export function solveExactOrdinary(input, modules, {
     getPriceCeiling: stage?.priceCeiling,
     getPriceAtLoss: stage?.priceAtLoss,
     largerMountCache, reserveMountCache, variableNormLower: normLower,
-    diagnoseRootCuts}) : null;
+    diagnoseRootCuts, errors: pruning}) : null;
+  // Reading the clock on every node costs several percent of proof time; sample it.
+  let checkpoints = 0;
   const checkpoint = () => {
     input.signal?.throwIfAborted();
+    if (checkpoints++ & 63) return; // First call and every 64th read the clock.
     const now = performance.now();
     if (now >= deadline) throw timeout;
     if (now - lastProgress < 250) return;
@@ -588,6 +717,25 @@ export function solveExactOrdinary(input, modules, {
       (locked(player.path, player.item) || referenceConfig.get(player.path) === player.item)));
   }
   const calibrationStats = createCalibrationStatEvaluator(pack,kernel,mode);
+  // Root loss lower bound of an optimistic patch layout over its whole tuning grid
+  // (no stat-limit restriction), or undefined when it cannot be bounded.
+  const forecastLayouts = Boolean(packages && stage && pruneCalibration);
+  const forecastLower = config => {
+    const build = resolve(config);
+    if (configKey(config) !== configKey(build.config)) return undefined;
+    // Not a searched layout: keep the tuning-reduction counts unchanged.
+    const counted = {...controlsFor.stats};
+    const controls = controlsFor(build, false, pruneCalibration && !detailedStatsFor);
+    Object.assign(controlsFor.stats, counted);
+    if (!controls.length) return scorer.objectives(scorer.raw(build, {}))[0];
+    let native;
+    const bound = prepareOrdinaryBound({pack, build, mode, controls, modules, scorer, tableCache, memoChart,
+      projectedCharts, firing: request.firing, variableNormLower: legacyNormLower, errors: pruning,
+      fixedState: () => native ??= kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}})});
+    return bound ? bound.lossLower(bound.patternLower(), undefined) : undefined;
+  };
+  const forecastCuts = entry => entry && (maximumPhase ? entry.lower > maximumLoss()
+    : stage.mountCut(entry.lower, {minimumCompletionCost: entry.restCost}));
   const scoreLayout = (config, seedOnly = false) => {
     const build = resolve(config);
     if (configKey(config) !== configKey(build.config) || !retainsFixedSlots(build, fixed)) {
@@ -599,15 +747,25 @@ export function solveExactOrdinary(input, modules, {
       throw Error('Ordinary mount model and native price disagree');
     }
     if (stage && !stage.eligibleCost(cost)) return;
+    if (forecastLayouts && !seedOnly) {
+      if (forecastCuts(packages.forecast(config, build, forecastLower, onPatchForecast))) {
+        pruning.patch_forecast_cuts++;
+        return;
+      }
+    }
     const controls = controlsFor(build, seedOnly, pruneCalibration && !detailedStatsFor);
     if (tableCache.size >= 2048) tableCache.clear();
+    // One native state per layout with every control at its default, computed
+    // on first use and shared read-only by the stat reduction and both bounds.
+    let fixedNative;
+    const fixedState = () => fixedNative ??= kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}});
     if (!seedOnly && pruneCalibration && detailedStatsFor) {
       pruning.stat_dominated_controls += reduceOrdinaryStatControls({pack, build, mode, controls, modules,
-        limits: settings.detailedLimits, constrainedTargets, tableCache});
+        limits: settings.detailedLimits, constrainedTargets, tableCache, errors: pruning, fixedState});
     }
     const statBound = !seedOnly && pruneCalibration && (detailedStatsFor || hasStatFloors)
       ? prepareOrdinaryStatBound({pack, build, mode, controls, modules, limits: settings.detailedLimits,
-        minimums: settings.minimums, baselineState, tableCache})
+        minimums: settings.minimums, baselineState, tableCache, errors: pruning, fixedState})
       : null;
     const statCut = () => {
       if (!statBound?.rejects()) return false;
@@ -624,7 +782,7 @@ export function solveExactOrdinary(input, modules, {
     }
     let bound = !seedOnly && controls.length && pruneCalibration
       ? prepareOrdinaryBound({pack, build, mode, controls, modules, scorer, tableCache, memoChart,
-        projectedCharts, firing: request.firing, variableNormLower: legacyNormLower}) : null;
+        projectedCharts, firing: request.firing, variableNormLower: legacyNormLower, errors: pruning, fixedState}) : null;
     if (bound) pruning.bounded_layouts++;
     else if (!seedOnly && controls.length) pruning.fallback_layouts++;
     const cut = (kickNode, root = false) => {
@@ -655,13 +813,15 @@ export function solveExactOrdinary(input, modules, {
           }
         }
       } catch {
+        // A failed bound only weakens pruning; count it so the slowdown is visible.
+        pruning.layout_bound_errors = (pruning.layout_bound_errors ?? 0) + 1;
         bound = null;
       }
       return false;
     };
     if (cut(undefined, true)) return;
     if (bound && maximumPhase && !scorer.solverPlan.chartPattern && !scorer.triggerPattern && !legacyNormLower) {
-      const gridCut = cutsSmallLegacyGrid(bound, maximumLoss(), patternConstraint?.maximum);
+      const gridCut = cutsSmallLegacyGrid(bound, maximumLoss(), patternConstraint?.maximum, pruning);
       if (gridCut !== null) pruning.selective_legacy_checks++;
       if (gridCut) {
         pruning.selective_legacy_cuts++;
@@ -716,10 +876,16 @@ export function solveExactOrdinary(input, modules, {
       if (!Number.isFinite(loss) || !Number.isFinite(handling)) throw Error('Nonfinite ordinary objective');
       const row = {cost, loss, handling, score: 100 - loss};
       if (stage && !stage.eligibleScore(row.score)) return;
-      if (archive.has(cost) && !stronger(row, archive.get(cost))) return;
+      const existing = archive.get(cost);
+      if (existing) {
+        const order = compareOrdinaryScores(row, existing);
+        // Only an exact score tie needs the canonical build key.
+        if (order > 0 || (order === 0 && !stronger({...row, config: build.config, tunes,
+          ...(seedOnly && {seed: true})}, existing))) return;
+      }
       if (detailedStatsFor && detailedStatsFor(build, tunes, state).detailedViolation !== 0) return;
       Object.assign(row, {stats: stats ?? ordinaryStats(state), components, config: build.config, tunes: structuredClone(tunes),
-        mounted: build.mounted});
+        mounted: build.mounted}, seedOnly && {seed: true});
       archive.set(cost, row);
       stage?.observe(row);
       sharedIncumbents?.publish(cost, loss);
@@ -749,7 +915,7 @@ export function solveExactOrdinary(input, modules, {
       const visitRange = (lo, hi, checkChildStats) => {
         if (statAxis && checkChildStats) {
           checkpoint();
-          statBound.ranges[index] = [statOffset + lo, statOffset + hi];
+          statBound.setRange(index, statOffset + lo, statOffset + hi);
           const feasibility = statBound.classify();
           if (feasibility < 0) {
             pruning.stat_limit_cuts++;
@@ -771,7 +937,7 @@ export function solveExactOrdinary(input, modules, {
       };
       visitRange(0, positions.length - 1, checkStats);
       if (axisIndex !== undefined) box[axisIndex] = [0, positions.length - 1];
-      if (statAxis) statBound.ranges[index] = [statOffset, statOffset + positions.length - 1];
+      if (statAxis) statBound.setRange(index, statOffset, statOffset + positions.length - 1);
     };
     const previousEvaluated = evaluated;
     const previousLossCuts = pruning.loss_cuts;
@@ -797,6 +963,20 @@ export function solveExactOrdinary(input, modules, {
     }
   };
   const tick = () => { nodes++; checkpoint(); };
+  // A split hands untried siblings of the walk to another job as a narrower
+  // partition (splitExactPartition); this shard never visits them.
+  const pieces = [];
+  const splitWalk = split && {requested: split.requested, give: raw => {
+    if (!raw) {
+      split.give(null);
+      return false;
+    }
+    const piece = splitExactPartition(compiled, baseRestrictions, partition, raw, pieces.length + 1);
+    if (!piece) return false;
+    pieces.push(piece);
+    split.give(piece);
+    return true;
+  }};
   try {
     if (maximumPhase) for (const config of rankedStarts) {
       if (exactMountPartitionContains(partition, config)) scoreLayout(config, true);
@@ -812,6 +992,8 @@ export function solveExactOrdinary(input, modules, {
       stats: stage?.priceCeiling ? pruning : undefined,
       pruneLeaves: Boolean(stage || detailedStatsFor || hasStatFloors),
       pruneBeforeFeasibility: scoreFirst,
+      admit,
+      split: splitWalk,
     })) {
       layoutStarted = performance.now();
       try {
@@ -828,12 +1010,32 @@ export function solveExactOrdinary(input, modules, {
     if (error !== timeout) throw error;
   }
   const mountPruning = mountBound?.getStats();
+  if (symmetry) pruning.symmetric_patch_cuts = symmetry.stats.cuts + symmetry.stats.leaf_cuts;
+  addDomainReduction(domainReductions, 'interchangeable_patch_slots', pruning.symmetric_patch_cuts ?? 0);
+  if (packages) {
+    pruning.equal_patch_package_cuts = packages.stats.equal_cuts;
+    pruning.dominated_patch_package_cuts = packages.stats.dominated_cuts;
+    pruning.patch_forecast_rests = packages.forecastStats.rests;
+    pruning.patch_forecast_unsupported = packages.forecastStats.unsupported;
+    if (packages.forecastStats.errors) pruning.patch_forecast_errors = packages.forecastStats.errors;
+  }
+  addDomainReduction(domainReductions, 'equal_patch_packages', pruning.equal_patch_package_cuts ?? 0);
+  addDomainReduction(domainReductions, 'dominated_patch_packages', pruning.dominated_patch_package_cuts ?? 0);
+  addDomainReduction(domainReductions, 'optic_only_tuning', controlsFor.stats.optic_only);
+  addDomainReduction(domainReductions, 'aim_offset_tuning', controlsFor.stats.aim_offset);
+  addDomainReduction(domainReductions, 'inert_tuning', pruning.invariant_controls);
+  addDomainReduction(domainReductions, 'handling_tuning', pruning.handling_controls);
+  addDomainReduction(domainReductions, 'stat_dominated_tuning', pruning.stat_dominated_controls);
   const solver = {name: 'Exact ordinary', exhausted, layouts, evaluated, nodes, pruning,
-    mount_pruning: mountPruning, calibration_ms: calibrationMs, elapsed_ms: performance.now() - start};
+    // A shard reports its own reductions; the coordinator adds the request-level ones once.
+    domain_reductions: collectArchive ? domainReductions : mergeDomainReductions(requestReductions, domainReductions),
+    mount_pruning: mountPruning, calibration_ms: calibrationMs, elapsed_ms: performance.now() - start,
+    calibration: calibrationStats.getStats?.()};
   if (maximumPhase) {
     solver.root_lower_loss = mountBound?.rootLowerLoss() ?? 0;
     solver.best_loss = Number.isFinite(maximumLoss()) ? maximumLoss() : null;
   }
+  if (pieces.length) solver.split_pieces = pieces;
   if (collectArchive) return {partition_id: partition?.id ?? 0, price_archive: [...archive.values()], solver,
     ...(phase ? {phase: phase.kind} : {})};
   return ordinaryResult({input, modules, archive, maximum, scorer,

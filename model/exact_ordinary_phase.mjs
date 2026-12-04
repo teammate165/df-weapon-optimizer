@@ -1,7 +1,46 @@
-function stronger(a, b) {
-  return a.loss < b.loss || (a.loss === b.loss &&
-    (a.handling < b.handling || (a.handling === b.handling && (a.cost ?? 0) < (b.cost ?? 0))));
+const identityOrder = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+
+// Canonical, locale-independent build keys: sorted slot=item identities, then
+// tuning positions with sorted slot and control keys (empty slots omitted).
+export function ordinaryConfigKey(config) {
+  return JSON.stringify(config.map(row => [row.slotPath, row.itemId])
+    .sort((a, b) => identityOrder(a[0], b[0]) || identityOrder(a[1], b[1])));
 }
+
+export function ordinaryTunesKey(tunes = {}) {
+  return JSON.stringify(Object.keys(tunes).sort(identityOrder)
+    .filter(path => Object.keys(tunes[path] ?? {}).length)
+    .map(path => [path, Object.keys(tunes[path]).sort(identityOrder).map(id => [id, tunes[path][id]])]));
+}
+
+// Score order only: loss, then handling, then price.
+export function compareOrdinaryScores(a, b) {
+  if (a.loss !== b.loss) return a.loss < b.loss ? -1 : 1;
+  if (a.handling !== b.handling) return a.handling < b.handling ? -1 : 1;
+  return identityOrder(a.cost ?? 0, b.cost ?? 0);
+}
+
+const rowKeys = new WeakMap();
+function rowKey(row) {
+  let key = rowKeys.get(row);
+  if (!key) rowKeys.set(row, key = [ordinaryConfigKey(row.config), ordinaryTunesKey(row.tunes)]);
+  return key;
+}
+
+// The one total order for ordinary witnesses. Exact score ties go to a build
+// from the full search over a seed or replayed start (`seed`), then to the
+// smaller canonical configuration, then to the smaller canonical tuning. The
+// reported build therefore does not depend on shard arrival order or timing
+// (docs/optimization/pruning_proofs.md#exact-ties).
+export function compareOrdinaryRows(a, b) {
+  const order = compareOrdinaryScores(a, b);
+  if (order || a === b) return order;
+  if (Boolean(a.seed) !== Boolean(b.seed)) return a.seed ? 1 : -1;
+  const [configA, tunesA] = rowKey(a), [configB, tunesB] = rowKey(b);
+  return identityOrder(configA, configB) || identityOrder(tunesA, tunesB);
+}
+
+const stronger = (a, b) => compareOrdinaryRows(a, b) < 0;
 
 // Compute the floating-point merit in the same order as the ordinary archive.
 export function ordinaryBalancedMerit(maximum, minimum) {

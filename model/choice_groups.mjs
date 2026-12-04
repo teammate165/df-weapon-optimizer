@@ -1,4 +1,4 @@
-import {isOptic} from './optimizer_mounts.mjs?v=591546d318edf69f';
+import {isOptic} from './optimizer_mounts.mjs?v=caf98cfb2d5d8337';
 
 const patchSockets=new Set([30,32,33,34,35]);
 const viewOnlyTargets=new Set(['ScopeCameraTuneDistance','ScopeZoomTuneRate']);
@@ -67,15 +67,18 @@ export function createChoiceGroups({pack,mode,shop,prices,kernel,curves,preset,f
   result.push(...representatives.values());stats.option_sets++;stats.options_before+=ids.length;stats.options_after+=result.length;
   if(optionCache.size>=2048)optionCache.delete(optionCache.keys().next().value);optionCache.set(cacheKey,result);return result;
  }
+ // Returns the selectable choices each rule removed (Exact ordinary search-scope accounting).
  function constrain(compiled,{preserveIdentities=false,preserveBundled=false}={}){
+  const removed={excluded_accessory:0,excluded_bipod_grip:0,equivalent_choice:0};
   for(const group of compiled.groups)for(const slot of group.slots){
    if(locked(slot.path))continue;
-   if(excluded(slot.path)){for(const node of slot.nodes)compiled.model.constrain(preserveBundled?node.equipped:node.active,'==',0,'excluded_accessory');continue;}
-   for(const node of slot.nodes)if(bipodGripIds.has(node.item))compiled.model.constrain(preserveBundled?node.equipped:node.active,'==',0,'excluded_bipod_grip');
+   if(excluded(slot.path)){for(const node of slot.nodes){compiled.model.constrain(preserveBundled?node.equipped:node.active,'==',0,'excluded_accessory');if(slot.options.includes(node.item))removed.excluded_accessory++;}continue;}
+   for(const node of slot.nodes)if(bipodGripIds.has(node.item)){compiled.model.constrain(preserveBundled?node.equipped:node.active,'==',0,'excluded_bipod_grip');if(slot.options.includes(node.item))removed.excluded_bipod_grip++;}
    if(!enabled||preserveIdentities)continue;
    const allowed=new Set(options(slot.options,slot.path));
-   for(const node of slot.nodes)if(slot.options.includes(node.item)&&!forbiddenItems.has(node.item)&&item(node.item).family&&!allowed.has(node.item))compiled.model.constrain(node.active,'==',0,'equivalent_choice');
+   for(const node of slot.nodes)if(slot.options.includes(node.item)&&!forbiddenItems.has(node.item)&&item(node.item).family&&!allowed.has(node.item)){compiled.model.constrain(node.active,'==',0,'equivalent_choice');removed.equivalent_choice++;}
   }
+  return removed;
  }
  // Exact category searches can quotient concrete choices at the same price
  // without changing any category's price window, score or handling tie-break.

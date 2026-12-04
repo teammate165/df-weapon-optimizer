@@ -122,6 +122,49 @@ export function foldedProductGroups(groups) {
   return mult(exact, factor);
 }
 
+// Every native Mult_C bucket value a branch can reach when all its factors are
+// fixed numbers (docs/optimization/pruning_proofs.md#fixed-factor-product-sets).
+// `groups` is the foldedProductGroups input: per group, its alternatives, each a
+// list of [lo, hi] atoms. The native fold starts at 1 and multiplies the chosen
+// atoms in mount order; every choice of one alternative per group and every
+// order of its factors is enumerated, so the result contains the native value.
+// Returns the distinct values in ascending order, or null when an atom is not a
+// positive finite point or the enumeration exceeds its caps.
+export function finiteProductValues(groups, {maxFactors = 10, maxChoices = 64, maxValues = 64} = {}) {
+  let choices = [[]];
+  for (const alternatives of groups) {
+    const options = [];
+    for (const atoms of alternatives) {
+      const factors = [];
+      for (const atom of atoms) {
+        if (!(atom[0] === atom[1] && atom[0] > 0 && Number.isFinite(atom[0]))) return null;
+        if (atom[0] !== 1) factors.push(atom[0]);
+      }
+      options.push(factors);
+    }
+    if (!options.length) continue;
+    const next = [];
+    for (const prefix of choices) for (const factors of options) next.push(prefix.concat(factors));
+    if (next.length > maxChoices) return null;
+    choices = next;
+  }
+  const values = new Set();
+  const seen = new Set();
+  for (const factors of choices) {
+    if (factors.length > maxFactors) return null;
+    factors.sort((a, b) => a - b);
+    const key = factors.join(',');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const value of kickProducts(factors)) {
+      if (!Number.isFinite(value) || value <= 0) return null;
+      values.add(value);
+    }
+    if (values.size > maxValues) return null;
+  }
+  return [...values].sort((a, b) => a - b);
+}
+
 // A scalar applies to both axes. A pair keeps each axis's fixed factor.
 export function fixedKickFactors(atoms) {
   const random = atoms?.get('GGunkickRandom');
@@ -140,27 +183,30 @@ export function fixedKickFactors(atoms) {
   return factors;
 }
 
+// Every distinct native left fold from 1 of the factors in `sorted` (ascending),
+// over all their orders. The last multiplication of any order is by some factor
+// x applied to a fold of the others, so values(S) is the union over x in S of
+// values(S without x) times x. Equal factors give equal remainders.
 function kickProducts(sorted) {
-  const distinct = new Set();
-  function visit(used, product) {
-    if (used === (1 << sorted.length) - 1) {
-      distinct.add(product);
-      return;
+  const n = sorted.length;
+  const sets = new Array(1 << n);
+  sets[0] = [1];
+  for (let mask = 1; mask < 1 << n; mask++) {
+    const out = new Set();
+    for (let i = 0; i < n; i++) {
+      if (!(mask & (1 << i))) continue;
+      if (i && sorted[i] === sorted[i - 1] && (mask & (1 << (i - 1)))) continue;
+      for (const value of sets[mask ^ (1 << i)]) out.add(value * sorted[i]);
     }
-    for (let i = 0; i < sorted.length; i++) {
-      if (used & (1 << i)) continue;
-      if (i && sorted[i] === sorted[i - 1] && !(used & (1 << (i - 1)))) continue;
-      visit(used | (1 << i), product * sorted[i]);
-    }
+    sets[mask] = [...out];
   }
-  visit(0, 1);
-  return [...distinct];
+  return sets[(1 << n) - 1];
 }
 
 export function createFiniteKickMinimum(norm, randomBase, springBase) {
   const sumsCache = new Map(), minima = new Map();
   return (factors, tables, scales) => {
-    if (factors.length > 6 || tables.length > 3 ||
+    if (factors.length > 10 || tables.length > 3 ||
         (tables.length === 3 && tables.some(table => table.values.length > 128)) ||
         tables.reduce((size, table) => size * table.values.length, 1) > 2 ** 20) return null;
     const sumKey = tables.map(({id}) => id).sort((a, b) => a - b).join(',');

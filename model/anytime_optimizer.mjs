@@ -1,17 +1,17 @@
-import {createDetailedStatEvaluator} from './detailed_stat_values.mjs?v=591546d318edf69f';
-import {presets} from './optimizer_presets.mjs?v=591546d318edf69f';
-import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=591546d318edf69f';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=591546d318edf69f';
-import {fixedSlotSeed,retainsFixedSlots,completeRiserOptics,emptyRisers} from './optimizer_mounts.mjs?v=591546d318edf69f';
-import {configKey,tacticalChoice} from './exhaustive_attachment_gate.mjs?v=591546d318edf69f';
-import {compileMounts} from './scip_mount_model.mjs?v=591546d318edf69f';
-import {createMountSearch} from './mount_search.mjs?v=591546d318edf69f';
-import {createSharedStatEvaluator,createCalibrationStatEvaluator} from './shared_stats.mjs?v=591546d318edf69f';
-import {createBranchScoreBound} from './branch_score_bounds.mjs?v=591546d318edf69f';
-import {boundCannotBeat} from './scoring_bounds.mjs?v=591546d318edf69f';
-import {timedRecoil} from './timed_recoil.mjs?v=591546d318edf69f';
-import {createChoiceGroups} from './choice_groups.mjs?v=591546d318edf69f';
-import {partitionExactMounts,restrictExactMountPartition} from './exact_ordinary_partitions.mjs?v=591546d318edf69f';
+import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs?v=caf98cfb2d5d8337';
+import {presets} from './optimizer_presets.mjs?v=caf98cfb2d5d8337';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=caf98cfb2d5d8337';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=caf98cfb2d5d8337';
+import {fixedSlotSeed,retainsFixedSlots,completeRiserOptics,emptyRisers} from './optimizer_mounts.mjs?v=caf98cfb2d5d8337';
+import {configKey,tacticalChoice} from './exhaustive_attachment_gate.mjs?v=caf98cfb2d5d8337';
+import {compileMounts} from './scip_mount_model.mjs?v=caf98cfb2d5d8337';
+import {createMountSearch} from './mount_search.mjs?v=caf98cfb2d5d8337';
+import {createSharedStatEvaluator,createCalibrationStatEvaluator} from './shared_stats.mjs?v=caf98cfb2d5d8337';
+import {createBranchScoreBound} from './branch_score_bounds.mjs?v=caf98cfb2d5d8337';
+import {boundCannotBeat} from './scoring_bounds.mjs?v=caf98cfb2d5d8337';
+import {timedRecoil} from './timed_recoil.mjs?v=caf98cfb2d5d8337';
+import {createChoiceGroups} from './choice_groups.mjs?v=caf98cfb2d5d8337';
+import {partitionExactMounts,restrictExactMountPartition} from './exact_ordinary_partitions.mjs?v=caf98cfb2d5d8337';
 
 export const shortlistLimits=Object.freeze({ordinary:256,tactical_per_base:16,complete:512});
 
@@ -51,7 +51,7 @@ export class Shortlist {
 
 async function loadRuntime(directory){
  const [{pathToFileURL},path]=await Promise.all([import('node:url'),import('node:path')]);
- const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=591546d318edf69f'))),kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=591546d318edf69f'))),{t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=591546d318edf69f')));
+ const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=caf98cfb2d5d8337'))),kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=caf98cfb2d5d8337'))),{t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=caf98cfb2d5d8337')));
  return {curves,kernel,calculate};
 }
 
@@ -90,7 +90,7 @@ export async function generateAnytime(input,runtime){
   const shared=preset.stateReuse?.raw===preset.raw?createSharedStatEvaluator(pack,kernel,{mode}):null;
   const calibrationStats=shared?createCalibrationStatEvaluator(pack,kernel,mode):null;
   const groups=createChoiceGroups({pack,mode,shop,prices,kernel,curves,preset,fixed,forbiddenItems:settings.forbiddenItems}),tactical=(path,id)=>groups.enabled?groups.isTactical(path,id):tacticalChoice(pack,kernel,mode,path,id);
-  const d={budget,screening:'anytime_top_k',complete:false,limits:{...shortlistLimits},evaluation_attempts:0,cache_hits:0,evaluated:0,invalid:0,source_errors:0,calibration_evaluations:0,ordinary_evaluated:0,tactical_evaluated:0,tree_nodes:0,pruned_branches:0,ordinary_retained:0,candidate_count:0,cache_peak:0,ordinary_storage_peak:0,complete_storage_peak:0,phases:[]};
+  const d={budget,screening:'anytime_top_k',complete:false,limits:{...shortlistLimits},evaluation_attempts:0,cache_hits:0,evaluated:0,invalid:0,source_errors:0,calibration_evaluations:0,ordinary_evaluated:0,tree_nodes:0,pruned_branches:0,ordinary_retained:0,candidate_count:0,cache_peak:0,ordinary_storage_peak:0,complete_storage_peak:0,phases:[]};
   let phase='search_attachments',phaseDeadline=sliceEnd,currentBase=0;
   const progress=(force=false)=>{
    input.signal?.throwIfAborted();const now=performance.now();if(!force&&now-lastProgress<150)return;lastProgress=now;
@@ -125,14 +125,14 @@ export async function generateAnytime(input,runtime){
      if(canonicalKey!==resolvedKey){
       build=resolve(canonical);key=configKey(build.config);
      }else key=resolvedKey;
-     if(!retains(build)||canonical.some(c=>!build.config.some(n=>n.slotPath===c.slotPath&&n.itemId===c.itemId))||build.mounted.some(n=>hidden.has(n.itemId))||build.mounted.filter(n=>kernel.l(pack,n.itemId,mode)).length>laserLimit||build.mounted.filter(n=>pack.parts[n.itemId]?.boundAmmoByMode?.[mode]).length>1||emptyRisers(pack,build).length){d.invalid++;return null;}
+     if(!retains(build)||canonical.some(c=>!build.config.some(n=>n.slotPath===c.slotPath&&n.itemId===c.itemId))||build.mounted.some(n=>hidden.has(n.itemId))||build.mounted.filter(n=>kernel.l(pack,n.itemId,mode)).length>laserLimit||build.mounted.filter(n=>pack.parts[n.itemId]?.boundAmmoByMode?.[mode]).length>1){d.invalid++;return null;}
      cost=mode==='mp'?null:0;if(mode!=='mp')for(const n of build.mounted.filter(n=>n.source==='equipped')){const price=costs[n.itemId];if(!Number.isFinite(price)||price<0){d.invalid++;return null;}cost+=price;}
      if(budget!==null&&cost>budget+1e-8){d.invalid++;return null;}
     }
     const clean=cleanTunes(build,tunes),cacheKey=JSON.stringify([key,clean]);if(cache.has(cacheKey)){d.cache_hits++;return cache.get(cacheKey);}
     const tuned=Object.keys(clean).length>0,state=tuned&&validated&&calibrationStats?calibrationStats.evaluate(build,clean):!tuned&&shared?shared.evaluate(build):kernel.u(pack,build,{mode,tacticalEffective:true,tunes:clean}),components=preset.raw(build,clean,state),objectives=preset.objectives?.(components)??[preset.score(components)],score=objectives[0],stats=Object.fromEntries(Object.entries(statIds).map(([name,id])=>[name,state.numeric.mainAttr[id]]));
     if(!Number.isFinite(score))return null;
-    d.evaluated++;if(phase==='calibration')d.calibration_evaluations++;if(phase==='search_tactical')d.tactical_evaluated++;
+    d.evaluated++;if(phase==='calibration')d.calibration_evaluations++;
     const row={...detailedStatsFor?.(build,clean,state),key,config:build.config,tunes:clean,build,components,score,stats,objectives,cost,signature:cacheKey};
     if(cache.size>=2048)cache.delete(cache.keys().next().value);cache.set(cacheKey,row);d.cache_peak=Math.max(d.cache_peak,cache.size);return row;
    }catch(error){if(error===stop||error.name==='AbortError')throw error;d.source_errors++;return null;}
@@ -141,7 +141,8 @@ export async function generateAnytime(input,runtime){
   const locked=path=>fixed.some(f=>f.slotPath===path||f.slotPath.startsWith(path+'/'));
   const strip=config=>config.filter(c=>!tactical(c.slotPath,c.itemId)||fixed.some(f=>f.slotPath===c.slotPath&&f.itemId===c.itemId));
   const keepOrdinary=config=>{const row=evaluate(strip(config));if(row){ordinary.add(row);d.ordinary_evaluated++;for(const c of row.config){const key=c.slotPath+'|'+c.itemId;hints.set(key,Math.min(hints.get(key)??Infinity,row.score));}}return row;};
-  function* completions(build){for(const next of completeRiserOptics(pack,build,resolve,fixed,0,groups.options)){check(phaseDeadline);yield next;}}
+  // A riser needs no optic (same rule as Exact ordinary): keep the build as is, then also try each optic completion.
+  function* completions(build){check(phaseDeadline);yield build;if(!emptyRisers(pack,build).length)return;for(const next of completeRiserOptics(pack,build,resolve,fixed,0,groups.options)){check(phaseDeadline);yield next;}}
   function* neighbors(row,tactical){
    for(const slot of searchOrder(row.build.slots,variant,s=>s.slotPath)){
     check(phaseDeadline);if(locked(slot.slotPath))continue;
@@ -161,96 +162,116 @@ export async function generateAnytime(input,runtime){
    const elapsed=performance.now()-begin;d.phases.push({phase:name,elapsed_ms:elapsed});solver.phases.push({label:name,budget,status:'best_found',elapsed_ms:elapsed,source_verified:true});
    if(name==='calibration')solver.calibration_elapsed_ms+=elapsed;else solver.screening_elapsed_ms+=elapsed;
   };
+  // One attachment search (2026-12-03): ordinary moves (single-socket changes
+  // from pooled layouts, and mount-tree leaves) and tactical/patch moves (the
+  // grouped patch-count assignments of choice_groups, or the socket walk when
+  // grouping is off) are scheduled in one loop under one deadline and share
+  // the evaluation cache. Layouts are pooled without tactical items; their
+  // tactical moves go to the complete pool, as before.
   let tree=null,pendingLeaf,branch=null,branchTime=0;
-  const searchOrdinary=()=>{
-   // Improve native-scored seeds across live sockets before the broad tree walk.
-   const localEnd=performance.now()+Math.max(0,phaseDeadline-performance.now())*.6;
-   let localExpansions=0;
-   while(performance.now()<localEnd&&(!unlimited||localExpansions++<256)){
-    const rows=ordinary.rows(),seed=searchOrder(rows.slice(0,variant?32:rows.length),variant,row=>row.key).find(row=>!expanded.has(row.key))??rows.find(row=>!expanded.has(row.key));if(!seed)break;
-    expanded.add(seed.key);if(expanded.size>2048)expanded.delete(expanded.values().next().value);
-    for(const build of neighbors(seed,false)){keepOrdinary(build.config);if(performance.now()>=localEnd)break;}
+  const openTree=()=>{
+   check(phaseDeadline);const request={...r,budget,budgets:undefined};delete request.validationConfig;delete request.validationTunes;delete request.feasibility_only;
+   const compiled=compileMounts({...input,request,allowEmptyRisers:true},kernel);let restrictions=new Map();
+   for(const p of compiled.players.values())if(typeof p.value==='string'&&tactical(p.path,p.item)&&!fixed.some(f=>f.slotPath===p.path&&f.itemId===p.item))restrictions.set(p.value,0);
+   groups.constrain(compiled);
+   if(input.search_worker_count>1){
+    const partitions=partitionExactMounts(compiled,restrictions,input.search_worker_count);
+    const partition=partitions[input.search_worker_index];
+    if(!partition){d.ordinary_tree_exhausted=true;return;}
+    restrictions=restrictExactMountPartition(compiled,restrictions,partition);
+    d.ordinary_partition=partition.id;
    }
-   if(d.ordinary_tree_exhausted)return;
-   if(!tree){
-    check(phaseDeadline);const request={...r,budget,budgets:undefined};delete request.validationConfig;delete request.validationTunes;delete request.feasibility_only;
-    const compiled=compileMounts({...input,request},kernel);let restrictions=new Map();
-    for(const p of compiled.players.values())if(typeof p.value==='string'&&tactical(p.path,p.item)&&!fixed.some(f=>f.slotPath===p.path&&f.itemId===p.item))restrictions.set(p.value,0);
-    groups.constrain(compiled);
-    if(input.search_worker_count>1){
-     const partitions=partitionExactMounts(compiled,restrictions,input.search_worker_count);
-     const partition=partitions[input.search_worker_index];
-     if(!partition){d.ordinary_tree_exhausted=true;return;}
-     restrictions=restrictExactMountPartition(compiled,restrictions,partition);
-     d.ordinary_partition=partition.id;
-    }
-    branch=hasLimits?null:createBranchScoreBound({pack,request,compiled,...modules,preset});const search=createMountSearch(compiled);
-    tree=search.enumerate(restrictions,()=>{d.tree_nodes++;},{pause:()=>d.tree_nodes%32===0&&performance.now()>=Math.min(phaseDeadline,deadline),priority:(path,item)=>variant?searchHash(variant+':'+path+':'+item):item===null?ordinary.best()?.score??100:hints.get(path+'|'+item)??1000,prune:context=>{
-     const cutoff=ordinary.cutoff();if(!branch||!cutoff||context.remaining<2||context.remaining>4||!eligible(cutoff)||branchTime>.05*(performance.now()-sliceStart))return false;
-     const begin=performance.now(),lower=branch.lower(context);branchTime+=performance.now()-begin;
-     const prune=lower!==null&&boundCannotBeat(lower,cutoff.stats,cutoff,settings.minimums);if(prune)d.pruned_branches++;return prune;
-    }});
-   }
-   for(;;){
-    check(phaseDeadline);progress();
-    if(!pendingLeaf){
-     const next=tree.next();
-     if(next.done){d.ordinary_tree_exhausted=true;break;}
-     if(next.value===null){d.tree_slices=(d.tree_slices??0)+1;break;}
-     pendingLeaf=next.value;
-    }
-    keepOrdinary(pendingLeaf);pendingLeaf=undefined;
-   }
+   branch=hasLimits?null:createBranchScoreBound({pack,request,compiled,...modules,preset});const search=createMountSearch(compiled);
+   tree=search.enumerate(restrictions,()=>{d.tree_nodes++;},{pause:()=>d.tree_nodes%32===0&&performance.now()>=Math.min(phaseDeadline,deadline),priority:(path,item)=>variant?searchHash(variant+':'+path+':'+item):item===null?ordinary.best()?.score??100:hints.get(path+'|'+item)??1000,prune:context=>{
+    const cutoff=ordinary.cutoff();if(!branch||!cutoff||context.remaining<2||context.remaining>4||!eligible(cutoff)||branchTime>.05*(performance.now()-sliceStart))return false;
+    const begin=performance.now(),lower=branch.lower(context);branchTime+=performance.now()-begin;
+    const prune=lower!==null&&boundCannotBeat(lower,cutoff.stats,cutoff,settings.minimums);if(prune)d.pruned_branches++;return prune;
+   }});
   };
-  const searchTacticalUngrouped=()=>{
-   for(const base of ordinary.rows()){
-    check(phaseDeadline);if(tacticalVisited.has(base.key))continue;tacticalVisited.add(base.key);currentBase++;
-    const perBase=new Shortlist(16,compare),first=evaluate(base.config);if(first)perBase.add(first);
-    // Explicit tactical Cartesian walk is independent for each ordinary base;
-    // a per-base time share prevents the first base consuming the whole stage.
-    const shareEnd=Math.min(phaseDeadline,performance.now()+Math.max(5,(phaseDeadline-performance.now())/Math.min(16,Math.max(1,ordinary.rows().length-tacticalVisited.size+1))));
-    const visit=(build,index)=>{
-     check(shareEnd);const slots=build.slots.filter(s=>!locked(s.slotPath)&&s.options.some(id=>tacticalChoice(pack,kernel,mode,s.slotPath,id)));
-     if(index>=slots.length){const row=evaluate(build.config);if(row)perBase.add(row);return;}
-     const slot=slots[index],options=[null,...slot.options.filter(id=>tacticalChoice(pack,kernel,mode,slot.slotPath,id)&&!hidden.has(id))];
-     for(const itemId of options){
-      check(shareEnd);const config=build.config.filter(c=>c.slotPath!==slot.slotPath&&!c.slotPath.startsWith(slot.slotPath+'/'));if(itemId)config.push({slotPath:slot.slotPath,itemId});
-      const next=resolve(config);if(itemId&&!next.config.some(c=>c.slotPath===slot.slotPath&&c.itemId===itemId))continue;
-      // Reject over-budget tactical prefixes before expanding their descendants.
-      const row=evaluate(next.config);if(!row)continue;perBase.add(row);visit(next,index+1);
+  // Walk mount-tree leaves until `until`; the tree pauses there and resumes later.
+  const treeSlice=until=>{
+   const phaseEnd=phaseDeadline;phaseDeadline=Math.min(phaseEnd,until);
+   try{
+    if(!tree)openTree();
+    for(;!d.ordinary_tree_exhausted;){
+     check(phaseDeadline);progress();
+     if(!pendingLeaf){
+      const next=tree.next();
+      if(next.done){d.ordinary_tree_exhausted=true;break;}
+      if(next.value===null){d.tree_slices=(d.tree_slices??0)+1;break;}
+      pendingLeaf=next.value;
      }
-    };
-    try{
-     // Greedily complete multiple tactical sockets before the Cartesian walk,
-     // prioritizing enabled lasers so handling benefits are reached promptly.
-     if(first){
-      let current=first;
-      const slots=current.build.slots.filter(s=>!locked(s.slotPath)&&s.options.some(id=>tacticalChoice(pack,kernel,mode,s.slotPath,id))).sort((a,b)=>Number(b.options.some(id=>kernel.l(pack,id,mode)))-Number(a.options.some(id=>kernel.l(pack,id,mode))));
-      for(const slot of slots){
-       let best=current;
-       for(const itemId of slot.options.filter(id=>tacticalChoice(pack,kernel,mode,slot.slotPath,id)&&!hidden.has(id))){
-        check(shareEnd);const config=current.config.filter(c=>c.slotPath!==slot.slotPath&&!c.slotPath.startsWith(slot.slotPath+'/')),build=resolve([...config,{slotPath:slot.slotPath,itemId}]);
-        if(!build.config.some(c=>c.slotPath===slot.slotPath&&c.itemId===itemId))continue;
-        const row=evaluate(build.config);if(row){perBase.add(row);if(better(row,best))best=row;}
-       }
-       current=best;
+     keepOrdinary(pendingLeaf);pendingLeaf=undefined;
+    }
+   }catch(error){if(error!==stop)throw error;}
+   finally{phaseDeadline=phaseEnd;}
+  };
+  const tacticalMovesUngrouped=(base,shareEnd)=>{
+   tacticalVisited.add(base.key);currentBase++;
+   const perBase=new Shortlist(16,compare),first=evaluate(base.config);if(first)perBase.add(first);
+   const visit=(build,index)=>{
+    check(shareEnd);const slots=build.slots.filter(s=>!locked(s.slotPath)&&s.options.some(id=>tacticalChoice(pack,kernel,mode,s.slotPath,id)));
+    if(index>=slots.length){const row=evaluate(build.config);if(row)perBase.add(row);return;}
+    const slot=slots[index],options=[null,...slot.options.filter(id=>tacticalChoice(pack,kernel,mode,slot.slotPath,id)&&!hidden.has(id))];
+    for(const itemId of options){
+     check(shareEnd);const config=build.config.filter(c=>c.slotPath!==slot.slotPath&&!c.slotPath.startsWith(slot.slotPath+'/'));if(itemId)config.push({slotPath:slot.slotPath,itemId});
+     const next=resolve(config);if(itemId&&!next.config.some(c=>c.slotPath===slot.slotPath&&c.itemId===itemId))continue;
+     // Reject over-budget tactical prefixes before expanding their descendants.
+     const row=evaluate(next.config);if(!row)continue;perBase.add(row);visit(next,index+1);
+    }
+   };
+   try{
+    // Greedily complete multiple tactical sockets before the Cartesian walk,
+    // prioritizing enabled lasers so handling benefits are reached promptly.
+    if(first){
+     let current=first;
+     const slots=current.build.slots.filter(s=>!locked(s.slotPath)&&s.options.some(id=>tacticalChoice(pack,kernel,mode,s.slotPath,id))).sort((a,b)=>Number(b.options.some(id=>kernel.l(pack,id,mode)))-Number(a.options.some(id=>kernel.l(pack,id,mode))));
+     for(const slot of slots){
+      let best=current;
+      for(const itemId of slot.options.filter(id=>tacticalChoice(pack,kernel,mode,slot.slotPath,id)&&!hidden.has(id))){
+       check(shareEnd);const config=current.config.filter(c=>c.slotPath!==slot.slotPath&&!c.slotPath.startsWith(slot.slotPath+'/')),build=resolve([...config,{slotPath:slot.slotPath,itemId}]);
+       if(!build.config.some(c=>c.slotPath===slot.slotPath&&c.itemId===itemId))continue;
+       const row=evaluate(build.config);if(row){perBase.add(row);if(better(row,best))best=row;}
       }
+      current=best;
      }
-     visit(base.build,0);
-    }catch(error){if(error!==stop)throw error;}
-    for(const row of perBase.rows())keepComplete(row);
+    }
+    visit(base.build,0);
+   }catch(error){if(error!==stop)throw error;}
+   for(const row of perBase.rows())keepComplete(row);
+  };
+  const tacticalMovesGrouped=(base,shareEnd)=>{
+   tacticalVisited.add(base.key);currentBase++;
+   const perBase=new Shortlist(16,compare),first=evaluate(base.config);if(first)perBase.add(first);
+   try{for(const config of groups.tacticalConfigs(base.build,{budget,check:()=>check(shareEnd)})){const row=evaluate(config);if(row)perBase.add(row);}}
+   catch(error){if(error!==stop)throw error;}
+   for(const row of perBase.rows())keepComplete(row);
+  };
+  const tacticalMoves=groups.enabled?tacticalMovesGrouped:tacticalMovesUngrouped;
+  const searchAttachments=()=>{
+   const phaseEnd=phaseDeadline,localEnd=performance.now()+Math.max(0,phaseEnd-performance.now())*.6;
+   let localExpansions=0;
+   for(;;){
+    check(phaseEnd);
+    const rows=ordinary.rows(),now=performance.now(),open=row=>!tacticalVisited.has(row.key);
+    // Tactical moves for every layout that reaches the top 16, as soon as it
+    // does; a time share keeps one layout's patch walk from taking the phase.
+    const top=rows.slice(0,16).find(open);
+    if(top){tacticalMoves(top,Math.min(phaseEnd,now+Math.max(5,(phaseEnd-now)/32)));continue;}
+    // Ordinary moves: single-socket changes first, then mount-tree leaves.
+    if(now<localEnd&&(!unlimited||localExpansions++<256)){
+     const seed=searchOrder(rows.slice(0,variant?32:rows.length),variant,row=>row.key).find(row=>!expanded.has(row.key))??rows.find(row=>!expanded.has(row.key));
+     if(seed){
+      expanded.add(seed.key);if(expanded.size>2048)expanded.delete(expanded.values().next().value);
+      for(const build of neighbors(seed,false)){keepOrdinary(build.config);if(performance.now()>=localEnd)break;}
+      continue;
+     }
+    }
+    if(!d.ordinary_tree_exhausted){treeSlice(now+Math.max(50,(phaseEnd-now)/16));continue;}
+    const next=rows.find(open);if(!next)break;
+    tacticalMoves(next,Math.min(phaseEnd,now+Math.max(5,(phaseEnd-now)/Math.min(16,Math.max(1,rows.length-tacticalVisited.size+1)))));
    }
   };
-  const searchTactical=groups.enabled?()=>{
-   for(const base of ordinary.rows()){
-    check(phaseDeadline);if(tacticalVisited.has(base.key))continue;tacticalVisited.add(base.key);currentBase++;
-    const perBase=new Shortlist(16,compare),first=evaluate(base.config);if(first)perBase.add(first);
-    const shareEnd=Math.min(phaseDeadline,performance.now()+Math.max(5,(phaseDeadline-performance.now())/Math.min(16,Math.max(1,ordinary.rows().length-tacticalVisited.size+1))));
-    try{for(const config of groups.tacticalConfigs(base.build,{budget,check:()=>check(shareEnd)})){const row=evaluate(config);if(row)perBase.add(row);}}
-    catch(error){if(error!==stop)throw error;}
-    for(const row of perBase.rows())keepComplete(row);
-   }
-  }:searchTacticalUngrouped;
   const controls=build=>build.mounted.flatMap(node=>(pack.parts[node.itemId]?.tuneIds??[]).flatMap(id=>{
    const c=curves.c(pack,node,id);if(!c||c.enabled===false||!groups.scoredControl(c))return [];
    const key=JSON.stringify([node.itemId,node.socketId,node.hostItemId,id]);
@@ -320,8 +341,7 @@ export async function generateAnytime(input,runtime){
     check(phaseDeadline);const config=[...seed.config.filter(c=>!fixed.some(f=>f.slotPath===c.slotPath||f.slotPath.startsWith(c.slotPath+'/'))),...fixed.filter(f=>!f.keepDefault)];
     for(const build of completions(resolve(config))){keepComplete(evaluate(build.config,seed.tunes));keepOrdinary(build.config);}
    }
-   searchOrdinary();
-   searchTactical();
+   searchAttachments();
   });
   await runCalibration(1,1);
   d.ordinary_retained=ordinary.rows().length;d.candidate_count=complete.rows().length;d.ordinary_storage_peak=ordinary.peak;d.complete_storage_peak=complete.peak;d.stat_reuse=shared?.getStats()??{supported:false};d.branch_scoring=branch?.getStats()??{supported:false};d.choice_groups=groups.getStats();d.elapsed_ms=performance.now()-sliceStart;d.calibration_stat_reuse=calibrationStats?.getStats();reports.push(d);
@@ -332,6 +352,7 @@ export async function generateAnytime(input,runtime){
  deduplicateResults(results,settings);
  const baseline=kernel.u(pack,resolve([]),{mode,tacticalEffective:true,tunes:{}});solver.elapsed_ms=performance.now()-started;
  const output={...(patternConstraint?{pattern_constraint:patternConstraint}:{}),weapon_id:pack.weaponId,mode,preset:settings.preset,output_standard:settings.automatic?'max_balanced_min':'custom_targets',recoil_context:'ads',selection:settings.automatic?(preset.objectiveNames?.length>1?'lexicographic':'weighted'):'custom_targets',objective_names:preset.objectiveNames,minimum_stats:settings.minimums,...(hasLimits?{stat_limits:settings.detailedLimits}:{}),baseline:preset.baseline,baseline_stats:Object.fromEntries(Object.entries(statIds).map(([name,id])=>[name,baseline.numeric.mainAttr[id]])),baseline_recoil_path:timedRecoil(pack,resolve([]),{},r,modules),baseline_score:0,baseline_loss:100,score_direction:'higher',weights:preset.weights,tier,cheapest_gate_percent:mode==='mp'?null:cheapestGate,experimental:true,method:'Anytime bounded attachment search including tactical attachments, then source-calculator calibration',score_model:presets[settings.preset].description,limitations:[...preset.limitations,'Time-limited best-found search. Legal combinations can remain unexplored; shortlists are not proven global top-K. The time budget covers attachment search followed by calibration. Calibration uses legal-position source-scored coordinate refinement, not a global calibration proof.'],attachment_gate:{fraction:null,complete:false,screening:'anytime_top_k',limits:{...shortlistLimits},budgets:reports,global_optimality:false},solver,provenance:input.provenance,results};
+ const ignoredLimits=ignoredStatLimits(pack,settings.detailedLimits);if(ignoredLimits.length)output.ignored_stat_limits=ignoredLimits;
  if(input.collect_candidates)output.search_candidates=candidatePools;
  return output;
 }

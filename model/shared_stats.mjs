@@ -100,8 +100,17 @@ export function createSharedStatEvaluator(pack,kernel,{mode,tacticalEffective=tr
  return {supported,evaluate,getStats:()=>({...stats})};
 }
 
-/** Reuse the fixed native operations of a mounted layout during calibration. */
+/** Reuse the fixed native operations of a mounted layout during calibration.
+ * Uses the compiled evaluator when the pinned runtime exposes its bucket primitives, else the folding one. */
 export function createCalibrationStatEvaluator(pack,kernel,mode){
+ const native=kernel.u?.screeningStateContract;
+ return typeof kernel.k==='function'&&native?.value===kernel.A
+  ?createCompiledCalibrationStatEvaluator(pack,kernel,mode)
+  :createFoldingCalibrationStatEvaluator(pack,kernel,mode);
+}
+
+/** Refold the whole numeric state of a layout for each calibration. */
+export function createFoldingCalibrationStatEvaluator(pack,kernel,mode){
  const native=kernel.u?.screeningStateContract;
  const supported=native?.version===1&&native.evaluate===kernel.u&&
   native.policy==='strongest_per_stat_v1'&&['bd','mp','sol'].includes(mode)&&
@@ -183,5 +192,222 @@ export function createCalibrationStatEvaluator(pack,kernel,mode){
   return fallback();
  }
 
+ return {evaluate,getStats:()=>({...counters,supported})};
+}
+
+/**
+ * Calibration evaluator that recomputes only what tuning changes, with results identical to kernel.u.
+ * - Buckets no tune operation writes come from one fold of the layout's fixed operations (shared, frozen).
+ * - Buckets tune operations write are refolded per call from their ordered writes (same order as the native fold).
+ * - Tune operations are cached per (slot, tune, position): native collection emits each tune independently.
+ * - The main-attribute curve mapping is memoized per main-attribute vector and replayed as single bucket
+ *   writes. That needs at most one mapping per target, checked here; otherwise the native mapping runs.
+ * Contract: tests/scoring_fast_paths.mjs, tests/shared_stats.mjs (bit-identical numeric state).
+ */
+export function createCompiledCalibrationStatEvaluator(pack,kernel,mode){
+ const native=kernel.u?.screeningStateContract;
+ const supported=native?.version===1&&native.evaluate===kernel.u&&
+  native.policy==='strongest_per_stat_v1'&&['bd','mp','sol'].includes(mode)&&
+  ['collect','references','numeric','targets','mapped','value','selectOperations'].every(key=>typeof native[key]==='function')&&
+  typeof kernel.k==='function'&&native.value===kernel.A;
+ const {k,A}=kernel;
+ const defaults={mode,tacticalEffective:true,includeAmmo:false,ammoItemId:null,tunes:{}};
+ const layouts=new WeakMap(),writesCache=new Map(),empty=new Map();
+ const counters={requests:0,prepared_layouts:0,reused_blocks:0,native_fallbacks:0,mapping_memo_hits:0,mapping_memo_misses:0};
+ const mainKeys=['2','3','4','5','6'];
+ const mainTargets=mainKeys.map(e=>`WeaponMainAttribute.MainAttrValues.${e}`),displayTargets=mainKeys.map(e=>`DisplayAttrValues.${e}`);
+ const mainBase=pack.weapon.attributes.mainAttrValues,displayBase=pack.weapon.attributes.displayAttrValues;
+ const mappingModifier=new Map();
+ let singleMappings=true,base,collections=0;
+ for(const e of mainKeys){
+  const rule=pack.attributeRules?.weaponOverrides?.[e]||pack.attributeRules?.defaults?.[e];
+  for(const m of rule?.curveMappings??[]){
+   if(!pack.curves?.[m.curveIds?.[mode]])continue;
+   if(mappingModifier.has(m.target))singleMappings=false;
+   mappingModifier.set(m.target,m.mappingType?.startsWith('Absolute')?'Initial':m.mappingType==='DeltaMapping'?'Addend':m.mappingType==='DeltaMappingThenScale'?'Mult_C':null);
+  }
+ }
+ if([...mappingModifier.values()].includes(null))singleMappings=false;
+ const foldable=op=>op.operation==='StaticAttributeModify'||op.operation==='StaticAttributeReplace';
+ // Bucket keys one operation writes (its target plus the native fold's aliases), learned from the fold
+ // itself. The fold routes an operation by its type and target only.
+ const writes=op=>{
+  if(!foldable(op))return [];
+  const id=op.operation+'|'+op.target;
+  let w=writesCache.get(id);
+  if(!w){w=[...native.numeric(pack,[{operation:op.operation,target:op.target,modifier:'Addend',value:1}]).buckets.keys()];writesCache.set(id,w);}
+  return w;
+ };
+ function prepare(build){
+  const paths=new Set();
+  let boundAmmo=0;
+  for(const node of build.mounted){
+   if(typeof node.slotPath!=='string'||typeof node.itemId!=='string'||paths.has(node.slotPath))return null;
+   paths.add(node.slotPath);
+   if(pack.parts?.[node.itemId]?.boundAmmoByMode?.[mode])boundAmmo++;
+  }
+  if(boundAmmo>1)return null;
+  base??=native.collect(pack,{mounted:[]},defaults).operations;
+  const blocks=build.mounted.map(node=>({node,ordinary:native.collect(pack,{mounted:[node]},defaults).operations.slice(base.length),
+   tuneIds:pack.parts[node.itemId]?.tuneIds??[],singles:new Map()}));
+  const selected=new Set(native.selectOperations([...base,...blocks.flatMap(block=>block.ordinary)]));
+  const prefix=base.filter(op=>selected.has(op));
+  for(const block of blocks)block.fixed=block.ordinary.filter(op=>selected.has(op));
+  const fixed=prefix.concat(...blocks.map(block=>block.fixed));
+  const references=native.references(pack,mode,fixed,null);
+  const fixedFold=native.numeric(pack,fixed);
+  for(const bucket of fixedFold.buckets.values())Object.freeze(bucket);
+  counters.prepared_layouts++;
+  return {prefix,blocks,references,baseTargets:native.targets(pack,references),fixedBuckets:fixedFold.buckets,
+   appliedParts:build.mounted.map(node=>node.itemId),segments:new Map(),mapMemo:new Map()};
+ }
+ // Fixed writes to one bucket, split at block boundaries: [prefix, block 0, block 1, ...].
+ function segmentsFor(layout,key){
+  let segments=layout.segments.get(key);
+  if(!segments){
+   const pick=ops=>ops.filter(op=>writes(op).includes(key)).map(op=>[op.modifier,op.value]);
+   segments=[pick(layout.prefix),...layout.blocks.map(block=>pick(block.fixed))];
+   layout.segments.set(key,segments);
+  }
+  return segments;
+ }
+ // Operations of one tune at one position, grouped by the bucket keys they write.
+ function single(block,tuneId,position){
+  let byPosition=block.singles.get(tuneId);
+  if(!byPosition)block.singles.set(tuneId,byPosition=new Map());
+  let part=byPosition.get(position);
+  if(part)return part;
+  collections++;
+  const ops=native.collect(pack,{mounted:[block.node]},{...defaults,tunes:{[block.node.slotPath]:{[tuneId]:position}}})
+   .operations.slice(base.length+block.ordinary.length);
+  if(ops.some(op=>!op.sourceTuneId||op.operation!=='StaticAttributeModify'))return null;
+  const byKey=new Map(),velocity=[];
+  for(const op of ops){
+   if(op.target==='GBullet_Velocity'){velocity.push(op);continue;}
+   for(const key of writes(op)){
+    if(!byKey.has(key))byKey.set(key,[]);
+    byKey.get(key).push([op.modifier,op.value]);
+   }
+  }
+  part={ops,byKey,velocity};
+  byPosition.set(position,part);
+  return part;
+ }
+ function compute(layout,tunes){
+  // parts[i]: the tune operation groups of block i, in the native tuneIds order.
+  const parts=new Array(layout.blocks.length),dirty=new Set();
+  let velocity=null;
+  for(let i=0;i<layout.blocks.length;i++){
+   const block=layout.blocks[i],values=tunes?.[block.node.slotPath],list=[],collected=collections;
+   if(values)for(const tuneId of block.tuneIds){
+    const position=values[tuneId];
+    if(position===undefined)continue;
+    const part=single(block,tuneId,position);
+    if(!part)return null;
+    list.push(part);
+    for(const key of part.byKey.keys())dirty.add(key);
+    if(part.velocity.length)(velocity??=[]).push(...part.velocity);
+   }
+   parts[i]=list;
+   // A block is reused when its operations needed no new native collection.
+   if(collections===collected)counters.reused_blocks++;
+  }
+  const fixedBuckets=layout.fixedBuckets,over=new Map();
+  for(const key of dirty){
+   const segments=segmentsFor(layout,key);
+   for(const [modifier,value] of segments[0])k(over,key,modifier,value);
+   for(let i=0;i<parts.length;i++){
+    for(const [modifier,value] of segments[i+1])k(over,key,modifier,value);
+    for(const part of parts[i]){
+     const list=part.byKey.get(key);
+     if(list)for(const [modifier,value] of list)k(over,key,modifier,value);
+    }
+   }
+   if(!over.has(key))over.set(key,undefined);
+  }
+  const view={get:key=>over.has(key)?over.get(key):fixedBuckets.get(key)};
+  const mainAttr={},displayAttr={};
+  for(let i=0;i<5;i++){
+   mainAttr[mainKeys[i]]=A(view,mainTargets[i],mainBase[mainKeys[i]]);
+   displayAttr[mainKeys[i]]=A(view,displayTargets[i],displayBase[mainKeys[i]]);
+  }
+  let mapped;
+  if(singleMappings){
+   const memoKey=mainAttr[2]+'|'+mainAttr[3]+'|'+mainAttr[4]+'|'+mainAttr[5]+'|'+mainAttr[6];
+   let memo=layout.mapMemo.get(memoKey);
+   if(memo)counters.mapping_memo_hits++;
+   else{
+    counters.mapping_memo_misses++;
+    // On empty buckets, each mapping target holds exactly its one native write.
+    const probe={buckets:new Map(),mainAttr,displayAttr};
+    const probeMapped=native.mapped(pack,mode,probe,layout.baseTargets);
+    const replay=[];
+    for(const [target,bucket] of probe.buckets){
+     const modifier=mappingModifier.get(target);
+     replay.push([target,modifier,modifier==='Initial'?bucket.initial:modifier==='Addend'?bucket.addend:bucket.multC]);
+    }
+    memo={mapped:probeMapped,replay,clean:new Map()};
+    if(layout.mapMemo.size>=256)layout.mapMemo.clear();
+    layout.mapMemo.set(memoKey,memo);
+   }
+   for(const [target,modifier,value] of memo.replay){
+    const tuned=over.has(target);
+    let after=tuned?undefined:memo.clean.get(target);
+    if(after===undefined){
+     const current=tuned?over.get(target):fixedBuckets.get(target),scratch=new Map();
+     if(current)scratch.set(target,{initial:current.initial,addend:current.addend,multA:current.multA,multC:current.multC});
+     k(scratch,target,modifier,value);
+     after=scratch.get(target)??null;
+     if(!tuned)memo.clean.set(target,after&&Object.freeze(after));
+    }
+    over.set(target,after??undefined);
+   }
+   mapped=memo.mapped;
+  }else{
+   const buckets=new Map(fixedBuckets);
+   for(const [key,bucket] of over)if(bucket)buckets.set(key,bucket);else buckets.delete(key);
+   for(const target of mappingModifier.keys()){
+    const bucket=buckets.get(target);
+    if(bucket)buckets.set(target,{initial:bucket.initial,addend:bucket.addend,multA:bucket.multA,multC:bucket.multC});
+   }
+   mapped=native.mapped(pack,mode,{buckets,mainAttr,displayAttr},layout.baseTargets);
+   over.clear();
+   for(const [key,bucket] of buckets)if(fixedBuckets.get(key)!==bucket)over.set(key,bucket);
+   for(const key of fixedBuckets.keys())if(!buckets.has(key))over.set(key,undefined);
+  }
+  let materialized,mappedCopy;
+  const numeric={get buckets(){
+   if(!materialized){
+    materialized=new Map(fixedBuckets);
+    for(const [key,bucket] of over)if(bucket)materialized.set(key,bucket);else materialized.delete(key);
+   }
+   return materialized;
+  },mainAttr,displayAttr};
+  // The source folds velocity tuning separately, after mapped base stats.
+  const velocityBuckets=velocity?native.numeric(pack,velocity).buckets:empty;
+  const baseTargets=layout.baseTargets;
+  const value=(target,fallback=baseTargets[target]||0)=>native.value(velocityBuckets,target,native.value(view,target,fallback));
+  return {mode,get operations(){
+   const operations=[...layout.prefix];
+   layout.blocks.forEach((block,i)=>{operations.push(...block.fixed);for(const part of parts[i])operations.push(...part.ops);});
+   return operations;
+  },appliedParts:layout.appliedParts,ammo:null,references:layout.references,numeric,baseTargets,
+  get mappedValues(){return mappedCopy??=new Map(mapped);},value};
+ }
+ function evaluate(build,tunes){
+  counters.requests++;
+  if(supported){
+   try{
+    if(!layouts.has(build))layouts.set(build,prepare(build));
+    const layout=layouts.get(build);
+    const state=layout&&compute(layout,tunes);
+    if(state)return state;
+   }catch{
+    // Retain native error handling for unsupported or malformed source contexts.
+   }
+  }
+  counters.native_fallbacks++;
+  return kernel.u(pack,build,{...defaults,tunes});
+ }
  return {evaluate,getStats:()=>({...counters,supported})};
 }

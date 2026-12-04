@@ -1,5 +1,4 @@
-export const nativeTimingTargets = new Set(['FireInterval', 'GRateOfFire', 'FireRateMode', 'FireCD',
-  'FireDelayTime', 'ChamberTime']);
+export {nativeTimingTargets} from './stat_targets.mjs?v=caf98cfb2d5d8337';
 
 export function firingTimingChoices(pack, mode, choices) {
   const overrides = pack.combat?.specialFire?.itemOverrides ?? {};
