@@ -845,11 +845,12 @@ Milestone 3 of the Accelerated solver adds these rules on top of the section
 above. Code: `solver/accelerated/src/` (`boxeval.rs`, `rms.rs`, `bound.rs`,
 `search.rs`, `symmetry.rs`).
 
-**Stat limits.** A request may limit ADS time (`adsTime`), random and spring
+**Stat limits.** (As first built; the next section generalizes them to every
+registered stat, floors and the pattern cap.) A request may limit ADS time (`adsTime`), random and spring
 weapon kick (`randomKick`, `springKick`) and horizontal and vertical Gun
 Stability (`gunStability*Rms`). All five are lower-is-better, so a build
 qualifies when each value is finite and `value − limit ≤ 0`
-(`detailedViolation === 0`). Any other limit id is refused, never ignored.
+(`detailedViolation === 0`).
 Gun Stability limits on a pack without a firing-kick profile are ignored and
 reported, as `ignoredStatIds` does. A leaf's exact check (`Bounder::exact`)
 computes the same values as `createDetailedStatEvaluator`: ADS ms is
@@ -1032,3 +1033,108 @@ patch-symmetry fixture), and `accelerated solve --check-bound N`, which
 under limits also checks that a layout's best tuning is no worse than each
 sampled limit-meeting tuning and that a tuning with the cutoff at the
 sample's loss returns the same row.
+
+## Accelerated solver: every request constraint and patch packages
+
+User rulings of 2026-12-05 extend milestone 3: the Accelerated solver accepts
+every constraint Exact ordinary accepts, and carries patch packages over.
+Code: `solver/accelerated/src/` (`stats.rs`, `boxeval.rs`, `packages.rs`).
+
+**Stats come from the registry.** The exporter compiles each stat of
+`builder/detailed-stats.mjs` into an expression tree (`detailed_stats` in the
+model, schema 4): constants for everything a build cannot change, `value`
+reads of the kernel buckets, pack data by the build's resolved reference,
+`or`, `+`, `×`, `÷`, `fround`, `floor`, the ratio to the stock build, the
+product over special-fire overrides and Gun Stability. Rust has no stat id
+list. `stats::value` evaluates a tree with JavaScript semantics (undefined,
+`||` truthiness, `Number(x) || 0` fallbacks); the differential test compares
+every registered stat with the registry's JS interpreter bit for bit, and
+`tests/detailed_stat_registry.mjs` compares that interpreter with the
+calculator's own path.
+
+**Exact check.** A build is eligible exactly as `candidateConstraints` says:
+each limited stat's term `max(0, gap) / max(1, limit)` is 0 with a finite
+value (`gap = value − limit`, or `limit − value` for a `min` stat), the floor
+shortfall summed in request order is at most 1e-8, and the pattern component
+is at most `pattern_constraint.maximum` (computed by the front door with
+`createPatternConstraint`). Limits on stats whose required pack data is
+missing are ignored and reported, as `ignoredStatIds` does.
+
+**Box test.** `BExpr` encloses a stat over a box. Each `value` read gets its
+bucket's box (`fold_box`: initial or start, plus the Addend sum, times
+`1 + Mult_A` and the `Mult_C` product, all outward-rounded interval
+operations), and a velocity-tuned target folds a second layer with the
+velocity tuning functions, as `fold.rs` does. Extra box slots carry every
+target a limited stat reads; the router sends each operation and tuning
+function to them as to the scored slots, so the enclosure contains every
+completion's bucket. Pack reads hull the values of every reference a build can
+resolve. A JS value set is an interval plus "NaN possible" and "undefined
+possible" flags: arithmetic on a possible NaN or undefined adds NaN; `||`
+keeps the truthy part and hulls with the right side when a falsy value is
+possible; `÷` by an interval containing 0 gives everything. `floor` and
+`fround` are monotone, so endpoint maps enclose them. An override product with
+a nonzero modifier anywhere gives everything (no pruning on it). The box is
+dropped only if every number in the enclosure fails its limit (the term is
+monotone in the value, so testing the near endpoint suffices), and NaN or
+undefined always fail. Floors: a main attribute is the base plus an integer
+bucket in the box's main range (`Evaluator::mains`), so `shortfall` at each
+floored main's largest value is the smallest possible; the box is dropped if
+it exceeds 1e-8. The pattern cap drops a box whose pattern lower bound
+exceeds the cap. Floored mains and every target a limited stat reads count as
+loss inputs for pinning, as in the section above. Gun Stability keeps its
+quadratic-form bound.
+
+**Warfare.** No prices: every cost is 0, the budget is 0 and only Max is
+searched (`oracleCategories` gives a null cost no Min or Balanced).
+
+**Patch packages.** The Node proof above (#patch-packages) carries over with
+these conditions, checked on the compiled model:
+
+- The block is every decision group whose choices are all pure patches on
+  plain nodes (the symmetry definition: `symmetry::patch_groups`), at prices
+  that are nonnegative safe integers. A package is the block's assignment; its
+  totals are per key, a key being an Addend's first written bucket (its main
+  or display attribute). Every patch must write the same bucket list for a
+  key (the rest is the attribute's direct-rule targets); otherwise the
+  reduction is off. Equal totals give equal integer sums at every bucket
+  (exact, magnitude at most 2^20), hence the same native state for every
+  completion and tuning.
+- Directions: the exporter writes each reader's table from
+  `tools/stat_directions.mjs` (the objectives, the pattern cap, each floor,
+  each registered detailed stat) and whether the pack's attribute rule matches
+  the declared shape. The solver combines the readers of its own request with
+  `combineDirections` and makes a stat `any` when its rule does not match.
+  Display attributes are `ignore`; any other key is `any`.
+- Layer 1 drops `P` for a twin `Q` with equal totals; layer 3 for a twin whose
+  totals cover `P`'s under those directions. In both, `Q` costs less, or the
+  same with a smaller canonical key. Then the `Q` build meets every
+  constraint the `P` build meets and is strictly earlier in `compare_rows`,
+  as in the Node proof.
+- **Node cut** (when the walk decides the block's last group): `Q` fills the
+  same slots as `P`, and at each slot where they differ, exchanging the two
+  items is an automorphism of the legality model with the attachment budget
+  row ignored (`symmetry::item_swap` with `ignore_budget`). Composing these
+  exchanges maps every legal completion of `P` to one of `Q` with the same
+  rest; `Q` costs no more, so the budget holds. Two keys that differ only at
+  block slots with the same slots filled first differ at the first differing
+  block slot, so the key test compares quoted item ids there.
+- **Leaf cut** (a complete layout, before its tuning): any twin, including
+  one that fills other slots, is accepted only if the legality model,
+  evaluated on the complete assignment with `Q` substituted, holds; equal
+  prices compare the full canonical keys. Patches host nothing, so the rest
+  resolves unchanged.
+- A dropped build's twin may itself be dropped (by packages, symmetry or
+  equivalent items), but each step goes to a strictly preferred build of the
+  full domain, which is finite, so the build a phase certifies without the
+  reduction is kept. More than 2^15 packages turns the reduction off.
+
+**Evidence.** `tests/exact_ordinary_native_oracle.mjs --accelerated`: 57
+fixtures, all solved (no skips), each equal to brute force at two weightings,
+including Warfare, the portable legacy norm (whose `deterministicHypot` is the
+same number as V8's formula), one fixture per registered stat with a limit
+derived from the tuning grid, and one per registered stat, per floor and for
+the pattern cap where the constraint removes the unconstrained optimum. On the
+two patch-package fixtures the solver asserts layer-3 cuts and identical
+certificates with `--no-packages`, `--no-dominance` and `--no-packages
+--no-symmetry`. `accelerated solve --check-bound 600` under five new limits,
+two floors and a pattern cap on MP5: 0 violations.

@@ -308,6 +308,25 @@ pub struct Model {
     pub detailed_stats: Vec<DetailedStat>,
     /// Raw main-attribute bases by id ("2".."6"); null when absent (`Number(n) || 0` applies).
     pub main_attr_bases: HashMap<String, Option<f64>>,
+    /// How raising each main stat alone moves each reader of a request (`tools/stat_directions.mjs`), for patch
+    /// packages' dominance layer.
+    pub stat_directions: StatDirections,
+}
+
+/// A reader's direction per main stat key ("control", ...): "higher", "lower", "ignore" or "any".
+pub type Reader = HashMap<String, String>;
+
+#[derive(Deserialize, Debug)]
+pub struct StatDirections {
+    /// Main stat key -> attribute id ("control" -> "3").
+    pub main_stat_ids: HashMap<String, String>,
+    /// Lowest Recoil's objectives in lexicographic order; None when undeclared (every stat `any`).
+    pub objectives: Option<Vec<Reader>>,
+    pub pattern: Reader,
+    pub floors: HashMap<String, Reader>,
+    pub detailed: HashMap<String, Reader>,
+    /// False: this pack's attribute rule for the stat differs from the declared shapes, so the stat is `any`.
+    pub rule_matches: HashMap<String, bool>,
 }
 
 /// One detailed stat: a request may limit it (`stat_limits`).

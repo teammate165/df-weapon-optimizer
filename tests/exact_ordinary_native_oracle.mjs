@@ -484,11 +484,25 @@ function verifyAccelerated(fixture, pack, request, sockets) {
       }
     }
     const expected = oracleCategories(rows);
-    const run = spawnSync(acceleratedBinary, ['solve', '--model', file, '--request',
-      JSON.stringify({ weights, stat_limits: request.stat_limits ?? {}, minimum_stats: Object.entries(request.minimum_stats ?? {}),
-        ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}) }), '--seconds', '0'], { encoding: 'utf8', maxBuffer: 1 << 28 });
-    assert.equal(run.status, 0, `Accelerated solver did not certify ${id}: exit ${run.status} ${run.stderr.slice(-400)}`);
-    const out = JSON.parse(run.stdout);
+    const solve = (...flags) => {
+      const run = spawnSync(acceleratedBinary, ['solve', '--model', file, '--request',
+        JSON.stringify({ weights, stat_limits: request.stat_limits ?? {}, minimum_stats: Object.entries(request.minimum_stats ?? {}),
+          ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}) }), '--seconds', '0', ...flags], { encoding: 'utf8', maxBuffer: 1 << 28 });
+      assert.equal(run.status, 0, `Accelerated solver did not certify ${id} ${flags}: exit ${run.status} ${run.stderr.slice(-400)}`);
+      return JSON.parse(run.stdout);
+    };
+    const out = solve();
+    const rowsKey = result => JSON.stringify(result.results.map(row => [row.label, row.cost, row.loss, row.handling,
+      ordinaryConfigKey(row.config), ordinaryTunesKey(row.tunes)]));
+    if (fixture.verifyPatchPackages) {
+      // Patch packages (pruning_proofs.md#patch-packages): they cut, and the certificates are the same without them,
+      // without dominance (layer 1 only) and without symmetry.
+      const cuts = out.stats.package_cuts + out.stats.package_leaf_cuts;
+      if (fixture.verifyPatchPackages === true) assert(cuts > 0 && out.stats.patch_packages?.layer3 > 0, 'Accelerated patch packages did not cut ' + JSON.stringify(out.stats));
+      for (const flags of [['--no-packages'], ['--no-dominance'], ['--no-packages', '--no-symmetry']]) {
+        assert.equal(rowsKey(solve(...flags)), rowsKey(out), `Accelerated certificates changed with ${flags}`);
+      }
+    }
     const context = JSON.stringify({ id, weights, got: out.results.map(r => [r.label, r.cost, r.loss, r.handling]),
       oracle: [...expected].map(([label, r]) => [label, r.cost, r.loss, r.handling]) });
     assert.equal(out.results.length, expected.size, context);

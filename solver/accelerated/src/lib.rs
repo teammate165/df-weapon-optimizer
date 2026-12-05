@@ -12,6 +12,7 @@ pub mod legal;
 pub mod jsmath;
 pub mod model;
 pub mod mounts;
+pub mod packages;
 pub mod rms;
 pub mod scorer;
 pub mod search;

@@ -35,6 +35,18 @@ enum Pin {
 }
 
 /// Order-preserving map of finite floats to integers (and back), for bisection over floats.
+/// The decided choices of an assignment as (slot path, item id) rows.
+fn config_from(legality: &Legality, assign: &[u16]) -> Vec<(String, String)> {
+    let mut config = Vec::new();
+    for (g, &c) in assign.iter().enumerate() {
+        if c != 0 && c != UNDECIDED {
+            let ch = &legality.groups[g].choices[c as usize - 1];
+            config.push((legality.groups[g].path.clone(), ch.item.clone()));
+        }
+    }
+    config
+}
+
 fn ordered(x: f64) -> u64 {
     let b = x.to_bits();
     if b >> 63 == 1 { !b } else { b | (1 << 63) }
@@ -129,6 +141,9 @@ pub struct Outcome {
     pub stats: [PhaseStats; 3],
     pub total_nodes: u64,
     pub symmetry_cuts: u64,
+    /// Patch packages: walk choices dropped (node cut) and complete layouts skipped (leaf cut).
+    pub package_cuts: u64,
+    pub package_leaf_cuts: u64,
     pub tune_leaves: u64,
     pub tune_bounds: u64,
     pub pinned_tunings: u64,
@@ -145,6 +160,8 @@ pub struct Options {
     pub block_end: Vec<usize>,
     /// Interchangeable-slot classes (`symmetry.rs`): only the canonical member of each orbit is walked.
     pub symmetry: crate::symmetry::Symmetry,
+    /// Patch packages (`packages.rs`): None when off or not applicable.
+    pub packages: Option<crate::packages::Packages>,
     /// Warfare: no prices, so only Max (`oracleCategories`: a null cost has no Min or Balanced).
     pub max_only: bool,
 }
@@ -174,6 +191,8 @@ pub struct Search<'a> {
     /// Seconds in node bounds, pinned tunings, tie bounds, leaf tunings (diagnostic, ACCEL_PROFILE).
     prof: [f64; 4],
     symmetry_cuts: u64,
+    package_cuts: u64,
+    package_leaf_cuts: u64,
     frontier_peak: usize,
     started: Instant,
     deadline: Option<Instant>,
@@ -211,6 +230,8 @@ impl<'a> Search<'a> {
             nodes: 0,
             prof: [0.0; 4],
             symmetry_cuts: 0,
+            package_cuts: 0,
+            package_leaf_cuts: 0,
             frontier_peak: 0,
             started,
             deadline: if opts.seconds > 0.0 { Some(started + std::time::Duration::from_secs_f64(opts.seconds)) } else { None },
@@ -324,14 +345,7 @@ impl<'a> Search<'a> {
     }
 
     fn config_of(&self, assign: &[u16]) -> Vec<(String, String)> {
-        let mut config = Vec::new();
-        for (g, &c) in assign.iter().enumerate() {
-            if c != 0 && c != UNDECIDED {
-                let ch = &self.legality.groups[g].choices[c as usize - 1];
-                config.push((self.legality.groups[g].path.clone(), ch.item.clone()));
-            }
-        }
-        config
+        config_from(self.legality, assign)
     }
 
     /// The largest loss at which a node with this selected price could still be alive in the current phase (the
@@ -555,6 +569,14 @@ impl<'a> Search<'a> {
     }
 
     fn evaluate_leaf(&mut self, n: &Node) -> Result<(), String> {
+        if let Some(k) = &self.opts.packages {
+            let legality = self.legality;
+            let key = |a: &[u16]| crate::tune::config_key(&config_from(legality, a));
+            if k.leaf_cut(&n.assign, &mut self.s, legality, &key) {
+                self.package_leaf_cuts += 1;
+                return Ok(());
+            }
+        }
         let config = self.config_of(&n.assign);
         let (mounted, cost) = self.p.graph.mount(&self.p.model.mounts, &config)?;
         self.stats[self.stage_index()].layouts += 1;
@@ -589,6 +611,10 @@ impl<'a> Search<'a> {
                 self.symmetry_cuts += 1;
                 continue;
             }
+            if self.opts.packages.as_ref().is_some_and(|k| k.cuts(&assign, d)) {
+                self.package_cuts += 1;
+                continue;
+            }
             let cost = if c == 0 { 0.0 } else { self.legality.groups[d].choices[c - 1].cost };
             if !cost.is_finite() {
                 continue;
@@ -616,6 +642,10 @@ impl<'a> Search<'a> {
             assign[d] = c as u16;
             if self.opts.symmetry.violates(assign, d) {
                 self.symmetry_cuts += 1;
+                continue;
+            }
+            if self.opts.packages.as_ref().is_some_and(|k| k.cuts(assign, d)) {
+                self.package_cuts += 1;
                 continue;
             }
             let cost = if c == 0 { 0.0 } else { self.legality.groups[d].choices[c - 1].cost };
@@ -856,6 +886,8 @@ impl<'a> Search<'a> {
                 self.nodes
             },
             symmetry_cuts: self.symmetry_cuts,
+            package_cuts: self.package_cuts,
+            package_leaf_cuts: self.package_leaf_cuts,
             tune_leaves: self.tune.leaves,
             tune_bounds: self.tune.bounds,
             pinned_tunings: self.pinned_tunings,

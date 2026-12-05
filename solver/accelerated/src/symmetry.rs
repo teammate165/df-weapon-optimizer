@@ -87,55 +87,9 @@ impl Symmetry {
         let mounts = &m.mounts;
         let group_keys: HashSet<&str> = mounts.groups.iter().map(|g| g.key.as_str()).collect();
         let required: HashSet<&str> = m.items.values().filter_map(|i| i.r#override.as_ref()).flat_map(|o| o.requires.iter().map(String::as_str)).collect();
-        // Buckets with a non-integer (or huge) Addend from any operation.
-        let mut inexact: HashSet<u32> = HashSet::new();
-        let integer = |v: f64| v.fract() == 0.0 && v.abs() <= (1u64 << 20) as f64;
-        for op in m.weapon_ops.iter().chain(m.items.values().flat_map(|i| i.ops.iter())) {
-            if op.modifier == crate::model::Modifier::Add && !integer(op.value) {
-                inexact.extend(op.writes.iter().copied());
-            }
-        }
-        let pure = |item: &str| -> bool {
-            let Some(it) = m.items.get(item) else { return false };
-            it.tune_ids.is_empty()
-                && !it.bound_ammo
-                && it.r#override.is_none()
-                && !it.unmodeled
-                && !required.contains(item)
-                && it.ops.iter().all(|op| {
-                    op.laser.is_none()
-                        && op.reference.is_none()
-                        && match op.modifier {
-                            crate::model::Modifier::Add => {
-                                integer(op.value) && op.writes.iter().all(|w| !inexact.contains(w) && !control_adds(*w))
-                            }
-                            crate::model::Modifier::MultA => op.value == 0.0,
-                            _ => op.writes.is_empty(),
-                        }
-                })
-        };
-        // Candidate groups by offer signature: sorted (item, cost) with every item a pure patch.
         let mut by_signature: HashMap<String, Vec<usize>> = HashMap::new();
-        for (g, group) in groups.iter().enumerate() {
-            if group.choices.is_empty() || !group.choices.iter().all(|c| pure(&c.item) && c.cost.is_finite()) {
-                if std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some() && group.choices.iter().any(|c| pure(&c.item)) {
-                    let impure: Vec<&str> = group.choices.iter().filter(|c| !pure(&c.item)).map(|c| c.item.as_str()).collect();
-                    eprintln!("symmetry: slot {} not a candidate: impure choices {impure:?}", group.path);
-                }
-                continue;
-            }
-            let nodes: Vec<&crate::model::Node> = mounts.nodes.iter().filter(|n| n.path == group.path).collect();
-            let plain = nodes.iter().all(|n| {
-                matches!(n.default_mounted, Ref::Const(v) if v == 0.0)
-                    && !group_keys.contains(format!("{}|{}", n.path, n.item).as_str())
-                    && m.controls.get(&n.controls).is_none_or(|c| c.is_empty())
-            });
-            if !plain {
-                if std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some() {
-                    eprintln!("symmetry: slot {} not a candidate: a node is default-mounted, hosts sockets or is tuned", group.path);
-                }
-                continue;
-            }
+        for g in patch_groups(m, legality, control_adds) {
+            let group = &groups[g];
             let mut sig: Vec<String> = group.choices.iter().map(|c| format!("{}={}", c.item, c.cost)).collect();
             sig.sort();
             by_signature.entry(sig.join(",")).or_default().push(g);
@@ -244,16 +198,22 @@ fn swap_invariant(m: &Model, a: &str, b: &str) -> bool {
         let Some(nb) = nodes_b.iter().find(|n| n.item == na.item && n.host == na.host) else { return false };
         nodes.push((*na, *nb));
     }
-    automorphism(m, &players, &nodes)
+    automorphism(m, &players, &nodes, false)
 }
 
 /// Is the compiled model invariant under swapping items `a` and `b` at slot path `path`?
 fn item_swap_invariant(m: &Model, path: &str, a: &str, b: &str) -> bool {
+    item_swap(m, path, a, b, false)
+}
+
+/// Is the compiled model invariant under swapping items `a` and `b` at slot path `path`, with the attachment budget
+/// row ignored when `ignore_budget` (their prices may then differ; a twin that costs no more keeps the budget)?
+pub fn item_swap(m: &Model, path: &str, a: &str, b: &str, ignore_budget: bool) -> bool {
     let mounts = &m.mounts;
     let player = |item: &str| -> Vec<&Player> { mounts.players.iter().filter(|p| p.path == path && p.item == item).collect() };
     let node = |item: &str| -> Vec<&Node> { mounts.nodes.iter().filter(|n| n.path == path && n.item == item).collect() };
     let (pa, pb, na, nb) = (player(a), player(b), node(a), node(b));
-    if pa.len() != 1 || pb.len() != 1 || pa[0].cost != pb[0].cost || na.len() != nb.len() {
+    if pa.len() != 1 || pb.len() != 1 || (!ignore_budget && pa[0].cost != pb[0].cost) || na.len() != nb.len() {
         return false;
     }
     let mut nodes = Vec::new();
@@ -261,12 +221,12 @@ fn item_swap_invariant(m: &Model, path: &str, a: &str, b: &str) -> bool {
         let Some(y) = nb.iter().find(|n| n.host == x.host) else { return false };
         nodes.push((*x, *y));
     }
-    automorphism(m, &[(pa[0], pb[0])], &nodes)
+    automorphism(m, &[(pa[0], pb[0])], &nodes, ignore_budget)
 }
 
 /// Does σ (exchanging each pair's purchase variable and mount-node variables) map the Boolean network and the
 /// constraint rows onto themselves?
-fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Node)]) -> bool {
+fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Node)], ignore_budget: bool) -> bool {
     let mounts = &m.mounts;
     let mut map: HashMap<String, String> = HashMap::new();
     let pair = |x: &Ref, y: &Ref, map: &mut HashMap<String, String>| -> bool {
@@ -395,9 +355,73 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
         format!("{t:?}{sense}{bound}")
     };
     let mut before: HashMap<String, i64> = HashMap::new();
-    for c in &mounts.constraints {
+    for c in mounts.constraints.iter().filter(|c| !(ignore_budget && c.name == "attachment_budget")) {
         *before.entry(row(c.terms.clone(), &c.sense, c.bound)).or_default() += 1;
         *before.entry(row(c.terms.iter().map(|(n, v)| (sigma(n), *v)).collect(), &c.sense, c.bound)).or_default() -= 1;
     }
     before.values().all(|&v| v == 0)
+}
+
+/// Decision groups whose every choice is a pure patch at a finite price, on plain nodes (no default mount, no
+/// hosted sockets, no tuning): the candidate slots of symmetry classes and patch packages.
+///
+/// A pure patch writes only integer `Addend`s (magnitude ≤ 2^20, to buckets no other source writes inexactly and no
+/// tuning control adds to) and zero `Mult_A`; it has no laser, reference, tuning, sockets, ammo, special fire, and no
+/// override requires it.
+pub fn patch_groups(m: &Model, legality: &Legality, control_adds: &dyn Fn(u32) -> bool) -> Vec<usize> {
+    let groups = &legality.groups;
+    let mounts = &m.mounts;
+    let group_keys: HashSet<&str> = mounts.groups.iter().map(|g| g.key.as_str()).collect();
+    let mut out = Vec::new();
+    let required: HashSet<&str> = m.items.values().filter_map(|i| i.r#override.as_ref()).flat_map(|o| o.requires.iter().map(String::as_str)).collect();
+    // Buckets with a non-integer (or huge) Addend from any operation.
+    let mut inexact: HashSet<u32> = HashSet::new();
+    let integer = |v: f64| v.fract() == 0.0 && v.abs() <= (1u64 << 20) as f64;
+    for op in m.weapon_ops.iter().chain(m.items.values().flat_map(|i| i.ops.iter())) {
+        if op.modifier == crate::model::Modifier::Add && !integer(op.value) {
+            inexact.extend(op.writes.iter().copied());
+        }
+    }
+    let pure = |item: &str| -> bool {
+        let Some(it) = m.items.get(item) else { return false };
+        it.tune_ids.is_empty()
+            && !it.bound_ammo
+            && it.r#override.is_none()
+            && !it.unmodeled
+            && !required.contains(item)
+            && it.ops.iter().all(|op| {
+                op.laser.is_none()
+                    && op.reference.is_none()
+                    && match op.modifier {
+                        crate::model::Modifier::Add => {
+                            integer(op.value) && op.writes.iter().all(|w| !inexact.contains(w) && !control_adds(*w))
+                        }
+                        crate::model::Modifier::MultA => op.value == 0.0,
+                        _ => op.writes.is_empty(),
+                    }
+            })
+    };
+    for (g, group) in groups.iter().enumerate() {
+        if group.choices.is_empty() || !group.choices.iter().all(|c| pure(&c.item) && c.cost.is_finite()) {
+            if std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some() && group.choices.iter().any(|c| pure(&c.item)) {
+                let impure: Vec<&str> = group.choices.iter().filter(|c| !pure(&c.item)).map(|c| c.item.as_str()).collect();
+                eprintln!("symmetry: slot {} not a candidate: impure choices {impure:?}", group.path);
+            }
+            continue;
+        }
+        let nodes: Vec<&crate::model::Node> = mounts.nodes.iter().filter(|n| n.path == group.path).collect();
+        let plain = nodes.iter().all(|n| {
+            matches!(n.default_mounted, Ref::Const(v) if v == 0.0)
+                && !group_keys.contains(format!("{}|{}", n.path, n.item).as_str())
+                && m.controls.get(&n.controls).is_none_or(|c| c.is_empty())
+        });
+        if !plain {
+            if std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some() {
+                eprintln!("symmetry: slot {} not a candidate: a node is default-mounted, hosts sockets or is tuned", group.path);
+            }
+            continue;
+        }
+        out.push(g);
+    }
+    out
 }

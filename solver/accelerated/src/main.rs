@@ -296,27 +296,37 @@ fn solve(args: &[String]) -> Result<i32, String> {
             block_end[a] = b;
         }
     }
-    // Interchangeable patch slots (spec §5.4 carried-over reduction); --no-symmetry turns it off for measurements.
-    let symmetry = if args.iter().any(|a| a == "--no-symmetry") {
-        accelerated::symmetry::Symmetry::none(legality.groups.len())
-    } else {
-        let mut inexact_tuned: std::collections::HashSet<u32> = std::collections::HashSet::new();
-        for controls in prepared.model.controls.values() {
-            for control in controls.iter().filter(|c| c.present) {
-                for (writes, modifier, values) in accelerated::bound::control_functions(&prepared, control) {
-                    if modifier == accelerated::model::Modifier::Add && values.iter().any(|v| v.is_finite() && (v.fract() != 0.0 || v.abs() > (1u64 << 20) as f64)) {
-                        inexact_tuned.extend(writes);
-                    }
+    // Interchangeable patch slots and patch packages (spec §5.4 carried-over reductions); --no-symmetry and
+    // --no-packages (--no-dominance: layer 1 only) turn them off for measurements and certificate comparisons.
+    let mut inexact_tuned: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    for controls in prepared.model.controls.values() {
+        for control in controls.iter().filter(|c| c.present) {
+            for (writes, modifier, values) in accelerated::bound::control_functions(&prepared, control) {
+                if modifier == accelerated::model::Modifier::Add && values.iter().any(|v| v.is_finite() && (v.fract() != 0.0 || v.abs() > (1u64 << 20) as f64)) {
+                    inexact_tuned.extend(writes);
                 }
             }
         }
+    }
+    let symmetry = if args.iter().any(|a| a == "--no-symmetry") {
+        accelerated::symmetry::Symmetry::none(legality.groups.len())
+    } else {
         accelerated::symmetry::Symmetry::new(&prepared.model, &legality, &|w| inexact_tuned.contains(&w))
     };
+    let packages = if args.iter().any(|a| a == "--no-packages") {
+        None
+    } else {
+        let directions = accelerated::packages::request_directions(&prepared.model, &limits);
+        accelerated::packages::Packages::new(&prepared.model, &legality, &|w| inexact_tuned.contains(&w), &directions,
+            !args.iter().any(|a| a == "--no-dominance"))
+    };
+    let package_json = packages.as_ref().map(|k| json!({"layer1": k.layer1, "layer3": k.layer3}));
+    eprintln!("patch packages {package_json:?}");
     let classes: Vec<Vec<&str>> = symmetry.classes().iter().map(|c| c.iter().map(|&g| legality.groups[g].path.as_str()).collect()).collect();
     eprintln!("symmetry classes {classes:?}, {} equivalent-item choices dropped", symmetry.redundant_count());
     let redundant_count = symmetry.redundant_count();
     let classes_json = json!(classes);
-    let opts = Options { seconds, dive_depth: dive, progress: args.iter().any(|a| a == "--progress"), block_end, symmetry, max_only: priceless };
+    let opts = Options { seconds, dive_depth: dive, progress: args.iter().any(|a| a == "--progress"), block_end, symmetry, packages, max_only: priceless };
     let out = Search::new(&prepared, &bounder, &legality, opts).run()?;
     let label = |proven: bool| if proven { "certified" } else { "best_found" };
     let mut results = Vec::new();
@@ -349,7 +359,8 @@ fn solve(args: &[String]) -> Result<i32, String> {
         "pattern_max": request.pattern_max,
         "proven": {"maximum": out.proven[0], "minimum": out.proven[1], "balanced": out.proven[2]},
         "search_complete": all, "max_lower_bound": out.max_lower, "results": results, "phases": phases,
-        "stats": {"nodes": out.total_nodes, "symmetry_cuts": out.symmetry_cuts, "symmetry_classes": classes_json, "equivalent_item_choices": redundant_count, "frontier_peak": out.frontier_peak, "tune_leaves": out.tune_leaves,
+        "stats": {"nodes": out.total_nodes, "symmetry_cuts": out.symmetry_cuts, "patch_packages": package_json,
+            "package_cuts": out.package_cuts, "package_leaf_cuts": out.package_leaf_cuts, "symmetry_classes": classes_json, "equivalent_item_choices": redundant_count, "frontier_peak": out.frontier_peak, "tune_leaves": out.tune_leaves,
             "tune_bounds": out.tune_bounds, "pinned_tunings": out.pinned_tunings, "elapsed_ms": out.elapsed_ms, "prepare_ms": prep_ms,
             "table_cells": bounder.table_cells(), "budget_levels": bounder.levels.count, "decision_groups": legality.groups.len()}});
     println!("{}", serde_json::to_string(&result).map_err(|e| e.to_string())?);

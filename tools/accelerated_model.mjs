@@ -11,6 +11,8 @@
 import {compileMounts} from './scip_mount_model.mjs';
 import {presets} from './optimizer_presets.mjs';
 import {createChoiceGroups} from './choice_groups.mjs';
+import {detailedStatDirections, floorStatDirections, mainStatIds, mainStatKeys, patternStatDirections, presetObjectiveReaders,
+  statRuleMatches} from './stat_directions.mjs';
 import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDetailedStats} from '../builder/detailed-stats.mjs';
 
 // Schema 2 (milestone 2): mounts.constraints carry Exact ordinary's automatic-search policy, which Rust applies.
@@ -356,6 +358,17 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
     .map(([id, stat]) => ({id, direction: stat.direction, available: !unavailable.has(id), value: compileStat(id, stat.value)}));
   // Stat floors (`minimum_stats`) read `mainAttr[k]`: the main-attribute bucket over the raw base.
   body.main_attr_bases = Object.fromEntries(MAIN_KEYS.map(key => [key, numberOrNull(pack.weapon.attributes.mainAttrValues?.[key])]));
+  // Patch packages, layer 3 (pruning_proofs.md#patch-packages): how raising each main stat alone moves each reader a
+  // request can have (tools/stat_directions.mjs, the detailed stats' from the registry). The solver combines the
+  // readers of its own request; a stat whose attribute rule this pack does not match is `any`.
+  body.stat_directions = {
+    main_stat_ids: mainStatIds,
+    objectives: presetObjectiveReaders('recoil', scorer.objectiveNames) ?? null,
+    pattern: patternStatDirections,
+    floors: Object.fromEntries(mainStatKeys.map(key => [key, floorStatDirections(key)])),
+    detailed: Object.fromEntries(Object.keys(detailedStats).map(id => [id, detailedStatDirections(id)])),
+    rule_matches: Object.fromEntries(mainStatKeys.map(stat => [stat, statRuleMatches(pack, mode, stat, curves.r)])),
+  };
   const dataHash = modelHash(JSON.stringify(body));
   return {schema: ACCELERATED_MODEL_SCHEMA,
     stamp: {schema: ACCELERATED_MODEL_SCHEMA, runtime_hash: stamp.runtimeHash ?? null, data_version: stamp.dataVersion ?? null,
