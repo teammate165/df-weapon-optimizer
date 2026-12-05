@@ -7,6 +7,9 @@
 // The two proofs must answer the same problem (weapon, mode, budget, weights, locks, limits): the recorded request,
 // or result.weights for outputs written before prove_weapon recorded it. Otherwise it lists the differing fields
 // and exits 3 without a certificate verdict.
+// Results are matched by label. A Node proof against an Accelerated one (prove_weapon --solver accelerated)
+// compares tunes on the Accelerated row's controls only: the Accelerated solver omits controls that write nothing
+// scored (any scored difference shows in loss, handling or price).
 import {readJson} from './proof_cli.mjs';
 
 const files = process.argv.slice(2);
@@ -34,17 +37,38 @@ if (differing.length) {
   ${' '.repeat(key.length)}  B ${JSON.stringify(qb[key])}`);
   process.exit(3);
 }
-const certificate = proof => proof.result.results.map(row => ({label: row.label ?? row.category ?? row.name, proof: row.proof,
+const solverOf = proof => proof.solver ?? proof.result?.solver?.name ?? 'node';
+const mixed = solverOf(a) !== solverOf(b);
+const order = ['Max', 'Balanced', 'Min'];
+const labelOf = row => row.label ?? row.category ?? row.name;
+const certificate = proof => proof.result.results.map(row => ({label: labelOf(row), proof: row.proof,
   cost: row.cost, loss: row.loss, score: row.score, handling: row.handling,
-  config: (row.config ?? []).map(mount => mount.slotPath + '=' + mount.itemId).sort(), tunes: row.tunes}));
+  config: (row.config ?? []).map(mount => mount.slotPath + '=' + mount.itemId).sort(), tunes: row.tunes}))
+  .sort((x, y) => (order.indexOf(x.label) + 1 || 99) - (order.indexOf(y.label) + 1 || 99));
+const sortedTunes = tunes => Object.fromEntries(Object.entries(tunes ?? {}).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0)
+  .map(([path, controls]) => [path, Object.fromEntries(Object.entries(controls).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0))]));
 const ca = certificate(a), cb = certificate(b);
+const accelerated = solverOf(a) === 'accelerated' ? ca : cb;
+for (const rows of [ca, cb]) {
+  for (const row of rows) {
+    if (mixed) {
+      // Restrict to the controls the Accelerated row lists for the same label.
+      const keep = accelerated.find(other => other.label === row.label)?.tunes ?? {};
+      row.tunes = Object.fromEntries(Object.entries(row.tunes ?? {}).map(([path, controls]) => [path,
+        Object.fromEntries(Object.entries(controls).filter(([id]) => keep[path] && id in keep[path]))])
+        .filter(([, controls]) => Object.keys(controls).length));
+    }
+    row.tunes = sortedTunes(row.tunes);
+  }
+}
 const identical = JSON.stringify(ca) === JSON.stringify(cb);
 const certified = proof => proof.certified ?? proof.result?.solver?.exhausted === true;
 
 for (const [name, proof, file] of [['A', a, files[0]], ['B', b, files[1]]])
   console.log(`${name} ${file}: ${proof.weapon ?? proof.weaponId} ${proof.mode}, ${proof.wall_s} s, ` +
     `${certified(proof) ? 'certified' : 'NOT certified'}, proven ${JSON.stringify(proof.result.solver?.proven)}`);
-console.log(`identical certificates: ${identical ? 'yes' : 'NO'} (${ca.length} results)`);
+console.log(`identical certificates: ${identical ? 'yes' : 'NO'} (${ca.length} results)` +
+  (mixed ? `; ${solverOf(a)} vs ${solverOf(b)}: tunes compared on the Accelerated row's controls` : ''));
 
 const phases = proof => new Map((proof.phases ?? proof.result.solver?.phases?.map(phase => ({phase: phase.phase,
   ms: Math.round(phase.elapsed_ms), nodes: phase.nodes})) ?? []).map(phase => [phase.phase, phase]));

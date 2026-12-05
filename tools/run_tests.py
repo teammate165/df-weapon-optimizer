@@ -35,6 +35,7 @@ NODE_DATA = ['exact_ordinary_bounds', 'exact_ordinary_stat_checks', 'exact_ordin
              'detailed_stat_limit_order', 'detailed_stat_registry', 'coordinate_cross_check', 'stat_directions']
 # Accelerated solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
 ACCELERATED = 'accelerated_scoring'
+ACCELERATED_INTERFACE = 'accelerated_interface'
 ACCELERATED_BINARY = ROOT / 'solver/target/release' / ('accelerated.exe' if sys.platform == 'win32' else 'accelerated')
 # Accelerated solver's port of V8 Math.exp vs Node, bit for bit: needs the exp_check binary from the same build.
 ACCELERATED_EXP = 'accelerated_exp'
@@ -75,6 +76,7 @@ def main():
         jobs += [(name, ['node', f'tests/{name}.mjs', args.data]) for name in NODE_DATA]
         if ACCELERATED_BINARY.exists():
             jobs.append((ACCELERATED, ['node', f'tests/{ACCELERATED}.mjs', '--data', args.data]))
+            jobs.append((ACCELERATED_INTERFACE, ['node', f'tests/{ACCELERATED_INTERFACE}.mjs', '--data', args.data]))
         else:
             print(f'(skipped {ACCELERATED}: build the solver with cargo build --release in solver/)')
     jobs += [(name, [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', f'{name}.py'])

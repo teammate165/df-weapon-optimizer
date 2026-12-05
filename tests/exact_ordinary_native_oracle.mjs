@@ -28,6 +28,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildAcceleratedModel } from '../tools/accelerated_model.mjs';
+import { exactOrdinaryResult, solveAccelerated } from '../tools/accelerated_solve.mjs';
 import { defaultRecoilWeights } from '../builder/optimizer_weights.mjs';
 
 const [data, ...options] = process.argv.slice(2);
@@ -1135,6 +1136,17 @@ if (options.includes('--full-budget-catalog')) {
   const stock = optionValue('stock');
   const caseLog = optionValue('case-log');
   const startReport = optionValue('start-report');
+  // --solver=accelerated (spec §8): each case runs the Accelerated solver through its front door (native JS replay of
+  // every witness) instead of the Node pool; --threads=N (default: every logical CPU). The case keeps today's report
+  // shape (solver.exhausted, solver.phases[].elapsed_ms, witnesses) with solver.name "accelerated", and every
+  // witness is also replayed through this oracle's own native model. Workers, partitions, --staged, start reports
+  // and subtree timing are Node pool options and are not used.
+  const solverName = optionValue('solver', 'node');
+  assert(['node', 'accelerated'].includes(solverName), 'Use --solver=node or --solver=accelerated');
+  const acceleratedThreads = optionValue('threads');
+  assert(solverName === 'accelerated' || acceleratedThreads === undefined, '--threads needs --solver=accelerated');
+  assert(solverName === 'node' || !startReport && !optionValue('max-subtree-reference'),
+    'Start reports and subtree timing are Node pool options');
   assert(time_limit_seconds === 0 ? weapon && mode :
     Number.isFinite(time_limit_seconds) && time_limit_seconds >= 1 && time_limit_seconds <= 1000,
   'Use 1–1000 seconds, or 0 for an unlimited single weapon and mode');
@@ -1211,15 +1223,38 @@ if (options.includes('--full-budget-catalog')) {
           continue;
         }
         const cpuStart = process.cpuUsage();
-        const result = await runExactOrdinaryNodePool({ pack, request, shop, prices, onProgress, ordinary_starts }, modules, runtime,
-          { workers, jobs, staged: options.includes('--staged') });
+        let result;
+        if (solverName === 'accelerated') {
+          const weights = request.weights ?? { ...defaultRecoilWeights };
+          const constraints = Object.fromEntries(Object.entries({ budget: request.budget, config, tunes, fixed, minimum_stats,
+            pattern_reduction_percent: request.pattern_reduction_percent }).filter(([, value]) => value !== undefined));
+          let lastLine = 0;
+          const out = await solveAccelerated({ weapon: id, mode, weights, request: constraints, seconds: time_limit_seconds,
+            data, threads: acceleratedThreads, progressSeconds: 10, onProgress: row => {
+              const now = performance.now();
+              if (row.done || now - lastLine >= 60_000) {
+                lastLine = now;
+                console.error('Progress ' + JSON.stringify(row));
+              }
+            } });
+          assert.notEqual(out.exit, 1, `Accelerated replay mismatch: ${JSON.stringify(out.results.map(row => row.replay))}`);
+          result = exactOrdinaryResult(out, { weights });
+        } else {
+          result = await runExactOrdinaryNodePool({ pack, request, shop, prices, onProgress, ordinary_starts }, modules, runtime,
+            { workers, jobs, staged: options.includes('--staged') });
+        }
         const cpu = process.cpuUsage(cpuStart);
-        verifyCertificate(result);
+        if (solverName === 'node') verifyCertificate(result);
         const model = native(pack, request);
         assert.equal(result.pattern_constraint?.reference, cap === undefined ? undefined : model.reference);
         assert.equal(result.pattern_constraint?.maximum, cap === undefined ? undefined : model.cap);
         for (const row of result.results.filter(row => row.status === 'best_found')) {
-          replay(row, model);
+          if (solverName === 'accelerated') {
+            // The Accelerated rows carry no components or stats: replay the score, price and eligibility.
+            const exact = model.score(row.config, row.tunes);
+            assert(exact.eligible, 'Accelerated witness violates the native budget, stat floors or pattern cap');
+            assert.deepEqual([row.cost ?? exact.cost, row.loss, row.handling, row.score], [exact.cost, exact.loss, exact.handling, exact.gain]);
+          } else replay(row, model);
           if (mode === 'mp') assert.equal(row.label, 'Max', 'Warfare should return only unpriced Max');
         }
         const wall_ms = performance.now() - start;

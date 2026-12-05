@@ -5,7 +5,11 @@
 //   node tools/proof_digest.mjs <sweep>/<id>-<mode>-N.log sweep case log (oracle stderr); reads the sibling .json report
 //   node tools/proof_digest.mjs <sweep dir> <weapon id> [--mode bd]   latest attempt of that case
 //   node tools/proof_digest.mjs .scratch/exact-ordinary-tracking/<run>.jsonl   Workshop UI solve trace
+//   node tools/proof_digest.mjs <bench summary.json>      tools/bench_accelerated.mjs summary: one line per case
 //
+// Accelerated solver runs (prove_weapon --solver accelerated, sweeps with --solver accelerated) use the same
+// inputs; their progress lines have no partitions but a live frontier (fr open nodes, pk parked) and a gap
+// computed from it (lb/ub over the open nodes, not partition root floors).
 // Several files may be given (e.g. a progress file and its --out json); a progress file X.progress.jsonl or
 // X.progress also picks up X.json. Prints: verdict and wall time, per-phase time/nodes/closed, certified or
 // Best found per result, latest sample (closed/total, running partitions, nodes/s), the Max gap trend, closures
@@ -50,6 +54,7 @@ for (const file of [...files]) {
   if (stem !== file && existsSync(stem + '.json') && !files.includes(stem + '.json')) files.push(stem + '.json');
 }
 
+let bench;
 const run = {samples: [], errors: [], header: undefined, final: undefined, gpu: undefined, outcome: undefined,
   sources: files.map(file => basename(file))};
 
@@ -172,6 +177,10 @@ for (const file of files) {
     run.errors.push(`${basename(file)} empty or partial (${text.length} bytes)`);
     continue;
   }
+  if (json?.bench === 'accelerated') {
+    bench = [json, file];
+    continue;
+  }
   if (json && !Array.isArray(json) && !json.result) fail(`${file}: not a prove_weapon --out summary or oracle report.`);
   if (json) readFinal(json);
   else if (/^\s*\{/.test(text)) {
@@ -199,12 +208,36 @@ for (const file of files) {
 
 // ---------------------------------------------------------------- digest
 
+/** tools/bench_accelerated.mjs summary: a verdict line, then one line per case (at most 10 lines in all). */
+function benchDigest(json, file) {
+  const ok = json.cases.filter(row => row.certified).length;
+  const lines = [`Accelerated bench ${json.created?.slice(0, 16) ?? ''} (${json.threads} threads, git ${json.git_head?.slice(0, 7) ?? '?'}): ` +
+    `${ok}/${json.cases.length} certified, exit ${json.exit} [${basename(file)}]`];
+  for (const row of json.cases.slice(0, 9)) {
+    if (row.error) {
+      lines.push(`  ${row.name}: ERROR ${row.error.split('\n')[0].slice(0, 100)}`);
+      continue;
+    }
+    const phases = (row.phases ?? []).map(phase => `${LABELS[phaseName(phase.phase)] ?? phase.phase} ${num(phase.nodes)}` +
+      (phase.exhausted ? '' : ` OPEN gap ${phase.gap ?? '-'}`)).join(' ');
+    const reference = row.reference?.status === 'different' ? `reference DIFFERENT (${row.reference.differences[0]})`
+      : `reference ${row.reference?.status ?? 'none'}`;
+    lines.push(`  ${row.name.padEnd(17)} ${row.certified ? 'certified ' : 'Best found'} ${secs(row.search_ms / 1000).padStart(6)} search, ` +
+      `${secs(row.wall_s).padStart(6)} wall, ${num(row.nodes)} nodes (${phases}), replay ${row.replay_ok ? 'identical' : 'MISMATCH'}, ${reference}`);
+  }
+  console.log(lines.join('\n'));
+}
+
 const num = value => value == null || !Number.isFinite(value) ? '-' : Math.abs(value) >= 1e6 ? (value / 1e6).toFixed(2) + 'M'
   : Math.abs(value) >= 1e4 ? (value / 1e3).toFixed(1) + 'k' : String(Math.round(value));
 const loss = value => value == null || !Number.isFinite(value) ? '-' : Number(value.toPrecision(6)).toString();
 const secs = value => value == null || !Number.isFinite(value) ? '-' : value >= 100 ? Math.round(value) + 's' : value.toFixed(1) + 's';
 const out = [];
 
+if (bench) {
+  benchDigest(...bench);
+  process.exit(0);
+}
 const name = run.weapon ?? run.header?.replace(/^Proving /, '').replace(/ \(\d+\) \w+$/, '') ?? run.id ?? '?';
 const verdict = run.outcome ? `${run.outcome.state} in ${secs(run.outcome.wall_s)}`
   : `no final result (${run.live ?? 'running or interrupted'}; last sample ${secs(run.samples.at(-1)?.t)})`;
@@ -222,8 +255,8 @@ if (run.final?.phases.length) {
 } else if (byPhase.size) {
   let start = 0;
   out.push('phases (from samples): ' + [...byPhase].map(([ph, rows]) => {
-    const last = rows.at(-1), text = `${LABELS[ph] ?? ph} ~${secs(last.t - start)} ${num(last.n)} nodes ${last.cl ?? '?'}/${last.P ?? '?'}` +
-      (last.done || last.cl === last.P ? ' closed' : ' open');
+    const last = rows.at(-1), text = `${LABELS[ph] ?? ph} ~${secs(last.t - start)} ${num(last.n)} nodes` +
+      (last.fr != null ? '' : ` ${last.cl ?? '?'}/${last.P ?? '?'}`) + (last.done || last.cl != null && last.cl === last.P ? ' closed' : ' open');
     start = last.t;
     return text;
   }).join(' | '));
@@ -237,9 +270,11 @@ if (last) {
   const previous = run.samples.at(-2);
   const nps = last.nps ?? (previous?.ph === last.ph && last.t > previous.t ? (last.n - previous.n) / (last.t - previous.t) : undefined);
   const cores = previous?.cpu != null && last.cpu != null && last.t > previous.t ? ` cores ${((last.cpu - previous.cpu) / 1000 / (last.t - previous.t)).toFixed(1)}` : '';
-  out.push(`latest (${run.samples.length} samples): t=${last.t}s ${LABELS[last.ph] ?? last.ph} ${last.cl ?? '?'}/${last.P ?? '?'} closed` +
-    `${last.run?.length ? ` running [${last.run.join(',')}]` : ''} ${num(last.n)} nodes ${num(nps)} nodes/s` +
-    `${last.ph === 'max' ? ` inc ${loss(last.inc)} lb ${loss(last.lb)}` : last.best != null ? ` best ${loss(last.best)}` : ''}${cores}`);
+  const where = last.fr != null ? `frontier ${num(last.fr)} parked ${num(last.pk)}` : `${last.cl ?? '?'}/${last.P ?? '?'} closed`;
+  const bound = last.fr != null ? ` inc ${loss(last.inc)} ${last.ub != null ? 'ub ' + loss(last.ub) : 'lb ' + loss(last.lb)} gap ${loss(last.gap)}`
+    : last.ph === 'max' ? ` inc ${loss(last.inc)} lb ${loss(last.lb)}` : last.best != null ? ` best ${loss(last.best)}` : '';
+  out.push(`latest (${run.samples.length} samples): t=${last.t}s ${LABELS[last.ph] ?? last.ph} ${where}` +
+    `${last.run?.length ? ` running [${last.run.join(',')}]` : ''} ${num(last.n)} nodes ${num(nps)} nodes/s${bound}${cores}`);
 }
 
 // Max gap trend: up to 6 evenly spaced samples, plus the time the gap last changed.
@@ -253,7 +288,7 @@ if (gapped.length) {
   const first = gapped[0].gap, end = gapped.at(-1).gap;
   const trend = end === 0 ? 'closed' : end < first ? 'shrinking' : end === first ? 'flat' : 'growing';
   const points = picks.map(row => `${row.t}s ${loss(row.gap)}`).filter((text, index, all) => text !== all[index - 1]);
-  out.push(`Max gap (root floors): ${points.join(' > ')}; ${trend}, last change at ${changed.t}s`);
+  out.push(`Max gap (${gapped.at(-1).fr != null ? 'live frontier' : 'root floors'}): ${points.join(' > ')}; ${trend}, last change at ${changed.t}s`);
 } else if (maxRows.length) out.push('Max gap: pending root bounds in every sample');
 
 // Closures per phase and stalls: time since the closed count last rose in the latest open phase.

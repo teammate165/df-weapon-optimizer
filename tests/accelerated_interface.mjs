@@ -1,0 +1,155 @@
+// Accelerated solver interface (spec §8, milestone 4): the stdin protocol, compact progress lines, interruption,
+// pause/resume and the --out schema. Needs `cargo build --release` in solver/ and a Pages export.
+//
+//   node tests/accelerated_interface.mjs [--data <export>/data] [--runtime <dir>] [--weapons <id,id>]
+//
+// For each weapon (default MP5 and CI-19, Detonation, 50/50):
+// 1. protocol: `solve --stdin` takes the model and request lines; stdout holds compact progress lines (fixed keys,
+//    at most 300 bytes) and the result last; exit 0 with every phase certified;
+// 2. stop command: {"cmd":"stop"} on stdin ends the search early: exit 2, interrupted, every row Best found;
+// 3. pause/resume: stopped inside Max, Min and Balanced (--stop-after at 5%, 50% and 95% of the phase's nodes, at 1 and
+//    at all threads), saved with --checkpoint and resumed to completion, the certificates equal the uninterrupted
+//    ones (the 5% stops come before the phase's rows are found, so a node lost on the way changes a certificate);
+// 4. refusals: a checkpoint resumed with other weights, another decision order flag or an edited stamp is refused;
+// 5. front door: solveAccelerated with a stop point gives Best found rows with gaps; exactOrdinaryResult keeps
+//    today's schema (proof labels, solver.exhausted, phases) and every witness replays identically.
+import assert from 'node:assert/strict';
+import {spawn, spawnSync} from 'node:child_process';
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {exportModel} from '../tools/export_accelerated_model.mjs';
+import {exactOrdinaryResult, solveAccelerated} from '../tools/accelerated_solve.mjs';
+import {parseFlags, REPO} from '../tools/proof_cli.mjs';
+
+const usage = 'node tests/accelerated_interface.mjs [--data <dir>] [--runtime <dir>] [--weapons <id,id>]';
+const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {data: undefined, runtime: undefined,
+  weapons: '18020000001,18010000038'}});
+const binary = join(REPO, 'solver/target/release', process.platform === 'win32' ? 'accelerated.exe' : 'accelerated');
+if (!existsSync(binary)) {
+  console.log('skipped: build the solver with cargo build --release --manifest-path solver/Cargo.toml');
+  process.exit(0);
+}
+const weights = {pattern: 0.5, camera: 0, kick: 0.5};
+const request = JSON.stringify({weights, stat_limits: {}, minimum_stats: []});
+const directory = join(REPO, '.scratch/accelerated/interface-test');
+mkdirSync(directory, {recursive: true});
+
+/** Run `accelerated solve`; stdin gets `input` lines and stays open for `commands`. */
+function solve(args, {model, req = request, commands = []} = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(binary, ['solve', ...args], {stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true});
+    let stdout = '', stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', status => {
+      const lines = stdout.split('\n').filter(Boolean);
+      const result = lines.length ? JSON.parse(lines.at(-1)) : undefined;
+      resolve({status, lines, result: result?.solver === 'accelerated' ? result : undefined,
+        progress: lines.slice(0, -1).map(line => JSON.parse(line)), stderr});
+    });
+    if (model !== undefined) child.stdin.write(model + '\n' + req + '\n');
+    for (const command of commands) child.stdin.write(command + '\n');
+    child.stdin.end();
+  });
+}
+
+const certificate = result => JSON.stringify(result.results.map(row => [row.label, row.status, row.cost, row.loss, row.handling,
+  row.config.map(mount => mount.slotPath + '=' + mount.itemId).sort(), Object.entries(row.tunes).sort()]));
+
+let checks = 0;
+for (const weapon of flags.weapons.split(',')) {
+  const {model} = await exportModel({weapon, mode: 'bd', data: flags.data, runtime: flags.runtime, request: {}});
+  const text = JSON.stringify(model);
+  const file = join(directory, `${weapon}-bd.json`);
+  writeFileSync(file, text);
+
+  // 1. Protocol.
+  const full = await solve(['--stdin', '--progress', '--progress-seconds', '0.05'], {model: text});
+  assert.equal(full.status, 0, full.stderr.slice(-2000));
+  assert(full.result && full.result.search_complete && !full.result.interrupted, 'complete result last on stdout');
+  assert(full.progress.length >= 3, 'a progress line per finished phase at least');
+  for (const row of full.progress) {
+    assert(JSON.stringify(row).length <= 300, `progress line too long: ${JSON.stringify(row)}`);
+    assert.deepEqual(Object.keys(row).slice(0, 2), ['t', 'ph']);
+    for (const key of ['inc', 'gap', 'n', 'nps', 'fr', 'pk', 'act']) assert(key in row, `progress key ${key}`);
+    assert(('lb' in row) !== ('ub' in row), 'one bound key');
+  }
+  assert.deepEqual(full.progress.filter(row => row.done).map(row => row.ph), ['max', 'min', 'bal']);
+  assert(full.progress.filter(row => row.done).every(row => row.gap === 0 && row.fr === 0));
+  assert(full.result.results.every(row => row.status === 'certified'));
+  const reference = certificate(full.result);
+  checks++;
+
+  // 2. Stop command before the search starts.
+  const stopped = await solve(['--stdin'], {model: text, commands: ['{"cmd":"stop"}']});
+  assert.equal(stopped.status, 2, stopped.stderr.slice(-2000));
+  assert(stopped.result.interrupted && !stopped.result.search_complete);
+  assert(stopped.result.results.every(row => row.status === 'best_found'));
+  assert(!stopped.result.phases[0].proven && stopped.result.phases[0].bound !== null, 'Max bound reported');
+  checks++;
+
+  // 3. Pause in each phase, resume to the same certificates.
+  const nodes = Object.fromEntries(full.result.phases.map((phase, index) => [['max', 'min', 'bal'][index], phase.nodes]));
+  // Stops early in a phase (before its rows are found, so a lost node would change a certificate) and midway.
+  for (const [threads, fraction] of [['1', 0.05], ['1', 0.5], ['1', 0.95], ['0', 0.05], ['0', 0.5], ['0', 0.95]]) {
+    for (const phase of ['max', 'min', 'bal']) {
+      if (nodes[phase] * fraction < 2) continue;
+      const checkpoint = join(directory, `${weapon}-${phase}-${threads}.ckpt.json`);
+      const threadArgs = threads === '0' ? [] : ['--threads', threads];
+      const first = await solve(['--model', file, '--request', request, '--stop-after',
+        `${phase}:${Math.floor(nodes[phase] * fraction)}`, '--checkpoint', checkpoint, ...threadArgs]);
+      if (first.status === 0) continue;  // finished before the stop point (threads race past it): nothing to resume
+      assert.equal(first.status, 2, first.stderr.slice(-2000));
+      assert(first.result.interrupted && first.result.checkpoint === checkpoint);
+      const saved = JSON.parse(readFileSync(checkpoint, 'utf8'));
+      assert.equal(saved.kind, 'accelerated-checkpoint');
+      assert.equal(saved.state.stage, phase, `stopped in ${phase}`);
+      const second = await solve(['--model', file, '--request', request, '--resume', checkpoint, ...threadArgs]);
+      assert.equal(second.status, 0, second.stderr.slice(-2000));
+      assert(second.result.resumed);
+      assert.equal(certificate(second.result), reference, `${weapon}: resumed from ${phase} at ${fraction} (${threads} threads)`);
+      checks++;
+
+      if (phase === 'min' && threads === '1' && fraction === 0.5) {
+        // 4. Refusals: other weights, another decision order flag, an edited stamp.
+        const other = JSON.stringify({weights: {pattern: 0.4, camera: 0.2, kick: 0.4}, stat_limits: {}, minimum_stats: []});
+        const refusedWeights = await solve(['--model', file, '--request', other, '--resume', checkpoint]);
+        assert.equal(refusedWeights.status, 1);
+        assert.match(refusedWeights.stderr, /refused, the checkpoint's request differs/);
+        const refusedFlags = await solve(['--model', file, '--request', request, '--resume', checkpoint, '--no-symmetry']);
+        assert.equal(refusedFlags.status, 1);
+        assert.match(refusedFlags.stderr, /refused, the checkpoint's flags differs/);
+        const edited = join(directory, `${weapon}-edited.ckpt.json`);
+        writeFileSync(edited, JSON.stringify({...saved, stamp: {...saved.stamp, data_hash: '0000000000000000'}}));
+        const refusedStamp = await solve(['--model', file, '--request', request, '--resume', edited]);
+        assert.equal(refusedStamp.status, 1);
+        assert.match(refusedStamp.stderr, /refused, the checkpoint's stamp differs/);
+        checks += 3;
+      }
+    }
+  }
+
+  // 5. Front door: an interrupted solve keeps Best found labels, gaps and today's schema.
+  const out = await solveAccelerated({weapon, mode: 'bd', weights, data: flags.data, runtime: flags.runtime,
+    extraArgs: ['--stop-after', `max:${Math.floor(nodes.max / 2)}`], threads: 1});
+  if (out.interrupted) {
+    assert.equal(out.exit, 2);
+    const result = exactOrdinaryResult(out, {weights});
+    assert.equal(result.solver.exhausted, false);
+    assert(result.results.every(row => row.proof === 'Best found' && row.certified === false && row.replay === 'identical'));
+    assert(result.solver.phases[0].gap === null || result.solver.phases[0].gap >= 0);
+    checks++;
+  }
+  const done = exactOrdinaryResult(await solveAccelerated({weapon, mode: 'bd', weights, data: flags.data,
+    runtime: flags.runtime}), {weights});
+  assert(done.solver.exhausted && done.solver.name === 'accelerated');
+  assert.deepEqual(done.results.map(row => row.label), ['Max', 'Balanced', 'Min']);
+  assert(done.results.every(row => row.proof === 'Proven optimal' && row.status === 'best_found' && row.replay === 'identical'));
+  assert.deepEqual(done.solver.phases.map(phase => phase.phase), ['maximum', 'minimum', 'balanced']);
+  checks++;
+  console.log(`${weapon}: protocol, stop, pause/resume and front door ok`);
+}
+const versionCheck = spawnSync(binary, ['solve'], {encoding: 'utf8'});
+assert.equal(versionCheck.status, 1, 'solve without a model is an error (exit 1)');
+console.log(`accelerated interface: ${checks} checks passed`);

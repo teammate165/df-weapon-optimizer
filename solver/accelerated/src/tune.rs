@@ -8,7 +8,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 /// A scored build.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Row {
     pub loss: f64,
     pub handling: f64,
@@ -110,6 +110,8 @@ pub struct TuneStats {
     pub checks: u64,
     /// The search deadline: a tuning past it stops early and sets `stopped` (its row is then not certified).
     pub deadline: Option<std::time::Instant>,
+    /// The search's stop flag (a stop or pause command, Ctrl+C): a tuning stops early as at the deadline.
+    pub stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub stopped: bool,
     /// Loss-control completions reached (diagnostic).
     pub loss_leaves: u64,
@@ -415,7 +417,9 @@ pub fn best_tuning(
         if stats.stopped {
             return Ok(());
         }
-        if stats.deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+        if stats.deadline.is_some_and(|d| std::time::Instant::now() >= d)
+            || stats.stop.as_ref().is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed))
+        {
             stats.stopped = true;
             return Ok(());
         }

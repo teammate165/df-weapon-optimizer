@@ -1,0 +1,13 @@
+{
+  "about": "Accelerated solver benchmark cases (spec §9), run by tools/bench_accelerated.mjs. Requests use the spec's 50/50 weights, camera 0. reference names a prove_weapon --out file (Node Exact ordinary certificate of the same request) in the --reference directory; references are reported, not a gate.",
+  "cases": [
+    {"name": "MP5", "weapon": "18020000001", "mode": "bd", "reference": "mp5.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
+    {"name": "CI-19", "weapon": "18010000038", "mode": "bd", "reference": "ci19.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
+    {"name": "SG552", "weapon": "18010000017", "mode": "bd", "reference": "sg552.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
+    {"name": "AN-94 limited", "weapon": "18010000052", "mode": "bd", "reference": "an94.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}, "stat_limits": {"gunStabilityVerticalRms": 0.2, "adsTime": 300}, "config": [{"slotPath": "11", "itemId": "13110000042"}], "fixed": [{"slotPath": "11", "itemId": "13110000042"}], "locked_slots": ["11"]}},
+    {"name": "M4A1", "weapon": "18010000001", "mode": "bd", "reference": "m4a1.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
+    {"name": "QJB 201", "weapon": "18040000004", "mode": "bd", "reference": "qjb201.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
+    {"name": "MP5 Operations", "weapon": "18020000001", "mode": "sol", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
+    {"name": "CI-19 Operations", "weapon": "18010000038", "mode": "sol", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}}
+  ]
+}

@@ -16,6 +16,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufWriter, Write};
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::sync::Arc;
 
 #[derive(Deserialize)]
 struct ConfigRow {
@@ -160,12 +162,99 @@ fn row_json(p: &Prepared, row: &accelerated::tune::Row) -> Value {
         "tunes": row.tunes})
 }
 
-/// `accelerated solve --model <file> --request '<json>' [--seconds 0] [--dive <depth>] [--progress]`
+/// Ctrl+C / Ctrl+Break (Windows console): the first one sets the stop flag, so the search ends with its best
+/// builds as Best found (and a checkpoint with `--checkpoint`); a second one terminates as usual.
+static CONSOLE_STOP: std::sync::OnceLock<Arc<AtomicBool>> = std::sync::OnceLock::new();
+
+#[cfg(windows)]
+fn stop_on_ctrl_c(stop: Arc<AtomicBool>) {
+    unsafe extern "system" fn handler(kind: u32) -> i32 {
+        // CTRL_C_EVENT 0, CTRL_BREAK_EVENT 1.
+        match (kind, CONSOLE_STOP.get()) {
+            (0 | 1, Some(flag)) if !flag.swap(true, AtomicOrdering::SeqCst) => {
+                eprintln!("accelerated: stop requested (Ctrl+C); finishing with Best found results");
+                1
+            }
+            _ => 0,
+        }
+    }
+    unsafe extern "system" {
+        fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> i32>, add: i32) -> i32;
+    }
+    let _ = CONSOLE_STOP.set(stop);
+    // SAFETY: registers a handler with the documented signature; it only touches an atomic.
+    unsafe {
+        SetConsoleCtrlHandler(Some(handler), 1);
+    }
+}
+
+#[cfg(not(windows))]
+fn stop_on_ctrl_c(stop: Arc<AtomicBool>) {
+    let _ = CONSOLE_STOP.set(stop);
+}
+
+/// Commands on stdin after the model and request (spec §8), one JSON object per line: `{"cmd":"stop"}` or
+/// `{"cmd":"pause"}` (both end the search with Best found results; with `--checkpoint` the open state is saved,
+/// so a pause is a stop that can be resumed). End of input changes nothing.
+fn read_commands(stop: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        for line in io::stdin().lines() {
+            let Ok(line) = line else { break };
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<Value>(line).ok().and_then(|v| v.get("cmd").and_then(Value::as_str).map(String::from)).as_deref() {
+                Some("stop") | Some("pause") => {
+                    eprintln!("accelerated: stop requested on stdin");
+                    stop.store(true, AtomicOrdering::SeqCst);
+                }
+                _ => eprintln!("accelerated: ignored stdin line (expected {{\"cmd\":\"stop\"}} or {{\"cmd\":\"pause\"}})"),
+            }
+        }
+    });
+}
+
+/// FNV-1a 64-bit hash of the model text: a checkpoint resumes only on the exact model it was saved from.
+fn fnv1a(text: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in text.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
+
+/// `accelerated solve (--model <file> [--request '<json>'] | --stdin) [--seconds 0] [--threads N] [--progress]
+/// [--progress-seconds 2] [--checkpoint <file>] [--resume <file>] [--dive <depth>] ...`
+///
+/// With `--stdin` the model is the first stdin line and the request the second (spec §8 protocol); later lines
+/// are commands (`read_commands`), read in every mode. Progress lines (`search::progress_line`) and the final
+/// result go to stdout, one JSON object per line, the result last; logs go to stderr. Exit 0 = every phase
+/// certified, 2 = Best found (interrupted or open), 1 = error.
 fn solve(args: &[String]) -> Result<i32, String> {
-    let file = flag(args, "--model").ok_or("solve needs --model <file>")?;
-    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let request: SolveRequest = serde_json::from_str(flag(args, "--request").unwrap_or("{\"weights\":{\"pattern\":0.5,\"camera\":0,\"kick\":0.5}}"))
-        .map_err(|e| format!("bad --request: {e}"))?;
+    let (text, request_text) = if args.iter().any(|a| a == "--stdin") {
+        let line = |what: &str| -> Result<String, String> {
+            let mut s = String::new();
+            match io::stdin().read_line(&mut s) {
+                Ok(0) => Err(format!("--stdin: no {what} line")),
+                Ok(_) => Ok(s.trim_end_matches(['\r', '\n']).to_string()),
+                Err(e) => Err(e.to_string()),
+            }
+        };
+        let model = line("model")?;
+        (model, line("request")?)
+    } else {
+        let file = flag(args, "--model").ok_or("solve needs --model <file> or --stdin")?;
+        let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+        (text, flag(args, "--request").unwrap_or("{\"weights\":{\"pattern\":0.5,\"camera\":0,\"kick\":0.5}}").to_string())
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    read_commands(stop.clone());
+    stop_on_ctrl_c(stop.clone());
+    let request: SolveRequest = serde_json::from_str(&request_text).map_err(|e| format!("bad request: {e}"))?;
+    let request_value: Value = serde_json::from_str(&request_text).map_err(|e| format!("bad request: {e}"))?;
+    let model_hash = fnv1a(&text);
     let seconds: f64 = flag(args, "--seconds").unwrap_or("0").parse().map_err(|_| "bad --seconds")?;
     let started = std::time::Instant::now();
     let model = Model::parse(&text)?;
@@ -362,8 +451,63 @@ fn solve(args: &[String]) -> Result<i32, String> {
         None => std::thread::available_parallelism().map_or(1, |n| n.get()),
     };
     high_qos();
-    let opts = Options { threads, seconds, dive_depth: dive, progress: args.iter().any(|a| a == "--progress"), block_end, symmetry, packages, max_only: priceless };
-    let out = Search::new(&prepared, &bounder, &legality, opts).run()?;
+    // Pause/resume (spec §8): a checkpoint names the exact question and node encoding it was saved under: the
+    // model stamp and text hash, the request, the decision groups in walk order and the flags that change which
+    // nodes exist. Resuming anything else is refused.
+    let search_flags: Vec<String> = ["--flatten", "--no-symmetry", "--no-packages", "--no-dominance", "--per-slot-bound"]
+        .iter().filter(|f| args.iter().any(|a| a == *f)).map(|f| f.to_string())
+        .chain(flag(args, "--blocks").map(|b| format!("--blocks {b}")))
+        .collect();
+    let order: Vec<String> = legality.groups.iter().map(|g| format!("{}:{}", g.path, g.choices.len())).collect();
+    let identity = json!({"stamp": {"schema": stamp.schema, "runtime_hash": stamp.runtime_hash, "data_version": stamp.data_version,
+        "data_hash": stamp.data_hash}, "model_hash": model_hash, "request": request_value, "order": order, "flags": search_flags});
+    let resume = match flag(args, "--resume") {
+        None => None,
+        Some(file) => {
+            let saved: Value = serde_json::from_str(&std::fs::read_to_string(file).map_err(|e| format!("--resume {file}: {e}"))?)
+                .map_err(|e| format!("--resume {file}: {e}"))?;
+            if saved.get("kind").and_then(Value::as_str) != Some("accelerated-checkpoint") || saved.get("version") != Some(&json!(1)) {
+                return Err(format!("--resume {file}: not an Accelerated solver checkpoint (version 1)"));
+            }
+            for key in ["stamp", "model_hash", "request", "order", "flags"] {
+                if saved.get(key) != identity.get(key) {
+                    return Err(format!("--resume {file}: refused, the checkpoint's {key} differs from this solve's ({} vs {})",
+                        saved.get(key).map_or("null".into(), |v| v.to_string()), identity[key]));
+                }
+            }
+            let state: accelerated::search::Saved = serde_json::from_value(saved["state"].clone()).map_err(|e| format!("--resume {file}: {e}"))?;
+            eprintln!("resuming {file}: phase {}, {} open and {} parked nodes, {} ms so far", state.stage, state.frontier.len(), state.parked.len(), state.elapsed_ms);
+            Some(state)
+        }
+    };
+    let progress_every: f64 = if args.iter().any(|a| a == "--progress") {
+        flag(args, "--progress-seconds").unwrap_or("2").parse().map_err(|_| "bad --progress-seconds")?
+    } else {
+        0.0
+    };
+    let resumed = resume.is_some();
+    let stop_after = match flag(args, "--stop-after") {
+        None => None,
+        Some(v) => {
+            let (phase, nodes) = v.split_once(':').ok_or("--stop-after needs <max|min|bal>:<nodes>")?;
+            let phase = ["max", "min", "bal"].iter().position(|p| *p == phase).ok_or("--stop-after phase: max, min or bal")?;
+            Some((phase, nodes.parse::<u64>().map_err(|_| "--stop-after nodes: a count")?))
+        }
+    };
+    let opts = Options { threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, block_end, symmetry, packages, max_only: priceless };
+    let mut out = Search::new(&prepared, &bounder, &legality, opts).run()?;
+    let checkpoint = match (flag(args, "--checkpoint"), out.saved.take()) {
+        (Some(file), Some(state)) => {
+            let mut body = identity.clone();
+            body["kind"] = json!("accelerated-checkpoint");
+            body["version"] = json!(1);
+            body["state"] = serde_json::to_value(&state).map_err(|e| e.to_string())?;
+            std::fs::write(file, serde_json::to_string(&body).map_err(|e| e.to_string())?).map_err(|e| format!("--checkpoint {file}: {e}"))?;
+            eprintln!("checkpoint {file}: phase {}, {} open and {} parked nodes", state.stage, state.frontier.len(), state.parked.len());
+            Some(file.to_string())
+        }
+        _ => None,
+    };
     let label = |proven: bool| if proven { "certified" } else { "best_found" };
     let mut results = Vec::new();
     for (name, row, proven) in [("Max", &out.max, out.proven[0]), ("Min", &out.min, out.proven[1]), ("Balanced", &out.balanced, out.proven[2])] {
@@ -383,8 +527,30 @@ fn solve(args: &[String]) -> Result<i32, String> {
             results.push(j);
         }
     }
-    let phases: Vec<Value> = ["maximum", "minimum", "balanced"].iter().zip(&out.stats).zip(out.proven)
-        .map(|((name, s), proven)| json!({"phase": name, "ms": s.ms, "nodes": s.nodes, "layouts": s.layouts, "parked": s.parked, "proven": proven}))
+    // Per phase: its incumbent objective, the bound over its open nodes and the gap (0 when proven; null for a
+    // phase that never started). Max: loss, Min: price, Balanced: merit.
+    let gap = |i: usize| -> (Value, Value) {
+        if out.proven[i] {
+            return (Value::Null, json!(0.0));
+        }
+        let Some(bound) = out.open_bound[i] else { return (Value::Null, Value::Null) };
+        let gap = match i {
+            0 => out.max.as_ref().map(|r| r.loss - bound),
+            1 => out.min.as_ref().map(|r| r.cost - bound),
+            _ => out.balanced.as_ref().map(|r| {
+                let (mn, mx) = (out.min.as_ref().unwrap(), out.max.as_ref().unwrap());
+                let slope = (mx.score() - mn.score()) / (mx.cost - mn.cost);
+                bound - (r.score() - mn.score() - slope * (r.cost - mn.cost))
+            }),
+        };
+        (json!(bound), gap.map_or(Value::Null, |g| json!(g.max(0.0))))
+    };
+    let phases: Vec<Value> = ["maximum", "minimum", "balanced"].iter().zip(&out.stats).zip(out.proven).enumerate()
+        .map(|(i, ((name, s), proven))| {
+            let (bound, gap) = gap(i);
+            json!({"phase": name, "ms": s.ms, "nodes": s.nodes, "layouts": s.layouts, "parked": s.parked, "proven": proven,
+                "bound": bound, "gap": gap})
+        })
         .collect();
     let all = out.proven.iter().all(|&x| x);
     let result = json!({"solver": "accelerated", "stamp": {"schema": stamp.schema, "runtime_hash": stamp.runtime_hash,
@@ -394,7 +560,9 @@ fn solve(args: &[String]) -> Result<i32, String> {
         "minimum_stats": request.minimum_stats.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(),
         "pattern_max": request.pattern_max,
         "proven": {"maximum": out.proven[0], "minimum": out.proven[1], "balanced": out.proven[2]},
-        "search_complete": all, "max_lower_bound": out.max_lower, "results": results, "phases": phases,
+        "search_complete": all, "interrupted": out.interrupted, "resumed": resumed, "checkpoint": checkpoint,
+        "max_lower_bound": out.max_lower, "results": results, "phases": phases,
+        "frontier": {"open": out.open_nodes, "parked": out.parked_nodes, "peak": out.frontier_peak},
         "stats": {"threads": threads, "nodes": out.total_nodes, "symmetry_cuts": out.symmetry_cuts, "patch_packages": package_json,
             "package_cuts": out.package_cuts, "package_leaf_cuts": out.package_leaf_cuts, "symmetry_classes": classes_json, "equivalent_item_choices": redundant_count, "frontier_peak": out.frontier_peak, "tune_leaves": out.tune_leaves,
             "tune_bounds": out.tune_bounds, "pinned_tunings": out.pinned_tunings, "elapsed_ms": out.elapsed_ms, "prepare_ms": prep_ms,
