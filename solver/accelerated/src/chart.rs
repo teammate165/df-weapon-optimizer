@@ -55,8 +55,8 @@ fn coefficient(opening: &View, repeat: &View, horizontal: bool, index: usize, op
     (at_or_last(c, (index - opening_count) % loop_count), scale_or_one(cs))
 }
 
-/// Calculator `f(profile, H, V, single, count)`: cumulative post-shot chart points, rounded to 5 decimals.
-pub fn trajectory(profile: &RecoilProfile, h: f64, v: f64, single: bool, count: usize) -> Vec<(f64, f64)> {
+/// Per-shot axis coefficients `(hv·hs, vv·vs)` of the calculator's trajectory `f` for a profile.
+pub fn shot_coefficients(profile: &RecoilProfile, single: bool, count: usize) -> Vec<(f64, f64)> {
     let continuous = view(profile.continuous.as_ref());
     let active = !continuous.horizontal.is_empty() || !continuous.vertical.is_empty();
     let single_view = view(profile.single.as_ref());
@@ -81,17 +81,27 @@ pub fn trajectory(profile: &RecoilProfile, h: f64, v: f64, single: bool, count: 
     } else {
         1
     };
+    (0..count)
+        .map(|index| {
+            let (hv, hs) = coefficient(&opening, &repeat, true, index, opening_count, loop_count);
+            let (vv, vs) = coefficient(&opening, &repeat, false, index, opening_count, loop_count);
+            (hv * hs, vv * vs)
+        })
+        .collect()
+}
+
+/// Calculator `f(profile, H, V, single, count)`: cumulative post-shot chart points, rounded to 5 decimals.
+pub fn trajectory(profile: &RecoilProfile, h: f64, v: f64, single: bool, count: usize) -> Vec<(f64, f64)> {
     let mut p = 0.0;
     let mut m = 0.0;
-    let mut out = Vec::with_capacity(count);
-    for index in 0..count {
-        let (hv, hs) = coefficient(&opening, &repeat, true, index, opening_count, loop_count);
-        let (vv, vs) = coefficient(&opening, &repeat, false, index, opening_count, loop_count);
-        p += hv * hs * h / 10.0;
-        m -= vv * vs * v / 10.0;
-        out.push((jsmath::round_to(p, 1e5), jsmath::round_to(m, 1e5)));
-    }
-    out
+    shot_coefficients(profile, single, count)
+        .into_iter()
+        .map(|(ch, cv)| {
+            p += ch * h / 10.0;
+            m -= cv * v / 10.0;
+            (jsmath::round_to(p, 1e5), jsmath::round_to(m, 1e5))
+        })
+        .collect()
 }
 
 /// `fastestHorizontalSpeed(points, 200)`: the largest net horizontal speed over any 200 ms window.

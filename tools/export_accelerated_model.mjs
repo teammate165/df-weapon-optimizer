@@ -29,7 +29,7 @@ export async function exportModel({weapon, mode = 'bd', data, runtime, request =
   return {model, pack, shop, prices, modules};
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('export_accelerated_model.mjs')) {
+if (process.argv[1]?.replace(/\\/g, '/').endsWith('tools/export_accelerated_model.mjs')) {
   const {flags} = parseFlags(process.argv.slice(2), {usage,
     defaults: {weapon: undefined, mode: 'bd', data: undefined, runtime: undefined, out: undefined}});
   if (!flags.weapon) fail('Missing --weapon <id>', usage);

@@ -1,0 +1,843 @@
+//! Node bounds from per-subtree summary tables (spec §5.1).
+//!
+//! - A `Contrib` encloses what a set of mounted items can add to every scored target's fold fields
+//!   (addend and Mult_A sums, Mult_C product, `initial` writes) and to every curve-mapped main attribute.
+//!   Each item's entry covers every grid position of every scored tuning control (never default tuning).
+//! - A summary table holds, per (slot, host) and per budget level, the hull over every legal completion of the
+//!   slot's subtree that costs at most that much, composed by min-plus over the budget within the subtree.
+//!   Tables are built over a relaxation (every slot may stay empty, coupling and occupancy are ignored), so
+//!   they enclose every legal completion.
+//! - A search node's bound walks the mount tree under the current assignment: decided slots contribute their
+//!   possible mounted items (a hull when activation is still open), undecided slots contribute their table at
+//!   the remaining budget. The composed box is evaluated once (`boxeval`).
+use crate::boxeval::{BoxIn, Evaluator, TargetBox, Timing, SCORED};
+use crate::fold::{self, Tunes};
+use crate::interval::{Iv, Prod, Sum};
+use crate::legal::{Atom, Legality, Session, UNDECIDED};
+use crate::model::{Modifier, Ref};
+use crate::scorer::{chart_timing, MountedNode, Prepared};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+pub const MAX_MAINS: usize = 6;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Contrib {
+    pub add: [Sum; SCORED],
+    pub mult_a: [Sum; SCORED],
+    pub mult_c: [Prod; SCORED],
+    pub initial: [Option<Iv>; SCORED],
+    pub forced: [bool; SCORED],
+    pub mains: [(i64, i64); MAX_MAINS],
+}
+
+impl Contrib {
+    pub fn zero() -> Contrib {
+        Contrib {
+            add: [Sum::default(); SCORED],
+            mult_a: [Sum::default(); SCORED],
+            mult_c: [Prod::default(); SCORED],
+            initial: [None; SCORED],
+            forced: [false; SCORED],
+            mains: [(0, 0); MAX_MAINS],
+        }
+    }
+
+    /// Both parts present.
+    pub fn plus(&self, o: &Contrib) -> Contrib {
+        let mut r = *self;
+        for i in 0..SCORED {
+            r.add[i] = self.add[i].add(&o.add[i]);
+            r.mult_a[i] = self.mult_a[i].add(&o.mult_a[i]);
+            r.mult_c[i] = self.mult_c[i].mul(&o.mult_c[i]);
+            r.initial[i] = hull_opt(self.initial[i], o.initial[i]);
+            r.forced[i] = self.forced[i] || o.forced[i];
+        }
+        for k in 0..MAX_MAINS {
+            r.mains[k] = (self.mains[k].0 + o.mains[k].0, self.mains[k].1 + o.mains[k].1);
+        }
+        r
+    }
+
+    /// Either part.
+    pub fn hull(&self, o: &Contrib) -> Contrib {
+        let mut r = *self;
+        for i in 0..SCORED {
+            r.add[i] = self.add[i].hull(&o.add[i]);
+            r.mult_a[i] = self.mult_a[i].hull(&o.mult_a[i]);
+            r.mult_c[i] = self.mult_c[i].hull(&o.mult_c[i]);
+            r.initial[i] = hull_opt(self.initial[i], o.initial[i]);
+            r.forced[i] = self.forced[i] && o.forced[i];
+        }
+        for k in 0..MAX_MAINS {
+            r.mains[k] = (self.mains[k].0.min(o.mains[k].0), self.mains[k].1.max(o.mains[k].1));
+        }
+        r
+    }
+
+    /// Does this part leave every loss input unchanged (no write at all to a loss target or a main feeding one)?
+    pub fn loss_free(&self, targets: &[usize], mains: &[bool]) -> bool {
+        targets.iter().all(|&t| self.add[t].n == 0 && self.mult_a[t].n == 0 && self.mult_c[t].n == 0 && self.initial[t].is_none())
+            && mains.iter().enumerate().all(|(k, &f)| !f || self.mains[k] == (0, 0))
+    }
+
+    pub fn to_box(&self, timing: Timing, mains: usize) -> BoxIn {
+        let mut targets = [TargetBox::default(); SCORED];
+        for i in 0..SCORED {
+            targets[i] = TargetBox {
+                initial: self.initial[i],
+                forced: self.forced[i],
+                addend: self.add[i].widen(),
+                mult_a: self.mult_a[i].widen(),
+                mult_c: self.mult_c[i].widen(),
+            };
+        }
+        BoxIn { targets, mains: self.mains[..mains].to_vec(), timing }
+    }
+}
+
+fn hull_opt(a: Option<Iv>, b: Option<Iv>) -> Option<Iv> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.hull(y)),
+        (x, None) => x,
+        (None, y) => y,
+    }
+}
+
+/// Integer cost levels: every price and the budget are multiples of `step`.
+#[derive(Clone, Copy, Debug)]
+pub struct Levels {
+    pub step: f64,
+    pub count: usize,
+}
+
+/// A set of cost levels.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bits(pub Vec<u64>);
+
+impl Bits {
+    pub fn new(n: usize) -> Bits {
+        Bits(vec![0; n.div_ceil(64)])
+    }
+    pub fn set(&mut self, i: usize) {
+        self.0[i / 64] |= 1 << (i % 64);
+    }
+    pub fn get(&self, i: usize) -> bool {
+        self.0[i / 64] >> (i % 64) & 1 == 1
+    }
+    pub fn or(&mut self, o: &Bits) {
+        for (a, b) in self.0.iter_mut().zip(&o.0) {
+            *a |= b;
+        }
+    }
+    /// {a + b ≤ limit}.
+    pub fn minkowski(&self, o: &Bits, limit: usize) -> Bits {
+        let mut r = Bits::new(self.0.len() * 64);
+        for a in 0..=limit {
+            if !self.get(a) {
+                continue;
+            }
+            for b in 0..=(limit - a) {
+                if o.get(b) {
+                    r.set(a + b);
+                }
+            }
+        }
+        r
+    }
+    pub fn first(&self) -> Option<usize> {
+        self.0.iter().enumerate().find(|(_, w)| **w != 0).map(|(i, w)| i * 64 + w.trailing_zeros() as usize)
+    }
+}
+
+/// A summary table: per budget level, the hull of every completion costing at most that level, and the
+/// reachable cost levels.
+#[derive(Clone, Debug)]
+pub struct Table {
+    pub cells: Vec<Contrib>,
+    pub costs: Bits,
+}
+
+impl Table {
+    fn zero(levels: usize) -> Table {
+        let mut costs = Bits::new(levels);
+        costs.set(0);
+        Table { cells: vec![Contrib::zero(); levels], costs }
+    }
+
+    fn hull(&mut self, o: &Table) {
+        for (a, b) in self.cells.iter_mut().zip(&o.cells) {
+            *a = a.hull(b);
+        }
+        self.costs.or(&o.costs);
+    }
+
+    /// Min-plus composition within one subtree: level b holds the hull over every split b1 + b2 ≤ b.
+    fn compose(&self, o: &Table) -> Table {
+        let n = self.cells.len();
+        let mut cells = Vec::with_capacity(n);
+        for b in 0..n {
+            let mut acc: Option<Contrib> = None;
+            for b1 in 0..=b {
+                let c = self.cells[b1].plus(&o.cells[b - b1]);
+                acc = Some(match acc {
+                    None => c,
+                    Some(a) => a.hull(&c),
+                });
+            }
+            cells.push(acc.unwrap());
+        }
+        Table { cells, costs: self.costs.minkowski(&o.costs, n - 1) }
+    }
+
+    /// The table of an item at `cost` levels with its subtree table `child`.
+    fn shifted(item: &Contrib, child: &Table, cost: usize) -> Option<Table> {
+        let n = child.cells.len();
+        if cost >= n {
+            return None;
+        }
+        let mut cells = vec![Contrib::zero(); n];
+        let mut costs = Bits::new(n);
+        for b in 0..n {
+            if b >= cost {
+                cells[b] = item.plus(&child.cells[b - cost]);
+            }
+        }
+        for c in 0..n - cost {
+            if child.costs.get(c) {
+                costs.set(c + cost);
+            }
+        }
+        Some(Table { cells, costs })
+    }
+}
+
+/// A scored tuning control of a mounted item: its grid, each position's exact contribution, their hull, and
+/// which objectives it can change.
+#[derive(Clone, Debug)]
+pub struct TuneControl {
+    pub tune_id: String,
+    pub grid: Vec<f64>,
+    pub points: Vec<Contrib>,
+    pub hull: Contrib,
+    pub loss: bool,
+    pub handling: bool,
+}
+
+pub struct NodeInfo {
+    pub contrib: Contrib,
+    pub fixed: Contrib,
+    pub controls: Vec<TuneControl>,
+    child: Option<usize>,
+    active: Atom,
+    timing_writer: bool,
+    /// Tuning that writes a timing target makes the schedule depend on positions (no fixed schedule).
+    timing_tuned: bool,
+    /// Writes a reference (a recoil or aiming profile, say): never loss-free.
+    writes_reference: bool,
+}
+
+pub struct Bounder {
+    pub eval: Evaluator,
+    pub nodes: Vec<NodeInfo>,
+    pub levels: Levels,
+    pub budget: f64,
+    /// Group index by key, root group.
+    root: usize,
+    /// Per group: per slot, (decision group or None, node indices).
+    slots: Vec<Vec<(Option<usize>, Vec<usize>)>>,
+    /// Summary table per (group, slot).
+    tables: Vec<Vec<Table>>,
+    /// Native mount order rank of each node.
+    pub rank: Vec<usize>,
+    timing_nodes: Vec<usize>,
+    timing_cache: Mutex<HashMap<Vec<usize>, Timing>>,
+    pub relevant_mains: usize,
+    pub root_table: Option<Table>,
+    /// Diagnostics: treat this decision group's open slots as empty.
+    pub skip: Option<usize>,
+    /// Ablation (spec §5.1 measurement): read every open cell at the full budget, i.e. the per-slot hull bound
+    /// without budget awareness.
+    pub per_slot_only: bool,
+    node_loss_free: Vec<bool>,
+    table_loss_free: Vec<Vec<bool>>,
+}
+
+/// The fold fields a model operation writes, mapped to scored targets and relevant mains.
+struct Router {
+    scored: HashMap<u32, usize>,
+    mains: HashMap<u32, usize>,
+    timing: Vec<u32>,
+}
+
+impl Router {
+    fn apply(&self, c: &mut Contrib, writes: &[u32], modifier: Modifier, lo: f64, hi: f64, laser: bool) -> Result<(), String> {
+        if !(lo.is_finite() && hi.is_finite()) {
+            return Ok(()); // nonfinite writes are ignored by the calculator
+        }
+        for &w in writes {
+            if let Some(&k) = self.mains.get(&w) {
+                if modifier != Modifier::Add || lo.fract() != 0.0 || hi.fract() != 0.0 {
+                    return Err("unsupported: a non-integer or non-additive write to a curve-mapped main attribute".into());
+                }
+                let (a, b) = if laser { (lo.min(0.0), hi.max(0.0)) } else { (lo, hi) };
+                c.mains[k] = (c.mains[k].0 + a as i64, c.mains[k].1 + b as i64);
+            }
+            if let Some(&t) = self.scored.get(&w) {
+                let (a, b) = if laser { (lo.min(0.0), hi.max(0.0)) } else { (lo, hi) };
+                match modifier {
+                    Modifier::Add => c.add[t] = c.add[t].add(&Sum::term(a, b)),
+                    Modifier::MultA => c.mult_a[t] = c.mult_a[t].add(&Sum::term(a, b)),
+                    Modifier::MultC => {
+                        if laser {
+                            return Err("unsupported: laser Mult_C".into());
+                        }
+                        c.mult_c[t] = c.mult_c[t].mul(&Prod::factor(a, b))
+                    }
+                    Modifier::Set => {
+                        c.initial[t] = hull_opt(c.initial[t], Some(Iv::new(a, b)));
+                        if lo == hi && !laser {
+                            c.forced[t] = true;
+                        }
+                    }
+                    Modifier::None => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn writes_timing(&self, writes: &[u32]) -> bool {
+        writes.iter().any(|w| self.timing.contains(w))
+    }
+}
+
+/// Every grid position's value of each scored function of a control: (writes, modifier, values per position).
+pub fn control_functions(p: &Prepared, control: &crate::model::Control) -> Vec<(Vec<u32>, Modifier, Vec<f64>)> {
+    let m = &p.model;
+    let mut out = Vec::new();
+    for function in &control.functions {
+        let points = function.curve.as_ref().and_then(|id| m.curves.get(id));
+        let values = control
+            .grid
+            .iter()
+            .map(|&position| {
+                let applied = crate::curves::tune_value(control, position);
+                match points.and_then(|pts| crate::curves::evaluate(pts, applied)) {
+                    Some(v) if v.is_finite() => {
+                        if function.velocity {
+                            crate::jsmath::fround(v)
+                        } else {
+                            v
+                        }
+                    }
+                    _ => f64::NAN, // skipped by the calculator: no write
+                }
+            })
+            .collect();
+        out.push((function.writes.clone(), function.modifier, values));
+    }
+    out
+}
+
+impl Bounder {
+    pub fn new(p: &Prepared, legality: &Legality, eval: Evaluator, budget: f64) -> Result<Bounder, String> {
+        let m = &p.model;
+        let mounts = &m.mounts;
+        let t = &p.t;
+        let router = Router {
+            scored: eval.target_ids.iter().enumerate().map(|(i, &id)| (id, i)).collect(),
+            mains: eval.mains.iter().enumerate().map(|(i, &id)| (id, i)).collect(),
+            timing: {
+                let mut v = vec![t.fire_interval, t.rate_of_fire, t.fire_rate_mode];
+                for name in ["FireCD", "FireDelayTime", "ChamberTime"] {
+                    if let Some(i) = m.targets.iter().position(|x| x == name) {
+                        v.push(i as u32);
+                    }
+                }
+                v
+            },
+        };
+        if eval.mains.len() > MAX_MAINS {
+            return Err("too many curve-mapped main attributes".into());
+        }
+        // Cost levels.
+        let mut step = 0u64;
+        let gcd = |mut a: u64, mut b: u64| {
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            a
+        };
+        for c in mounts.players.iter().filter(|p| matches!(p.var, Ref::Var(_))).filter_map(|p| p.cost).chain([budget]) {
+            if c.fract() != 0.0 || c < 0.0 {
+                return Err("unsupported: fractional prices (Operations) in this milestone".into());
+            }
+            step = gcd(step, c as u64);
+        }
+        let step = step.max(1);
+        let count = (budget as u64 / step) as usize + 1;
+        if count > 4096 {
+            return Err(format!("unsupported: {count} budget levels"));
+        }
+        let levels = Levels { step: step as f64, count };
+
+        // Per node contributions, including the full range of every scored tuning control.
+        let mut nodes = Vec::with_capacity(mounts.nodes.len());
+        let mut timing_nodes = Vec::new();
+        for (i, n) in mounts.nodes.iter().enumerate() {
+            let item = m.items.get(&n.item).ok_or_else(|| format!("model has no item {}", n.item))?;
+            let mut c = Contrib::zero();
+            let mut timing_writer = item.r#override.is_some() || item.unmodeled;
+            let mut writes_reference = false;
+            for op in &item.ops {
+                writes_reference |= op.reference.is_some();
+                router.apply(&mut c, &op.writes, op.modifier, op.value, op.value, op.laser.is_some())?;
+                timing_writer |= router.writes_timing(&op.writes);
+            }
+            let fixed = c;
+            let mut timing_tuned = false;
+            let mut tune_controls = Vec::new();
+            let controls = m.controls.get(&n.controls).ok_or("missing controls")?;
+            let loss_targets: Vec<u32> = {
+                let mut v = vec![t.recoil_h, t.recoil_v, t.kick_random, t.kick_spring];
+                if eval.camera() {
+                    v.extend([t.h_shake, t.v_shake]);
+                }
+                v.extend(router.timing.iter().copied());
+                v
+            };
+            let handling_targets = [t.ads_time, t.sprint_to_fire];
+            for control in controls.iter().filter(|c| c.present && c.enabled) {
+                let functions: Vec<_> = control_functions(p, control)
+                    .into_iter()
+                    .filter(|(writes, _, _)| writes.iter().any(|w| loss_targets.contains(w) || handling_targets.contains(w) || router.mains.contains_key(w)))
+                    .collect();
+                if functions.is_empty() {
+                    continue; // writes nothing scored at these weights: left untuned
+                }
+                let mut points = vec![Contrib::zero(); control.grid.len()];
+                let (mut loss, mut handling) = (false, false);
+                for (writes, modifier, values) in &functions {
+                    if router.writes_timing(writes) {
+                        timing_tuned = true;
+                    }
+                    if writes.iter().any(|w| router.mains.contains_key(w)) {
+                        return Err("unsupported: tuning that writes a curve-mapped main attribute".into());
+                    }
+                    loss |= writes.iter().any(|w| loss_targets.contains(w));
+                    handling |= writes.iter().any(|w| handling_targets.contains(w));
+                    for (k, &v) in values.iter().enumerate() {
+                        router.apply(&mut points[k], writes, *modifier, v, v, false)?;
+                    }
+                }
+                let hull = points.iter().skip(1).fold(points[0], |a, b| a.hull(b));
+                c = c.plus(&hull);
+                tune_controls.push(TuneControl { tune_id: control.tune_id.clone(), grid: control.grid.clone(), points, hull, loss, handling });
+            }
+            if timing_writer || timing_tuned {
+                timing_nodes.push(i);
+            }
+            nodes.push(NodeInfo {
+                contrib: c,
+                fixed,
+                controls: tune_controls,
+                child: None,
+                active: legality.atom(&n.active),
+                timing_writer,
+                timing_tuned,
+                writes_reference,
+            });
+        }
+        let group_index: HashMap<&str, usize> = mounts.groups.iter().enumerate().map(|(i, g)| (g.key.as_str(), i)).collect();
+        for (i, n) in mounts.nodes.iter().enumerate() {
+            nodes[i].child = group_index.get(format!("{}|{}", n.path, n.item).as_str()).copied();
+        }
+        let root = *group_index.get(format!("|{}", m.weapon_id).as_str()).ok_or("no root group")?;
+        let decision: HashMap<&str, usize> = legality.groups.iter().enumerate().map(|(i, g)| (g.path.as_str(), i)).collect();
+        let slots: Vec<Vec<(Option<usize>, Vec<usize>)>> = mounts
+            .groups
+            .iter()
+            .map(|g| g.slots.iter().map(|s| (decision.get(s.path.as_str()).copied(), s.nodes.clone())).collect())
+            .collect();
+
+        // Native mount order rank (pre-order over the group tree).
+        let mut rank = vec![usize::MAX; nodes.len()];
+        let mut counter = 0;
+        let mut stack = vec![(root, 0usize)];
+        let mut visited = vec![false; mounts.groups.len()];
+        fn walk(g: usize, slots: &[Vec<(Option<usize>, Vec<usize>)>], nodes: &[NodeInfo], rank: &mut [usize], counter: &mut usize, visited: &mut [bool]) {
+            if visited[g] {
+                return;
+            }
+            visited[g] = true;
+            for (_, list) in &slots[g] {
+                for &n in list {
+                    if rank[n] == usize::MAX {
+                        rank[n] = *counter;
+                        *counter += 1;
+                    }
+                    if let Some(c) = nodes[n].child {
+                        walk(c, slots, nodes, rank, counter, visited);
+                    }
+                }
+            }
+        }
+        stack.clear();
+        walk(root, &slots, &nodes, &mut rank, &mut counter, &mut visited);
+
+        // Purchase costs and availability per node.
+        let forced_zero = legality.forced_zero();
+        let player_cost: HashMap<(&str, &str), Option<f64>> = mounts
+            .players
+            .iter()
+            .map(|pl| {
+                let available = match &pl.var {
+                    Ref::Var(name) => !forced_zero.contains(name.as_str()),
+                    Ref::Const(v) => *v != 0.0,
+                };
+                ((pl.path.as_str(), pl.item.as_str()), if available { pl.cost } else { None })
+            })
+            .collect();
+
+        let mut b = Bounder {
+            eval,
+            levels,
+            budget,
+            nodes,
+            root,
+            slots,
+            tables: Vec::new(),
+            rank,
+            timing_nodes,
+            timing_cache: Mutex::new(HashMap::new()),
+            relevant_mains: router.mains.len(),
+            root_table: None,
+            skip: None,
+            per_slot_only: false,
+            node_loss_free: Vec::new(),
+            table_loss_free: Vec::new(),
+        };
+        // Summary tables, bottom-up with memoization over groups.
+        let mut group_tables: Vec<Option<Table>> = vec![None; mounts.groups.len()];
+        let mut slot_tables: Vec<Vec<Option<Table>>> = mounts.groups.iter().map(|g| vec![None; g.slots.len()]).collect();
+        fn group_table(
+            g: usize,
+            b: &Bounder,
+            mounts: &crate::model::Mounts,
+            player_cost: &HashMap<(&str, &str), Option<f64>>,
+            group_tables: &mut Vec<Option<Table>>,
+            slot_tables: &mut Vec<Vec<Option<Table>>>,
+            depth: usize,
+        ) -> Table {
+            if let Some(t) = &group_tables[g] {
+                return t.clone();
+            }
+            let levels = b.levels.count;
+            let mut acc = Table::zero(levels);
+            if depth > 16 {
+                return acc;
+            }
+            for s in 0..mounts.groups[g].slots.len() {
+                let mut slot = Table::zero(levels);
+                for &n in &mounts.groups[g].slots[s].nodes {
+                    let node = &mounts.nodes[n];
+                    let child = match b.nodes[n].child {
+                        Some(c) => group_table(c, b, mounts, player_cost, group_tables, slot_tables, depth + 1),
+                        None => Table::zero(levels),
+                    };
+                    let mut costs = Vec::new();
+                    if let Some(Some(c)) = player_cost.get(&(node.path.as_str(), node.item.as_str())) {
+                        costs.push((c / b.levels.step).round() as usize);
+                    }
+                    if !matches!(node.default_mounted, Ref::Const(v) if v == 0.0) {
+                        costs.push(0);
+                    }
+                    for cost in costs {
+                        if let Some(t) = Table::shifted(&b.nodes[n].contrib, &child, cost) {
+                            slot.hull(&t);
+                        }
+                    }
+                }
+                acc = acc.compose(&slot);
+                slot_tables[g][s] = Some(slot);
+            }
+            group_tables[g] = Some(acc.clone());
+            acc
+        }
+        group_table(root, &b, mounts, &player_cost, &mut group_tables, &mut slot_tables, 0);
+        for g in 0..mounts.groups.len() {
+            if group_tables[g].is_none() {
+                group_table(g, &b, mounts, &player_cost, &mut group_tables, &mut slot_tables, 0);
+            }
+        }
+        b.root_table = group_tables[root].clone();
+        let (lt, lm) = (b.eval.loss_targets(), b.eval.loss_mains());
+        // Loss-free: the node can change no loss input at all: no loss target, no main feeding one, no firing
+        // schedule, no profile reference (so completions differing only in such nodes share one exact loss).
+        b.node_loss_free = b
+            .nodes
+            .iter()
+            .map(|n| n.contrib.loss_free(&lt, &lm) && !n.timing_writer && !n.timing_tuned && !n.writes_reference)
+            .collect();
+        fn subtree_free(b: &Bounder, g: usize, depth: usize) -> bool {
+            depth <= 16
+                && b.slots[g].iter().all(|(_, list)| {
+                    list.iter().all(|&n| b.node_loss_free[n] && b.nodes[n].child.is_none_or(|c| subtree_free(b, c, depth + 1)))
+                })
+        }
+        b.table_loss_free = (0..b.slots.len())
+            .map(|g| {
+                (0..b.slots[g].len())
+                    .map(|k| {
+                        let (_, list) = &b.slots[g][k];
+                        list.iter().all(|&n| b.node_loss_free[n] && b.nodes[n].child.is_none_or(|c| subtree_free(&b, c, 1)))
+                    })
+                    .collect()
+            })
+            .collect();
+        b.tables = slot_tables
+            .into_iter()
+            .map(|row| row.into_iter().map(|t| t.unwrap_or_else(|| Table::zero(levels.count))).collect())
+            .collect();
+        Ok(b)
+    }
+
+    /// Diagnostics: the root bound with the whole root table (budget split within it) and as the sum of its
+    /// slot tables at the full budget.
+    pub fn root_diagnostics(&self, p: &Prepared) -> (f64, f64) {
+        let r = self.levels.count - 1;
+        let t = self.root_table.as_ref().unwrap();
+        let a = self.eval.bound(p, &t.cells[r].to_box(Timing::Unknown, self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
+        let mut acc = Contrib::zero();
+        for slot in &self.tables[self.root] {
+            acc = acc.plus(&slot.cells[r]);
+        }
+        let b = self.eval.bound(p, &acc.to_box(Timing::Unknown, self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
+        (a, b)
+    }
+
+    pub fn debug_box(&self, p: &Prepared, s: &mut Session) {
+        let mut open = Vec::new();
+        let total = self.visit(s, self.root, &mut open, 0, &mut Vec::new(), &mut false, &HashMap::new());
+        let bx = total.to_box(self.timing(p, s), self.relevant_mains);
+        eprintln!("open {:?} timing {:?}", open, matches!(bx.timing, Timing::Known(_)));
+        for (i, t) in bx.targets.iter().enumerate() {
+            eprintln!("target {i}: {:?}", t);
+        }
+        eprintln!("mains {:?}", bx.mains);
+    }
+
+    /// How far a decision group's slot table (at the full budget, under any host) can lower the stock loss
+    /// bound on its own: a static measure of how much leaving the slot open loosens bounds.
+    pub fn slot_influence(&self, p: &Prepared, decision: usize) -> f64 {
+        let r = self.levels.count - 1;
+        let unknown = || Timing::Unknown;
+        let base = self.eval.bound(p, &Contrib::zero().to_box(unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
+        let mut best: f64 = 0.0;
+        for (g, row) in self.slots.iter().enumerate() {
+            for (k, (d, _)) in row.iter().enumerate() {
+                if *d == Some(decision) {
+                    let c = &self.tables[g][k].cells[r];
+                    let b = self.eval.bound(p, &c.to_box(unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
+                    best = best.max(base - b);
+                }
+            }
+        }
+        best
+    }
+
+    pub fn table_cells(&self) -> usize {
+        self.tables.iter().map(|r| r.len()).sum::<usize>() * self.levels.count
+    }
+
+    /// The bound of a search node, plus its reachable cost levels (total, including the selected cost).
+    pub fn node(&self, p: &Prepared, s: &mut Session, selected_cost: f64) -> NodeBound {
+        self.node_with(p, s, selected_cost, &HashMap::new())
+    }
+
+    /// The node bound with some nodes' contributions replaced (a pinned core's loss controls fixed at one of
+    /// their loss-optimal positions, say).
+    pub fn node_with(&self, p: &Prepared, s: &mut Session, selected_cost: f64, ov: &HashMap<usize, Contrib>) -> NodeBound {
+        let remaining = ((self.budget - selected_cost) / self.levels.step).floor();
+        if remaining < 0.0 {
+            return NodeBound::infeasible();
+        }
+        let r = if self.per_slot_only { self.levels.count - 1 } else { (remaining as usize).min(self.levels.count - 1) };
+        let mut open: Vec<(usize, usize)> = Vec::new();
+        let mut core = Vec::new();
+        let mut uncertain = false;
+        let total = self.visit(s, self.root, &mut open, 0, &mut core, &mut uncertain, ov);
+        let mut acc = total;
+        if let Some(skip) = self.skip {
+            open.retain(|&(g, k)| self.slots[g][k].0 != Some(skip));
+        }
+        let selected = (selected_cost / self.levels.step).round() as usize;
+        let mut costs = Bits::new(self.levels.count);
+        costs.set(0);
+        for &(g, slot) in &open {
+            let t = &self.tables[g][slot];
+            acc = acc.plus(&t.cells[r]);
+            costs = costs.minkowski(&t.costs, r);
+        }
+        let timing = self.timing(p, s);
+        let pinned = !uncertain && (matches!(timing, Timing::Known(_)) || !self.eval.uses_timing()) && open.iter().all(|&(g, k)| self.table_loss_free[g][k]);
+        let bound = self.eval.bound(p, &acc.to_box(timing, self.relevant_mains));
+        match bound {
+            None => NodeBound::infeasible(),
+            Some(b) => NodeBound {
+                loss: b.loss,
+                handling: b.handling,
+                selected,
+                costs,
+                feasible: true,
+                core: pinned.then(|| {
+                    core.sort_unstable();
+                    core
+                }),
+            },
+        }
+    }
+
+    /// `core` collects the definitely mounted items that touch a loss input; `uncertain` is set when a decided
+    /// slot whose mounted item is still open could change a loss input.
+    fn visit(&self, s: &mut Session, g: usize, open: &mut Vec<(usize, usize)>, depth: usize, core: &mut Vec<usize>, uncertain: &mut bool, ov: &HashMap<usize, Contrib>) -> Contrib {
+        let mut acc = Contrib::zero();
+        if depth > 16 {
+            return acc;
+        }
+        for (k, (decision, list)) in self.slots[g].iter().enumerate() {
+            if let Some(d) = decision {
+                if s.assignment[*d] == UNDECIDED {
+                    open.push((g, k));
+                    continue;
+                }
+            }
+            let mut definite = None;
+            let mut possible: Vec<usize> = Vec::new();
+            for &n in list {
+                let (lo, hi) = s.atom_bounds(self.nodes[n].active);
+                if hi == 1 {
+                    possible.push(n);
+                    if lo == 1 {
+                        definite = Some(n);
+                    }
+                }
+            }
+            if possible.is_empty() {
+                continue;
+            }
+            let part = |n: usize, s: &mut Session, open: &mut Vec<(usize, usize)>, core: &mut Vec<usize>, uncertain: &mut bool| -> Contrib {
+                let mut c = ov.get(&n).copied().unwrap_or(self.nodes[n].contrib);
+                if let Some(child) = self.nodes[n].child {
+                    c = c.plus(&self.visit(s, child, open, depth + 1, core, uncertain, ov));
+                }
+                c
+            };
+            if possible.len() == 1 && definite.is_some() {
+                if !self.node_loss_free[possible[0]] {
+                    core.push(possible[0]);
+                }
+                let c = part(possible[0], s, open, core, uncertain);
+                acc = acc.plus(&c);
+            } else {
+                if possible.iter().any(|&n| !self.node_loss_free[n]) {
+                    *uncertain = true;
+                }
+                let mut h: Option<Contrib> = if definite.is_some() { None } else { Some(Contrib::zero()) };
+                for &n in &possible {
+                    let c = part(n, s, open, core, uncertain);
+                    h = Some(match h {
+                        None => c,
+                        Some(x) => x.hull(&c),
+                    });
+                }
+                acc = acc.plus(&h.unwrap());
+            }
+        }
+        acc
+    }
+
+    /// The firing schedule shared by every completion, when every timing writer's activation is decided.
+    fn timing(&self, p: &Prepared, s: &mut Session) -> Timing {
+        let mut active = Vec::new();
+        for &n in &self.timing_nodes {
+            let (lo, hi) = s.atom_bounds(self.nodes[n].active);
+            if lo != hi {
+                return Timing::Unknown;
+            }
+            if lo == 1 {
+                active.push(n);
+            }
+        }
+        self.timing_of(p, active)
+    }
+
+    /// The firing schedule of a layout whose mounted nodes are `mounted` (any order).
+    pub fn layout_timing(&self, p: &Prepared, mounted: &[usize]) -> Timing {
+        let active = mounted.iter().copied().filter(|n| self.timing_nodes.contains(n)).collect();
+        self.timing_of(p, active)
+    }
+
+    fn timing_of(&self, p: &Prepared, mut active: Vec<usize>) -> Timing {
+        if !self.eval.uses_timing() {
+            // The pattern does not read the firing schedule: never a reason to prune.
+            return Timing::Unknown;
+        }
+        if active.iter().any(|&n| self.nodes[n].timing_tuned) {
+            return Timing::Unknown;
+        }
+        active.sort_by_key(|&n| self.rank[n]);
+        if let Some(t) = self.timing_cache.lock().unwrap().get(&active) {
+            return t.clone();
+        }
+        let mounted: Vec<MountedNode> = active.iter().map(|&n| MountedNode { node: n, equipped: true }).collect();
+        let t = match fold::evaluate(p, &mounted, &Tunes::new()).and_then(|state| chart_timing(p, &state, 20)) {
+            Ok(t) => Timing::Known(Arc::new(t)),
+            Err(e) if e.starts_with("Candidate scoring protocol unavailable") || e.starts_with("Invalid source firing") => {
+                Timing::Infeasible
+            }
+            Err(_) => Timing::Unknown,
+        };
+        self.timing_cache.lock().unwrap().insert(active, t.clone());
+        t
+    }
+
+    /// A node's contribution with some controls fixed at grid positions (`fixed`: (control index, position)).
+    pub fn with_controls(&self, n: usize, fixed: &[(usize, usize)]) -> Contrib {
+        let info = &self.nodes[n];
+        let mut c = info.fixed;
+        for (ci, control) in info.controls.iter().enumerate() {
+            match fixed.iter().find(|(i, _)| *i == ci) {
+                Some(&(_, k)) => c = c.plus(&control.points[k]),
+                None => c = c.plus(&control.hull),
+            }
+        }
+        c
+    }
+
+    /// Is this node a timing writer whose activation matters for the schedule?
+    pub fn is_timing_writer(&self, n: usize) -> bool {
+        self.nodes[n].timing_writer
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct NodeBound {
+    pub loss: f64,
+    pub handling: f64,
+    /// Selected (purchased) cost level.
+    pub selected: usize,
+    /// Reachable additional cost levels of the open part.
+    pub costs: Bits,
+    pub feasible: bool,
+    /// When every completion has the same loss (nothing open can change a loss input): the mounted items that
+    /// determine it.
+    pub core: Option<Vec<usize>>,
+}
+
+impl NodeBound {
+    pub fn infeasible() -> NodeBound {
+        NodeBound { loss: f64::INFINITY, handling: f64::INFINITY, selected: 0, costs: Bits::new(1), feasible: false, core: None }
+    }
+}

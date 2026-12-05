@@ -10,8 +10,10 @@
 // Contract with the Rust side (solver/src/model.rs). Rust refuses any other schema.
 import {compileMounts} from './scip_mount_model.mjs';
 import {presets} from './optimizer_presets.mjs';
+import {createChoiceGroups} from './choice_groups.mjs';
 
-export const ACCELERATED_MODEL_SCHEMA = 1;
+// Schema 2 (milestone 2): mounts.constraints carry Exact ordinary's automatic-search policy, which Rust applies.
+export const ACCELERATED_MODEL_SCHEMA = 2;
 
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
 const MAIN_KEYS = ['2', '3', '4', '5', '6'];
@@ -266,8 +268,13 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
   const recoilProfiles = {};
   for (const [id, p] of Object.entries(handling.recoilProfiles ?? {})) recoilProfiles[id] = recoilProfile(p);
 
+  // Exact ordinary's automatic-search policy (excluded accessory sockets, the bipod grip), applied as
+  // `prepareExactOrdinary` does, so the Accelerated solver answers the same question.
+  createChoiceGroups({pack, mode, shop, prices, kernel, curves, preset: scorer, fixed: request.fixed ?? [],
+    forbiddenItems: new Set(request.forbidden_item_ids ?? [])}).constrain(compiled, {preserveIdentities: true, preserveBundled: true});
+
   // The compiled mount graph: purchasable choices, mount nodes with their activation expressions, and the
-  // linear constraints of compileMounts.
+  // linear constraints of compileMounts plus the policy above.
   const ref = value => typeof value === 'number' ? value : String(value);
   const model = compiled.model;
   const mounts = {

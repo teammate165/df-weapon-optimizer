@@ -154,6 +154,51 @@ fn require_profile(p: &Prepared, table: &str, id: Option<&String>) -> Result<(),
     }
 }
 
+/// Shot timing of a chart pattern: the single-shot opening flag and each shot's time in ms (first shot at 0).
+#[derive(Clone, Debug)]
+pub struct ChartTiming {
+    pub single: bool,
+    pub times: Vec<f64>,
+}
+
+/// The chart pattern's firing schedule for a build state (the timing half of `raw`'s chart branch).
+/// It reads only the timing targets and the applied items' special-fire overrides.
+pub fn chart_timing(p: &Prepared, state: &State, count: usize) -> Result<ChartTiming, String> {
+    let m = &p.model;
+    let legacy = fire::overrides(m, &state.applied).iter().fold(1.0, |rate, o| rate * (1.0 + o.fire_rate));
+    let rpm = fire::fire_rate(p, state, legacy);
+    let interval = m.fire_control.fire_interval_seconds;
+    let base_rpm_guarded = if interval > 0.0 { 60.0 / interval } else { 0.0 };
+    let modes = fire::fire_control(m, &state.applied, if base_rpm_guarded > 0.0 { rpm / base_rpm_guarded } else { 1.0 }, None)?
+        .supported_modes;
+    let single = modes.len() == 1 && modes[0] == "Single";
+    let base_rpm = 60.0 / interval;
+    let sdk = fire::sdk_timing(p, state);
+    let fc = fire::fire_control(m, &state.applied, rpm / base_rpm, sdk.as_ref())?;
+    match fc.status {
+        fire::Status::Unmodeled | fire::Status::ModeOnly => {
+            return Err("Candidate scoring protocol unavailable: Source firing schedule is not modeled".into());
+        }
+        _ => {}
+    }
+    if fc.selected.as_deref() != Some("Auto") {
+        return Err("Candidate scoring protocol unavailable: Weapon requires a prescribed single/burst trigger cadence".into());
+    }
+    let mut elapsed = 0.0;
+    let mut times = Vec::with_capacity(count);
+    for index in 0..count {
+        if index > 0 {
+            let gap = fire::shot_interval(&fc, rpm, (index + 1) as f64);
+            if !(gap.is_finite() && gap > 0.0) {
+                return Err("Invalid source firing interval".into());
+            }
+            elapsed += gap;
+        }
+        times.push(elapsed);
+    }
+    Ok(ChartTiming { single, times })
+}
+
 /// `presets.recoil` `raw`: the score components of a build state.
 pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
     let m = &p.model;
@@ -175,38 +220,10 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
                 require_profile(p, table, refs.get(key))?;
             }
             let profile = &m.recoil_profiles[&refs["adsRecoilProfileId"]];
-            let legacy = fire::overrides(m, &state.applied).iter().fold(1.0, |rate, o| rate * (1.0 + o.fire_rate));
-            let rpm = fire::fire_rate(p, state, legacy);
-            let interval = m.fire_control.fire_interval_seconds;
-            let base_rpm_guarded = if interval > 0.0 { 60.0 / interval } else { 0.0 };
-            let modes = fire::fire_control(m, &state.applied, if base_rpm_guarded > 0.0 { rpm / base_rpm_guarded } else { 1.0 }, None)?
-                .supported_modes;
-            let single = modes.len() == 1 && modes[0] == "Single";
-            let trace = chart::trajectory(profile, h, v, single, 20);
-            let base_rpm = 60.0 / interval;
-            let sdk = fire::sdk_timing(p, state);
-            let fc = fire::fire_control(m, &state.applied, rpm / base_rpm, sdk.as_ref())?;
-            match fc.status {
-                fire::Status::Unmodeled | fire::Status::ModeOnly => {
-                    return Err("Candidate scoring protocol unavailable: Source firing schedule is not modeled".into());
-                }
-                _ => {}
-            }
-            if fc.selected.as_deref() != Some("Auto") {
-                return Err("Candidate scoring protocol unavailable: Weapon requires a prescribed single/burst trigger cadence".into());
-            }
-            let mut elapsed = 0.0;
-            let mut points = Vec::with_capacity(trace.len());
-            for (index, &(x, y)) in trace.iter().enumerate() {
-                if index > 0 {
-                    let gap = fire::shot_interval(&fc, rpm, (index + 1) as f64);
-                    if !(gap.is_finite() && gap > 0.0) {
-                        return Err("Invalid source firing interval".into());
-                    }
-                    elapsed += gap;
-                }
-                points.push(Point { time_ms: elapsed, x, y });
-            }
+            let timing = chart_timing(p, state, 20)?;
+            let trace = chart::trajectory(profile, h, v, timing.single, 20);
+            let points: Vec<Point> =
+                trace.iter().zip(&timing.times).map(|(&(x, y), &time_ms)| Point { time_ms, x, y }).collect();
             let horizontal = jsmath::max_of(points.iter().map(|q| q.x.abs()));
             let vertical = jsmath::max_of(points.iter().map(|q| q.y)) - jsmath::min_of(points.iter().map(|q| q.y));
             if !horizontal.is_finite() || !vertical.is_finite() {

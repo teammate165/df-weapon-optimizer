@@ -1,0 +1,108 @@
+// Run the Accelerated solver on one weapon and check its witnesses (spec §9). Node only; not shipped.
+//
+//   node tools/accelerated_solve.mjs --weapon <id> [--mode bd] [--weights '{"pattern":0.5,"camera":0,"kick":0.5}']
+//        [--request '{"fixed":[...],"forbidden_item_ids":[...]}'] [--seconds 0] [--out <json>] [--model <json>]
+//        [--data <dir>] [--runtime <dir>] [--binary <exe>] [--progress]
+//
+// Exports the model (or reads --model), runs `accelerated solve`, then replays every witness natively in
+// JavaScript (presets.recoil raw + objectives on the resolved build) and compares loss, handling and price bit
+// for bit. A result keeps the *certified* label only when the search finished and its replay is identical;
+// otherwise it is *Best found*, and a replay mismatch is reported as a bug (exit 1).
+// Exit codes: 0 = every phase certified, 2 = Best found, 1 = error or replay mismatch.
+import {spawnSync} from 'node:child_process';
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {dirname, join, resolve as resolvePath} from 'node:path';
+import {exportModel} from './export_accelerated_model.mjs';
+import {presets} from './optimizer_presets.mjs';
+import {fail, loadRuntime, loadWeapon, parseFlags, REPO} from './proof_cli.mjs';
+
+const usage = 'node tools/accelerated_solve.mjs --weapon <id> [--mode bd] [--weights <json>] [--request <json>] [--seconds 0] ' +
+  '[--out <json>] [--model <json>] [--data <dir>] [--runtime <dir>] [--binary <exe>] [--progress]';
+const DEFAULT_BINARY = join(REPO, 'solver/target/release', process.platform === 'win32' ? 'accelerated.exe' : 'accelerated');
+
+/** Replay one result row natively: the JS score of its build and tuning, compared bit for bit. */
+export function replayRow({row, pack, mode, weights, modules, shop, prices}) {
+  const {kernel, curves, calculate} = modules;
+  const resolve = config => curves.o(pack, config, mode);
+  const scorer = presets.recoil.create({pack, request: {mode, weights}, kernel, curves, calculate, mode, resolve});
+  const build = resolve(row.config.map(({slotPath, itemId}) => ({slotPath, itemId})));
+  const problems = [];
+  const key = rows => JSON.stringify(rows.map(r => [r.slotPath, r.itemId]).sort());
+  if (key(build.config) !== key(row.config)) problems.push(`config resolves to ${key(build.config)}`);
+  let loss, handling;
+  try {
+    [loss, handling] = scorer.objectives(scorer.raw(build, row.tunes ?? {}));
+  } catch (error) {
+    problems.push(`JS cannot score it: ${error.message ?? error}`);
+  }
+  const costs = mode === 'bd' ? shop.partCosts : prices;
+  const cost = build.mounted.filter(r => r.source === 'equipped').reduce((total, r) => total + costs[r.itemId], 0);
+  if (!problems.length) {
+    if (!Object.is(loss, row.loss)) problems.push(`loss js=${loss} rust=${row.loss}`);
+    if (!Object.is(handling, row.handling)) problems.push(`handling js=${handling} rust=${row.handling}`);
+  }
+  if (!Object.is(cost, row.cost)) problems.push(`cost js=${cost} rust=${row.cost}`);
+  return {identical: problems.length === 0, problems, js: {loss, handling, cost}};
+}
+
+/** Solve and replay. Returns the solver output with replay results and final labels. */
+export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern: 0.5, camera: 0, kick: 0.5}, request = {},
+  seconds = 0, model: modelFile, data, runtime, binary = DEFAULT_BINARY, progress = false, extraArgs = []}) {
+  if (!existsSync(binary)) throw new Error(`No solver binary at ${binary}; run: cargo build --release --manifest-path solver/Cargo.toml`);
+  const started = performance.now();
+  let pack, shop, prices, modules;
+  if (modelFile) {
+    ({modules} = await loadRuntime(runtime));
+    ({pack, shop, prices} = loadWeapon(data, weapon));
+  } else {
+    const exported = await exportModel({weapon, mode, data, runtime, request});
+    ({pack, shop, prices, modules} = exported);
+    modelFile = join(REPO, '.scratch/accelerated/models', `${weapon}-${mode}-${exported.model.stamp.data_hash}` +
+      (Object.keys(request).length ? '-request' : '') + '.json');
+    mkdirSync(dirname(modelFile), {recursive: true});
+    writeFileSync(modelFile, JSON.stringify(exported.model));
+  }
+  const exportMs = performance.now() - started;
+  const args = ['solve', '--model', modelFile, '--request', JSON.stringify({weights}), '--seconds', String(seconds), ...extraArgs];
+  if (progress) args.push('--progress');
+  const run = spawnSync(binary, args, {encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', progress ? 'inherit' : 'pipe']});
+  if (run.status !== 0 && run.status !== 2) throw new Error(`solver exited ${run.status}: ${run.stderr ?? ''}`);
+  const out = JSON.parse(run.stdout);
+  let mismatch = false;
+  for (const result of out.results) {
+    const replay = replayRow({row: result, pack, mode, weights, modules, shop, prices});
+    result.replay = replay.identical ? 'identical' : replay.problems;
+    if (!replay.identical) {
+      mismatch = true;
+      result.status = 'best_found';
+    }
+  }
+  out.replay_ok = !mismatch;
+  out.export_ms = Math.round(exportMs);
+  out.model_file = modelFile;
+  const certified = out.results.length > 0 && out.results.every(r => r.status === 'certified') && out.search_complete !== false;
+  out.exit = mismatch ? 1 : certified ? 0 : 2;
+  return out;
+}
+
+if (process.argv[1]?.replace(/\\/g, '/').endsWith('tools/accelerated_solve.mjs')) {
+  const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {weapon: undefined, mode: 'bd', weights: undefined,
+    request: undefined, seconds: '0', out: undefined, model: undefined, data: undefined, runtime: undefined,
+    binary: DEFAULT_BINARY}, booleans: ['progress']});
+  if (!flags.weapon) fail('Missing --weapon <id>', usage);
+  const out = await solveAccelerated({weapon: flags.weapon, mode: flags.mode,
+    weights: flags.weights ? JSON.parse(flags.weights) : undefined, request: flags.request ? JSON.parse(flags.request) : {},
+    seconds: Number(flags.seconds), model: flags.model, data: flags.data, runtime: flags.runtime, binary: flags.binary,
+    progress: Boolean(flags.progress)});
+  if (flags.out) {
+    mkdirSync(dirname(resolvePath(flags.out)), {recursive: true});
+    writeFileSync(flags.out, JSON.stringify(out, null, 2));
+  }
+  for (const r of out.results) {
+    console.log(`${r.label.padEnd(9)} ${r.status.padEnd(10)} cost ${r.cost} loss ${r.loss} handling ${r.handling} replay ` +
+      (r.replay === 'identical' ? 'identical' : JSON.stringify(r.replay)));
+  }
+  console.log(`nodes ${out.stats.nodes}, ${out.stats.elapsed_ms} ms search, export ${out.export_ms} ms; ` +
+    (out.exit === 0 ? 'all certified' : out.exit === 2 ? 'Best found' : 'REPLAY MISMATCH'));
+  process.exitCode = out.exit;
+}

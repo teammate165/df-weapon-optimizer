@@ -1,10 +1,16 @@
 //! Accelerated solver core (spec: .scratch/solver-rebuild/spec.md). Milestone 1: the scoring core that
 //! reproduces the JavaScript calculator bit for bit from an exported model.
+pub mod bound;
+pub mod boxeval;
 pub mod chart;
 pub mod curves;
 pub mod fire;
 pub mod fold;
+pub mod interval;
+pub mod legal;
 pub mod jsmath;
 pub mod model;
 pub mod mounts;
 pub mod scorer;
+pub mod search;
+pub mod tune;

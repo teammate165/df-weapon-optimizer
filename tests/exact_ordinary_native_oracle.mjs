@@ -22,6 +22,11 @@ import { createExactOrdinaryPhase, ordinaryBalancedMerit, ordinaryConfigKey,
 import { sharedExactIncumbents } from '../tools/exact_ordinary_incumbents.mjs';
 import { deterministicNorm } from '../docs/optimization/deterministic-norm.mjs';
 import { nodeNormRuntime, v8NormFloorFor } from '../docs/optimization/v8-norm-floor.mjs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { buildAcceleratedModel } from '../tools/accelerated_model.mjs';
+import { defaultRecoilWeights } from '../builder/optimizer_weights.mjs';
 
 const [data, ...options] = process.argv.slice(2);
 if (!data) throw Error('Pass a local Pages export data directory, optionally with --catalog or --full-budget-catalog');
@@ -386,11 +391,19 @@ const fixtures = [
     twin: ['13040000104', '13040000103-twin'],
     verifyTies: true,
   },
+  {
+    // Known failure (spec §9): equal gain via tuning at a lower price. The twin copies the grip, its tuning and
+    // effects but costs 20 more, so both reach the best score only through tuning; the cheaper one must win.
+    id: '18010000001', mode: 'bd', budget: 800,
+    sockets: [['1', '13030000109'], ['3', '13040000104', '13040000104-dear'], ['4/8', '13140000021']],
+    twin: ['13040000104', '13040000104-dear'], twinSurcharge: 20,
+    verifyCheaperTuned: '13040000104',
+  },
 ];
 
 // A twin copies an attachment's operations, tuning and price, so every build that
 // uses one ties exactly with the same build using the other.
-function cloneAttachment(pack, original, twin) {
+function cloneAttachment(pack, original, twin, surcharge = 0) {
   pack.parts[twin] = structuredClone(pack.parts[original]);
   if (pack.effectsByItemId?.[original]) pack.effectsByItemId[twin] = structuredClone(pack.effectsByItemId[original]);
   pack.display.objects[twin] = structuredClone(pack.display.objects[original]);
@@ -400,8 +413,8 @@ function cloneAttachment(pack, original, twin) {
       if (socket.optionItemIds?.includes(original)) socket.optionItemIds.push(twin);
     }
   }
-  shop.partCosts[twin] = shop.partCosts[original];
-  prices[twin] = prices[original];
+  shop.partCosts[twin] = shop.partCosts[original] + surcharge;
+  prices[twin] = prices[original] + surcharge;
 }
 
 const certificate = result => result.results.filter(row => row.status === 'best_found')
@@ -409,10 +422,90 @@ const certificate = result => result.results.filter(row => row.status === 'best_
     config: ordinaryConfigKey(row.config), tunes: ordinaryTunesKey(row.tunes) }));
 
 const report = [];
+
+// --accelerated (spec §9 check 2): each fixture the Accelerated solver covers so far (Detonation, no pattern cap,
+// stat floors or limits) is also solved by it, on the same three-position tune grid, at the default weights
+// (camera weighted) and at camera 0. Every phase must be certified, match the exhaustive optimum's price and
+// scores, take the canonical (smallest key) tied build, and replay natively. --accelerated-only skips the
+// Exact ordinary checks.
+const acceleratedBinary = fileURLToPath(new URL('../solver/target/release/accelerated' +
+  (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
+let acceleratedCase = 0;
+let acceleratedCameraDiffers = 0;
+function verifyAccelerated(fixture, pack, request, sockets) {
+  const { id, mode } = fixture;
+  const unsupported = mode !== 'bd' ? 'mode' : fixture.cap !== undefined ? 'pattern cap'
+    : fixture.minimum_stats ? 'stat floors' : fixture.stat_limits ? 'stat limits' : fixture.portableLegacyNorm ? 'legacy norm' : null;
+  if (unsupported) return `skipped (${unsupported})`;
+  assert(existsSync(acceleratedBinary), 'Build the Accelerated solver: cargo build --release --manifest-path solver/Cargo.toml');
+  const grid = { ...modules, curves: { ...curves, n: positions } };
+  const acceleratedModel = buildAcceleratedModel({ pack, shop, prices, mode, modules: grid, request, stamp: {} });
+  const directory = fileURLToPath(new URL('../.scratch/accelerated/fixtures/', import.meta.url));
+  mkdirSync(directory, { recursive: true });
+  const file = join(directory, `${id}-${acceleratedCase++}.json`);
+  writeFileSync(file, JSON.stringify(acceleratedModel));
+  const checked = [];
+  const certificates = [];
+  for (const weights of [defaultRecoilWeights, { pattern: 0.5, camera: 0, kick: 0.5 }]) {
+    const scorer = native(pack, { ...request, weights }, false);
+    const rows = [];
+    for (const config of selections(sockets)) {
+      const build = scorer.resolve(config);
+      if (equipmentKey(config) !== equipmentKey(build.config)) continue;
+      if ((request.fixed ?? []).some(lock => !build.mounted.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId))) continue;
+      const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(tuneId => {
+        const control = curves.c(pack, row, tuneId);
+        return control && control.enabled !== false ? [{ path: row.slotPath, id: tuneId, control }] : [];
+      }));
+      for (const tunes of tuneGrid(controls)) {
+        const exact = scorer.score(config, tunes);
+        if (exact.eligible) rows.push({ ...exact, configKey: ordinaryConfigKey(config) });
+      }
+    }
+    const expected = oracleCategories(rows);
+    const run = spawnSync(acceleratedBinary, ['solve', '--model', file, '--request', JSON.stringify({ weights }), '--seconds', '0'],
+      { encoding: 'utf8', maxBuffer: 1 << 28 });
+    assert.equal(run.status, 0, `Accelerated solver did not certify ${id}: exit ${run.status} ${run.stderr.slice(-400)}`);
+    const out = JSON.parse(run.stdout);
+    const context = JSON.stringify({ id, weights, got: out.results.map(r => [r.label, r.cost, r.loss, r.handling]),
+      oracle: [...expected].map(([label, r]) => [label, r.cost, r.loss, r.handling]) });
+    assert.equal(out.results.length, expected.size, context);
+    for (const row of out.results) {
+      const optimum = expected.get(row.label);
+      assert(optimum, 'Unexpected Accelerated category ' + row.label + ' ' + context);
+      assert.equal(row.status, 'certified');
+      assert.deepEqual([row.cost, row.loss, row.handling], [optimum.cost, optimum.loss, optimum.handling], context);
+      const tied = rows.filter(other => compare(other, optimum) === 0).map(other => other.configKey).sort();
+      assert.equal(ordinaryConfigKey(row.config), tied[0], 'Accelerated did not take the canonical tied build ' + context);
+      const exact = scorer.score(row.config, row.tunes);
+      assert(exact.eligible);
+      assert.deepEqual([exact.cost, exact.loss, exact.handling], [row.cost, row.loss, row.handling], 'Accelerated replay ' + context);
+    }
+    const max = out.results.find(row => row.label === 'Max');
+    if (fixture.verifyPatchSymmetry) {
+      // Known failure: the CI-19 handguard panels were once excluded from the search.
+      assert(max.config.some(row => ['13320000001', '13320000020'].includes(row.itemId)), 'Accelerated Max must mount a panel ' + context);
+    }
+    if (fixture.verifyCheaperTuned) {
+      // The cheaper grip wins the exact tie, and only through tuning: its default tuning scores worse.
+      const original = fixture.verifyCheaperTuned;
+      assert(max.config.some(row => row.itemId === original), 'The cheaper tuned grip must win ' + context);
+      const dear = rows.filter(row => JSON.parse(row.configKey).some(([, item]) => item === fixture.twin[1]));
+      assert(dear.some(row => row.loss === max.loss && row.handling === max.handling), 'The dearer twin must tie ' + context);
+      const untuned = scorer.score(max.config, {});
+      assert(untuned.loss > max.loss || untuned.loss === max.loss && untuned.handling > max.handling,
+        'The fixture must need tuning ' + context);
+    }
+    certificates.push(JSON.stringify(out.results.map(row => [row.label, ordinaryConfigKey(row.config), ordinaryTunesKey(row.tunes)])));
+    checked.push({ camera: weights.camera, categories: out.results.length, nodes: out.stats.nodes });
+  }
+  if (certificates[0] !== certificates[1]) acceleratedCameraDiffers++;
+  return checked;
+}
 async function verifyFixture(fixture) {
   const { id, mode, budget, cap, sockets, fixed = [], minimum_stats, stat_limits, feasible } = fixture;
   const pack = loadPack(id);
-  if (fixture.twin) cloneAttachment(pack, ...fixture.twin);
+  if (fixture.twin) cloneAttachment(pack, ...fixture.twin, fixture.twinSurcharge);
   const firingKickProfiles = JSON.parse(readFileSync('data/dfttk_firing_kick_profiles.json', 'utf8')).profiles;
   if (firingKickProfiles[id]) pack.firingKickProfile = firingKickProfiles[id];
   const allowed = new Set(sockets.flatMap(([, ...choices]) => choices));
@@ -516,6 +609,12 @@ async function verifyFixture(fixture) {
     assert.equal(rows.length > 0, feasible);
     if (!fixture.verifyOpticReduction && !fixture.nonBindingLimits) {
       assert(rows.length < evaluations, 'The limits must reject a legal tuning position');
+    }
+  }
+  if (options.includes('--accelerated')) {
+    const checked = verifyAccelerated(fixture, pack, request, sockets);
+    if (options.includes('--accelerated-only')) {
+      return { id, mode, layouts, evaluations, eligible: rows.length, categories: [...expected.keys()], accelerated: checked };
     }
   }
   const input = { pack, request, shop, prices, portableLegacyNorm:fixture.portableLegacyNorm };
@@ -808,6 +907,11 @@ async function verifyFixture(fixture) {
 }
 
 for (const fixture of fixtures) report.push(await verifyFixture(fixture));
+if (options.includes('--accelerated')) {
+  // Known failure: camera at weight 0 vs weighted. Dropping the camera term must change some certificate.
+  assert(acceleratedCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');
+  report.push({ accelerated_camera_changes: acceleratedCameraDiffers });
+}
 
 {
   // Search scope: every reason is documented, and a request without exclusions keeps

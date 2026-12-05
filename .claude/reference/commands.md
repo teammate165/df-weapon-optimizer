@@ -31,6 +31,9 @@ node tools/compare_sweeps.mjs <new sweep dir> <old sweep dir>
 cargo build --release --manifest-path solver/Cargo.toml   # Accelerated solver (Rust); old shells need $HOME/.cargo/bin on PATH
 node tools/export_accelerated_model.mjs --weapon <id> [--mode bd] [--data <dir>]   # model JSON into .scratch/accelerated/models/
 node tests/accelerated_scoring.mjs [--weapons a,b] [--count 3000]   # JS vs Rust scores, bit for bit
+node tools/accelerated_solve.mjs --weapon <id> [--weights <json>] [--seconds 0] [--out <json>] [--progress]   # solve + native JS replay; exit 0 = all certified
+node tests/exact_ordinary_native_oracle.mjs <export>/data --accelerated --accelerated-only   # Accelerated vs brute-force fixtures + known failures
+solver/target/release/accelerated solve --model <json> --check-bound 3000   # bound soundness: random layouts, prefixes, pinned loss and tie sets; slow
 ```
 
 On Windows a windowless proof process runs on efficiency cores only (about half speed). Exact ordinary pools therefore raise their process to above-normal priority by default, which keeps them on performance cores; `$env:DF_PROOF_PRIORITY='normal'` before `run_sweep.py run` or `builder_server.py` opts out (e.g. while gaming) ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).

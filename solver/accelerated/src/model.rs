@@ -1,8 +1,8 @@
-//! The model written by `tools/accelerated_model.mjs` (schema 1). Parsed with `serde_json` `float_roundtrip`.
+//! The model written by `tools/accelerated_model.mjs` (schema 2). Parsed with `serde_json` `float_roundtrip`.
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 1;
+pub const SCHEMA: u32 = 2;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -250,9 +250,19 @@ pub struct BoolNode {
     pub args: Vec<Ref>,
 }
 
+/// One linear constraint `Σ coefficient·variable (sense) bound` over purchase and Boolean variables.
+#[derive(Deserialize, Debug)]
+pub struct Constraint {
+    pub name: String,
+    pub terms: Vec<(String, f64)>,
+    pub sense: String,
+    pub bound: f64,
+}
+
 #[derive(Deserialize, Debug)]
 pub struct Mounts {
     pub budget: Option<f64>,
+    pub constraints: Vec<Constraint>,
     pub players: Vec<Player>,
     pub nodes: Vec<Node>,
     pub groups: Vec<Group>,

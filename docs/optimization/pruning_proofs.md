@@ -729,3 +729,111 @@ Three shard-level reductions have no section above:
   Max and Min. In Balanced it has higher merit or would contradict certified
   Min. A tie is impossible because the prices differ.
   [Cover fixtures](../../tests/exact_ordinary_native_oracle.mjs).
+
+## Accelerated solver: pinned loss, tie sets and the affine chart bound
+
+The Accelerated solver (`solver/accelerated`, milestone 2) bounds a search node
+with budget-indexed summary tables (spec §5.1) and adds four rules that the
+Node solver does not have. A node is a partial assignment of the mount
+choices; its completions are the legal builds that extend it. Each certified
+row is the best tuning of its layout under `compareOrdinaryRows` order
+(loss, then handling, then price, then canonical keys), so a row's tuning
+always minimizes loss first.
+
+**Loss-free nodes.** A mount node is *loss-free* when neither its fixed
+operations nor any position of its tuning controls write a loss target, a
+main stat feeding one, the firing schedule (`timing_writer`, `timing_tuned`)
+or a recoil profile reference (`node_loss_free` in `bound.rs`). A table cell
+is loss-free when every node it can mount, and recursively every node under
+them, is loss-free (`table_loss_free`).
+
+**Pinned loss.** In the node walk (`Bounder::visit`), the *core* is the set of
+definitely mounted nodes that are not loss-free. A node is pinned when:
+
+1. every decided slot whose mounted node is still open (an undecided Boolean
+   activation) can mount only loss-free nodes (`uncertain` stays false);
+2. every open slot's table cell is loss-free; and
+3. the firing schedule is known, or the pattern does not read it.
+
+Claim: every completion has the same exact loss, the best-tuning loss of the
+core. Proof: a completion's mounted set is the core plus loss-free nodes. The
+loss is a function of the loss targets, the main stats feeding them, the
+firing schedule and the profile reference. A loss-free node writes none of
+them, at any control position. So the native fold of each loss input runs the
+same sequence of operations for every completion, in the same order: the
+loss-free writes are absent from that subsequence. The schedule is fixed by
+point 3, and every timing writer is outside the loss-free set, so it is in the
+core or certainly absent. Hence the loss as a function of the core's loss
+controls is the same for every completion, and so is its minimum over those
+controls. `pinned_loss` computes that minimum exactly (`best_tuning` on the
+decided purchases). It is cached by core because two nodes with the same core
+share that function. The pinned loss replaces the interval lower bound, which
+it can only raise. When the decided purchases cannot be scored (they cannot
+fire), no completion can be, because the schedule is fixed; the node is
+dropped. Any other failure keeps the plain bound.
+
+**Tie sets.** For a pinned core, `loss_ties` lists every combination of the
+core's loss-control positions whose exact loss equals the pinned loss (one
+position per distinct contribution, as the tuning search keeps them). The
+walk skips a prefix only when its interval lower bound is strictly above the
+target, so the list is complete. More than 64 combinations gives no list and
+no tie rule. Every certified row of a completion uses a loss-optimal tuning,
+so its loss controls sit at one listed combination. Therefore:
+
+- the node's handling lower bound may be the minimum, over the list, of the
+  node bound with those controls fixed (`with_controls`, other controls
+  still at their hulls). It is raised only to that minimum.
+- a leaf's tuning search may be restricted to the listed combinations
+  (`best_tuning(..., Some(ties))`): no other combination can produce the
+  layout's best row.
+
+**Tie-safe pruning.** A pinned node with loss equal to the incumbent's stays
+alive in Max (and at the incumbent's price level in Min) only while its
+handling bound is at most the incumbent's handling. A completion with
+strictly higher handling loses on the second key, and equality is kept so
+price and the canonical keys still decide. Unpinned nodes keep the plain
+strict rule (`lower > incumbent` prunes), so no tied build is cut. Balanced
+uses only the merit bound, as before.
+
+**Affine chart bound.** For one profile and fire mode, shot i's chart x is
+round5 of a float running sum of `fl(fl(c_k·H)/10)`, with the profile's
+coefficients c_k. It equals H·S_i + e_i, where S_i = Σ_{k≤i} c_k/10, enclosed
+outward, and |e_i| ≤ m_i. The error bound m_i covers two roundings per term
+and one per addition, each at most EPS·|value|, plus the 5-decimal rounding
+(`pattern_lower_affine`). The same holds for y with V and T_i. With H and V
+intervals:
+
+- the horizontal term max_i |x_i| is at least max_i (min |H·S_i| − m_i);
+- the vertical term max y − min y is at least y_b − y_a for any pair. With a
+  the argmin and b the argmax of T, that is at least min(V·(T_b − T_a)) −
+  m_a − m_b, floored at 0;
+- the speed tier multiplier is a nondecreasing step function of the fastest
+  horizontal speed, so a lower bound on that speed gives a lower bound on the
+  tier. The speed bound interpolates x linearly between shots, with error at
+  most the larger neighbour m.
+
+Every operation rounds outward, so the result is a lower bound for every H
+and V in the box. The pointwise bound is another lower bound, so their
+maximum is one too. The minimum over profile and fire-mode candidates
+covers the reference choice.
+
+**Two ordering choices that need no proof.** Decision order (slots that
+lower the stock loss bound most decide first, a host before its children)
+only changes which open choice a node branches on. Every legal completion is
+still reached, so the search domain is unchanged. When the pattern does not
+read the firing schedule (the legacy pattern), the schedule is reported as
+unknown, which is the unrestricted case: it never prunes.
+
+**Evidence.** `accelerated solve --check-bound N` samples random legal layouts
+and tunings. It checks every complete point and one random prefix node per
+sample against the exact score. On a pinned prefix it also checks that the
+pinned loss equals the full layout's best loss, that the tie-restricted
+tuning returns the same best row, and that the tie-set handling bound is at
+most the row's handling. Results: 0 violations on MP5 Detonation (3,000
+samples, 1,746 pinned prefixes) and CI-19 Detonation (500 samples, 247
+pinned prefixes). The
+brute-force fixtures in
+[the oracle](../../tests/exact_ordinary_native_oracle.mjs) (`--accelerated`)
+certify the exhaustive optimum, including the twin fixture where two grips
+reach the same loss only after tuning and the cheaper one wins, and the
+legacy-pattern fixture that caught the schedule bug.
