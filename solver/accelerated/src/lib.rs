@@ -2,6 +2,7 @@
 //! reproduces the JavaScript calculator bit for bit from an exported model.
 pub mod chart;
 pub mod curves;
+pub mod exp;
 pub mod fire;
 pub mod fold;
 pub mod jsmath;
