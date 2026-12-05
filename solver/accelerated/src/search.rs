@@ -2,8 +2,15 @@
 //! Maximum, Minimum Acceptable and Balanced. A node is dropped only when every phase can drop it. Nodes that
 //! only a later phase still needs are parked with their stored bounds and re-tested once that phase's
 //! objective is fixed (Max's certified score fixes Min's threshold; Max and Min fix Balanced's endpoint line).
-//! The coordinator expands the frontier best-first by the current phase's bound and dives depth-first below
-//! `dive_depth`.
+//! Workers expand the frontier best-first by the current phase's bound and dive depth-first below `dive_depth`.
+//!
+//! Parallelism (spec §7): one worker per logical CPU (`Options::threads`) shares the frontier, the parked nodes,
+//! the row archive and the phase's incumbents (`Shared`, one mutex), and the pinned-loss cache. A worker prunes
+//! with a copy of the incumbents (`View`) refreshed whenever it takes the lock; incumbents only improve within a
+//! phase, so a stale copy prunes less, never wrongly. A phase ends when the frontier is empty and no worker holds
+//! a node; phase transitions run on one thread. Every phase is an exact search under a total order
+//! (`compare_rows`), so the certificates do not depend on the order nodes are explored in, nor on the number of
+//! workers; node counts do.
 //!
 //! Categories and ties follow today's rules (`tools/exact_ordinary.mjs` `categories`, `exact_ordinary_phase.mjs`):
 //! - Max: smallest loss, then handling, then price, then canonical keys.
@@ -19,6 +26,7 @@ use crate::scorer::Prepared;
 use crate::tune::{best_tuning, compare_rows, loss_ties, Row, Ties, TuneStats};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::sync::{Condvar, Mutex};
 use std::time::Instant;
 
 /// A pinned core's exact loss.
@@ -152,6 +160,8 @@ pub struct Outcome {
 }
 
 pub struct Options {
+    /// Worker threads (at least 1).
+    pub threads: usize,
     pub seconds: f64,
     pub dive_depth: usize,
     pub progress: bool,
@@ -166,78 +176,29 @@ pub struct Options {
     pub max_only: bool,
 }
 
-pub struct Search<'a> {
-    p: &'a Prepared,
-    b: &'a Bounder,
-    legality: &'a Legality,
-    s: Session<'a>,
+/// The incumbents a worker prunes with (see the module comment).
+#[derive(Clone)]
+struct View {
     stage: Stage,
-    archive: BTreeMap<u64, Row>,
-    max: Option<Row>,
-    /// Min's threshold (score) once Max is certified.
+    /// Max incumbent: (loss, handling, score).
+    max: Option<(f64, f64, f64)>,
+    /// Max's price (NaN before a Max row exists).
+    max_cost: f64,
     threshold: f64,
-    min: Option<Row>,
-    balanced: Option<Row>,
-    balanced_merit: f64,
+    /// Min incumbent: (cost, loss, handling).
+    min: Option<(f64, f64, f64)>,
     line: Option<(f64, f64, f64, f64)>, // (min score, min cost, slope, max cost)
-    heap: BinaryHeap<Entry>,
-    parked: Vec<Node>,
-    seq: u64,
-    stats: [PhaseStats; 3],
-    tune: TuneStats,
-    pinned: HashMap<Vec<usize>, Pin>,
-    pinned_tunings: u64,
-    nodes: u64,
-    /// Seconds in node bounds, pinned tunings, tie bounds, leaf tunings (diagnostic, ACCEL_PROFILE).
-    prof: [f64; 4],
-    symmetry_cuts: u64,
-    package_cuts: u64,
-    package_leaf_cuts: u64,
-    frontier_peak: usize,
-    started: Instant,
-    deadline: Option<Instant>,
-    stopped: bool,
-    opts: Options,
-    last_progress: Instant,
+    balanced_merit: f64,
+    exact_levels: bool,
+    step: f64,
 }
 
-impl<'a> Search<'a> {
-    pub fn new(p: &'a Prepared, b: &'a Bounder, legality: &'a Legality, opts: Options) -> Search<'a> {
-        let started = Instant::now();
-        Search {
-            p,
-            b,
-            legality,
-            s: legality.session(),
-            stage: Stage::Max,
-            archive: BTreeMap::new(),
-            max: None,
-            threshold: f64::NAN,
-            min: None,
-            balanced: None,
-            balanced_merit: f64::NEG_INFINITY,
-            line: None,
-            heap: BinaryHeap::new(),
-            parked: Vec::new(),
-            seq: 0,
-            stats: Default::default(),
-            tune: TuneStats {
-                deadline: if opts.seconds > 0.0 { Some(started + std::time::Duration::from_secs_f64(opts.seconds)) } else { None },
-                ..TuneStats::default()
-            },
-            pinned: HashMap::new(),
-            pinned_tunings: 0,
-            nodes: 0,
-            prof: [0.0; 4],
-            symmetry_cuts: 0,
-            package_cuts: 0,
-            package_leaf_cuts: 0,
-            frontier_peak: 0,
-            started,
-            deadline: if opts.seconds > 0.0 { Some(started + std::time::Duration::from_secs_f64(opts.seconds)) } else { None },
-            stopped: false,
-            last_progress: started,
-            opts,
+impl View {
+    fn stage_index(&self) -> usize {
+        match self.stage {
+            Stage::Max => 0,
+            Stage::Min => 1,
+            _ => 2,
         }
     }
 
@@ -246,13 +207,11 @@ impl<'a> Search<'a> {
     /// with quantized levels each candidate `selected + c·step` is at most the true price of its completions.
     fn cost_lb(&self, n: &Node, after: Option<f64>, before: Option<f64>) -> Option<f64> {
         let bits = n.costs();
-        let step = self.b.levels.step;
-        let exact = self.b.levels.exact;
-        (0..bits.0.len() * 64).filter(|&c| bits.get(c)).map(|c| n.selected_cost + c as f64 * step).find_map(|t| {
+        (0..bits.0.len() * 64).filter(|&c| bits.get(c)).map(|c| n.selected_cost + c as f64 * self.step).find_map(|t| {
             if before.is_some_and(|b| t >= b) {
                 return None;
             }
-            if exact {
+            if self.exact_levels {
                 after.is_none_or(|a| t > a).then_some(t)
             } else {
                 Some(after.map_or(t, |a| t.max(a)))
@@ -260,11 +219,244 @@ impl<'a> Search<'a> {
         })
     }
 
+    fn merit(&self, score: f64, cost: f64) -> f64 {
+        let (min_score, min_cost, slope, _) = self.line.unwrap();
+        score - min_score - slope * (cost - min_cost)
+    }
+
+    /// The largest loss at which a node with this selected price could still be alive in the current phase (the
+    /// phase tests are nonincreasing in the loss), or None when no loss is too large. A core whose every tuning
+    /// has a larger loss can only make its nodes dead, so its pinned tuning may stop there.
+    fn loss_cutoff(&self, selected_cost: f64) -> Option<f64> {
+        let alive = |loss: f64| -> bool {
+            match self.stage {
+                Stage::Max => self.max.is_none_or(|m| loss <= m.0),
+                Stage::Min => 100.0 - loss >= self.threshold,
+                Stage::Balanced => match self.line {
+                    None => true,
+                    Some((min_score, _, _, _)) => {
+                        let score = 100.0 - loss;
+                        score > min_score && self.merit(score, selected_cost) >= self.balanced_merit
+                    }
+                },
+                Stage::Done => false,
+            }
+        };
+        let (mut lo, mut hi) = (ordered(-f64::MAX), ordered(f64::MAX));
+        if alive(f64::MAX) {
+            return None;
+        }
+        if !alive(-f64::MAX) {
+            return Some(-f64::MAX);
+        }
+        // alive(lo), !alive(hi)
+        while hi - lo > 1 {
+            let mid = lo + (hi - lo) / 2;
+            if alive(unordered(mid)) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        Some(unordered(lo))
+    }
+
+    // ---- phase tests ----
+
+    fn max_alive(&self, n: &Node) -> bool {
+        self.max.is_none_or(|m| n.loss < m.0 || n.loss == m.0 && (!n.pinned || n.handling <= m.1))
+    }
+
+    fn min_alive(&self, n: &Node) -> bool {
+        if !(n.score_ub() >= self.threshold) {
+            return false;
+        }
+        let Some(c) = self.cost_lb(n, None, None) else { return false };
+        match self.min {
+            None => true,
+            Some((cost, loss, handling)) => {
+                // At an equal price only a stronger row can win; with quantized levels an equal bound may hide a
+                // cheaper true price, so it stays alive.
+                c < cost || (c == cost && (!self.exact_levels || n.loss < loss || n.loss == loss && (!n.pinned || n.handling <= handling)))
+            }
+        }
+    }
+
+    fn balanced_bound(&self, n: &Node) -> Option<f64> {
+        let (min_score, min_cost, _, max_cost) = self.line?;
+        if !(n.score_ub() > min_score) {
+            return None;
+        }
+        let c = self.cost_lb(n, Some(min_cost), Some(max_cost))?;
+        Some(self.merit(n.score_ub(), c))
+    }
+
+    fn balanced_alive(&self, n: &Node) -> bool {
+        self.balanced_bound(n).is_some_and(|m| m >= self.balanced_merit)
+    }
+
+    fn alive(&self, n: &Node) -> bool {
+        match self.stage {
+            Stage::Max => self.max_alive(n),
+            Stage::Min => self.min_alive(n),
+            Stage::Balanced => self.balanced_alive(n),
+            Stage::Done => false,
+        }
+    }
+
+    /// Could a later phase still need this node? (Conservative before that phase's objective is fixed.)
+    fn later(&self, n: &Node) -> bool {
+        match self.stage {
+            Stage::Max => match self.max {
+                // Min's threshold is at least 0.6 × the best score found so far.
+                Some(m) if m.2 > 0.0 => n.score_ub() >= 0.6 * m.2,
+                _ => true,
+            },
+            Stage::Min => {
+                if self.max.is_none() {
+                    return false;
+                }
+                n.score_ub() >= self.threshold && self.cost_lb(n, None, Some(self.max_cost)).is_some()
+            }
+            _ => false,
+        }
+    }
+
+    fn keys(&self, n: &Node) -> (f64, f64) {
+        match self.stage {
+            Stage::Max => (n.loss, n.handling),
+            Stage::Min => (self.cost_lb(n, None, None).unwrap_or(f64::INFINITY), n.loss),
+            _ => (-self.balanced_bound(n).unwrap_or(f64::NEG_INFINITY), n.loss),
+        }
+    }
+}
+
+/// The phase state every worker shares.
+struct Shared {
+    stage: Stage,
+    archive: BTreeMap<u64, Row>,
+    max: Option<Row>,
+    /// Min's threshold (score) once Max is certified.
+    threshold: f64,
+    min: Option<Row>,
+    balanced: Option<Row>,
+    balanced_merit: f64,
+    line: Option<(f64, f64, f64, f64)>,
+    heap: BinaryHeap<Entry>,
+    parked: Vec<Node>,
+    seq: u64,
+    frontier_peak: usize,
+    /// Workers holding a popped node.
+    active: usize,
+    stopped: bool,
+    error: Option<String>,
+}
+
+impl Shared {
+    fn view(&self, b: &Bounder) -> View {
+        View {
+            stage: self.stage,
+            max: self.max.as_ref().map(|m| (m.loss, m.handling, m.score())),
+            max_cost: self.max.as_ref().map_or(f64::NAN, |m| m.cost),
+            threshold: self.threshold,
+            min: self.min.as_ref().map(|m| (m.cost, m.loss, m.handling)),
+            line: self.line,
+            balanced_merit: self.balanced_merit,
+            exact_levels: b.levels.exact,
+            step: b.levels.step,
+        }
+    }
+
+    fn push(&mut self, n: Node, view: &View) {
+        let (k1, k2) = view.keys(&n);
+        self.seq += 1;
+        self.heap.push(Entry { k1, k2, seq: self.seq, node: n });
+        self.frontier_peak = self.frontier_peak.max(self.heap.len());
+    }
+
+    fn merit(&self, score: f64, cost: f64) -> f64 {
+        let (min_score, min_cost, slope, _) = self.line.unwrap();
+        score - min_score - slope * (cost - min_cost)
+    }
+
+    fn offer(&mut self, row: Row) {
+        // Best row per exact price (prices are nonnegative, so bit order is price order).
+        let key = row.cost.to_bits();
+        match self.archive.get(&key) {
+            Some(old) if compare_rows(&row, old) != Ordering::Less => {}
+            _ => {
+                self.archive.insert(key, row.clone());
+            }
+        }
+        match self.stage {
+            Stage::Max => {
+                if self.max.as_ref().is_none_or(|m| compare_rows(&row, m) == Ordering::Less) {
+                    self.max = Some(row);
+                }
+            }
+            Stage::Min => {
+                if row.score() >= self.threshold
+                    && self.min.as_ref().is_none_or(|m| row.cost < m.cost || (row.cost == m.cost && compare_rows(&row, m) == Ordering::Less))
+                {
+                    self.min = Some(row);
+                }
+            }
+            Stage::Balanced => {
+                let (min_score, min_cost, _, max_cost) = self.line.unwrap();
+                if row.cost > min_cost && row.cost < max_cost && row.score() > min_score {
+                    let m = self.merit(row.score(), row.cost);
+                    if m > self.balanced_merit
+                        || (m == self.balanced_merit && self.balanced.as_ref().is_none_or(|b| compare_rows(&row, b) == Ordering::Less))
+                    {
+                        self.balanced_merit = m;
+                        self.balanced = Some(row);
+                    }
+                }
+            }
+            Stage::Done => {}
+        }
+    }
+}
+
+/// One worker's own state: its legality session, tuning state, counters and buffers.
+struct Worker<'a> {
+    id: usize,
+    p: &'a Prepared,
+    b: &'a Bounder,
+    legality: &'a Legality,
+    opts: &'a Options,
+    shared: &'a (Mutex<Shared>, Condvar),
+    pinned: &'a Mutex<HashMap<Vec<usize>, Pin>>,
+    s: Session<'a>,
+    tune: TuneStats,
+    view: View,
+    stats: [PhaseStats; 3],
+    pinned_tunings: u64,
+    nodes: u64,
+    /// Seconds in node bounds, pinned tunings, tie bounds, leaf tunings (diagnostic, ACCEL_PROFILE).
+    prof: [f64; 4],
+    symmetry_cuts: u64,
+    package_cuts: u64,
+    package_leaf_cuts: u64,
+    started: Instant,
+    deadline: Option<Instant>,
+    stopped: bool,
+    last_progress: Instant,
+    /// Nodes to push and to park, flushed under the lock.
+    to_push: Vec<Node>,
+    to_park: Vec<Node>,
+}
+
+fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl<'a> Worker<'a> {
     // ---- bounds ----
 
     fn bound(&mut self, assign: &[u16], depth: usize, selected_cost: f64) -> Option<Node> {
         self.nodes += 1;
-        self.stats[self.stage_index()].nodes += 1;
+        self.stats[self.view.stage_index()].nodes += 1;
         self.s.assignment.copy_from_slice(assign);
         self.s.touch();
         if !self.s.possible() {
@@ -283,18 +475,19 @@ impl<'a> Search<'a> {
         if let Some(core) = nb.core {
             // Every completion shares this loss: the best tuning of the decided purchases gives it exactly.
             // A cached "above c" still decides the node when c is at least this phase's cutoff.
-            let cutoff = self.loss_cutoff(selected_cost);
+            let cutoff = self.view.loss_cutoff(selected_cost);
             let reuse = |v: &&Pin| match v {
                 Pin::Above(c) => cutoff.is_some_and(|k| *c >= k),
                 _ => true,
             };
-            let exact = match self.pinned.get(&core).filter(reuse) {
-                Some(v) => v.clone(),
+            let cached = locked(self.pinned).get(&core).filter(reuse).cloned();
+            let exact = match cached {
+                Some(v) => v,
                 None => {
                     let t_pin = std::time::Instant::now();
                     let v = self.pinned_loss(assign);
                     self.prof[1] += t_pin.elapsed().as_secs_f64();
-                    self.pinned.insert(core, v.clone());
+                    locked(self.pinned).insert(core, v.clone());
                     v
                 }
             };
@@ -348,43 +541,6 @@ impl<'a> Search<'a> {
         config_from(self.legality, assign)
     }
 
-    /// The largest loss at which a node with this selected price could still be alive in the current phase (the
-    /// phase tests are nonincreasing in the loss), or None when no loss is too large. A core whose every tuning
-    /// has a larger loss can only make its nodes dead, so its pinned tuning may stop there.
-    fn loss_cutoff(&self, selected_cost: f64) -> Option<f64> {
-        let alive = |loss: f64| -> bool {
-            match self.stage {
-                Stage::Max => self.max.as_ref().is_none_or(|m| loss <= m.loss),
-                Stage::Min => 100.0 - loss >= self.threshold,
-                Stage::Balanced => match self.line {
-                    None => true,
-                    Some((min_score, _, _, _)) => {
-                        let score = 100.0 - loss;
-                        score > min_score && self.merit(score, selected_cost) >= self.balanced_merit
-                    }
-                },
-                Stage::Done => false,
-            }
-        };
-        let (mut lo, mut hi) = (ordered(-f64::MAX), ordered(f64::MAX));
-        if alive(f64::MAX) {
-            return None;
-        }
-        if !alive(-f64::MAX) {
-            return Some(-f64::MAX);
-        }
-        // alive(lo), !alive(hi)
-        while hi - lo > 1 {
-            let mid = lo + (hi - lo) / 2;
-            if alive(unordered(mid)) {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        Some(unordered(lo))
-    }
-
     fn pinned_loss(&mut self, assign: &[u16]) -> Pin {
         let config = self.config_of(assign);
         let Ok((mounted, cost)) = self.p.graph.mount(&self.p.model.mounts, &config) else { return Pin::Failed };
@@ -394,7 +550,7 @@ impl<'a> Search<'a> {
         self.tune.ties_overflow = false;
         // Only tunings that can keep a node alive in this phase matter: tune up to the loss cutoff (proof in
         // pruning_proofs.md, "Pinned loss with a cutoff").
-        let cutoff = self.loss_cutoff(cost);
+        let cutoff = self.view.loss_cutoff(cost);
         self.tune.cutoff = cutoff;
         self.tune.cut = false;
         let tuned = best_tuning(self.p, self.b, &config, &mounted, cost, &mut self.tune, None);
@@ -430,142 +586,12 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn stage_index(&self) -> usize {
-        match self.stage {
-            Stage::Max => 0,
-            Stage::Min => 1,
-            _ => 2,
-        }
-    }
-
-    // ---- phase tests ----
-
-    fn max_alive(&self, n: &Node) -> bool {
-        self.max.as_ref().is_none_or(|m| n.loss < m.loss || n.loss == m.loss && (!n.pinned || n.handling <= m.handling))
-    }
-
-    fn min_alive(&self, n: &Node) -> bool {
-        if !(n.score_ub() >= self.threshold) {
-            return false;
-        }
-        let Some(c) = self.cost_lb(n, None, None) else { return false };
-        match &self.min {
-            None => true,
-            Some(m) => {
-                // At an equal price only a stronger row can win; with quantized levels an equal bound may hide a
-                // cheaper true price, so it stays alive.
-                c < m.cost
-                    || (c == m.cost
-                        && (!self.b.levels.exact || n.loss < m.loss || n.loss == m.loss && (!n.pinned || n.handling <= m.handling)))
-            }
-        }
-    }
-
-    fn merit(&self, score: f64, cost: f64) -> f64 {
-        let (min_score, min_cost, slope, _) = self.line.unwrap();
-        score - min_score - slope * (cost - min_cost)
-    }
-
-    fn balanced_bound(&self, n: &Node) -> Option<f64> {
-        let (min_score, min_cost, _, max_cost) = self.line?;
-        if !(n.score_ub() > min_score) {
-            return None;
-        }
-        let c = self.cost_lb(n, Some(min_cost), Some(max_cost))?;
-        Some(self.merit(n.score_ub(), c))
-    }
-
-    fn balanced_alive(&self, n: &Node) -> bool {
-        self.balanced_bound(n).is_some_and(|m| m >= self.balanced_merit)
-    }
-
-    fn alive(&self, n: &Node) -> bool {
-        match self.stage {
-            Stage::Max => self.max_alive(n),
-            Stage::Min => self.min_alive(n),
-            Stage::Balanced => self.balanced_alive(n),
-            Stage::Done => false,
-        }
-    }
-
-    /// Could a later phase still need this node? (Conservative before that phase's objective is fixed.)
-    fn later(&self, n: &Node) -> bool {
-        match self.stage {
-            Stage::Max => match &self.max {
-                // Min's threshold is at least 0.6 × the best score found so far.
-                Some(m) if m.score() > 0.0 => n.score_ub() >= 0.6 * m.score(),
-                _ => true,
-            },
-            Stage::Min => {
-                let Some(m) = &self.max else { return false };
-                n.score_ub() >= self.threshold && self.cost_lb(n, None, Some(m.cost)).is_some()
-            }
-            _ => false,
-        }
-    }
-
-    fn keys(&self, n: &Node) -> (f64, f64) {
-        match self.stage {
-            Stage::Max => (n.loss, n.handling),
-            Stage::Min => (self.cost_lb(n, None, None).unwrap_or(f64::INFINITY), n.loss),
-            _ => (-self.balanced_bound(n).unwrap_or(f64::NEG_INFINITY), n.loss),
-        }
-    }
-
-    fn push(&mut self, n: Node) {
-        let (k1, k2) = self.keys(&n);
-        self.seq += 1;
-        self.heap.push(Entry { k1, k2, seq: self.seq, node: n });
-        self.frontier_peak = self.frontier_peak.max(self.heap.len());
-    }
-
-    fn settle(&mut self, n: Node) {
-        if self.alive(&n) {
-            self.push(n);
-        } else if self.later(&n) {
-            self.parked.push(n);
-            self.stats[self.stage_index()].parked += 1;
-        }
-    }
-
     // ---- rows ----
 
     fn offer(&mut self, row: Row) {
-        // Best row per exact price (prices are nonnegative, so bit order is price order).
-        let key = row.cost.to_bits();
-        match self.archive.get(&key) {
-            Some(old) if compare_rows(&row, old) != Ordering::Less => {}
-            _ => {
-                self.archive.insert(key, row.clone());
-            }
-        }
-        match self.stage {
-            Stage::Max => {
-                if self.max.as_ref().is_none_or(|m| compare_rows(&row, m) == Ordering::Less) {
-                    self.max = Some(row);
-                }
-            }
-            Stage::Min => {
-                if row.score() >= self.threshold
-                    && self.min.as_ref().is_none_or(|m| row.cost < m.cost || (row.cost == m.cost && compare_rows(&row, m) == Ordering::Less))
-                {
-                    self.min = Some(row);
-                }
-            }
-            Stage::Balanced => {
-                let (min_score, min_cost, _, max_cost) = self.line.unwrap();
-                if row.cost > min_cost && row.cost < max_cost && row.score() > min_score {
-                    let m = self.merit(row.score(), row.cost);
-                    if m > self.balanced_merit
-                        || (m == self.balanced_merit && self.balanced.as_ref().is_none_or(|b| compare_rows(&row, b) == Ordering::Less))
-                    {
-                        self.balanced_merit = m;
-                        self.balanced = Some(row);
-                    }
-                }
-            }
-            Stage::Done => {}
-        }
+        let mut g = locked(&self.shared.0);
+        g.offer(row);
+        self.view = g.view(self.b);
     }
 
     fn evaluate_leaf(&mut self, n: &Node) -> Result<(), String> {
@@ -579,7 +605,7 @@ impl<'a> Search<'a> {
         }
         let config = self.config_of(&n.assign);
         let (mounted, cost) = self.p.graph.mount(&self.p.model.mounts, &config)?;
-        self.stats[self.stage_index()].layouts += 1;
+        self.stats[self.view.stage_index()].layouts += 1;
         let t_leaf = std::time::Instant::now();
         let tuned = best_tuning(self.p, self.b, &config, &mounted, cost, &mut self.tune, n.ties.as_deref())?;
         self.prof[3] += t_leaf.elapsed().as_secs_f64();
@@ -662,6 +688,16 @@ impl<'a> Search<'a> {
         assign[d] = UNDECIDED;
     }
 
+    /// Keep a node for this phase (frontier) or a later one (parked), or drop it.
+    fn settle(&mut self, n: Node) {
+        if self.view.alive(&n) {
+            self.to_push.push(n);
+        } else if self.view.later(&n) {
+            self.to_park.push(n);
+            self.stats[self.view.stage_index()].parked += 1;
+        }
+    }
+
     fn time_up(&mut self) -> bool {
         if self.stopped || self.tune.stopped {
             self.stopped = true;
@@ -673,48 +709,24 @@ impl<'a> Search<'a> {
                 self.stopped = true;
                 return true;
             }
-            if self.opts.progress && now.duration_since(self.last_progress).as_secs_f64() >= 2.0 {
+            if self.opts.progress && self.id == 0 && now.duration_since(self.last_progress).as_secs_f64() >= 2.0 {
                 self.last_progress = now;
-                eprintln!("{}", self.progress_line());
+                let line = progress_line(&locked(&self.shared.0), self.started);
+                eprintln!("{line}");
             }
         }
         false
     }
 
-    fn progress_line(&self) -> String {
-        let phase = match self.stage {
-            Stage::Max => "max",
-            Stage::Min => "min",
-            Stage::Balanced => "bal",
-            Stage::Done => "done",
-        };
-        let inc = match self.stage {
-            Stage::Max => self.max.as_ref().map(|r| r.loss),
-            Stage::Min => self.min.as_ref().map(|r| r.cost),
-            _ => Some(self.balanced_merit),
-        };
-        let lb = self.heap.peek().map(|e| e.k1);
-        let el = self.started.elapsed().as_secs_f64();
-        format!(
-            "{{\"ph\":\"{phase}\",\"t\":{el:.1},\"inc\":{},\"lb\":{},\"n\":{},\"fr\":{},\"pk\":{},\"nps\":{:.0}}}",
-            inc.map_or("null".into(), |v| format!("{v}")),
-            lb.map_or("null".into(), |v| format!("{v}")),
-            self.nodes,
-            self.heap.len(),
-            self.parked.len(),
-            self.nodes as f64 / el.max(1e-9)
-        )
-    }
-
     fn dive(&mut self, n: Node) -> Result<(), String> {
         if self.time_up() {
-            self.push(n);
+            self.to_push.push(n);
             return Ok(());
         }
-        if !self.alive(&n) {
-            if self.later(&n) {
-                self.parked.push(n);
-                self.stats[self.stage_index()].parked += 1;
+        if !self.view.alive(&n) {
+            if self.view.later(&n) {
+                self.to_park.push(n);
+                self.stats[self.view.stage_index()].parked += 1;
             }
             return Ok(());
         }
@@ -723,7 +735,7 @@ impl<'a> Search<'a> {
         }
         let mut kids = self.children(&n);
         kids.sort_by(|a, b| {
-            let (x, y) = (self.keys(a), self.keys(b));
+            let (x, y) = (self.view.keys(a), self.view.keys(b));
             x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1))
         });
         for k in kids {
@@ -732,167 +744,338 @@ impl<'a> Search<'a> {
         Ok(())
     }
 
-    fn run_stage(&mut self) -> Result<bool, String> {
-        let started = Instant::now();
-        while let Some(Entry { node, .. }) = self.heap.pop() {
-            if self.time_up() {
-                self.push(node);
+    /// One popped node: re-tested, then expanded (best-first) or dived.
+    fn process(&mut self, node: Node) -> Result<(), String> {
+        if self.time_up() {
+            self.to_push.push(node);
+            return Ok(());
+        }
+        if !self.view.alive(&node) {
+            if self.view.later(&node) {
+                self.to_park.push(node);
+                self.stats[self.view.stage_index()].parked += 1;
+            }
+            return Ok(());
+        }
+        if node.depth >= self.opts.dive_depth || node.depth == self.legality.groups.len() {
+            return self.dive(node);
+        }
+        for k in self.children(&node) {
+            self.settle(k);
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self, g: &mut Shared) {
+        for n in self.to_push.drain(..) {
+            g.push(n, &self.view);
+        }
+        g.parked.append(&mut self.to_park);
+    }
+
+    /// Work on the shared frontier until the phase's frontier is empty with no node held, or the search stops.
+    fn work(&mut self) {
+        let (lock, cv) = self.shared;
+        let mut g = locked(lock);
+        loop {
+            if g.stopped {
                 break;
             }
-            if !self.alive(&node) {
-                if self.later(&node) {
-                    self.parked.push(node);
-                    self.stats[self.stage_index()].parked += 1;
+            let Some(entry) = g.heap.pop() else {
+                if g.active == 0 {
+                    cv.notify_all();
+                    break;
                 }
+                g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
                 continue;
+            };
+            g.active += 1;
+            self.view = g.view(self.b);
+            drop(g);
+            let result = self.process(entry.node);
+            g = locked(lock);
+            self.flush(&mut g);
+            g.active -= 1;
+            if let Err(e) = result {
+                g.error.get_or_insert(e);
+                self.stopped = true;
             }
-            if node.depth >= self.opts.dive_depth || node.depth == self.legality.groups.len() {
-                self.dive(node)?;
-                continue;
+            if self.stopped {
+                g.stopped = true;
             }
-            for k in self.children(&node) {
-                self.settle(k);
-            }
+            cv.notify_all();
         }
-        self.stats[self.stage_index()].ms += started.elapsed().as_millis();
-        Ok(!self.stopped && self.heap.is_empty())
+    }
+}
+
+fn progress_line(g: &Shared, started: Instant) -> String {
+    let phase = match g.stage {
+        Stage::Max => "max",
+        Stage::Min => "min",
+        Stage::Balanced => "bal",
+        Stage::Done => "done",
+    };
+    let inc = match g.stage {
+        Stage::Max => g.max.as_ref().map(|r| r.loss),
+        Stage::Min => g.min.as_ref().map(|r| r.cost),
+        _ => Some(g.balanced_merit),
+    };
+    let lb = g.heap.peek().map(|e| e.k1);
+    let el = started.elapsed().as_secs_f64();
+    format!(
+        "{{\"ph\":\"{phase}\",\"t\":{el:.1},\"inc\":{},\"lb\":{},\"fr\":{},\"pk\":{},\"busy\":{}}}",
+        inc.map_or("null".into(), |v| format!("{v}")),
+        lb.map_or("null".into(), |v| format!("{v}")),
+        g.heap.len(),
+        g.parked.len(),
+        g.active
+    )
+}
+
+pub struct Search<'a> {
+    p: &'a Prepared,
+    b: &'a Bounder,
+    legality: &'a Legality,
+    opts: Options,
+}
+
+impl<'a> Search<'a> {
+    pub fn new(p: &'a Prepared, b: &'a Bounder, legality: &'a Legality, opts: Options) -> Search<'a> {
+        Search { p, b, legality, opts }
     }
 
     /// Move to the next stage: fix its objective from the certified earlier phases and re-test parked nodes.
-    fn advance(&mut self) -> bool {
-        let parked = std::mem::take(&mut self.parked);
-        match self.stage {
+    fn advance(g: &mut Shared, b: &Bounder, opts: &Options, stats: &mut [PhaseStats; 3]) -> bool {
+        let parked = std::mem::take(&mut g.parked);
+        match g.stage {
             Stage::Max => {
-                let Some(max) = &self.max else {
-                    self.stage = Stage::Done;
+                let Some(max) = &g.max else {
+                    g.stage = Stage::Done;
                     return false;
                 };
-                if max.score() <= 0.0 || self.opts.max_only {
-                    self.stage = Stage::Done;
+                if max.score() <= 0.0 || opts.max_only {
+                    g.stage = Stage::Done;
                     return false;
                 }
-                self.threshold = 0.6 * max.score();
-                self.stage = Stage::Min;
+                g.threshold = 0.6 * max.score();
+                g.stage = Stage::Min;
                 // Min incumbent from the archive (best row per price).
-                let threshold = self.threshold;
-                self.min = self.archive.values().find(|r| r.score() >= threshold).cloned();
+                let threshold = g.threshold;
+                g.min = g.archive.values().find(|r| r.score() >= threshold).cloned();
             }
             Stage::Min => {
-                let (Some(max), Some(min)) = (&self.max, &self.min) else {
-                    self.stage = Stage::Done;
+                let (Some(max), Some(min)) = (g.max.clone(), g.min.clone()) else {
+                    g.stage = Stage::Done;
                     return false;
                 };
-                let min = self.archive.values().find(|r| r.score() >= self.threshold).cloned().unwrap_or(min.clone());
-                self.min = Some(min.clone());
+                let min = g.archive.values().find(|r| r.score() >= g.threshold).cloned().unwrap_or(min);
+                g.min = Some(min.clone());
                 if min.config_key == max.config_key && min.tunes_key == max.tunes_key || !(max.score() > min.score()) {
-                    self.stage = Stage::Done;
+                    g.stage = Stage::Done;
                     return false;
                 }
                 let slope = (max.score() - min.score()) / (max.cost - min.cost);
-                self.line = Some((min.score(), min.cost, slope, max.cost));
-                self.stage = Stage::Balanced;
-                let rows: Vec<Row> = self.archive.values().cloned().collect();
+                g.line = Some((min.score(), min.cost, slope, max.cost));
+                g.stage = Stage::Balanced;
+                let rows: Vec<Row> = g.archive.values().cloned().collect();
                 for r in rows {
-                    self.offer(r);
+                    g.offer(r);
                 }
             }
             _ => {
-                self.stage = Stage::Done;
+                g.stage = Stage::Done;
                 return false;
             }
         }
+        let view = g.view(b);
         for n in parked {
-            self.settle(n);
+            if view.alive(&n) {
+                g.push(n, &view);
+            } else if view.later(&n) {
+                g.parked.push(n);
+                stats[view.stage_index()].parked += 1;
+            }
         }
         true
     }
 
-    pub fn run(mut self) -> Result<Outcome, String> {
-        let groups = self.legality.groups.len();
-        let root = vec![UNDECIDED; groups];
+    pub fn run(self) -> Result<Outcome, String> {
+        let started = Instant::now();
+        let deadline = if self.opts.seconds > 0.0 { Some(started + std::time::Duration::from_secs_f64(self.opts.seconds)) } else { None };
+        let shared = (
+            Mutex::new(Shared {
+                stage: Stage::Max,
+                archive: BTreeMap::new(),
+                max: None,
+                threshold: f64::NAN,
+                min: None,
+                balanced: None,
+                balanced_merit: f64::NEG_INFINITY,
+                line: None,
+                heap: BinaryHeap::new(),
+                parked: Vec::new(),
+                seq: 0,
+                frontier_peak: 0,
+                active: 0,
+                stopped: false,
+                error: None,
+            }),
+            Condvar::new(),
+        );
+        let pinned: Mutex<HashMap<Vec<usize>, Pin>> = Mutex::new(HashMap::new());
+        let view = locked(&shared.0).view(self.b);
+        let mut workers: Vec<Worker> = (0..self.opts.threads.max(1))
+            .map(|id| Worker {
+                id,
+                p: self.p,
+                b: self.b,
+                legality: self.legality,
+                opts: &self.opts,
+                shared: &shared,
+                pinned: &pinned,
+                s: self.legality.session(),
+                tune: TuneStats { deadline, ..TuneStats::default() },
+                view: view.clone(),
+                stats: Default::default(),
+                pinned_tunings: 0,
+                nodes: 0,
+                prof: [0.0; 4],
+                symmetry_cuts: 0,
+                package_cuts: 0,
+                package_leaf_cuts: 0,
+                started,
+                deadline,
+                stopped: false,
+                last_progress: started,
+                to_push: Vec::new(),
+                to_park: Vec::new(),
+            })
+            .collect();
+        let root = vec![UNDECIDED; self.legality.groups.len()];
+        if let Some(n) = workers[0].bound(&root, 0, 0.0) {
+            locked(&shared.0).push(n, &view);
+        }
         let mut proven = [false; 3];
         let mut max_lower = f64::NEG_INFINITY;
-        if let Some(n) = self.bound(&root, 0, 0.0) {
-            self.push(n);
-        }
+        let mut stats: [PhaseStats; 3] = Default::default();
         loop {
-            let stage = self.stage;
-            let done = self.run_stage()?;
+            let stage_started = Instant::now();
+            let stage = locked(&shared.0).stage;
+            if workers.len() == 1 {
+                workers[0].work();
+            } else {
+                std::thread::scope(|scope| {
+                    for w in workers.iter_mut() {
+                        scope.spawn(move || w.work());
+                    }
+                });
+            }
+            let mut g = locked(&shared.0);
+            if let Some(e) = g.error.take() {
+                return Err(e);
+            }
+            let index = match stage {
+                Stage::Max => 0,
+                Stage::Min => 1,
+                _ => 2,
+            };
+            stats[index].ms += stage_started.elapsed().as_millis();
+            let done = !g.stopped && g.heap.is_empty();
             if stage == Stage::Max {
                 max_lower = if done {
-                    self.max.as_ref().map_or(f64::INFINITY, |m| m.loss)
+                    g.max.as_ref().map_or(f64::INFINITY, |m| m.loss)
                 } else {
-                    self.heap.iter().map(|e| e.node.loss).fold(f64::INFINITY, f64::min).min(self.max.as_ref().map_or(f64::INFINITY, |m| m.loss))
+                    g.heap.iter().map(|e| e.node.loss).fold(f64::INFINITY, f64::min).min(g.max.as_ref().map_or(f64::INFINITY, |m| m.loss))
                 };
             }
             if !done {
                 break;
             }
-            proven[self.stage_index()] = true;
-            if !self.advance() {
+            proven[index] = true;
+            if !Self::advance(&mut g, self.b, &self.opts, &mut stats) {
                 break;
             }
         }
-        // The final picks, from the archive (best row per price), as `categories` selects them.
-        let max = self.max.clone();
-        let (mut min, mut balanced) = (None, None);
-        if proven[0] || self.stage >= Stage::Min {
-            if let Some(mx) = &max {
-                if mx.score() > 0.0 {
-                    let t = 0.6 * mx.score();
-                    min = self.archive.values().find(|r| r.score() >= t).cloned();
-                    if let Some(mn) = &min {
-                        if mn.config_key == mx.config_key && mn.tunes_key == mx.tunes_key {
-                            min = None;
-                        } else if mx.score() > mn.score() {
-                            let slope = (mx.score() - mn.score()) / (mx.cost - mn.cost);
-                            let merit = |r: &Row| r.score() - mn.score() - slope * (r.cost - mn.cost);
-                            for r in self.archive.values() {
-                                if r.cost <= mn.cost || r.cost >= mx.cost || r.score() <= mn.score() {
-                                    continue;
-                                }
-                                let better = match &balanced {
-                                    None => true,
-                                    Some(b) => merit(r) > merit(b) || (merit(r) == merit(b) && compare_rows(r, b) == Ordering::Less),
-                                };
-                                if better {
-                                    balanced = Some(r.clone());
+        let mut out = {
+            let g = locked(&shared.0);
+            // The final picks, from the archive (best row per price), as `categories` selects them.
+            let max = g.max.clone();
+            let (mut min, mut balanced) = (None, None);
+            if proven[0] || g.stage >= Stage::Min {
+                if let Some(mx) = &max {
+                    if mx.score() > 0.0 {
+                        let t = 0.6 * mx.score();
+                        min = g.archive.values().find(|r| r.score() >= t).cloned();
+                        if let Some(mn) = &min {
+                            if mn.config_key == mx.config_key && mn.tunes_key == mx.tunes_key {
+                                min = None;
+                            } else if mx.score() > mn.score() {
+                                let slope = (mx.score() - mn.score()) / (mx.cost - mn.cost);
+                                let merit = |r: &Row| r.score() - mn.score() - slope * (r.cost - mn.cost);
+                                for r in g.archive.values() {
+                                    if r.cost <= mn.cost || r.cost >= mx.cost || r.score() <= mn.score() {
+                                        continue;
+                                    }
+                                    let better = match &balanced {
+                                        None => true,
+                                        Some(b) => merit(r) > merit(b) || (merit(r) == merit(b) && compare_rows(r, b) == Ordering::Less),
+                                    };
+                                    if better {
+                                        balanced = Some(r.clone());
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+            if min.is_none() && proven[0] {
+                // No Min/Balanced upgrade: those phases are settled by Max alone.
+                proven[1] = proven[1] || g.stage == Stage::Done;
+                proven[2] = proven[2] || g.stage == Stage::Done;
+            }
+            if balanced.is_none() && proven[1] && g.stage == Stage::Done {
+                proven[2] = true;
+            }
+            Outcome {
+                max,
+                min,
+                balanced,
+                proven,
+                max_lower,
+                stats,
+                total_nodes: 0,
+                symmetry_cuts: 0,
+                package_cuts: 0,
+                package_leaf_cuts: 0,
+                tune_leaves: 0,
+                tune_bounds: 0,
+                pinned_tunings: 0,
+                frontier_peak: g.frontier_peak,
+                elapsed_ms: started.elapsed().as_millis(),
+            }
+        };
+        let mut prof = [0.0; 4];
+        for w in &workers {
+            for i in 0..3 {
+                out.stats[i].nodes += w.stats[i].nodes;
+                out.stats[i].layouts += w.stats[i].layouts;
+                out.stats[i].parked += w.stats[i].parked;
+            }
+            out.total_nodes += w.nodes;
+            out.symmetry_cuts += w.symmetry_cuts;
+            out.package_cuts += w.package_cuts;
+            out.package_leaf_cuts += w.package_leaf_cuts;
+            out.tune_leaves += w.tune.leaves;
+            out.tune_bounds += w.tune.bounds;
+            out.pinned_tunings += w.pinned_tunings;
+            for (p, q) in prof.iter_mut().zip(w.prof) {
+                *p += q;
+            }
         }
-        if min.is_none() && proven[0] {
-            // No Min/Balanced upgrade: those phases are settled by Max alone.
-            proven[1] = proven[1] || self.stage == Stage::Done;
-            proven[2] = proven[2] || self.stage == Stage::Done;
+        if std::env::var_os("ACCEL_PROFILE").is_some() {
+            eprintln!("profile s (summed over workers): node bounds {:.1}, pinned tunings {:.1}, tie bounds {:.1}, leaf tunings {:.1}", prof[0], prof[1], prof[2], prof[3]);
         }
-        if balanced.is_none() && proven[1] && self.stage == Stage::Done {
-            proven[2] = true;
-        }
-        Ok(Outcome {
-            max,
-            min,
-            balanced,
-            proven,
-            max_lower,
-            stats: self.stats.clone(),
-            total_nodes: {
-                if std::env::var_os("ACCEL_PROFILE").is_some() {
-                    eprintln!("profile s: node bounds {:.1}, pinned tunings {:.1}, tie bounds {:.1}, leaf tunings {:.1}", self.prof[0], self.prof[1], self.prof[2], self.prof[3]);
-                }
-                self.nodes
-            },
-            symmetry_cuts: self.symmetry_cuts,
-            package_cuts: self.package_cuts,
-            package_leaf_cuts: self.package_leaf_cuts,
-            tune_leaves: self.tune.leaves,
-            tune_bounds: self.tune.bounds,
-            pinned_tunings: self.pinned_tunings,
-            frontier_peak: self.frontier_peak,
-            elapsed_ms: self.started.elapsed().as_millis(),
-        })
+        Ok(out)
     }
 }

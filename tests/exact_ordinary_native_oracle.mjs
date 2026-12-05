@@ -415,7 +415,7 @@ const fixtures = [
   ...[...Object.keys(detailedStats), ...Object.keys(targets).map(key => 'floor:' + key), 'pattern'].map(metric => ({
     id: '18010000001', mode: 'bd', budget: 800,
     sockets: removeBestSockets[metric] ?? removeBestSockets.default,
-    stat_limits: {}, removeBest: metric, feasible: true,
+    ...(detailedStats[metric] ? { stat_limits: {} } : {}), removeBest: metric, feasible: true,
   })),
   // Operations prices (integers in the thousands): more than 4,096 exact price levels, so the Accelerated solver
   // quantizes them (milestone 3). One budget binds, the other is the 300,000 default.
@@ -494,6 +494,8 @@ function verifyAccelerated(fixture, pack, request, sockets) {
     const out = solve();
     const rowsKey = result => JSON.stringify(result.results.map(row => [row.label, row.cost, row.loss, row.handling,
       ordinaryConfigKey(row.config), ordinaryTunesKey(row.tunes)]));
+    // Spec §7: the certificates do not depend on the number of workers (the default is one per logical CPU).
+    assert.equal(rowsKey(solve('--threads', '1')), rowsKey(out), 'Accelerated certificates changed with one thread');
     if (fixture.verifyPatchPackages) {
       // Patch packages (pruning_proofs.md#patch-packages): they cut, and the certificates are the same without them,
       // without dominance (layer 1 only) and without symmetry.

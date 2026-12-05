@@ -34,6 +34,36 @@ struct Request {
     weights: Vec<(String, f64)>,
 }
 
+/// Windows HighQoS (spec §7): opt the process out of power throttling (EcoQoS), so Windows does not move its
+/// workers to efficiency cores at low clocks, instead of raising its priority. A no-op elsewhere or on failure.
+#[cfg(windows)]
+fn high_qos() {
+    #[repr(C)]
+    struct PowerThrottlingState {
+        version: u32,
+        control_mask: u32,
+        state_mask: u32,
+    }
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn SetProcessInformation(process: isize, class: i32, info: *mut std::ffi::c_void, size: u32) -> i32;
+    }
+    const PROCESS_POWER_THROTTLING: i32 = 4; // ProcessPowerThrottling
+    const EXECUTION_SPEED: u32 = 0x1; // PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+    let mut state = PowerThrottlingState { version: 1, control_mask: EXECUTION_SPEED, state_mask: 0 };
+    // SAFETY: a valid pseudo-handle and a correctly sized, initialized PROCESS_POWER_THROTTLING_STATE.
+    let ok = unsafe {
+        SetProcessInformation(GetCurrentProcess(), PROCESS_POWER_THROTTLING, &mut state as *mut _ as *mut std::ffi::c_void,
+            std::mem::size_of::<PowerThrottlingState>() as u32)
+    };
+    if ok == 0 {
+        eprintln!("HighQoS: SetProcessInformation failed; continuing with default scheduling");
+    }
+}
+
+#[cfg(not(windows))]
+fn high_qos() {}
+
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
 }
@@ -326,7 +356,13 @@ fn solve(args: &[String]) -> Result<i32, String> {
     eprintln!("symmetry classes {classes:?}, {} equivalent-item choices dropped", symmetry.redundant_count());
     let redundant_count = symmetry.redundant_count();
     let classes_json = json!(classes);
-    let opts = Options { seconds, dive_depth: dive, progress: args.iter().any(|a| a == "--progress"), block_end, symmetry, packages, max_only: priceless };
+    // Spec §7: one worker per logical CPU unless --threads says otherwise, with Windows HighQoS.
+    let threads = match flag(args, "--threads") {
+        Some(t) => t.parse::<usize>().map_err(|_| "--threads needs a positive count")?.max(1),
+        None => std::thread::available_parallelism().map_or(1, |n| n.get()),
+    };
+    high_qos();
+    let opts = Options { threads, seconds, dive_depth: dive, progress: args.iter().any(|a| a == "--progress"), block_end, symmetry, packages, max_only: priceless };
     let out = Search::new(&prepared, &bounder, &legality, opts).run()?;
     let label = |proven: bool| if proven { "certified" } else { "best_found" };
     let mut results = Vec::new();
@@ -359,7 +395,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         "pattern_max": request.pattern_max,
         "proven": {"maximum": out.proven[0], "minimum": out.proven[1], "balanced": out.proven[2]},
         "search_complete": all, "max_lower_bound": out.max_lower, "results": results, "phases": phases,
-        "stats": {"nodes": out.total_nodes, "symmetry_cuts": out.symmetry_cuts, "patch_packages": package_json,
+        "stats": {"threads": threads, "nodes": out.total_nodes, "symmetry_cuts": out.symmetry_cuts, "patch_packages": package_json,
             "package_cuts": out.package_cuts, "package_leaf_cuts": out.package_leaf_cuts, "symmetry_classes": classes_json, "equivalent_item_choices": redundant_count, "frontier_peak": out.frontier_peak, "tune_leaves": out.tune_leaves,
             "tune_bounds": out.tune_bounds, "pinned_tunings": out.pinned_tunings, "elapsed_ms": out.elapsed_ms, "prepare_ms": prep_ms,
             "table_cells": bounder.table_cells(), "budget_levels": bounder.levels.count, "decision_groups": legality.groups.len()}});
