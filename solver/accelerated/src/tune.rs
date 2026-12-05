@@ -225,7 +225,7 @@ pub fn loss_ties(p: &Prepared, b: &Bounder, mounted: &[MountedNode], target: f64
         };
         for &k in &slots[depth].positions {
             let next = acc.plus(&slots[depth].points[k]);
-            let Some(bound) = b.eval.bound(p, &next.plus(&suffix[depth + 1]).to_box(timing.clone(), mains)) else { continue };
+            let Some(bound) = b.eval.bound(p, &next.plus(&suffix[depth + 1]).to_box(&b.weapon, timing.clone(), mains)) else { continue };
             if bound.loss > target {
                 continue;
             }
@@ -275,7 +275,7 @@ fn restrict(
         let mut hull: Option<Contrib> = None;
         for &k in &slots[j].positions {
             *bounds += 1;
-            if b.eval.bound(p, &others.plus(&slots[j].points[k]).to_box(timing.clone(), mains)).is_some() {
+            if b.eval.bound(p, &others.plus(&slots[j].points[k]).to_box(&b.weapon, timing.clone(), mains)).is_some() {
                 hull = Some(match hull {
                     None => slots[j].points[k],
                     Some(x) => x.hull(&slots[j].points[k]),
@@ -385,7 +385,7 @@ pub fn best_tuning(
             stats.leaves += 1;
             if std::env::var_os("ACCEL_CHECK_BOUND").is_some() {
                 // Soundness check: at a leaf the box is a point, so its bound must not exceed the exact score.
-                let bnd = b.eval.bound(p, &acc.to_box(timing.clone(), mains));
+                let bnd = b.eval.bound(p, &acc.to_box(&b.weapon, timing.clone(), mains));
                 if let (Some(bd), Some((l, h))) = (bnd, exact(&tunes_of(chosen, depth))?) {
                     if bd.loss > l || bd.handling > h {
                         eprintln!("BOUND VIOLATION {config_key} bound ({}, {}) exact ({l}, {h})", bd.loss, bd.handling);
@@ -432,7 +432,7 @@ pub fn best_tuning(
         for &k in &s.positions {
             let next = acc.plus(&s.points[k]);
             stats.bounds += 1;
-            let bound = b.eval.bound(p, &next.plus(&suffix[depth + 1]).to_box(timing.clone(), mains));
+            let bound = b.eval.bound(p, &next.plus(&suffix[depth + 1]).to_box(&b.weapon, timing.clone(), mains));
             let Some(bound) = bound else { continue };
             children.push((bound.loss, bound.handling, k, next));
         }

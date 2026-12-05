@@ -396,7 +396,7 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
                 eprintln!("CUTOFF VIOLATION {:?}: with cutoff {loss} {:?}, without {:?}", config, cut.as_ref().map(|r| (r.loss, r.handling)), best.as_ref().map(|r| (r.loss, r.handling)));
             }
         }
-        if let Some(bd) = b.eval.bound(p, &acc.to_box(timing, b.relevant_mains)) {
+        if let Some(bd) = b.eval.bound(p, &acc.to_box(&b.weapon, timing, b.relevant_mains)) {
             worst_gap = worst_gap.min(loss - bd.loss);
             loss_sum += loss;
             gap_sum += loss - bd.loss;

@@ -81,7 +81,14 @@ impl Contrib {
             && mains.iter().enumerate().all(|(k, &f)| !f || self.mains[k] == (0, 0))
     }
 
-    pub fn to_box(&self, sched: Sched, mains: usize) -> BoxIn {
+    /// The box of a part of a build: `weapon` is the weapon's own operations (`Bounder::weapon`), which every build
+    /// folds first, so they join the order-free sums and products before widening.
+    pub fn to_box(&self, weapon: &Contrib, sched: Sched, mains: usize) -> BoxIn {
+        let whole = weapon.plus(self);
+        whole.to_box_alone(sched, mains)
+    }
+
+    fn to_box_alone(&self, sched: Sched, mains: usize) -> BoxIn {
         let mut targets = [TargetBox::default(); SCORED];
         for i in 0..SCORED {
             targets[i] = TargetBox {
@@ -272,6 +279,8 @@ pub struct Bounder {
     timing_cache: Mutex<HashMap<Vec<usize>, Sched>>,
     rms_cache: Mutex<HashMap<Vec<u64>, Option<(f64, f64)>>>,
     pub relevant_mains: usize,
+    /// The weapon's own operations (fold order: before every item), enclosed like an item's.
+    pub weapon: Contrib,
     pub root_table: Option<Table>,
     /// Diagnostics: treat this decision group's open slots as empty.
     pub skip: Option<usize>,
@@ -379,6 +388,10 @@ impl Bounder {
         };
         if eval.mains.len() > MAX_MAINS {
             return Err("too many curve-mapped main attributes".into());
+        }
+        let mut weapon = Contrib::zero();
+        for op in &m.weapon_ops {
+            router.apply(&mut weapon, &op.writes, op.modifier, op.value, op.value, op.laser.is_some())?;
         }
         // Cost levels.
         let mut step = 0u64;
@@ -539,6 +552,7 @@ impl Bounder {
             timing_cache: Mutex::new(HashMap::new()),
             rms_cache: Mutex::new(HashMap::new()),
             relevant_mains: router.mains.len(),
+            weapon,
             root_table: None,
             skip: None,
             per_slot_only: false,
@@ -635,19 +649,19 @@ impl Bounder {
     pub fn root_diagnostics(&self, p: &Prepared) -> (f64, f64) {
         let r = self.levels.count - 1;
         let t = self.root_table.as_ref().unwrap();
-        let a = self.eval.bound(p, &t.cells[r].to_box(Sched::unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
+        let a = self.eval.bound(p, &t.cells[r].to_box(&self.weapon, Sched::unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
         let mut acc = Contrib::zero();
         for slot in &self.tables[self.root] {
             acc = acc.plus(&slot.cells[r]);
         }
-        let b = self.eval.bound(p, &acc.to_box(Sched::unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
+        let b = self.eval.bound(p, &acc.to_box(&self.weapon, Sched::unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
         (a, b)
     }
 
     pub fn debug_box(&self, p: &Prepared, s: &mut Session) {
         let mut open = Vec::new();
         let total = self.visit(s, self.root, &mut open, 0, &mut Vec::new(), &mut false, &HashMap::new());
-        let bx = total.to_box(self.timing(p, s), self.relevant_mains);
+        let bx = total.to_box(&self.weapon, self.timing(p, s), self.relevant_mains);
         eprintln!("open {:?} timing {:?}", open, matches!(bx.timing, Timing::Known(_)));
         for (i, t) in bx.targets.iter().enumerate() {
             eprintln!("target {i}: {:?}", t);
@@ -660,13 +674,13 @@ impl Bounder {
     pub fn slot_influence(&self, p: &Prepared, decision: usize) -> f64 {
         let r = self.levels.count - 1;
         let unknown = Sched::unknown;
-        let base = self.eval.bound_unlimited(p, &Contrib::zero().to_box(unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
+        let base = self.eval.bound_unlimited(p, &Contrib::zero().to_box(&self.weapon, unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
         let mut best: f64 = 0.0;
         for (g, row) in self.slots.iter().enumerate() {
             for (k, (d, _)) in row.iter().enumerate() {
                 if *d == Some(decision) {
                     let c = &self.tables[g][k].cells[r];
-                    let b = self.eval.bound_unlimited(p, &c.to_box(unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
+                    let b = self.eval.bound_unlimited(p, &c.to_box(&self.weapon, unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
                     best = best.max(base - b);
                 }
             }
@@ -712,7 +726,7 @@ impl Bounder {
             && (matches!(timing.chart, Timing::Known(_)) || !self.eval.uses_timing())
             && (!self.eval.limits.rms() || !matches!(timing.rms, RmsBox::Unknown))
             && open.iter().all(|&(g, k)| self.table_loss_free[g][k]);
-        let bound = self.eval.bound(p, &acc.to_box(timing, self.relevant_mains));
+        let bound = self.eval.bound(p, &acc.to_box(&self.weapon, timing, self.relevant_mains));
         match bound {
             None => NodeBound::infeasible(),
             Some(b) => NodeBound {
