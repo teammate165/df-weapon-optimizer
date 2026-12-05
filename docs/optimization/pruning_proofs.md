@@ -837,3 +837,113 @@ brute-force fixtures in
 certify the exhaustive optimum, including the twin fixture where two grips
 reach the same loss only after tuning and the cheaper one wins, and the
 legacy-pattern fixture that caught the schedule bug.
+
+## Accelerated solver: stat limits, Gun Stability bound, quantized prices and patch symmetry
+
+Milestone 3 of the Accelerated solver adds four rules on top of the section
+above. Code: `solver/accelerated/src/` (`boxeval.rs`, `rms.rs`, `bound.rs`,
+`search.rs`, `symmetry.rs`).
+
+**Stat limits.** A request may limit ADS time (`adsTime`), random and spring
+weapon kick (`randomKick`, `springKick`) and horizontal and vertical Gun
+Stability (`gunStability*Rms`). All five are lower-is-better, so a build
+qualifies when each value is finite and `value − limit ≤ 0`
+(`detailedViolation === 0`). Any other limit id is refused, never ignored.
+Gun Stability limits on a pack without a firing-kick profile are ignored and
+reported, as `ignoredStatIds` does. A leaf's exact check (`Bounder::exact`)
+computes the same values as `createDetailedStatEvaluator`: ADS ms is
+`floor(fround(ADS seconds)·1000)`, the kicks read their buckets with the
+`scale || 1` fallbacks, and Gun Stability is the bit-exact port of `kickRms`
+(`rms.rs`, V8 `exp`). The differential test compares all five values with
+the JS evaluator.
+
+**Limit inputs are loss inputs.** Under limits, `Evaluator::loss_targets`
+adds every target a limit reads: ADS time for an ADS limit and the four
+Gun Stability scale targets for an RMS limit. The kick targets and the firing
+schedule are loss inputs already. Two rules of the section above then extend
+unchanged:
+
+- *Pinned loss.* A loss-free node now also writes no limit input, so a
+  completion's limit values are a function of the core's controls, the same
+  for every completion. The pinned value (`best_tuning` on the decided
+  purchases, which enforces the limits) is therefore the exact best loss of
+  every completion, and "unscorable" now also covers "no tuning meets the
+  limits". Under an RMS limit a node is pinned only when its Gun Stability
+  schedule is known.
+- *Tie sets and tuning order.* A control that writes a limit input is tuned
+  with the loss controls (its `loss` flag is set). When the tuning search
+  reaches the end of the loss controls, every limit value is fixed, so the
+  exact check there decides feasibility for the whole subtree, and the
+  remaining (handling-only) controls cannot change it. `loss_ties` lists only
+  combinations that meet the limits.
+
+**Box test of the limits (propagation at every node and tuning step).**
+`Evaluator::limits_possible` drops a box when a limited value's lower bound
+exceeds its limit. ADS ms is nondecreasing in the ADS value (floor, `fround`
+and the product by 1000 are all monotone), so the bound uses the box's lower
+ADS endpoint. The kicks use their bucket enclosures with the RMS fallbacks.
+Every node bound and every tuning step evaluates the same test, so a limit
+removes items and tuning positions as soon as the box proves it cannot be
+met.
+
+**Gun Stability lower bound.** With the firing schedule fixed, `kickRms` is
+linear in five scale products: each shot's vertical value is
+a·(spring·vertical) + b·spring + c·(random·vertical) and its horizontal value
+is d·(random·horizontal) + e·(spring·horizontal). `stepToward` and `draw` are
+positively homogeneous in their scale, `decay` is linear, the random stream
+does not depend on the scales, and the source's three coefficient runs
+(`verticalRmsCoefficients`) separate the vertical terms. `rms::Unit` stores
+(a, b, c, d, e) per (sample, shot), computed once per schedule (cached by the
+set of active timing writers). For a box of scales each shot's real value
+lies in Σ coefficient·product-interval. Its smallest |value|, minus a margin
+of 1e-9·Σ|coefficient|·max|product|, bounds the native |value| from below.
+The margin is far above the float error of both the native run and the unit
+run, about 1e-13 relative over the 20-shot recurrences. The RMS of those
+per-shot bounds, shrunk by 1e-9 relative, bounds the native RMS from below.
+A schedule the calculator rejects (`gunStabilityTiming` returns null, or a
+motion curve is missing) gives no value, so under an RMS limit no completion
+qualifies and the node is dropped. A tuned timing writer leaves the schedule
+unknown, which never prunes.
+
+**Quantized prices.** When exact price levels would exceed 4,096 (Operations
+prices against a 300,000 budget), a price counts as `floor(price / step)`
+levels, with `step = ceil(budget / 256)`. The sum of floors is at most the
+floor of the sum, so a completion within the budget fits the table cell of
+the remaining level, and tables stay relaxations. Each reachable level sum
+c gives `selected + c·step`, a lower bound of the true price of those
+completions. Min keeps a node alive while that bound is at most the incumbent
+price; the equal-price tie rule applies only with exact levels. Balanced
+uses `max(min price, bound)`, which is at most any qualifying completion's
+price, so the merit bound stays an upper bound. The archive keys rows by
+exact price.
+
+**Interchangeable patch slots.** This is the Node solver's reduction
+(above), with its conditions checked on the compiled model (`symmetry.rs`).
+A class is a set of slot paths that offer the same pure patches at the same
+prices:
+
+- a pure patch writes only integer `Addend` and zero `Mult_A`, and has no
+  laser, reference, tuning, sockets, ammo binding or special fire. No
+  override requires it.
+- every `Addend` any source (weapon, item, laser, tuning grid point) writes
+  to a bucket a patch writes is an integer of magnitude at most 2^20, so the
+  native sums are exact in any order.
+- swapping two slots' purchase and mount-node variables (σ) maps the Boolean
+  network onto itself and the constraint rows onto themselves as a multiset.
+- no other slot path sorts between the class's paths, and no class node is
+  default-mounted.
+
+Then σ maps legal builds to legal builds with the same price and the same
+native state. Every objective, limit value and tuning key is equal, so a
+permutation orbit ties exactly. The canonical configuration key orders the
+class's entries by quoted path. The smallest key in an orbit fills the
+earliest positions first, with quoted item ids nondecreasing. The search
+rejects a partial assignment as soon as two decided class members break
+that order (`Symmetry::violates`). The orbit's canonical member breaks no
+pair, so it is never rejected. It is the member `compare_rows` selects among
+the tied builds, so every certificate is unchanged.
+
+**Evidence.** See the milestone 3 block in the solver-rebuild map and
+`tests/exact_ordinary_native_oracle.mjs --accelerated` (stat-limit fixtures,
+including limits just below the unconstrained optimum's value, and the
+patch-symmetry fixture).

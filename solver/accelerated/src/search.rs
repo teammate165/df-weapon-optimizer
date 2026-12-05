@@ -30,6 +30,26 @@ enum Pin {
     Unscorable,
     /// Pinning failed for another reason: keep the plain bound.
     Failed,
+    /// Every completion's loss is strictly above this value (a tuning with a cutoff found nothing at or below it).
+    Above(f64),
+}
+
+/// Order-preserving map of finite floats to integers (and back), for bisection over floats.
+fn ordered(x: f64) -> u64 {
+    let b = x.to_bits();
+    if b >> 63 == 1 { !b } else { b | (1 << 63) }
+}
+fn unordered(k: u64) -> f64 {
+    f64::from_bits(if k >> 63 == 1 { k & !(1 << 63) } else { !k })
+}
+
+/// The smallest float above a finite x.
+fn next_up(x: f64) -> f64 {
+    if x == 0.0 {
+        return f64::from_bits(1);
+    }
+    let bits = x.to_bits();
+    f64::from_bits(if x > 0.0 { bits + 1 } else { bits - 1 })
 }
 
 const TIE_CAP: usize = 64;
@@ -53,7 +73,6 @@ struct Node {
     /// For a pinned node: the core's loss-optimal tunings, when few enough to list.
     ties: Option<std::sync::Arc<Ties>>,
     handling: f64,
-    selected_level: usize,
     open_costs: Box<[u64]>,
 }
 
@@ -63,14 +82,6 @@ impl Node {
     }
     fn costs(&self) -> Bits {
         Bits(self.open_costs.to_vec())
-    }
-    /// Smallest total cost level reachable, with optional exclusive window (lo, hi).
-    fn first_cost(&self, after: Option<usize>, before: Option<usize>) -> Option<usize> {
-        let bits = self.costs();
-        let n = bits.0.len() * 64;
-        (0..n).filter(|&c| bits.get(c)).map(|c| c + self.selected_level).find(|&c| {
-            after.is_none_or(|a| c > a) && before.is_none_or(|b| c < b)
-        })
     }
 }
 
@@ -117,6 +128,7 @@ pub struct Outcome {
     pub max_lower: f64,
     pub stats: [PhaseStats; 3],
     pub total_nodes: u64,
+    pub symmetry_cuts: u64,
     pub tune_leaves: u64,
     pub tune_bounds: u64,
     pub pinned_tunings: u64,
@@ -131,6 +143,8 @@ pub struct Options {
     /// Flattened decisions (ticket 03 experiment): `block_end[d]` > d + 1 makes groups d..block_end[d] one
     /// composite choice, bounded only once complete. Empty: every group is its own (nested) step.
     pub block_end: Vec<usize>,
+    /// Interchangeable-slot classes (`symmetry.rs`): only the canonical member of each orbit is walked.
+    pub symmetry: crate::symmetry::Symmetry,
 }
 
 pub struct Search<'a> {
@@ -155,6 +169,9 @@ pub struct Search<'a> {
     pinned: HashMap<Vec<usize>, Pin>,
     pinned_tunings: u64,
     nodes: u64,
+    /// Seconds in node bounds, pinned tunings, tie bounds, leaf tunings (diagnostic, ACCEL_PROFILE).
+    prof: [f64; 4],
+    symmetry_cuts: u64,
     frontier_peak: usize,
     started: Instant,
     deadline: Option<Instant>,
@@ -183,10 +200,15 @@ impl<'a> Search<'a> {
             parked: Vec::new(),
             seq: 0,
             stats: Default::default(),
-            tune: TuneStats { leaves: 0, bounds: 0, checks: 0 },
+            tune: TuneStats {
+                deadline: if opts.seconds > 0.0 { Some(started + std::time::Duration::from_secs_f64(opts.seconds)) } else { None },
+                ..TuneStats::default()
+            },
             pinned: HashMap::new(),
             pinned_tunings: 0,
             nodes: 0,
+            prof: [0.0; 4],
+            symmetry_cuts: 0,
             frontier_peak: 0,
             started,
             deadline: if opts.seconds > 0.0 { Some(started + std::time::Duration::from_secs_f64(opts.seconds)) } else { None },
@@ -196,8 +218,23 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn level(&self, cost: f64) -> u64 {
-        (cost / self.b.levels.step).round() as u64
+    /// A lower bound of the total price of the node's completions whose price lies in the exclusive window
+    /// (after, before), or None when none can. With exact levels the bound is the smallest reachable price there;
+    /// with quantized levels each candidate `selected + c·step` is at most the true price of its completions.
+    fn cost_lb(&self, n: &Node, after: Option<f64>, before: Option<f64>) -> Option<f64> {
+        let bits = n.costs();
+        let step = self.b.levels.step;
+        let exact = self.b.levels.exact;
+        (0..bits.0.len() * 64).filter(|&c| bits.get(c)).map(|c| n.selected_cost + c as f64 * step).find_map(|t| {
+            if before.is_some_and(|b| t >= b) {
+                return None;
+            }
+            if exact {
+                after.is_none_or(|a| t > a).then_some(t)
+            } else {
+                Some(after.map_or(t, |a| t.max(a)))
+            }
+        })
     }
 
     // ---- bounds ----
@@ -210,7 +247,9 @@ impl<'a> Search<'a> {
         if !self.s.possible() {
             return None;
         }
+        let t_node = std::time::Instant::now();
         let nb: NodeBound = self.b.node(self.p, &mut self.s, selected_cost);
+        self.prof[0] += t_node.elapsed().as_secs_f64();
         if !nb.feasible {
             return None;
         }
@@ -220,10 +259,18 @@ impl<'a> Search<'a> {
         let mut ties = None;
         if let Some(core) = nb.core {
             // Every completion shares this loss: the best tuning of the decided purchases gives it exactly.
-            let exact = match self.pinned.get(&core) {
+            // A cached "above c" still decides the node when c is at least this phase's cutoff.
+            let cutoff = self.loss_cutoff(selected_cost);
+            let reuse = |v: &&Pin| match v {
+                Pin::Above(c) => cutoff.is_some_and(|k| *c >= k),
+                _ => true,
+            };
+            let exact = match self.pinned.get(&core).filter(reuse) {
                 Some(v) => v.clone(),
                 None => {
+                    let t_pin = std::time::Instant::now();
                     let v = self.pinned_loss(assign);
+                    self.prof[1] += t_pin.elapsed().as_secs_f64();
                     self.pinned.insert(core, v.clone());
                     v
                 }
@@ -231,6 +278,7 @@ impl<'a> Search<'a> {
             match exact {
                 Pin::Unscorable => return None,
                 Pin::Failed => {}
+                Pin::Above(c) => loss = loss.max(next_up(c)),
                 Pin::Exact(v, t) => {
                     loss = v;
                     pinned = true;
@@ -246,7 +294,9 @@ impl<'a> Search<'a> {
                             for (n, fixed) in per {
                                 ov.insert(n, self.b.with_controls(n, &fixed));
                             }
+                            let t_tie = std::time::Instant::now();
                             let tb = self.b.node_with(self.p, &mut self.s, selected_cost, &ov);
+                            self.prof[2] += t_tie.elapsed().as_secs_f64();
                             if tb.feasible {
                                 h = h.min(tb.handling);
                             }
@@ -267,7 +317,6 @@ impl<'a> Search<'a> {
             ties,
             loss,
             handling,
-            selected_level: nb.selected,
             open_costs: nb.costs.0.into_boxed_slice(),
         })
     }
@@ -283,15 +332,83 @@ impl<'a> Search<'a> {
         config
     }
 
+    /// The largest loss at which a node with this selected price could still be alive in the current phase (the
+    /// phase tests are nonincreasing in the loss), or None when no loss is too large. A core whose every tuning
+    /// has a larger loss can only make its nodes dead, so its pinned tuning may stop there.
+    fn loss_cutoff(&self, selected_cost: f64) -> Option<f64> {
+        let alive = |loss: f64| -> bool {
+            match self.stage {
+                Stage::Max => self.max.as_ref().is_none_or(|m| loss <= m.loss),
+                Stage::Min => 100.0 - loss >= self.threshold,
+                Stage::Balanced => match self.line {
+                    None => true,
+                    Some((min_score, _, _, _)) => {
+                        let score = 100.0 - loss;
+                        score > min_score && self.merit(score, selected_cost) >= self.balanced_merit
+                    }
+                },
+                Stage::Done => false,
+            }
+        };
+        let (mut lo, mut hi) = (ordered(-f64::MAX), ordered(f64::MAX));
+        if alive(f64::MAX) {
+            return None;
+        }
+        if !alive(-f64::MAX) {
+            return Some(-f64::MAX);
+        }
+        // alive(lo), !alive(hi)
+        while hi - lo > 1 {
+            let mid = lo + (hi - lo) / 2;
+            if alive(unordered(mid)) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        Some(unordered(lo))
+    }
+
     fn pinned_loss(&mut self, assign: &[u16]) -> Pin {
         let config = self.config_of(assign);
         let Ok((mounted, cost)) = self.p.graph.mount(&self.p.model.mounts, &config) else { return Pin::Failed };
         self.pinned_tunings += 1;
-        match best_tuning(self.p, self.b, &config, &mounted, cost, &mut self.tune, None) {
+        self.tune.record_ties = true;
+        self.tune.ties.clear();
+        self.tune.ties_overflow = false;
+        // Only tunings that can keep a node alive in this phase matter: tune up to the loss cutoff (proof in
+        // pruning_proofs.md, "Pinned loss with a cutoff").
+        let cutoff = self.loss_cutoff(cost);
+        self.tune.cutoff = cutoff;
+        self.tune.cut = false;
+        let tuned = best_tuning(self.p, self.b, &config, &mounted, cost, &mut self.tune, None);
+        self.tune.record_ties = false;
+        self.tune.cutoff = None;
+        match tuned {
             Err(_) => Pin::Failed,
+            Ok(None) if self.tune.cut => Pin::Above(cutoff.unwrap()),
             Ok(None) => Pin::Unscorable,
             Ok(Some(r)) => {
-                let ties = loss_ties(self.p, self.b, &mounted, r.loss, TIE_CAP).ok().flatten().filter(|t| !t.is_empty());
+                // Loss-optimal combinations, recorded during the tuning (see `TuneStats::record_ties`). A row
+                // with loss-free controls only has no loss controls: one empty combination, as `loss_ties` gives.
+                let mut ties: Vec<Vec<(usize, usize, usize)>> = Vec::new();
+                let mut ok = !self.tune.ties_overflow && !self.tune.stopped;
+                for (loss, combo) in self.tune.ties.drain(..) {
+                    if loss == r.loss && !ties.contains(&combo) {
+                        ties.push(combo);
+                    }
+                }
+                if ties.len() > TIE_CAP {
+                    ok = false;
+                }
+                let ties = (ok && !ties.is_empty()).then_some(ties);
+                if std::env::var_os("ACCEL_CHECK_TIES").is_some() {
+                    let walked = loss_ties(self.p, self.b, &mounted, r.loss, TIE_CAP).ok().flatten().filter(|t| !t.is_empty());
+                    let norm = |t: &Option<Vec<Vec<(usize, usize, usize)>>>| t.as_ref().map(|v| { let mut v = v.clone(); v.sort(); v });
+                    if norm(&walked) != norm(&ties) {
+                        eprintln!("TIE MISMATCH recorded {:?} walked {:?}", norm(&ties), norm(&walked));
+                    }
+                }
                 Pin::Exact(r.loss, ties.map(std::sync::Arc::new))
             }
         }
@@ -315,12 +432,15 @@ impl<'a> Search<'a> {
         if !(n.score_ub() >= self.threshold) {
             return false;
         }
-        let Some(c) = n.first_cost(None, None) else { return false };
+        let Some(c) = self.cost_lb(n, None, None) else { return false };
         match &self.min {
             None => true,
             Some(m) => {
-                let mc = self.level(m.cost) as usize;
-                c < mc || (c == mc && (n.loss < m.loss || n.loss == m.loss && (!n.pinned || n.handling <= m.handling)))
+                // At an equal price only a stronger row can win; with quantized levels an equal bound may hide a
+                // cheaper true price, so it stays alive.
+                c < m.cost
+                    || (c == m.cost
+                        && (!self.b.levels.exact || n.loss < m.loss || n.loss == m.loss && (!n.pinned || n.handling <= m.handling)))
             }
         }
     }
@@ -335,8 +455,8 @@ impl<'a> Search<'a> {
         if !(n.score_ub() > min_score) {
             return None;
         }
-        let c = n.first_cost(Some(self.level(min_cost) as usize), Some(self.level(max_cost) as usize))?;
-        Some(self.merit(n.score_ub(), c as f64 * self.b.levels.step))
+        let c = self.cost_lb(n, Some(min_cost), Some(max_cost))?;
+        Some(self.merit(n.score_ub(), c))
     }
 
     fn balanced_alive(&self, n: &Node) -> bool {
@@ -362,7 +482,7 @@ impl<'a> Search<'a> {
             },
             Stage::Min => {
                 let Some(m) = &self.max else { return false };
-                n.score_ub() >= self.threshold && n.first_cost(None, Some(self.level(m.cost) as usize)).is_some()
+                n.score_ub() >= self.threshold && self.cost_lb(n, None, Some(m.cost)).is_some()
             }
             _ => false,
         }
@@ -371,7 +491,7 @@ impl<'a> Search<'a> {
     fn keys(&self, n: &Node) -> (f64, f64) {
         match self.stage {
             Stage::Max => (n.loss, n.handling),
-            Stage::Min => (n.first_cost(None, None).map_or(f64::INFINITY, |c| c as f64), n.loss),
+            Stage::Min => (self.cost_lb(n, None, None).unwrap_or(f64::INFINITY), n.loss),
             _ => (-self.balanced_bound(n).unwrap_or(f64::NEG_INFINITY), n.loss),
         }
     }
@@ -395,11 +515,12 @@ impl<'a> Search<'a> {
     // ---- rows ----
 
     fn offer(&mut self, row: Row) {
-        let level = self.level(row.cost);
-        match self.archive.get(&level) {
+        // Best row per exact price (prices are nonnegative, so bit order is price order).
+        let key = row.cost.to_bits();
+        match self.archive.get(&key) {
             Some(old) if compare_rows(&row, old) != Ordering::Less => {}
             _ => {
-                self.archive.insert(level, row.clone());
+                self.archive.insert(key, row.clone());
             }
         }
         match self.stage {
@@ -435,7 +556,10 @@ impl<'a> Search<'a> {
         let config = self.config_of(&n.assign);
         let (mounted, cost) = self.p.graph.mount(&self.p.model.mounts, &config)?;
         self.stats[self.stage_index()].layouts += 1;
-        if let Some(row) = best_tuning(self.p, self.b, &config, &mounted, cost, &mut self.tune, n.ties.as_deref())? {
+        let t_leaf = std::time::Instant::now();
+        let tuned = best_tuning(self.p, self.b, &config, &mounted, cost, &mut self.tune, n.ties.as_deref())?;
+        self.prof[3] += t_leaf.elapsed().as_secs_f64();
+        if let Some(row) = tuned {
             if std::env::var_os("ACCEL_LEAF_TRACE").is_some() {
                 eprintln!("leaf lb {} pinned {} exact {} {} {} {}", n.loss, n.pinned, row.loss, row.handling, row.cost, row.config_key);
             }
@@ -459,6 +583,10 @@ impl<'a> Search<'a> {
         let choices = self.legality.groups[d].choices.len();
         for c in 0..=choices {
             assign[d] = c as u16;
+            if self.opts.symmetry.violates(&assign, d) {
+                self.symmetry_cuts += 1;
+                continue;
+            }
             let cost = if c == 0 { 0.0 } else { self.legality.groups[d].choices[c - 1].cost };
             if !cost.is_finite() {
                 continue;
@@ -484,6 +612,10 @@ impl<'a> Search<'a> {
         }
         for c in 0..=self.legality.groups[d].choices.len() {
             assign[d] = c as u16;
+            if self.opts.symmetry.violates(assign, d) {
+                self.symmetry_cuts += 1;
+                continue;
+            }
             let cost = if c == 0 { 0.0 } else { self.legality.groups[d].choices[c - 1].cost };
             let next = selected + cost;
             if !cost.is_finite() || next > self.b.budget {
@@ -499,7 +631,8 @@ impl<'a> Search<'a> {
     }
 
     fn time_up(&mut self) -> bool {
-        if self.stopped {
+        if self.stopped || self.tune.stopped {
+            self.stopped = true;
             return true;
         }
         if self.nodes % 256 == 0 {
@@ -714,7 +847,13 @@ impl<'a> Search<'a> {
             proven,
             max_lower,
             stats: self.stats.clone(),
-            total_nodes: self.nodes,
+            total_nodes: {
+                if std::env::var_os("ACCEL_PROFILE").is_some() {
+                    eprintln!("profile s: node bounds {:.1}, pinned tunings {:.1}, tie bounds {:.1}, leaf tunings {:.1}", self.prof[0], self.prof[1], self.prof[2], self.prof[3]);
+                }
+                self.nodes
+            },
+            symmetry_cuts: self.symmetry_cuts,
             tune_leaves: self.tune.leaves,
             tune_bounds: self.tune.bounds,
             pinned_tunings: self.pinned_tunings,

@@ -22,6 +22,11 @@ pub struct Targets {
     pub fire_interval: u32,
     pub rate_of_fire: u32,
     pub fire_rate_mode: u32,
+    /// Gun Stability scale targets (`GGunKickH`, `GGunkickH`, `GGunKickV`, `GGunkickV`).
+    pub gun_kick_h: u32,
+    pub gunkick_h: u32,
+    pub gun_kick_v: u32,
+    pub gunkick_v: u32,
 }
 
 pub struct ConvertedProfileTargets {
@@ -37,6 +42,8 @@ pub struct Prepared {
     pub profile_targets: Vec<(String, ConvertedProfileTargets)>,
     pub graph: MountGraph,
     pub baseline: Components,
+    /// The parsed firing-kick profile (Gun Stability RMS): Ok(None) when the pack has none.
+    pub kick: Result<Option<crate::rms::KickProfile>, String>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -91,6 +98,10 @@ impl Prepared {
             fire_interval: id("FireInterval")?,
             rate_of_fire: id("GRateOfFire")?,
             fire_rate_mode: id("FireRateMode")?,
+            gun_kick_h: id("GGunKickH")?,
+            gunkick_h: id("GGunkickH")?,
+            gun_kick_v: id("GGunKickV")?,
+            gunkick_v: id("GGunkickV")?,
         };
         let fixed_targets = convert(&model.base_targets.fixed)?;
         let mut profile_targets = Vec::new();
@@ -114,6 +125,11 @@ impl Prepared {
             profile_targets,
             graph,
             baseline: Components::default(),
+            kick: Ok(None),
+        };
+        prepared.kick = match &prepared.model.firing_kick {
+            None => Ok(None),
+            Some(v) => crate::rms::KickProfile::parse(v).map(Some),
         };
         // The stock baseline: computed here and checked against the exporter's JS baseline.
         let (mounted, _) = prepared.graph.mount(&prepared.model.mounts, &[])?;
@@ -262,6 +278,38 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
         ads_seconds: state.value(p.t.ads_time, Some(ads_fallback)),
         sprint_to_fire_seconds: state.value(p.t.sprint_to_fire, Some(m.fallbacks.sprint_to_fire)),
         horizontal_speed,
+    })
+}
+
+/// The detailed-stat values a request can limit (`tools/detailed_stat_values.mjs`), from a build state.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LimitValues {
+    /// `handling.adsTimeMs`: `Math.floor(Math.fround(ADS seconds) * 1000)`.
+    pub ads_ms: f64,
+    /// `kickDetails`: the random and spring weapon kick (`scale || 1` fallbacks).
+    pub kick_random: f64,
+    pub kick_spring: f64,
+    /// Gun Stability (horizontal, vertical); None when the calculator leaves it unset.
+    pub rms: Option<(f64, f64)>,
+}
+
+/// Limit values of a scored state. `rms`: compute Gun Stability (it needs the profile and costs ~0.1 ms).
+pub fn limit_values(p: &Prepared, state: &State, c: &Components, rms: bool) -> Result<LimitValues, String> {
+    let f = &p.model.rms_fallbacks;
+    let gun = if rms {
+        match &p.kick {
+            Ok(Some(profile)) => crate::rms::gun_stability(p, profile, state)?,
+            Ok(None) => None,
+            Err(e) => return Err(e.clone()),
+        }
+    } else {
+        None
+    };
+    Ok(LimitValues {
+        ads_ms: (jsmath::fround(c.ads_seconds) * 1000.0).floor(),
+        kick_random: state.value(p.t.kick_random, Some(f.random)),
+        kick_spring: state.value(p.t.kick_spring, Some(f.spring)),
+        rms: gun,
     })
 }
 

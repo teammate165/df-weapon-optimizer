@@ -1,8 +1,8 @@
-//! The model written by `tools/accelerated_model.mjs` (schema 2). Parsed with `serde_json` `float_roundtrip`.
+//! The model written by `tools/accelerated_model.mjs` (schema 3). Parsed with `serde_json` `float_roundtrip`.
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 2;
+pub const SCHEMA: u32 = 3;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -269,6 +269,14 @@ pub struct Mounts {
     pub booleans: HashMap<String, BoolNode>,
 }
 
+/// Gun Stability scale fallbacks (`addGunStability`: `randomKickScale || 1` and so on).
+#[derive(Deserialize, Debug, Clone, Copy)]
+pub struct RmsFallbacks {
+    pub random: f64,
+    pub spring: f64,
+    pub reference: f64,
+}
+
 #[derive(Deserialize, Debug)]
 pub struct Model {
     pub schema: u32,
@@ -291,6 +299,9 @@ pub struct Model {
     pub pattern: Pattern,
     pub baseline: HashMap<String, serde_json::Value>,
     pub mounts: Mounts,
+    /// The pack's raw `firingKickProfile` (Gun Stability RMS); None when the pack has none.
+    pub firing_kick: Option<serde_json::Value>,
+    pub rms_fallbacks: RmsFallbacks,
 }
 
 impl Model {

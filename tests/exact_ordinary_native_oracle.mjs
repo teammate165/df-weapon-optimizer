@@ -400,6 +400,13 @@ const fixtures = [
     twin: ['13040000104', '13040000104-dear'], twinSurcharge: 20,
     verifyCheaperTuned: '13040000104',
   },
+  // Known failure (spec §9): stat limits that remove the best build. Each limit sits just below the unconstrained
+  // optimum's value, so the certified builds must differ from it and still match the exhaustive optimum.
+  ...['gunStabilityVerticalRms', 'gunStabilityHorizontalRms', 'randomKick'].map(metric => ({
+    id: '18010000001', mode: 'bd', budget: 800,
+    sockets: [['1', '13030000109'], ['3', '13040000103', '13040000104', '13040000105'], ['4/8', '13140000021']],
+    stat_limits: {}, removeBest: metric, feasible: true,
+  })),
 ];
 
 // A twin copies an attachment's operations, tuning and price, so every build that
@@ -424,8 +431,8 @@ const certificate = result => result.results.filter(row => row.status === 'best_
 
 const report = [];
 
-// --accelerated (spec §9 check 2): each fixture the Accelerated solver covers so far (Detonation, no pattern cap,
-// stat floors or limits) is also solved by it, on the same three-position tune grid, at the default weights
+// --accelerated (spec §9 check 2): each fixture the Accelerated solver covers so far (Detonation, no pattern cap or
+// stat floors; stat limits on ADS time, random and spring kick and Gun Stability RMS) is also solved by it, on the same three-position tune grid, at the default weights
 // (camera weighted) and at camera 0. Every phase must be certified, match the exhaustive optimum's price and
 // scores, take the canonical (smallest key) tied build, and replay natively. --accelerated-only skips the
 // Exact ordinary checks.
@@ -435,8 +442,11 @@ let acceleratedCase = 0;
 let acceleratedCameraDiffers = 0;
 function verifyAccelerated(fixture, pack, request, sockets) {
   const { id, mode } = fixture;
+  const limitIds = ['adsTime', 'randomKick', 'springKick', 'gunStabilityHorizontalRms', 'gunStabilityVerticalRms'];
+  const otherLimits = Object.keys(fixture.stat_limits ?? {}).filter(id => !limitIds.includes(id));
   const unsupported = mode !== 'bd' ? 'mode' : fixture.cap !== undefined ? 'pattern cap'
-    : fixture.minimum_stats ? 'stat floors' : fixture.stat_limits ? 'stat limits' : fixture.portableLegacyNorm ? 'legacy norm' : null;
+    : fixture.minimum_stats ? 'stat floors' : otherLimits.length ? 'stat limits ' + otherLimits.join(', ')
+    : fixture.portableLegacyNorm ? 'legacy norm' : null;
   if (unsupported) return `skipped (${unsupported})`;
   assert(existsSync(acceleratedBinary), 'Build the Accelerated solver: cargo build --release --manifest-path solver/Cargo.toml');
   const grid = { ...modules, curves: { ...curves, n: positions } };
@@ -464,8 +474,8 @@ function verifyAccelerated(fixture, pack, request, sockets) {
       }
     }
     const expected = oracleCategories(rows);
-    const run = spawnSync(acceleratedBinary, ['solve', '--model', file, '--request', JSON.stringify({ weights }), '--seconds', '0'],
-      { encoding: 'utf8', maxBuffer: 1 << 28 });
+    const run = spawnSync(acceleratedBinary, ['solve', '--model', file, '--request',
+      JSON.stringify({ weights, stat_limits: request.stat_limits ?? {} }), '--seconds', '0'], { encoding: 'utf8', maxBuffer: 1 << 28 });
     assert.equal(run.status, 0, `Accelerated solver did not certify ${id}: exit ${run.status} ${run.stderr.slice(-400)}`);
     const out = JSON.parse(run.stdout);
     const context = JSON.stringify({ id, weights, got: out.results.map(r => [r.label, r.cost, r.loss, r.handling]),
@@ -481,6 +491,14 @@ function verifyAccelerated(fixture, pack, request, sockets) {
       const exact = scorer.score(row.config, row.tunes);
       assert(exact.eligible);
       assert.deepEqual([exact.cost, exact.loss, exact.handling], [row.cost, row.loss, row.handling], 'Accelerated replay ' + context);
+      for (const [limit, value] of Object.entries(exact.detailedValues)) {
+        assert(Object.is(row.detailedValues?.[limit], value), `Accelerated ${limit} ${row.detailedValues?.[limit]} != ${value} ${context}`);
+      }
+    }
+    if (fixture.removedBest) {
+      // Known failure (spec §9): the limit removes the unconstrained best build, so Max must change.
+      assert(!out.results.some(row => ordinaryConfigKey(row.config) === fixture.removedBest.config &&
+        ordinaryTunesKey(row.tunes) === fixture.removedBest.tunes), 'The limited-out best build came back ' + context);
     }
     const max = out.results.find(row => row.label === 'Max');
     if (fixture.verifyPatchSymmetry) {
@@ -536,6 +554,26 @@ async function verifyFixture(fixture) {
         }
       }
     }
+  }
+  if (fixture.removeBest) {
+    // A limit just below the unconstrained optimum's value (at the default weights) removes that build.
+    const metric = fixture.removeBest;
+    const probe = native(pack, { mode, budget, fixed, stat_limits: { [metric]: 1e9 } }, false);
+    let best;
+    for (const config of selections(sockets)) {
+      const build = probe.resolve(config);
+      if (equipmentKey(config) !== equipmentKey(build.config)) continue;
+      const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(tuneId => {
+        const control = curves.c(pack, row, tuneId);
+        return control && control.enabled !== false ? [{ path: row.slotPath, id: tuneId, control }] : [];
+      }));
+      for (const tunes of tuneGrid(controls)) {
+        const exact = probe.score(config, tunes);
+        if (exact.eligible && (!best || compare(exact, best) < 0)) best = { ...exact, config, tunes };
+      }
+    }
+    stat_limits[metric] = best.detailedValues[metric] * (1 - 1e-9);
+    fixture.removedBest = { config: ordinaryConfigKey(best.config), tunes: ordinaryTunesKey(best.tunes) };
   }
   const request = { mode, budget, time_limit_seconds: 0, fixed, minimum_stats, stat_limits,
     pattern_reduction_percent: cap, ...(stat_limits && {search_method: 'exact_ordinary_staged'}) };

@@ -21,7 +21,12 @@ pub const H_SHAKE: usize = 4;
 pub const V_SHAKE: usize = 5;
 pub const ADS: usize = 6;
 pub const SPRINT: usize = 7;
-pub const SCORED: usize = 8;
+/// Gun Stability scale targets (read only under RMS limits): `GGunKickH`, `GGunkickH`, `GGunKickV`, `GGunkickV`.
+pub const GK_H: usize = 8;
+pub const GKK_H: usize = 9;
+pub const GK_V: usize = 10;
+pub const GKK_V: usize = 11;
+pub const SCORED: usize = 12;
 
 /// Enclosures of one target's fold fields: the possible `initial` writes (and whether one always happens),
 /// the addend sum, the Mult_A sum and the Mult_C product.
@@ -51,12 +56,65 @@ pub enum Timing {
     Unknown,
 }
 
+/// The Gun Stability schedule a box's builds share (`rms::intervals`), when it is known.
+#[derive(Clone, Debug)]
+pub enum RmsBox {
+    /// Every completion has this schedule; its per-shot linear coefficients.
+    Known(Arc<crate::rms::Unit>),
+    /// No completion has a Gun Stability value (the calculator leaves it unset): an RMS limit fails.
+    Invalid,
+    Unknown,
+}
+
+/// Both schedules of a box.
+#[derive(Clone, Debug)]
+pub struct Sched {
+    pub chart: Timing,
+    pub rms: RmsBox,
+}
+
+impl Sched {
+    pub fn unknown() -> Sched {
+        Sched { chart: Timing::Unknown, rms: RmsBox::Unknown }
+    }
+}
+
+/// Detailed-stat limits (`stat_limits`) the Accelerated solver applies: a build qualifies only when each value is
+/// finite and at most its limit (all are lower-is-better stats).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Limits {
+    pub ads_ms: Option<f64>,
+    pub kick_random: Option<f64>,
+    pub kick_spring: Option<f64>,
+    pub rms_h: Option<f64>,
+    pub rms_v: Option<f64>,
+}
+
+impl Limits {
+    pub fn any(&self) -> bool {
+        self.ads_ms.is_some() || self.kick_random.is_some() || self.kick_spring.is_some() || self.rms()
+    }
+    pub fn rms(&self) -> bool {
+        self.rms_h.is_some() || self.rms_v.is_some()
+    }
+    /// Does this build's value set meet every limit? (`detailedViolation === 0`.)
+    pub fn met(&self, v: &crate::scorer::LimitValues) -> bool {
+        let ok = |value: f64, limit: Option<f64>| limit.is_none_or(|l| value.is_finite() && value - l <= 0.0);
+        ok(v.ads_ms, self.ads_ms)
+            && ok(v.kick_random, self.kick_random)
+            && ok(v.kick_spring, self.kick_spring)
+            && (!self.rms()
+                || v.rms.is_some_and(|(h, vv)| ok(h, self.rms_h) && ok(vv, self.rms_v)))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct BoxIn {
     pub targets: [TargetBox; SCORED],
     /// Integer value range of each relevant main attribute (`Evaluator::mains` order).
     pub mains: Vec<(i64, i64)>,
     pub timing: Timing,
+    pub rms: RmsBox,
 }
 
 struct Mapping {
@@ -81,6 +139,9 @@ pub struct Evaluator {
     pattern_kind: String,
     /// Reachable main-attribute range the curve tables cover.
     pub main_range: (i64, i64),
+    pub limits: Limits,
+    /// Gun Stability scale fallbacks (`|| 1`), as `addGunStability` and `kickDetails` read them.
+    rms_fallbacks: crate::model::RmsFallbacks,
 }
 
 /// Lower bounds from a box: `None` when no build in the box can score.
@@ -93,9 +154,10 @@ pub struct Bound {
 impl Evaluator {
     /// `main_range`: the integer offsets (added to each main's base) the box may reach; `profiles`: every
     /// recoil profile a build may use; `aiming`: every aiming profile id a build may use.
-    pub fn new(p: &Prepared, weights: &[(String, f64)], main_range: (i64, i64), profiles: Vec<String>, aiming: &[String]) -> Result<Evaluator, String> {
+    pub fn new(p: &Prepared, weights: &[(String, f64)], main_range: (i64, i64), profiles: Vec<String>, aiming: &[String], limits: Limits) -> Result<Evaluator, String> {
         let t = &p.t;
-        let target_ids = [t.recoil_h, t.recoil_v, t.kick_random, t.kick_spring, t.h_shake, t.v_shake, t.ads_time, t.sprint_to_fire];
+        let target_ids = [t.recoil_h, t.recoil_v, t.kick_random, t.kick_spring, t.h_shake, t.v_shake, t.ads_time, t.sprint_to_fire,
+            t.gun_kick_h, t.gunkick_h, t.gun_kick_v, t.gunkick_v];
         let m = &p.model;
         let mut mains: Vec<u32> = Vec::new();
         let mut main_bases = Vec::new();
@@ -148,6 +210,10 @@ impl Evaluator {
             Iv::point(1.0),
             ads,
             Iv::point(jsmath::or_zero(f.sprint_to_fire)),
+            Iv::point(m.rms_fallbacks.reference),
+            Iv::point(1.0),
+            Iv::point(m.rms_fallbacks.reference),
+            Iv::point(1.0),
         ];
         Ok(Evaluator {
             target_ids,
@@ -159,6 +225,8 @@ impl Evaluator {
             weights: weights.to_vec(),
             pattern_kind: m.pattern.kind.clone(),
             main_range,
+            limits,
+            rms_fallbacks: m.rms_fallbacks,
         })
     }
 
@@ -166,11 +234,24 @@ impl Evaluator {
         self.weights.iter().find(|(k, _)| k == key).map_or(0.0, |(_, w)| *w)
     }
 
-    /// Scored targets the loss reads at these weights (handling targets excluded).
-    pub fn loss_targets(&self) -> Vec<usize> {
+    /// Scored targets the loss reads at these weights (stat limits excluded).
+    pub fn core_loss_targets(&self) -> Vec<usize> {
         let mut v = vec![H, V, KICK_RANDOM, KICK_SPRING];
         if self.camera() {
             v.extend([H_SHAKE, V_SHAKE]);
+        }
+        v
+    }
+
+    /// Scored targets the loss or a stat limit reads at these weights (handling targets excluded unless limited).
+    /// Under limits these count as loss inputs for pinning: a pinned core's limit values are then fixed.
+    pub fn loss_targets(&self) -> Vec<usize> {
+        let mut v = self.core_loss_targets();
+        if self.limits.ads_ms.is_some() {
+            v.push(ADS);
+        }
+        if self.limits.rms() {
+            v.extend([GK_H, GKK_H, GK_V, GKK_V]);
         }
         v
     }
@@ -192,7 +273,19 @@ impl Evaluator {
     }
 
     pub fn bound(&self, p: &Prepared, b: &BoxIn) -> Option<Bound> {
+        self.bound_with(p, b, true)
+    }
+
+    /// The bound without the stat-limit test (static measures such as slot influence).
+    pub fn bound_unlimited(&self, p: &Prepared, b: &BoxIn) -> Option<Bound> {
+        self.bound_with(p, b, false)
+    }
+
+    fn bound_with(&self, p: &Prepared, b: &BoxIn, check_limits: bool) -> Option<Bound> {
         if let Timing::Infeasible = b.timing {
+            return None;
+        }
+        if check_limits && self.limits.rms() && matches!(b.rms, RmsBox::Invalid) {
             return None;
         }
         let mut tb = b.targets;
@@ -228,6 +321,9 @@ impl Evaluator {
             };
             start.add(t.addend).mul(Iv::point(1.0).add(t.mult_a)).mul(t.mult_c)
         };
+        if check_limits && self.limits.any() && !self.limits_possible(&tb, &value, &b.rms) {
+            return None;
+        }
         let h = value(H);
         let v = value(V);
         let pattern = match self.pattern_kind.as_str() {
@@ -247,6 +343,47 @@ impl Evaluator {
         };
         let (loss, handling) = objectives(&lower, &p.baseline, &self.weights).ok()?;
         Some(Bound { loss: if loss.is_nan() { f64::NEG_INFINITY } else { loss }, handling: if handling.is_nan() { f64::NEG_INFINITY } else { handling } })
+    }
+
+    /// Can any build in the box meet every limit? Each limited value's lower bound is compared with its limit
+    /// (all limited stats are lower-is-better; the floor, `fround` and the RMS are monotone in the bounds used).
+    fn limits_possible(&self, tb: &[TargetBox; SCORED], value: &dyn Fn(usize) -> Iv, rms: &RmsBox) -> bool {
+        let l = &self.limits;
+        let with = |i: usize, fallback: f64| -> Iv {
+            let t = &tb[i];
+            let start = match (t.initial, t.forced) {
+                (Some(v), true) => v,
+                (Some(v), false) => v.hull(Iv::point(fallback)),
+                (None, _) => Iv::point(fallback),
+            };
+            start.add(t.addend).mul(Iv::point(1.0).add(t.mult_a)).mul(t.mult_c)
+        };
+        let above = |lower: f64, limit: Option<f64>| limit.is_some_and(|lim| lower > lim);
+        if let Some(lim) = l.ads_ms {
+            let a = value(ADS).lo;
+            if !a.is_nan() && (jsmath::fround(a) * 1000.0).floor() > lim {
+                return false;
+            }
+        }
+        let f = &self.rms_fallbacks;
+        let random = with(KICK_RANDOM, f.random);
+        let spring = with(KICK_SPRING, f.spring);
+        if above(random.lo, l.kick_random) || above(spring.lo, l.kick_spring) {
+            return false;
+        }
+        if l.rms() {
+            if let RmsBox::Known(unit) = rms {
+                if f.reference > 0.0 {
+                    let horizontal = with(GK_H, f.reference).mul(with(GKK_H, 1.0)).div_pos(f.reference);
+                    let vertical = with(GK_V, f.reference).mul(with(GKK_V, 1.0)).div_pos(f.reference);
+                    let (h, v) = unit.lower(random, spring, horizontal, vertical);
+                    if above(h, l.rms_h) || above(v, l.rms_v) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
     }
 
     fn chart_lower(&self, p: &Prepared, h: Iv, v: Iv, timing: &Timing) -> f64 {

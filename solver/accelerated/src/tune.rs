@@ -2,8 +2,8 @@
 //! control of the mounted items, pruned by the same box bound, with exact native scoring at the leaves.
 //! The result is the layout's best row in the ordinary order: loss, then handling, then the canonical tuning key.
 use crate::bound::{Bounder, Contrib};
-use crate::fold::{self, Tunes};
-use crate::scorer::{components, objectives, MountedNode, Prepared};
+use crate::fold::Tunes;
+use crate::scorer::{MountedNode, Prepared};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
@@ -100,6 +100,7 @@ struct Slot<'a> {
     points: &'a [Contrib],
     hull: Contrib,
     loss: bool,
+    limit: bool,
 }
 
 #[derive(Default)]
@@ -107,16 +108,34 @@ pub struct TuneStats {
     pub leaves: u64,
     pub bounds: u64,
     pub checks: u64,
+    /// The search deadline: a tuning past it stops early and sets `stopped` (its row is then not certified).
+    pub deadline: Option<std::time::Instant>,
+    pub stopped: bool,
+    /// Loss-control completions reached (diagnostic).
+    pub loss_leaves: u64,
+    /// When set, `best_tuning` records every loss-control combination it completes, with its exact loss, in
+    /// `ties` (at most `TIE_RECORD_CAP`; more sets `ties_overflow`). A combination whose loss equals the returned
+    /// row's is never pruned on loss, so filtering by that loss gives `loss_ties`'s list without a second walk.
+    pub record_ties: bool,
+    /// When set, tunings with loss above it are not explored (`cut` records that one was skipped): a None result
+    /// with `cut` then means "every tuning's loss exceeds the cutoff", not "cannot be scored".
+    pub cutoff: Option<f64>,
+    pub cut: bool,
+    pub ties: Vec<(f64, Vec<(usize, usize, usize)>)>,
+    pub ties_overflow: bool,
 }
 
 /// A layout's controls: (timing, fixed contribution, slots ordered loss controls first, loss-control count,
 /// suffix hulls). None when the layout cannot fire.
 #[allow(clippy::type_complexity)]
-fn layout_slots<'a>(p: &'a Prepared, b: &'a Bounder, mounted: &[MountedNode]) -> Option<(crate::boxeval::Timing, Contrib, Vec<Slot<'a>>, usize, Vec<Contrib>)> {
+fn layout_slots<'a>(p: &'a Prepared, b: &'a Bounder, mounted: &[MountedNode]) -> Option<(crate::boxeval::Sched, Contrib, Vec<Slot<'a>>, usize, Vec<Contrib>)> {
     let m = &p.model;
     let timing = b.layout_timing(p, &mounted.iter().map(|x| x.node).collect::<Vec<_>>());
-    if let crate::boxeval::Timing::Infeasible = timing {
+    if let crate::boxeval::Timing::Infeasible = timing.chart {
         return None;
+    }
+    if b.eval.limits.rms() && matches!(timing.rms, crate::boxeval::RmsBox::Invalid) {
+        return None; // no Gun Stability value: an RMS limit fails on every tuning
     }
     let mut fixed = Contrib::zero();
     let mut slots: Vec<Slot> = Vec::new();
@@ -125,23 +144,19 @@ fn layout_slots<'a>(p: &'a Prepared, b: &'a Bounder, mounted: &[MountedNode]) ->
         fixed = fixed.plus(&info.fixed);
         let path = m.mounts.nodes[mn.node].path.as_str();
         for (ci, c) in info.controls.iter().enumerate() {
-            // Equivalent positions: identical contributions. Keep the one whose key text sorts first.
-            let mut groups: Vec<usize> = Vec::new();
-            for k in 0..c.grid.len() {
-                match groups.iter_mut().find(|g| same(&c.points[**g], &c.points[k])) {
-                    Some(g) => {
-                        if key_text(c.grid[k]) < key_text(c.grid[*g]) {
-                            *g = k;
-                        }
-                    }
-                    None => groups.push(k),
-                }
-            }
-            slots.push(Slot { node: mn.node, control: ci, path, tune_id: &c.tune_id, positions: groups, grid: &c.grid, points: &c.points, hull: c.hull, loss: c.loss });
+            let groups = c.distinct.clone();
+            slots.push(Slot { node: mn.node, control: ci, path, tune_id: &c.tune_id, positions: groups, grid: &c.grid, points: &c.points, hull: c.hull, loss: c.loss, limit: c.limit });
         }
     }
-    // Loss controls first (larger domains first), then handling-only controls.
-    slots.sort_by_key(|s| (!s.loss, std::cmp::Reverse(s.positions.len())));
+    // Loss controls first, then controls that write only stat-limit inputs, then handling-only controls (larger
+    // domains first within each tier).
+    // Under stat limits smaller domains go first: a control whose own positions trade a loss input against a
+    // limit input is then decided before its hull hides the conflict (measured on AN-94 limited).
+    let small_first = b.eval.limits.any();
+    slots.sort_by_key(|s| {
+        let size = if small_first { s.positions.len() as i64 } else { -(s.positions.len() as i64) };
+        (if s.loss { 0 } else if s.limit { 1 } else { 2 }, size)
+    });
     let loss_controls = slots.iter().filter(|s| s.loss).count();
     // Suffix hulls of the remaining controls.
     let mut suffix = vec![Contrib::zero(); slots.len() + 1];
@@ -156,6 +171,8 @@ fn layout_slots<'a>(p: &'a Prepared, b: &'a Bounder, mounted: &[MountedNode]) ->
 /// (node, control index, grid position) entries. None when there are more than `cap`.
 pub type Ties = Vec<Vec<(usize, usize, usize)>>;
 
+pub const TIE_RECORD_CAP: usize = 4096;
+
 pub fn loss_ties(p: &Prepared, b: &Bounder, mounted: &[MountedNode], target: f64, cap: usize) -> Result<Option<Ties>, String> {
     let Some((timing, fixed, slots, loss_controls, suffix)) = layout_slots(p, b, mounted) else { return Ok(Some(Vec::new())) };
     let mains = b.relevant_mains;
@@ -168,9 +185,10 @@ pub fn loss_ties(p: &Prepared, b: &Bounder, mounted: &[MountedNode], target: f64
         p: &Prepared,
         b: &Bounder,
         mounted: &[MountedNode],
-        timing: &crate::boxeval::Timing,
+        timing: &crate::boxeval::Sched,
         mains: usize,
         slots: &[Slot],
+        hulls: &[Contrib],
         suffix: &[Contrib],
         loss_controls: usize,
         target: f64,
@@ -184,9 +202,9 @@ pub fn loss_ties(p: &Prepared, b: &Bounder, mounted: &[MountedNode], target: f64
                 let k = if i < loss_controls { chosen[i] } else { s.positions[0] };
                 tunes.entry(s.path.to_string()).or_default().insert(s.tune_id.to_string(), s.grid[k]);
             }
-            let state = fold::evaluate(p, mounted, &tunes)?;
-            if let Ok(c) = components(p, &state) {
-                let (loss, _) = objectives(&c, &p.baseline, &b.eval.weights)?;
+            // The loss is fixed by the loss controls; whether limits can be met depends on the later controls, so
+            // the list may include combinations no limit-meeting tuning extends (a superset: still sound).
+            if let Some((loss, _)) = b.exact_unlimited(p, mounted, &tunes)? {
                 if loss == target {
                     if out.len() == cap {
                         return Ok(false);
@@ -196,6 +214,15 @@ pub fn loss_ties(p: &Prepared, b: &Bounder, mounted: &[MountedNode], target: f64
             }
             return Ok(true);
         }
+        let restricted;
+        let (hulls, suffix) = if b.eval.limits.any() && depth + 1 < slots.len() {
+            let mut ignored = 0;
+            let Some(r) = restrict(p, b, &acc, slots, hulls, depth, slots.len(), timing, mains, &mut ignored) else { return Ok(true) };
+            restricted = r;
+            (&restricted.0[..], &restricted.1[..])
+        } else {
+            (hulls, suffix)
+        };
         for &k in &slots[depth].positions {
             let next = acc.plus(&slots[depth].points[k]);
             let Some(bound) = b.eval.bound(p, &next.plus(&suffix[depth + 1]).to_box(timing.clone(), mains)) else { continue };
@@ -203,14 +230,70 @@ pub fn loss_ties(p: &Prepared, b: &Bounder, mounted: &[MountedNode], target: f64
                 continue;
             }
             chosen[depth] = k;
-            if !walk(depth + 1, next, p, b, mounted, timing, mains, slots, suffix, loss_controls, target, cap, chosen, out)? {
+            if !walk(depth + 1, next, p, b, mounted, timing, mains, slots, hulls, suffix, loss_controls, target, cap, chosen, out)? {
                 return Ok(false);
             }
         }
         Ok(true)
     }
-    let complete = walk(0, fixed, p, b, mounted, &timing, mains, &slots, &suffix, loss_controls, target, cap, &mut chosen, &mut out)?;
+    let t0 = std::time::Instant::now();
+    let hulls: Vec<Contrib> = slots.iter().map(|s| s.hull).collect();
+    let complete = walk(0, fixed, p, b, mounted, &timing, mains, &slots, &hulls, &suffix, loss_controls, target, cap, &mut chosen, &mut out)?;
+    if std::env::var_os("ACCEL_TRACE_TUNE").is_some() && t0.elapsed().as_millis() >= 200 {
+        eprintln!("slow loss_ties {} ms, {} ties, complete {complete}", t0.elapsed().as_millis(), out.len());
+    }
     Ok(complete.then_some(out))
+}
+
+fn restrict_depth() -> usize {
+    std::env::var("ACCEL_RESTRICT_DEPTH").ok().and_then(|v| v.parse().ok()).unwrap_or(usize::MAX)
+}
+
+/// Limit-restricted hulls (stat limits only; proof in `docs/optimization/pruning_proofs.md`, "Limit-restricted
+/// hulls"). For each control after `depth` and before `end`, keep only the positions whose box (the prefix `acc`,
+/// control `depth` and every other open control at their current hulls) can still meet the limits; a completion
+/// that meets them uses only such positions. Returns the narrowed hulls and their suffix sums, or None when some
+/// control has no admissible position (no completion of this prefix meets the limits).
+#[allow(clippy::too_many_arguments)]
+fn restrict(
+    p: &Prepared,
+    b: &Bounder,
+    acc: &Contrib,
+    slots: &[Slot],
+    hulls: &[Contrib],
+    depth: usize,
+    end: usize,
+    timing: &crate::boxeval::Sched,
+    mains: usize,
+    bounds: &mut u64,
+) -> Option<(Vec<Contrib>, Vec<Contrib>)> {
+    let n = slots.len();
+    let mut h = hulls.to_vec();
+    let mut post = vec![Contrib::zero(); n + 1];
+    for i in (depth..n).rev() {
+        post[i] = post[i + 1].plus(&h[i]);
+    }
+    let mut pre = acc.plus(&h[depth]);
+    for j in depth + 1..end.min(n) {
+        let others = pre.plus(&post[j + 1]);
+        let mut hull: Option<Contrib> = None;
+        for &k in &slots[j].positions {
+            *bounds += 1;
+            if b.eval.bound(p, &others.plus(&slots[j].points[k]).to_box(timing.clone(), mains)).is_some() {
+                hull = Some(match hull {
+                    None => slots[j].points[k],
+                    Some(x) => x.hull(&slots[j].points[k]),
+                });
+            }
+        }
+        h[j] = hull?;
+        pre = pre.plus(&h[j]);
+    }
+    let mut suffix = vec![Contrib::zero(); n + 1];
+    for i in (depth + 1..n).rev() {
+        suffix[i] = suffix[i + 1].plus(&h[i]);
+    }
+    Some((h, suffix))
 }
 
 /// The best row of a layout, or None when it cannot be scored. `mounted` is the layout's mount list.
@@ -235,17 +318,16 @@ pub fn best_tuning(
         }
         t
     };
-    let exact = |tunes: &Tunes| -> Result<Option<(f64, f64)>, String> {
-        let state = fold::evaluate(p, mounted, tunes)?;
-        match components(p, &state) {
-            Ok(c) => Ok(Some(objectives(&c, &p.baseline, &b.eval.weights)?)),
-            Err(_) => Ok(None),
-        }
-    };
+    let exact = |tunes: &Tunes| -> Result<Option<(f64, f64)>, String> { b.exact(p, mounted, tunes) };
+    let exact_loss = |tunes: &Tunes| -> Result<Option<(f64, f64)>, String> { b.exact_unlimited(p, mounted, tunes) };
+    let hulls: Vec<Contrib> = slots.iter().map(|s| s.hull).collect();
+    let limit_end = slots.iter().filter(|s| s.loss || s.limit).count();
     let config_key = config_key(config);
 
     struct Ctx<'c> {
         exact_loss: Option<f64>,
+        limit_end: usize,
+        exact_loss_fn: &'c dyn Fn(&Tunes) -> Result<Option<(f64, f64)>, String>,
         _p: std::marker::PhantomData<&'c ()>,
     }
     #[allow(clippy::too_many_arguments)]
@@ -254,6 +336,7 @@ pub fn best_tuning(
         acc: Contrib,
         ctx: &mut Ctx,
         slots: &[Slot],
+        hulls: &[Contrib],
         suffix: &[Contrib],
         loss_controls: usize,
         chosen: &mut Vec<usize>,
@@ -261,7 +344,7 @@ pub fn best_tuning(
         stats: &mut TuneStats,
         p: &Prepared,
         b: &Bounder,
-        timing: &crate::boxeval::Timing,
+        timing: &crate::boxeval::Sched,
         mains: usize,
         tunes_of: &dyn Fn(&[usize], usize) -> Tunes,
         exact: &dyn Fn(&Tunes) -> Result<Option<(f64, f64)>, String>,
@@ -270,9 +353,10 @@ pub fn best_tuning(
         cost: f64,
     ) -> Result<(), String> {
         if depth == loss_controls {
-            // Every loss control is set: the loss is exact now (the rest only change handling).
+            // Every loss control is set: the loss is exact now (the rest change only limit values and handling).
             let tunes = tunes_of(chosen, depth);
-            match exact(&tunes)? {
+            stats.loss_leaves += 1;
+            match (ctx.exact_loss_fn)(&tunes)? {
                 None => return Ok(()),
                 Some((loss, _)) => {
                     if let Some(bst) = best.as_ref() {
@@ -280,8 +364,25 @@ pub fn best_tuning(
                             return Ok(());
                         }
                     }
+                    if stats.cutoff.is_some_and(|c| loss > c) {
+                        stats.cut = true;
+                        return Ok(());
+                    }
+                    if stats.record_ties {
+                        if stats.ties.len() < TIE_RECORD_CAP {
+                            stats.ties.push((loss, (0..loss_controls).map(|i| (slots[i].node, slots[i].control, chosen[i])).collect()));
+                        } else {
+                            stats.ties_overflow = true;
+                        }
+                    }
                     ctx.exact_loss = Some(loss);
                 }
+            }
+        }
+        if depth == ctx.limit_end && depth < slots.len() && b.eval.limits.any() {
+            // Every limit input is set too: if these positions miss a limit, so does every completion.
+            if exact(&tunes_of(chosen, depth))?.is_none() {
+                return Ok(());
             }
         }
         if depth == slots.len() {
@@ -308,10 +409,28 @@ pub fn best_tuning(
                 config_key: config_key.to_string(),
             };
             if best.as_ref().is_none_or(|bst| compare_rows(&row, bst) == Ordering::Less) {
+                if std::env::var_os("ACCEL_TRACE_TUNE").is_some() {
+                    eprintln!("  improved at loss leaf {}: ({}, {})", stats.loss_leaves, row.loss, row.handling);
+                }
                 *best = Some(row);
             }
             return Ok(());
         }
+        if stats.stopped {
+            return Ok(());
+        }
+        if stats.deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+            stats.stopped = true;
+            return Ok(());
+        }
+        let restricted;
+        let (hulls, suffix) = if b.eval.limits.any() && depth + 1 < ctx.limit_end && depth <= restrict_depth() {
+            let Some(r) = restrict(p, b, &acc, slots, hulls, depth, ctx.limit_end, timing, mains, &mut stats.bounds) else { return Ok(()) };
+            restricted = r;
+            (&restricted.0[..], &restricted.1[..])
+        } else {
+            (hulls, suffix)
+        };
         let s = &slots[depth];
         let mut children: Vec<(f64, f64, usize, Contrib)> = Vec::with_capacity(s.positions.len());
         for &k in &s.positions {
@@ -323,6 +442,10 @@ pub fn best_tuning(
         }
         children.sort_by(|a, c| a.0.total_cmp(&c.0).then(a.1.total_cmp(&c.1)));
         for (loss_lb, handling_lb, k, next) in children {
+            if stats.cutoff.is_some_and(|c| loss_lb > c) {
+                stats.cut = true;
+                continue;
+            }
             if let Some(bst) = best.as_ref() {
                 if loss_lb > bst.loss {
                     continue;
@@ -335,12 +458,19 @@ pub fn best_tuning(
             }
             chosen[depth] = k;
             let saved = ctx.exact_loss;
-            recurse(depth + 1, next, ctx, slots, suffix, loss_controls, chosen, best, stats, p, b, timing, mains, tunes_of, exact, config, config_key, cost)?;
+            recurse(depth + 1, next, ctx, slots, hulls, suffix, loss_controls, chosen, best, stats, p, b, timing, mains, tunes_of, exact, config, config_key, cost)?;
             ctx.exact_loss = saved;
         }
         Ok(())
     }
-    let mut ctx = Ctx { exact_loss: None, _p: std::marker::PhantomData };
+    let mut ctx = Ctx { exact_loss: None, limit_end, exact_loss_fn: &exact_loss, _p: std::marker::PhantomData };
+    let (t0, bounds0, leaves0) = (std::time::Instant::now(), stats.bounds, stats.loss_leaves);
+    let trace = |best: &Option<Row>, stats: &TuneStats, kind: &str| {
+        if std::env::var_os("ACCEL_TRACE_TUNE").is_some() && t0.elapsed().as_millis() >= 100 {
+            let shape: Vec<String> = slots.iter().enumerate().map(|(i, s)| format!("{}{}:{}", if i < loss_controls { "L" } else if s.limit { "M" } else { "" }, s.tune_id.rsplit(":tune:").next().unwrap_or(""), s.positions.len())).collect();
+                eprintln!("slow {kind} tuning {} ms, {} bounds, {} loss leaves, {} ties, best {:?}: {config_key} [{}]", t0.elapsed().as_millis(), stats.bounds - bounds0, stats.loss_leaves - leaves0, ties.map_or(0, |t| t.len()), best.as_ref().map(|r| (r.loss, r.handling)), shape.join(" "));
+        }
+    };
     if let Some(ties) = ties {
         // Only loss-optimal tunings can be best: tune the remaining controls under each.
         for tie in ties {
@@ -354,20 +484,22 @@ pub fn best_tuning(
                 return Err("tie does not match the layout's loss controls".into());
             }
             ctx.exact_loss = None;
-            recurse(loss_controls, acc, &mut ctx, &slots, &suffix, loss_controls, &mut chosen, &mut best, stats, p, b, &timing, mains, &tunes_of, &exact, config, &config_key, cost)?;
+            recurse(loss_controls, acc, &mut ctx, &slots, &hulls, &suffix, loss_controls, &mut chosen, &mut best, stats, p, b, &timing, mains, &tunes_of, &exact, config, &config_key, cost)?;
         }
+        trace(&best, stats, "tied");
         return Ok(best);
     }
-    recurse(0, fixed, &mut ctx, &slots, &suffix, loss_controls, &mut chosen, &mut best, stats, p, b, &timing, mains, &tunes_of, &exact, config, &config_key, cost)?;
+    recurse(0, fixed, &mut ctx, &slots, &hulls, &suffix, loss_controls, &mut chosen, &mut best, stats, p, b, &timing, mains, &tunes_of, &exact, config, &config_key, cost)?;
+    trace(&best, stats, "full");
     Ok(best)
 }
 
 /// Soundness sampling: one random tuning of a layout. Returns the point contribution (fixed parts plus the
 /// chosen grid points), the tunes, and the exact (loss, handling), when the layout can be scored.
-pub fn sample_point(p: &Prepared, b: &Bounder, mounted: &[MountedNode], next: &mut dyn FnMut(usize) -> usize) -> Result<Option<(Contrib, crate::boxeval::Timing, Tunes, (f64, f64))>, String> {
+pub fn sample_point(p: &Prepared, b: &Bounder, mounted: &[MountedNode], next: &mut dyn FnMut(usize) -> usize) -> Result<Option<(Contrib, crate::boxeval::Sched, Tunes, (f64, f64))>, String> {
     let m = &p.model;
     let timing = b.layout_timing(p, &mounted.iter().map(|x| x.node).collect::<Vec<_>>());
-    if let crate::boxeval::Timing::Infeasible = timing {
+    if let crate::boxeval::Timing::Infeasible = timing.chart {
         return Ok(None);
     }
     let mut acc = Contrib::zero();
@@ -382,11 +514,7 @@ pub fn sample_point(p: &Prepared, b: &Bounder, mounted: &[MountedNode], next: &m
             tunes.entry(path.to_string()).or_default().insert(c.tune_id.clone(), c.grid[k]);
         }
     }
-    let state = fold::evaluate(p, mounted, &tunes)?;
-    match components(p, &state) {
-        Ok(c) => Ok(Some((acc, timing, tunes, objectives(&c, &p.baseline, &b.eval.weights)?))),
-        Err(_) => Ok(None),
-    }
+    Ok(b.exact(p, mounted, &tunes)?.map(|e| (acc, timing, tunes, e)))
 }
 
 /// Text that decides key order between two positions of one control (the value is followed by `]`).
@@ -394,8 +522,26 @@ fn key_text(v: f64) -> String {
     js_number(v) + "]"
 }
 
-fn same(a: &Contrib, b: &Contrib) -> bool {
-    format!("{a:?}") == format!("{b:?}")
+/// Grid indices with distinct contributions: of each set of identical contributions, the index whose key text
+/// sorts first, in grid order of first occurrence.
+pub fn distinct_positions(grid: &[f64], points: &[Contrib]) -> Vec<usize> {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    let mut groups: Vec<usize> = Vec::new();
+    for k in 0..grid.len() {
+        let text = format!("{:?}", points[k]);
+        match seen.get(&text) {
+            Some(&g) => {
+                if key_text(grid[k]) < key_text(grid[groups[g]]) {
+                    groups[g] = k;
+                }
+            }
+            None => {
+                seen.insert(text, groups.len());
+                groups.push(k);
+            }
+        }
+    }
+    groups
 }
 
 #[cfg(test)]

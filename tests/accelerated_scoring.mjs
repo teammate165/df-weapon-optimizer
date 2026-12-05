@@ -1,7 +1,8 @@
 // Differential scoring test for the Accelerated solver (spec §9 check 5): N random legal builds per weapon,
 // scored by the pinned JavaScript calculator (presets.recoil raw + objectives, as native replay does) and by the
 // Rust scoring core (solver/), must agree bit for bit: loss, handling tiebreak, every component, price and the
-// mounted items in order. Until this passes, Accelerated results are Best found only.
+// mounted items in order, and (milestone 3) the limitable detailed stats: ADS time, random and spring kick, and
+// horizontal and vertical Gun Stability RMS. Until this passes, Accelerated results are Best found only.
 //
 //   node tests/accelerated_scoring.mjs [--weapons 18020000001,18010000038] [--count 3000] [--seed 1]
 //        [--mode bd] [--data <export>/data] [--runtime <dir>] [--binary solver/target/release/accelerated(.exe)]
@@ -12,6 +13,7 @@ import {existsSync, mkdirSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {exportModel} from '../tools/export_accelerated_model.mjs';
 import {presets} from '../tools/optimizer_presets.mjs';
+import {createDetailedStatEvaluator, ignoredStatIds} from '../tools/detailed_stat_values.mjs';
 import {parseFlags, REPO} from '../tools/proof_cli.mjs';
 
 const usage = 'node tests/accelerated_scoring.mjs [--weapons <id,id>] [--count 3000] [--seed 1] [--mode bd] [--data <dir>] [--runtime <dir>] [--binary <exe>]';
@@ -62,6 +64,10 @@ for (const weapon of flags.weapons.split(',')) {
   const allowed = new Set(model.mounts.players.filter(p => p.var !== 0).map(p => p.path + '|' + p.item));
   const random = mulberry32(Number(flags.seed) * 7919 + Number(weapon.slice(-4)));
   const pick = list => list[Math.floor(random() * list.length)];
+  // Huge limits: every value is computed and none stops the evaluation.
+  const LIMITS = {adsTime: 1e9, randomKick: 1e9, springKick: 1e9, gunStabilityHorizontalRms: 1e9, gunStabilityVerticalRms: 1e9};
+  const detailed = createDetailedStatEvaluator(pack, mode, LIMITS, {calculate, kernel, curves});
+  const rmsIgnored = ignoredStatIds(pack).length > 0;
 
   const cases = [];
   for (let n = 0; n < count; n++) {
@@ -96,7 +102,9 @@ for (const weapon of flags.weapons.split(',')) {
       const components = scorer.raw(build, tunes);
       const [loss, handling] = scorer.objectives(components);
       const cost = build.mounted.filter(row => row.source === 'equipped').reduce((total, row) => total + costs[row.itemId], 0);
-      expected = {ok: true, loss, handling, cost, components, mounted: build.mounted.map(row => [row.slotPath, row.itemId])};
+      // Detailed-stat values a request can limit (milestone 3), through the replay path Exact ordinary uses.
+      const limits = detailed(build, tunes).detailedValues;
+      expected = {ok: true, loss, handling, cost, components, limits, mounted: build.mounted.map(row => [row.slotPath, row.itemId])};
     } catch (error) {
       expected = {ok: false, error: String(error.message ?? error)};
     }
@@ -116,7 +124,7 @@ for (const weapon of flags.weapons.split(',')) {
   }
   const replies = run.stdout.trim().split('\n').map(line => JSON.parse(line));
   const mismatches = [];
-  let scored = 0, errors = 0, tuned = 0;
+  let scored = 0, errors = 0, tuned = 0, rmsValues = 0;
   const same = (a, b) => Object.is(a, b);
   for (const [index, {request, expected}] of cases.entries()) {
     const got = replies[index];
@@ -134,13 +142,19 @@ for (const weapon of flags.weapons.split(',')) {
       if ('horizontal_speed' in expected.components && !same(expected.components.horizontal_speed, got.components.horizontal_speed)) {
         problems.push(`horizontal_speed js=${expected.components.horizontal_speed} rust=${got.components.horizontal_speed}`);
       }
+      for (const [key, value] of Object.entries(expected.limits)) {
+        const rust = got.limits?.[key] ?? undefined;
+        if (!same(value, rust)) problems.push(`${key} js=${value} rust=${rust}`);
+        else if (key.startsWith('gunStability') && value !== undefined) rmsValues++;
+      }
+      if (rmsIgnored && got.limits?.gunStabilityVerticalRms != null) problems.push('Rust has RMS for a pack without firingKickProfile');
       if (JSON.stringify(expected.mounted) !== JSON.stringify(got.mounted)) problems.push(`mounted js=${JSON.stringify(expected.mounted)} rust=${JSON.stringify(got.mounted)}`);
     }
     if (problems.length) mismatches.push({id: request.id, problems, request});
   }
   const distinct = new Set(cases.filter(c => c.expected.ok).map(c => c.expected.loss)).size;
   console.log(`${weapon} ${mode} model ${model.stamp.data_hash}: ${cases.length} builds (${tuned} tuned, ${distinct} distinct losses), ` +
-    `${scored} scored + ${errors} rejected by both, ${mismatches.length} mismatches | export ${exportMs.toFixed(0)} ms, ` +
+    `${scored} scored + ${errors} rejected by both, ${rmsValues / 2} with Gun Stability, ${mismatches.length} mismatches | export ${exportMs.toFixed(0)} ms, ` +
     `JS ${jsMs.toFixed(0)} ms, Rust ${rustMs.toFixed(0)} ms`);
   for (const m of mismatches.slice(0, 5)) console.log(`  case ${m.id}: ${m.problems.join('; ')}\n    ${JSON.stringify(m.request).slice(0, 600)}`);
   if (mismatches.length || scored === 0) failed = true;

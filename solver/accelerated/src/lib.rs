@@ -12,6 +12,8 @@ pub mod legal;
 pub mod jsmath;
 pub mod model;
 pub mod mounts;
+pub mod rms;
 pub mod scorer;
 pub mod search;
+pub mod symmetry;
 pub mod tune;

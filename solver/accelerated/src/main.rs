@@ -6,7 +6,7 @@
 //! or {"id", "ok": false, "error"}. Logs go to stderr. Exit 1 on a model error.
 use accelerated::bound::{Bounder, Contrib};
 use accelerated::tune::{best_tuning, loss_ties, TuneStats};
-use accelerated::boxeval::Evaluator;
+use accelerated::boxeval::{Evaluator, Limits};
 use accelerated::fold::Tunes;
 use accelerated::legal::Legality;
 use accelerated::search::{Options, Search};
@@ -41,6 +41,46 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 #[derive(Deserialize)]
 struct SolveRequest {
     weights: HashMap<String, f64>,
+    #[serde(default)]
+    stat_limits: HashMap<String, f64>,
+}
+
+/// Limitable detailed stats (`builder/detailed-stats.mjs` ids) the Accelerated solver supports, all lower-is-better.
+const LIMIT_IDS: [&str; 5] = ["adsTime", "randomKick", "springKick", "gunStabilityHorizontalRms", "gunStabilityVerticalRms"];
+
+/// The request's stat limits, and the ids ignored on this weapon (Gun Stability without a firing-kick profile,
+/// as `ignoredStatIds` does).
+fn parse_limits(p: &Prepared, raw: &HashMap<String, f64>) -> Result<(Limits, Vec<String>), String> {
+    let mut limits = Limits::default();
+    let mut ignored = Vec::new();
+    for (id, &value) in raw {
+        if !LIMIT_IDS.contains(&id.as_str()) {
+            return Err(format!("unsupported stat limit {id}: the Accelerated solver supports {}", LIMIT_IDS.join(", ")));
+        }
+        if !value.is_finite() {
+            return Err(format!("stat limit {id} must be a finite number"));
+        }
+        let rms = id.starts_with("gunStability");
+        if rms {
+            match &p.kick {
+                Ok(None) => {
+                    ignored.push(id.clone());
+                    continue;
+                }
+                Err(e) => return Err(format!("cannot apply {id}: {e}")),
+                Ok(Some(_)) => {}
+            }
+        }
+        match id.as_str() {
+            "adsTime" => limits.ads_ms = Some(value),
+            "randomKick" => limits.kick_random = Some(value),
+            "springKick" => limits.kick_spring = Some(value),
+            "gunStabilityHorizontalRms" => limits.rms_h = Some(value),
+            _ => limits.rms_v = Some(value),
+        }
+    }
+    ignored.sort();
+    Ok((limits, ignored))
 }
 
 fn row_json(p: &Prepared, row: &accelerated::tune::Row) -> Value {
@@ -66,6 +106,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         .iter()
         .map(|k| (k.to_string(), request.weights.get(*k).copied().unwrap_or(0.0)))
         .collect();
+    let (limits, ignored_limits) = parse_limits(&prepared, &request.stat_limits)?;
     let mut legality = Legality::new(&prepared.model.mounts)?;
     let m = &prepared.model;
     let gather = |key: &str| -> Vec<String> {
@@ -81,7 +122,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         }
         v
     };
-    let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"))?;
+    let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits)?;
     let budget = m.mounts.budget.ok_or("Detonation budget required")?;
     let mut bounder = Bounder::new(&prepared, &legality, eval, budget)?;
     let mut block_spans: Vec<(usize, usize)> = Vec::new();
@@ -140,7 +181,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         let report: Vec<String> = order.iter().map(|&g| format!("{}:{:.2}", legality.groups[g].path, influence[g])).collect();
         eprintln!("decision order {}", report.join(" "));
         legality.reorder(&order);
-        let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"))?;
+        let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits)?;
         bounder = Bounder::new(&prepared, &legality, eval, budget)?;
     }
     let prep_ms = started.elapsed().as_secs_f64() * 1e3;
@@ -173,7 +214,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         {
             let config: Vec<(String, String)> = rows.iter().map(|r| (r.slot_path.clone(), r.item_id.clone())).collect();
             let (mounted, cost) = prepared.graph.mount(&prepared.model.mounts, &config)?;
-            let mut st = accelerated::tune::TuneStats { leaves: 0, bounds: 0, checks: 0 };
+            let mut st = accelerated::tune::TuneStats::default();
             let t0 = std::time::Instant::now();
             let row = accelerated::tune::best_tuning(&prepared, &bounder, &config, &mounted, cost, &mut st, None)?;
             eprintln!("best tuning {:?} leaves {} bounds {} in {:?}", row.map(|r| (r.loss, r.handling, r.tunes_key)), st.leaves, st.bounds, t0.elapsed());
@@ -198,13 +239,50 @@ fn solve(args: &[String]) -> Result<i32, String> {
             block_end[a] = b;
         }
     }
-    let opts = Options { seconds, dive_depth: dive, progress: args.iter().any(|a| a == "--progress"), block_end };
+    // Interchangeable patch slots (spec §5.4 carried-over reduction); --no-symmetry turns it off for measurements.
+    let symmetry = if args.iter().any(|a| a == "--no-symmetry") {
+        accelerated::symmetry::Symmetry::none(legality.groups.len())
+    } else {
+        let mut inexact_tuned: std::collections::HashSet<u32> = std::collections::HashSet::new();
+        for controls in prepared.model.controls.values() {
+            for control in controls.iter().filter(|c| c.present) {
+                for (writes, modifier, values) in accelerated::bound::control_functions(&prepared, control) {
+                    if modifier == accelerated::model::Modifier::Add && values.iter().any(|v| v.is_finite() && (v.fract() != 0.0 || v.abs() > (1u64 << 20) as f64)) {
+                        inexact_tuned.extend(writes);
+                    }
+                }
+            }
+        }
+        accelerated::symmetry::Symmetry::new(&prepared.model, &legality, &|w| inexact_tuned.contains(&w))
+    };
+    let classes: Vec<Vec<&str>> = symmetry.classes().iter().map(|c| c.iter().map(|&g| legality.groups[g].path.as_str()).collect()).collect();
+    eprintln!("symmetry classes {classes:?}, {} equivalent-item choices dropped", symmetry.redundant_count());
+    let redundant_count = symmetry.redundant_count();
+    let classes_json = json!(classes);
+    let opts = Options { seconds, dive_depth: dive, progress: args.iter().any(|a| a == "--progress"), block_end, symmetry };
     let out = Search::new(&prepared, &bounder, &legality, opts).run()?;
     let label = |proven: bool| if proven { "certified" } else { "best_found" };
     let mut results = Vec::new();
     for (name, row, proven) in [("Max", &out.max, out.proven[0]), ("Min", &out.min, out.proven[1]), ("Balanced", &out.balanced, out.proven[2])] {
         if let Some(r) = row {
             let mut j = row_json(&prepared, r);
+            if limits.any() {
+                // The witness's limited values, for native replay (`detailedValues`).
+                let (mounted, _) = prepared.graph.mount(&prepared.model.mounts, &r.config)?;
+                let state = accelerated::fold::evaluate(&prepared, &mounted, &r.tunes)?;
+                let c = accelerated::scorer::components(&prepared, &state)?;
+                let v = accelerated::scorer::limit_values(&prepared, &state, &c, limits.rms())?;
+                let mut d = serde_json::Map::new();
+                for (id, value) in [("adsTime", limits.ads_ms.map(|_| v.ads_ms)), ("randomKick", limits.kick_random.map(|_| v.kick_random)),
+                    ("springKick", limits.kick_spring.map(|_| v.kick_spring)), ("gunStabilityHorizontalRms", limits.rms_h.and(v.rms.map(|r| r.0))),
+                    ("gunStabilityVerticalRms", limits.rms_v.and(v.rms.map(|r| r.1)))]
+                {
+                    if let Some(x) = value {
+                        d.insert(id.into(), json!(x));
+                    }
+                }
+                j["detailedValues"] = Value::Object(d);
+            }
             j["label"] = json!(name);
             j["status"] = json!(label(proven));
             results.push(j);
@@ -217,9 +295,10 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let result = json!({"solver": "accelerated", "stamp": {"schema": stamp.schema, "runtime_hash": stamp.runtime_hash,
         "data_version": stamp.data_version, "data_hash": stamp.data_hash},
         "weapon_id": prepared.model.weapon_id, "mode": prepared.model.mode, "weights": request.weights,
+        "stat_limits": request.stat_limits, "ignored_stat_limits": ignored_limits,
         "proven": {"maximum": out.proven[0], "minimum": out.proven[1], "balanced": out.proven[2]},
         "search_complete": all, "max_lower_bound": out.max_lower, "results": results, "phases": phases,
-        "stats": {"nodes": out.total_nodes, "frontier_peak": out.frontier_peak, "tune_leaves": out.tune_leaves,
+        "stats": {"nodes": out.total_nodes, "symmetry_cuts": out.symmetry_cuts, "symmetry_classes": classes_json, "equivalent_item_choices": redundant_count, "frontier_peak": out.frontier_peak, "tune_leaves": out.tune_leaves,
             "tune_bounds": out.tune_bounds, "pinned_tunings": out.pinned_tunings, "elapsed_ms": out.elapsed_ms, "prepare_ms": prep_ms,
             "table_cells": bounder.table_cells(), "budget_levels": bounder.levels.count, "decision_groups": legality.groups.len()}});
     println!("{}", serde_json::to_string(&result).map_err(|e| e.to_string())?);
@@ -400,14 +479,20 @@ fn run() -> Result<(), String> {
             Err(e) => json!({"id": null, "ok": false, "error": format!("bad request: {e}")}),
             Ok(request) => {
                 let config: Vec<(String, String)> = request.config.into_iter().map(|r| (r.slot_path, r.item_id)).collect();
-                match prepared.score(&config, &request.tunes, &request.weights) {
-                    Ok(s) => {
+                match prepared.score(&config, &request.tunes, &request.weights).and_then(|s| {
+                    let state = accelerated::fold::evaluate(&prepared, &s.mounted, &request.tunes)?;
+                    let limits = accelerated::scorer::limit_values(&prepared, &state, &s.components, true)?;
+                    Ok((s, limits))
+                }) {
+                    Ok((s, limits)) => {
                         let nodes = &prepared.model.mounts.nodes;
                         json!({"id": request.id, "ok": true, "loss": s.loss, "handling": s.handling, "cost": s.cost,
                             "components": {"pattern": s.components.pattern, "camera": s.components.camera,
                                 "kick": s.components.kick, "ads_seconds": s.components.ads_seconds,
                                 "sprint_to_fire_seconds": s.components.sprint_to_fire_seconds,
                                 "horizontal_speed": s.components.horizontal_speed},
+                            "limits": {"adsTime": limits.ads_ms, "randomKick": limits.kick_random, "springKick": limits.kick_spring,
+                                "gunStabilityHorizontalRms": limits.rms.map(|r| r.0), "gunStabilityVerticalRms": limits.rms.map(|r| r.1)},
                             "mounted": s.mounted.iter().map(|m| [&nodes[m.node].path, &nodes[m.node].item]).collect::<Vec<_>>()})
                     }
                     Err(e) => json!({"id": request.id, "ok": false, "error": e}),

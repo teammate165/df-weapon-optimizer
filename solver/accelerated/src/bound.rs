@@ -10,7 +10,7 @@
 //! - A search node's bound walks the mount tree under the current assignment: decided slots contribute their
 //!   possible mounted items (a hull when activation is still open), undecided slots contribute their table at
 //!   the remaining budget. The composed box is evaluated once (`boxeval`).
-use crate::boxeval::{BoxIn, Evaluator, TargetBox, Timing, SCORED};
+use crate::boxeval::{BoxIn, Evaluator, RmsBox, Sched, TargetBox, Timing, SCORED};
 use crate::fold::{self, Tunes};
 use crate::interval::{Iv, Prod, Sum};
 use crate::legal::{Atom, Legality, Session, UNDECIDED};
@@ -81,7 +81,7 @@ impl Contrib {
             && mains.iter().enumerate().all(|(k, &f)| !f || self.mains[k] == (0, 0))
     }
 
-    pub fn to_box(&self, timing: Timing, mains: usize) -> BoxIn {
+    pub fn to_box(&self, sched: Sched, mains: usize) -> BoxIn {
         let mut targets = [TargetBox::default(); SCORED];
         for i in 0..SCORED {
             targets[i] = TargetBox {
@@ -92,7 +92,7 @@ impl Contrib {
                 mult_c: self.mult_c[i].widen(),
             };
         }
-        BoxIn { targets, mains: self.mains[..mains].to_vec(), timing }
+        BoxIn { targets, mains: self.mains[..mains].to_vec(), timing: sched.chart, rms: sched.rms }
     }
 }
 
@@ -104,11 +104,24 @@ fn hull_opt(a: Option<Iv>, b: Option<Iv>) -> Option<Iv> {
     }
 }
 
-/// Integer cost levels: every price and the budget are multiples of `step`.
+/// Integer cost levels. Exact: every price and the budget are multiples of `step`. Quantized (when exact levels
+/// would exceed `MAX_LEVELS`, as Operations prices do): a price counts as `floor(price / step)` levels, which never
+/// exceeds its true cost, so tables stay a relaxation and level sums stay lower bounds of true costs.
 #[derive(Clone, Copy, Debug)]
 pub struct Levels {
     pub step: f64,
     pub count: usize,
+    pub exact: bool,
+}
+
+const MAX_LEVELS: u64 = 4096;
+const QUANTIZED_LEVELS: u64 = 256;
+
+impl Levels {
+    /// The level of a price (exact, or rounded down).
+    pub fn of(&self, cost: f64) -> usize {
+        if self.exact { (cost / self.step).round() as usize } else { (cost as u64 / self.step as u64) as usize }
+    }
 }
 
 /// A set of cost levels.
@@ -221,6 +234,11 @@ pub struct TuneControl {
     pub points: Vec<Contrib>,
     pub hull: Contrib,
     pub loss: bool,
+    /// Writes a stat-limit input that is not a loss input (tuned after the loss controls, before handling-only).
+    pub limit: bool,
+    /// Grid indices kept: one per distinct contribution, the one whose key text sorts first (computed once here;
+    /// comparing contributions is expensive).
+    pub distinct: Vec<usize>,
     pub handling: bool,
 }
 
@@ -251,7 +269,8 @@ pub struct Bounder {
     /// Native mount order rank of each node.
     pub rank: Vec<usize>,
     timing_nodes: Vec<usize>,
-    timing_cache: Mutex<HashMap<Vec<usize>, Timing>>,
+    timing_cache: Mutex<HashMap<Vec<usize>, Sched>>,
+    rms_cache: Mutex<HashMap<Vec<u64>, Option<(f64, f64)>>>,
     pub relevant_mains: usize,
     pub root_table: Option<Table>,
     /// Diagnostics: treat this decision group's open slots as empty.
@@ -370,17 +389,18 @@ impl Bounder {
             a
         };
         for c in mounts.players.iter().filter(|p| matches!(p.var, Ref::Var(_))).filter_map(|p| p.cost).chain([budget]) {
-            if c.fract() != 0.0 || c < 0.0 {
-                return Err("unsupported: fractional prices (Operations) in this milestone".into());
+            if c.fract() != 0.0 || c < 0.0 || c > 1e15 {
+                return Err("unsupported: fractional, negative or huge prices".into());
             }
             step = gcd(step, c as u64);
         }
         let step = step.max(1);
-        let count = (budget as u64 / step) as usize + 1;
-        if count > 4096 {
-            return Err(format!("unsupported: {count} budget levels"));
-        }
-        let levels = Levels { step: step as f64, count };
+        let levels = if budget as u64 / step < MAX_LEVELS {
+            Levels { step: step as f64, count: (budget as u64 / step) as usize + 1, exact: true }
+        } else {
+            let step = (budget as u64).div_ceil(QUANTIZED_LEVELS).max(1);
+            Levels { step: step as f64, count: (budget as u64 / step) as usize + 1, exact: false }
+        };
 
         // Per node contributions, including the full range of every scored tuning control.
         let mut nodes = Vec::with_capacity(mounts.nodes.len());
@@ -399,11 +419,15 @@ impl Bounder {
             let mut timing_tuned = false;
             let mut tune_controls = Vec::new();
             let controls = m.controls.get(&n.controls).ok_or("missing controls")?;
+            // Loss inputs (and, under stat limits, limit inputs): a control writing one is tuned before the
+            // layout's loss is fixed.
             let loss_targets: Vec<u32> = {
-                let mut v = vec![t.recoil_h, t.recoil_v, t.kick_random, t.kick_spring];
-                if eval.camera() {
-                    v.extend([t.h_shake, t.v_shake]);
-                }
+                let mut v: Vec<u32> = eval.loss_targets().iter().map(|&k| eval.target_ids[k]).collect();
+                v.extend(router.timing.iter().copied());
+                v
+            };
+            let core_targets: Vec<u32> = {
+                let mut v: Vec<u32> = eval.core_loss_targets().iter().map(|&k| eval.target_ids[k]).collect();
                 v.extend(router.timing.iter().copied());
                 v
             };
@@ -417,7 +441,7 @@ impl Bounder {
                     continue; // writes nothing scored at these weights: left untuned
                 }
                 let mut points = vec![Contrib::zero(); control.grid.len()];
-                let (mut loss, mut handling) = (false, false);
+                let (mut loss, mut limit, mut handling) = (false, false, false);
                 for (writes, modifier, values) in &functions {
                     if router.writes_timing(writes) {
                         timing_tuned = true;
@@ -425,7 +449,8 @@ impl Bounder {
                     if writes.iter().any(|w| router.mains.contains_key(w)) {
                         return Err("unsupported: tuning that writes a curve-mapped main attribute".into());
                     }
-                    loss |= writes.iter().any(|w| loss_targets.contains(w));
+                    loss |= writes.iter().any(|w| core_targets.contains(w));
+                    limit |= writes.iter().any(|w| loss_targets.contains(w));
                     handling |= writes.iter().any(|w| handling_targets.contains(w));
                     for (k, &v) in values.iter().enumerate() {
                         router.apply(&mut points[k], writes, *modifier, v, v, false)?;
@@ -433,7 +458,8 @@ impl Bounder {
                 }
                 let hull = points.iter().skip(1).fold(points[0], |a, b| a.hull(b));
                 c = c.plus(&hull);
-                tune_controls.push(TuneControl { tune_id: control.tune_id.clone(), grid: control.grid.clone(), points, hull, loss, handling });
+                let distinct = crate::tune::distinct_positions(&control.grid, &points);
+                tune_controls.push(TuneControl { tune_id: control.tune_id.clone(), grid: control.grid.clone(), points, hull, loss, limit: limit && !loss, handling, distinct });
             }
             if timing_writer || timing_tuned {
                 timing_nodes.push(i);
@@ -511,6 +537,7 @@ impl Bounder {
             rank,
             timing_nodes,
             timing_cache: Mutex::new(HashMap::new()),
+            rms_cache: Mutex::new(HashMap::new()),
             relevant_mains: router.mains.len(),
             root_table: None,
             skip: None,
@@ -548,7 +575,7 @@ impl Bounder {
                     };
                     let mut costs = Vec::new();
                     if let Some(Some(c)) = player_cost.get(&(node.path.as_str(), node.item.as_str())) {
-                        costs.push((c / b.levels.step).round() as usize);
+                        costs.push(b.levels.of(*c));
                     }
                     if !matches!(node.default_mounted, Ref::Const(v) if v == 0.0) {
                         costs.push(0);
@@ -608,12 +635,12 @@ impl Bounder {
     pub fn root_diagnostics(&self, p: &Prepared) -> (f64, f64) {
         let r = self.levels.count - 1;
         let t = self.root_table.as_ref().unwrap();
-        let a = self.eval.bound(p, &t.cells[r].to_box(Timing::Unknown, self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
+        let a = self.eval.bound(p, &t.cells[r].to_box(Sched::unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
         let mut acc = Contrib::zero();
         for slot in &self.tables[self.root] {
             acc = acc.plus(&slot.cells[r]);
         }
-        let b = self.eval.bound(p, &acc.to_box(Timing::Unknown, self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
+        let b = self.eval.bound(p, &acc.to_box(Sched::unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
         (a, b)
     }
 
@@ -632,14 +659,14 @@ impl Bounder {
     /// bound on its own: a static measure of how much leaving the slot open loosens bounds.
     pub fn slot_influence(&self, p: &Prepared, decision: usize) -> f64 {
         let r = self.levels.count - 1;
-        let unknown = || Timing::Unknown;
-        let base = self.eval.bound(p, &Contrib::zero().to_box(unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
+        let unknown = Sched::unknown;
+        let base = self.eval.bound_unlimited(p, &Contrib::zero().to_box(unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
         let mut best: f64 = 0.0;
         for (g, row) in self.slots.iter().enumerate() {
             for (k, (d, _)) in row.iter().enumerate() {
                 if *d == Some(decision) {
                     let c = &self.tables[g][k].cells[r];
-                    let b = self.eval.bound(p, &c.to_box(unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
+                    let b = self.eval.bound_unlimited(p, &c.to_box(unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
                     best = best.max(base - b);
                 }
             }
@@ -672,7 +699,7 @@ impl Bounder {
         if let Some(skip) = self.skip {
             open.retain(|&(g, k)| self.slots[g][k].0 != Some(skip));
         }
-        let selected = (selected_cost / self.levels.step).round() as usize;
+        let selected = self.levels.of(selected_cost);
         let mut costs = Bits::new(self.levels.count);
         costs.set(0);
         for &(g, slot) in &open {
@@ -681,7 +708,10 @@ impl Bounder {
             costs = costs.minkowski(&t.costs, r);
         }
         let timing = self.timing(p, s);
-        let pinned = !uncertain && (matches!(timing, Timing::Known(_)) || !self.eval.uses_timing()) && open.iter().all(|&(g, k)| self.table_loss_free[g][k]);
+        let pinned = !uncertain
+            && (matches!(timing.chart, Timing::Known(_)) || !self.eval.uses_timing())
+            && (!self.eval.limits.rms() || !matches!(timing.rms, RmsBox::Unknown))
+            && open.iter().all(|&(g, k)| self.table_loss_free[g][k]);
         let bound = self.eval.bound(p, &acc.to_box(timing, self.relevant_mains));
         match bound {
             None => NodeBound::infeasible(),
@@ -758,13 +788,13 @@ impl Bounder {
         acc
     }
 
-    /// The firing schedule shared by every completion, when every timing writer's activation is decided.
-    fn timing(&self, p: &Prepared, s: &mut Session) -> Timing {
+    /// The firing schedules shared by every completion, when every timing writer's activation is decided.
+    fn timing(&self, p: &Prepared, s: &mut Session) -> Sched {
         let mut active = Vec::new();
         for &n in &self.timing_nodes {
             let (lo, hi) = s.atom_bounds(self.nodes[n].active);
             if lo != hi {
-                return Timing::Unknown;
+                return Sched::unknown();
             }
             if lo == 1 {
                 active.push(n);
@@ -773,34 +803,101 @@ impl Bounder {
         self.timing_of(p, active)
     }
 
-    /// The firing schedule of a layout whose mounted nodes are `mounted` (any order).
-    pub fn layout_timing(&self, p: &Prepared, mounted: &[usize]) -> Timing {
+    /// The firing schedules of a layout whose mounted nodes are `mounted` (any order).
+    pub fn layout_timing(&self, p: &Prepared, mounted: &[usize]) -> Sched {
         let active = mounted.iter().copied().filter(|n| self.timing_nodes.contains(n)).collect();
         self.timing_of(p, active)
     }
 
-    fn timing_of(&self, p: &Prepared, mut active: Vec<usize>) -> Timing {
-        if !self.eval.uses_timing() {
-            // The pattern does not read the firing schedule: never a reason to prune.
-            return Timing::Unknown;
-        }
-        if active.iter().any(|&n| self.nodes[n].timing_tuned) {
-            return Timing::Unknown;
+    fn timing_of(&self, p: &Prepared, mut active: Vec<usize>) -> Sched {
+        let want_chart = self.eval.uses_timing();
+        let want_rms = self.eval.limits.rms() && matches!(p.kick, Ok(Some(_)));
+        if !(want_chart || want_rms) || active.iter().any(|&n| self.nodes[n].timing_tuned) {
+            // Neither schedule is read (never a reason to prune), or tuning moves it.
+            return Sched::unknown();
         }
         active.sort_by_key(|&n| self.rank[n]);
         if let Some(t) = self.timing_cache.lock().unwrap().get(&active) {
             return t.clone();
         }
         let mounted: Vec<MountedNode> = active.iter().map(|&n| MountedNode { node: n, equipped: true }).collect();
-        let t = match fold::evaluate(p, &mounted, &Tunes::new()).and_then(|state| chart_timing(p, &state, 20)) {
-            Ok(t) => Timing::Known(Arc::new(t)),
-            Err(e) if e.starts_with("Candidate scoring protocol unavailable") || e.starts_with("Invalid source firing") => {
-                Timing::Infeasible
-            }
-            Err(_) => Timing::Unknown,
+        let state = fold::evaluate(p, &mounted, &Tunes::new());
+        let chart = match (want_chart, &state) {
+            (false, _) => Timing::Unknown,
+            (true, Err(_)) => Timing::Unknown,
+            (true, Ok(state)) => match chart_timing(p, state, 20) {
+                Ok(t) => Timing::Known(Arc::new(t)),
+                Err(e) if e.starts_with("Candidate scoring protocol unavailable") || e.starts_with("Invalid source firing") => {
+                    Timing::Infeasible
+                }
+                Err(_) => Timing::Unknown,
+            },
         };
+        let rms = match (want_rms, &state, &p.kick) {
+            (true, Ok(state), Ok(Some(profile))) => match crate::rms::intervals(p, state) {
+                Ok(None) => RmsBox::Invalid,
+                Ok(Some(iv)) => match crate::rms::Unit::new(profile, &iv) {
+                    Ok(Some(u)) => RmsBox::Known(Arc::new(u)),
+                    Ok(None) => RmsBox::Invalid,
+                    Err(_) => RmsBox::Unknown,
+                },
+                Err(_) => RmsBox::Unknown,
+            },
+            _ => RmsBox::Unknown,
+        };
+        let t = Sched { chart, rms };
         self.timing_cache.lock().unwrap().insert(active, t.clone());
         t
+    }
+
+    /// The exact (loss, handling) of a layout under a tuning, or None when it cannot be scored or misses a stat
+    /// limit (`detailedViolation !== 0`).
+    pub fn exact(&self, p: &Prepared, mounted: &[MountedNode], tunes: &Tunes) -> Result<Option<(f64, f64)>, String> {
+        self.exact_with(p, mounted, tunes, true)
+    }
+
+    /// The exact (loss, handling) ignoring stat limits.
+    pub fn exact_unlimited(&self, p: &Prepared, mounted: &[MountedNode], tunes: &Tunes) -> Result<Option<(f64, f64)>, String> {
+        self.exact_with(p, mounted, tunes, false)
+    }
+
+    fn exact_with(&self, p: &Prepared, mounted: &[MountedNode], tunes: &Tunes, check_limits: bool) -> Result<Option<(f64, f64)>, String> {
+        let state = fold::evaluate(p, mounted, tunes)?;
+        let Ok(c) = crate::scorer::components(p, &state) else { return Ok(None) };
+        let limits = &self.eval.limits;
+        if check_limits && limits.any() {
+            let mut v = crate::scorer::limit_values(p, &state, &c, false)?;
+            if limits.rms() {
+                v.rms = self.gun_stability(p, &state)?;
+            }
+            if !limits.met(&v) {
+                return Ok(None);
+            }
+        }
+        Ok(Some(crate::scorer::objectives(&c, &p.baseline, &self.eval.weights)?))
+    }
+
+    /// Gun Stability of a state, memoized by its exact scales and schedule.
+    pub fn gun_stability(&self, p: &Prepared, state: &fold::State) -> Result<Option<(f64, f64)>, String> {
+        let profile = match &p.kick {
+            Ok(Some(profile)) => profile,
+            Ok(None) => return Ok(None),
+            Err(e) => return Err(e.clone()),
+        };
+        let Some(iv) = crate::rms::intervals(p, state)? else { return Ok(None) };
+        let s = crate::rms::scales(p, state);
+        let mut key: Vec<u64> = vec![s.random.to_bits(), s.spring.to_bits(), s.horizontal.to_bits(), s.vertical.to_bits()];
+        key.extend(iv.iter().map(|x| x.to_bits()));
+        if let Some(v) = self.rms_cache.lock().unwrap().get(&key) {
+            return Ok(*v);
+        }
+        let v = crate::rms::kick_rms(profile, &s, &iv)?.filter(|(h, v)| h.is_finite() && v.is_finite());
+        let mut cache = self.rms_cache.lock().unwrap();
+        if cache.len() >= 1 << 16 {
+            cache.clear();
+        }
+        cache.insert(key, v);
+        Ok(v)
     }
 
     /// A node's contribution with some controls fixed at grid positions (`fixed`: (control index, position)).

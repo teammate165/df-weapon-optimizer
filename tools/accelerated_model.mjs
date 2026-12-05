@@ -13,8 +13,10 @@ import {presets} from './optimizer_presets.mjs';
 import {createChoiceGroups} from './choice_groups.mjs';
 
 // Schema 2 (milestone 2): mounts.constraints carry Exact ordinary's automatic-search policy, which Rust applies.
-export const ACCELERATED_MODEL_SCHEMA = 2;
+// Schema 3 (milestone 3): the firing-kick profile and its scale fallbacks (Gun Stability RMS, `tools/gun_stability.mjs`).
+export const ACCELERATED_MODEL_SCHEMA = 3;
 
+export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
 const MAIN_KEYS = ['2', '3', '4', '5', '6'];
 const REFERENCE_KEYS = ['waistSpreadProfileId', 'waistRecoilProfileId', 'adsSpreadProfileId', 'adsRecoilProfileId',
@@ -22,7 +24,9 @@ const REFERENCE_KEYS = ['waistSpreadProfileId', 'waistRecoilProfileId', 'adsSpre
 // Targets read by the scoring path with an explicit fallback (calculator `value(target, fallback)` calls).
 const SCORED_TARGETS = ['GRecoil_H', 'GRecoil_V', 'GRecoil_HShake', 'GRecoil_VShake', 'GGunkickRandom', 'GGunkickSpring',
   'GAiming_ADSTime', 'GSprintToFireTime', 'FireInterval', 'GRateOfFire', 'FireRateMode', 'FireCD', 'FireDelayTime',
-  'ChamberTime'];
+  'ChamberTime',
+  // Gun Stability RMS scales (`addGunStability`).
+  'GGunKickH', 'GGunkickH', 'GGunKickV', 'GGunkickV'];
 
 // 64-bit FNV-1a over UTF-16 code units, as two 32-bit lanes; a cache and checkpoint key, not a security hash.
 export function modelHash(text) {
@@ -135,7 +139,9 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
   // Tuning controls per mounted context (item, socket, host), as the calculator resolves them, with the grid
   // positions exactly as JS produces them (toFixed(6)).
   const compiled = compileMounts({pack, shop, prices, request: {...request, mode,
-    ...(mode === 'bd' && request.budget === undefined ? {budget: shop.weapons[pack.weaponId]?.gunsmithLimit} : {})},
+    ...(mode === 'bd' && request.budget === undefined ? {budget: shop.weapons[pack.weaponId]?.gunsmithLimit} : {}),
+    // Operations: the sweep oracle's default budget (`--operations-budget 300000`) unless the request gives one.
+    ...(mode === 'sol' && request.budget === undefined ? {budget: OPERATIONS_BUDGET} : {})},
     allowEmptyRisers: true}, kernel);
   const controlKey = node => `${node.item}|${node.socketId}|${node.host}`;
   const controls = {};
@@ -301,6 +307,11 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
     fallbacks: {kick_random: behavior?.kickScales?.randomKickScale ?? 1, kick_spring: behavior?.kickScales?.springKickScale ?? 1,
       sprint_to_fire: weapon.timings.sprintToFireSeconds},
     fire_control: fireControl, pattern, baseline: scorer.baseline, mounts,
+    // Gun Stability RMS (`tools/gun_stability.mjs`): the raw firing-kick profile (null: RMS limits are ignored, as
+    // `ignoredStatIds` does) and the scale fallbacks `addGunStability` reads (note `||`, not `??`).
+    firing_kick: pack.firingKickProfile ?? null,
+    rms_fallbacks: {random: behavior?.kickScales?.randomKickScale || 1, spring: behavior?.kickScales?.springKickScale || 1,
+      reference: behavior?.kickScales?.gunKickScale || 1},
   };
   const dataHash = modelHash(JSON.stringify(body));
   return {schema: ACCELERATED_MODEL_SCHEMA,

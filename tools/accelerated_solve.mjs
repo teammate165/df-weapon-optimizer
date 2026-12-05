@@ -1,7 +1,7 @@
 // Run the Accelerated solver on one weapon and check its witnesses (spec §9). Node only; not shipped.
 //
 //   node tools/accelerated_solve.mjs --weapon <id> [--mode bd] [--weights '{"pattern":0.5,"camera":0,"kick":0.5}']
-//        [--request '{"fixed":[...],"forbidden_item_ids":[...]}'] [--seconds 0] [--out <json>] [--model <json>]
+//        [--request '{"fixed":[...],"forbidden_item_ids":[...],"stat_limits":{"adsTime":300}}'] [--seconds 0] [--out <json>] [--model <json>]
 //        [--data <dir>] [--runtime <dir>] [--binary <exe>] [--progress]
 //
 // Exports the model (or reads --model), runs `accelerated solve`, then replays every witness natively in
@@ -14,6 +14,7 @@ import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve as resolvePath} from 'node:path';
 import {exportModel} from './export_accelerated_model.mjs';
 import {presets} from './optimizer_presets.mjs';
+import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs';
 import {fail, loadRuntime, loadWeapon, parseFlags, REPO} from './proof_cli.mjs';
 
 const usage = 'node tools/accelerated_solve.mjs --weapon <id> [--mode bd] [--weights <json>] [--request <json>] [--seconds 0] ' +
@@ -21,7 +22,7 @@ const usage = 'node tools/accelerated_solve.mjs --weapon <id> [--mode bd] [--wei
 const DEFAULT_BINARY = join(REPO, 'solver/target/release', process.platform === 'win32' ? 'accelerated.exe' : 'accelerated');
 
 /** Replay one result row natively: the JS score of its build and tuning, compared bit for bit. */
-export function replayRow({row, pack, mode, weights, modules, shop, prices}) {
+export function replayRow({row, pack, mode, weights, modules, shop, prices, limits = {}}) {
   const {kernel, curves, calculate} = modules;
   const resolve = config => curves.o(pack, config, mode);
   const scorer = presets.recoil.create({pack, request: {mode, weights}, kernel, curves, calculate, mode, resolve});
@@ -42,13 +43,26 @@ export function replayRow({row, pack, mode, weights, modules, shop, prices}) {
     if (!Object.is(handling, row.handling)) problems.push(`handling js=${handling} rust=${row.handling}`);
   }
   if (!Object.is(cost, row.cost)) problems.push(`cost js=${cost} rust=${row.cost}`);
-  return {identical: problems.length === 0, problems, js: {loss, handling, cost}};
+  // Stat limits: the witness must meet them natively, with the same values the solver reported.
+  const detailed = createDetailedStatEvaluator(pack, mode, limits, modules)?.(build, row.tunes ?? {});
+  if (detailed) {
+    if (detailed.detailedViolation !== 0) problems.push(`violates stat limits natively: ${JSON.stringify(detailed.detailedValues)}`);
+    for (const [id, value] of Object.entries(detailed.detailedValues)) {
+      if (!Object.is(value, row.detailedValues?.[id])) problems.push(`${id} js=${value} rust=${row.detailedValues?.[id]}`);
+    }
+  }
+  return {identical: problems.length === 0, problems, js: {loss, handling, cost, detailed: detailed?.detailedValues}};
 }
 
 /** Solve and replay. Returns the solver output with replay results and final labels. */
 export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern: 0.5, camera: 0, kick: 0.5}, request = {},
   seconds = 0, model: modelFile, data, runtime, binary = DEFAULT_BINARY, progress = false, extraArgs = []}) {
   if (!existsSync(binary)) throw new Error(`No solver binary at ${binary}; run: cargo build --release --manifest-path solver/Cargo.toml`);
+  // The request keys the Accelerated solver models (milestone 3); anything else would change the question.
+  const supported = new Set(['fixed', 'forbidden_item_ids', 'stat_limits', 'config', 'locked_slots', 'weights', 'budget']);
+  const unsupported = Object.keys(request).filter(key => !supported.has(key) &&
+    !(key === 'minimum_stats' && !Object.keys(request[key] ?? {}).length));
+  if (unsupported.length) throw new Error(`The Accelerated solver does not model request keys: ${unsupported.join(', ')}`);
   const started = performance.now();
   let pack, shop, prices, modules;
   if (modelFile) {
@@ -63,14 +77,16 @@ export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern:
     writeFileSync(modelFile, JSON.stringify(exported.model));
   }
   const exportMs = performance.now() - started;
-  const args = ['solve', '--model', modelFile, '--request', JSON.stringify({weights}), '--seconds', String(seconds), ...extraArgs];
+  const limits = request.stat_limits ?? {};
+  const args = ['solve', '--model', modelFile, '--request', JSON.stringify({weights, stat_limits: limits}), '--seconds', String(seconds),
+    ...extraArgs];
   if (progress) args.push('--progress');
   const run = spawnSync(binary, args, {encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', progress ? 'inherit' : 'pipe']});
   if (run.status !== 0 && run.status !== 2) throw new Error(`solver exited ${run.status}: ${run.stderr ?? ''}`);
   const out = JSON.parse(run.stdout);
   let mismatch = false;
   for (const result of out.results) {
-    const replay = replayRow({row: result, pack, mode, weights, modules, shop, prices});
+    const replay = replayRow({row: result, pack, mode, weights, modules, shop, prices, limits});
     result.replay = replay.identical ? 'identical' : replay.problems;
     if (!replay.identical) {
       mismatch = true;
@@ -78,6 +94,10 @@ export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern:
     }
   }
   out.replay_ok = !mismatch;
+  const ignored = ignoredStatLimits(pack, limits);
+  if (JSON.stringify(ignored) !== JSON.stringify(out.ignored_stat_limits ?? [])) {
+    throw new Error(`ignored stat limits differ: js ${JSON.stringify(ignored)} rust ${JSON.stringify(out.ignored_stat_limits)}`);
+  }
   out.export_ms = Math.round(exportMs);
   out.model_file = modelFile;
   const certified = out.results.length > 0 && out.results.every(r => r.status === 'certified') && out.search_complete !== false;
