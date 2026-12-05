@@ -265,6 +265,20 @@ fn interpolate_steps(time_ms: f64, sample: &mut dyn FnMut(i64) -> Result<f64, St
     Ok(from + (sample(step as i64 + 1)? - from) * (index - step))
 }
 
+/// Every `exp` argument a schedule's Gun Stability run can use: `decay`'s `-3·ms/1000/d` for each interval and
+/// each positive blend-out duration of the profile (up, random yaw and pitch, side), and the translation smoothing
+/// constant. The exp test checks them bit for bit against V8.
+pub fn exp_arguments(p: &KickProfile, intervals: &[f64]) -> Vec<f64> {
+    let durations = [p.up.as_ref().and_then(|u| u.blend_out), p.random_kick.blend_yaw, p.random_kick.blend_pitch, p.side.as_ref().and_then(|x| x.blend_out)];
+    let mut out = vec![-CURVE_STEP_MS / 80.0];
+    for d in durations.into_iter().flatten().filter(|d| *d > 0.0) {
+        for &ms in intervals {
+            out.push(-3.0 * ms / 1000.0 / d);
+        }
+    }
+    out
+}
+
 /// `decay(value, ms, duration)`.
 fn decay(value: f64, ms: f64, duration: Option<f64>) -> f64 {
     match duration {

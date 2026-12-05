@@ -400,12 +400,19 @@ const fixtures = [
     twin: ['13040000104', '13040000104-dear'], twinSurcharge: 20,
     verifyCheaperTuned: '13040000104',
   },
-  // Known failure (spec §9): stat limits that remove the best build. Each limit sits just below the unconstrained
-  // optimum's value, so the certified builds must differ from it and still match the exhaustive optimum.
-  ...['gunStabilityVerticalRms', 'gunStabilityHorizontalRms', 'randomKick'].map(metric => ({
+  // Known failure (spec §9): stat limits that remove the best build. The limit sits just below the unconstrained
+  // optimum's value, so the certified builds must differ from it and still match the exhaustive optimum. On this
+  // socket set the optimum already has the lowest kicks and Gun Stability, so only ADS time can remove it.
+  ...['adsTime'].map(metric => ({
     id: '18010000001', mode: 'bd', budget: 800,
     sockets: [['1', '13030000109'], ['3', '13040000103', '13040000104', '13040000105'], ['4/8', '13140000021']],
     stat_limits: {}, removeBest: metric, feasible: true,
+  })),
+  // Operations prices (integers in the thousands): more than 4,096 exact price levels, so the Accelerated solver
+  // quantizes them (milestone 3). One budget binds, the other is the 300,000 default.
+  ...[12000, 300000].map(budget => ({
+    id: '18010000001', mode: 'sol', budget,
+    sockets: [['1', '13030000109'], ['3', '13040000104', '13040000105'], ['4/8', '13140000021']],
   })),
 ];
 
@@ -431,7 +438,7 @@ const certificate = result => result.results.filter(row => row.status === 'best_
 
 const report = [];
 
-// --accelerated (spec §9 check 2): each fixture the Accelerated solver covers so far (Detonation, no pattern cap or
+// --accelerated (spec §9 check 2): each fixture the Accelerated solver covers so far (Detonation and Operations, no pattern cap or
 // stat floors; stat limits on ADS time, random and spring kick and Gun Stability RMS) is also solved by it, on the same three-position tune grid, at the default weights
 // (camera weighted) and at camera 0. Every phase must be certified, match the exhaustive optimum's price and
 // scores, take the canonical (smallest key) tied build, and replay natively. --accelerated-only skips the
@@ -444,7 +451,7 @@ function verifyAccelerated(fixture, pack, request, sockets) {
   const { id, mode } = fixture;
   const limitIds = ['adsTime', 'randomKick', 'springKick', 'gunStabilityHorizontalRms', 'gunStabilityVerticalRms'];
   const otherLimits = Object.keys(fixture.stat_limits ?? {}).filter(id => !limitIds.includes(id));
-  const unsupported = mode !== 'bd' ? 'mode' : fixture.cap !== undefined ? 'pattern cap'
+  const unsupported = !['bd', 'sol'].includes(mode) ? 'mode' : fixture.cap !== undefined ? 'pattern cap'
     : fixture.minimum_stats ? 'stat floors' : otherLimits.length ? 'stat limits ' + otherLimits.join(', ')
     : fixture.portableLegacyNorm ? 'legacy norm' : null;
   if (unsupported) return `skipped (${unsupported})`;
@@ -559,7 +566,7 @@ async function verifyFixture(fixture) {
     // A limit just below the unconstrained optimum's value (at the default weights) removes that build.
     const metric = fixture.removeBest;
     const probe = native(pack, { mode, budget, fixed, stat_limits: { [metric]: 1e9 } }, false);
-    let best;
+    let best, lowest = Infinity;
     for (const config of selections(sockets)) {
       const build = probe.resolve(config);
       if (equipmentKey(config) !== equipmentKey(build.config)) continue;
@@ -570,9 +577,11 @@ async function verifyFixture(fixture) {
       for (const tunes of tuneGrid(controls)) {
         const exact = probe.score(config, tunes);
         if (exact.eligible && (!best || compare(exact, best) < 0)) best = { ...exact, config, tunes };
+        if (exact.eligible) lowest = Math.min(lowest, exact.detailedValues[metric]);
       }
     }
     stat_limits[metric] = best.detailedValues[metric] * (1 - 1e-9);
+    assert(lowest < stat_limits[metric], `removeBest ${metric}: the unconstrained best already has the lowest value`);
     fixture.removedBest = { config: ordinaryConfigKey(best.config), tunes: ordinaryTunesKey(best.tunes) };
   }
   const request = { mode, budget, time_limit_seconds: 0, fixed, minimum_stats, stat_limits,
@@ -645,7 +654,7 @@ async function verifyFixture(fixture) {
   }
   const expected = oracleCategories(rows);
   if (stat_limits) {
-    assert.equal(rows.length > 0, feasible);
+    assert.equal(rows.length > 0, feasible, `fixture ${id} feasibility under ${JSON.stringify(stat_limits)}: ${rows.length} eligible of ${evaluations}`);
     if (!fixture.verifyOpticReduction && !fixture.nonBindingLimits) {
       assert(rows.length < evaluations, 'The limits must reject a legal tuning position');
     }

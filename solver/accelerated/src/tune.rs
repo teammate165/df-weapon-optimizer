@@ -245,10 +245,6 @@ pub fn loss_ties(p: &Prepared, b: &Bounder, mounted: &[MountedNode], target: f64
     Ok(complete.then_some(out))
 }
 
-fn restrict_depth() -> usize {
-    std::env::var("ACCEL_RESTRICT_DEPTH").ok().and_then(|v| v.parse().ok()).unwrap_or(usize::MAX)
-}
-
 /// Limit-restricted hulls (stat limits only; proof in `docs/optimization/pruning_proofs.md`, "Limit-restricted
 /// hulls"). For each control after `depth` and before `end`, keep only the positions whose box (the prefix `acc`,
 /// control `depth` and every other open control at their current hulls) can still meet the limits; a completion
@@ -424,7 +420,7 @@ pub fn best_tuning(
             return Ok(());
         }
         let restricted;
-        let (hulls, suffix) = if b.eval.limits.any() && depth + 1 < ctx.limit_end && depth <= restrict_depth() {
+        let (hulls, suffix) = if b.eval.limits.any() && depth + 1 < ctx.limit_end {
             let Some(r) = restrict(p, b, &acc, slots, hulls, depth, ctx.limit_end, timing, mains, &mut stats.bounds) else { return Ok(()) };
             restricted = r;
             (&restricted.0[..], &restricted.1[..])

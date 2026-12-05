@@ -118,6 +118,10 @@ impl Symmetry {
         let mut by_signature: HashMap<String, Vec<usize>> = HashMap::new();
         for (g, group) in groups.iter().enumerate() {
             if group.choices.is_empty() || !group.choices.iter().all(|c| pure(&c.item) && c.cost.is_finite()) {
+                if std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some() && group.choices.iter().any(|c| pure(&c.item)) {
+                    let impure: Vec<&str> = group.choices.iter().filter(|c| !pure(&c.item)).map(|c| c.item.as_str()).collect();
+                    eprintln!("symmetry: slot {} not a candidate: impure choices {impure:?}", group.path);
+                }
                 continue;
             }
             let nodes: Vec<&crate::model::Node> = mounts.nodes.iter().filter(|n| n.path == group.path).collect();
@@ -127,6 +131,9 @@ impl Symmetry {
                     && m.controls.get(&n.controls).is_none_or(|c| c.is_empty())
             });
             if !plain {
+                if std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some() {
+                    eprintln!("symmetry: slot {} not a candidate: a node is default-mounted, hosts sockets or is tuned", group.path);
+                }
                 continue;
             }
             let mut sig: Vec<String> = group.choices.iter().map(|c| format!("{}={}", c.item, c.cost)).collect();
@@ -135,14 +142,22 @@ impl Symmetry {
         }
         let all_paths: Vec<String> = mounts.players.iter().map(|p| quoted(&p.path)).chain(mounts.nodes.iter().map(|n| quoted(&n.path))).collect();
         let mut items: Vec<String> = Vec::new();
+        let trace = std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some();
         for mut class in by_signature.into_values().filter(|c| c.len() > 1) {
             class.sort_by_key(|&g| quoted(&groups[g].path));
+            let names: Vec<&str> = class.iter().map(|&g| groups[g].path.as_str()).collect();
             let (lo, hi) = (quoted(&groups[class[0]].path), quoted(&groups[*class.last().unwrap()].path));
             let paths: HashSet<String> = class.iter().map(|&g| quoted(&groups[g].path)).collect();
-            if all_paths.iter().any(|p| p > &lo && p < &hi && !paths.contains(p)) {
+            if let Some(p) = all_paths.iter().find(|p| *p > &lo && *p < &hi && !paths.contains(*p)) {
+                if trace {
+                    eprintln!("symmetry: {names:?} rejected: path {p} sorts between them");
+                }
                 continue;
             }
             if !class.windows(2).all(|w| swap_invariant(m, &groups[w[0]].path, &groups[w[1]].path)) {
+                if trace {
+                    eprintln!("symmetry: {names:?} rejected: swapping is not a legality automorphism");
+                }
                 continue;
             }
             let id = sym.classes.len();
@@ -279,6 +294,69 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
     for (na, nb) in nodes {
         if !pair(&na.equipped, &nb.equipped, &mut map) || !pair(&na.default_mounted, &nb.default_mounted, &mut map) || !pair(&na.active, &nb.active, &mut map) {
             return false;
+        }
+    }
+    // Extend σ through the Boolean network: a mapped node's arguments map position by position onto its image's
+    // (e.g. the slot-availability atoms under each mount node), to a fixpoint. Conflicts fail; the invariance
+    // checks below then verify the extended σ on the whole network and every constraint.
+    loop {
+        let mut grew = false;
+        let pairs: Vec<(String, String)> = map.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
+        for (from, to) in pairs {
+            let (Some(x), Some(y)) = (mounts.booleans.get(&from), mounts.booleans.get(&to)) else { continue };
+            if x.kind != y.kind || x.args.len() != y.args.len() {
+                return false;
+            }
+            for (u, v) in x.args.iter().zip(&y.args) {
+                let before = map.len();
+                if !pair(u, v, &mut map) {
+                    return false;
+                }
+                grew |= map.len() != before;
+            }
+        }
+        // Upward: a node whose arguments' images are exactly another node's arguments (same kind) is its image.
+        let key = |kind: &str, args: Vec<String>| -> String {
+            let mut a = args;
+            if kind != "not" {
+                a.sort();
+            }
+            format!("{kind}({})", a.join(","))
+        };
+        let text = |r: &Ref, map: &HashMap<String, String>| -> String {
+            match r {
+                Ref::Const(v) => format!("#{v}"),
+                Ref::Var(n) => map.get(n).cloned().unwrap_or_else(|| n.clone()),
+            }
+        };
+        let plain_text = |r: &Ref| -> String {
+            match r {
+                Ref::Const(v) => format!("#{v}"),
+                Ref::Var(n) => n.clone(),
+            }
+        };
+        let by_key: HashMap<String, &String> = mounts.booleans.iter().map(|(n, b)| (key(&b.kind, b.args.iter().map(plain_text).collect()), n)).collect();
+        let mut names: Vec<&String> = mounts.booleans.keys().collect();
+        names.sort();
+        for name in names {
+            if map.contains_key(name.as_str()) {
+                continue;
+            }
+            let b = &mounts.booleans[name];
+            if !b.args.iter().any(|a| matches!(a, Ref::Var(v) if map.contains_key(v))) {
+                continue;
+            }
+            let Some(&image) = by_key.get(&key(&b.kind, b.args.iter().map(|a| text(a, &map)).collect())) else { return false };
+            if image != name {
+                let before = map.len();
+                if !pair(&Ref::Var(name.clone()), &Ref::Var(image.clone()), &mut map) {
+                    return false;
+                }
+                grew |= map.len() != before;
+            }
+        }
+        if !grew {
+            break;
         }
     }
     let sigma = |name: &str| -> String { map.get(name).cloned().unwrap_or_else(|| name.to_string()) };

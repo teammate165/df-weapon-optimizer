@@ -838,9 +838,9 @@ certify the exhaustive optimum, including the twin fixture where two grips
 reach the same loss only after tuning and the cheaper one wins, and the
 legacy-pattern fixture that caught the schedule bug.
 
-## Accelerated solver: stat limits, Gun Stability bound, quantized prices and patch symmetry
+## Accelerated solver: stat limits, Gun Stability bound, quantized prices and symmetry
 
-Milestone 3 of the Accelerated solver adds four rules on top of the section
+Milestone 3 of the Accelerated solver adds these rules on top of the section
 above. Code: `solver/accelerated/src/` (`boxeval.rs`, `rms.rs`, `bound.rs`,
 `search.rs`, `symmetry.rs`).
 
@@ -857,25 +857,30 @@ computes the same values as `createDetailedStatEvaluator`: ADS ms is
 (`rms.rs`, V8 `exp`). The differential test compares all five values with
 the JS evaluator.
 
-**Limit inputs are loss inputs.** Under limits, `Evaluator::loss_targets`
-adds every target a limit reads: ADS time for an ADS limit and the four
-Gun Stability scale targets for an RMS limit. The kick targets and the firing
-schedule are loss inputs already. Two rules of the section above then extend
-unchanged:
+**Limit inputs in pinning.** For pinning, `Evaluator::loss_targets` adds
+every target a limit reads: ADS time for an ADS limit and the four Gun
+Stability scale targets for an RMS limit. The kick targets and the firing
+schedule are loss inputs already. A loss-free node therefore also writes no
+limit input, so a completion's limit values are a function of the core's
+controls, the same for every completion. The pinned value (`best_tuning` on
+the decided purchases, which enforces the limits) is the exact best loss of
+every completion, and "unscorable" now also covers "no tuning meets the
+limits". Under an RMS limit a node is pinned only when its Gun Stability
+schedule is known.
 
-- *Pinned loss.* A loss-free node now also writes no limit input, so a
-  completion's limit values are a function of the core's controls, the same
-  for every completion. The pinned value (`best_tuning` on the decided
-  purchases, which enforces the limits) is therefore the exact best loss of
-  every completion, and "unscorable" now also covers "no tuning meets the
-  limits". Under an RMS limit a node is pinned only when its Gun Stability
-  schedule is known.
-- *Tie sets and tuning order.* A control that writes a limit input is tuned
-  with the loss controls (its `loss` flag is set). When the tuning search
-  reaches the end of the loss controls, every limit value is fixed, so the
-  exact check there decides feasibility for the whole subtree, and the
-  remaining (handling-only) controls cannot change it. `loss_ties` lists only
-  combinations that meet the limits.
+**Tuning tiers.** Inside one layout the tuning search orders its controls in
+three tiers: controls that write a loss input (`core_loss_targets`, the
+schedule), then controls that write only limit inputs, then handling-only
+controls. Within a tier, smaller domains go first under limits (larger
+first without them); order only changes the walk, not the set of tunings.
+When the loss tier is complete the loss is exact: it is computed without the
+limits (`exact_unlimited`), because the later controls can still change
+whether the limits are met but not the loss. When the limit tier is complete
+every limit input is fixed, so the exact check with limits there decides the
+whole subtree (handling-only controls write no limit input). Leaves use the
+exact check with limits. Pruning against the incumbent (`loss bound >
+incumbent loss`, and the handling rule at equal exact loss) is the
+milestone 2 rule.
 
 **Box test of the limits (propagation at every node and tuning step).**
 `Evaluator::limits_possible` drops a box when a limited value's lower bound
@@ -884,7 +889,21 @@ and the product by 1000 are all monotone), so the bound uses the box's lower
 ADS endpoint. The kicks use their bucket enclosures with the RMS fallbacks.
 Every node bound and every tuning step evaluates the same test, so a limit
 removes items and tuning positions as soon as the box proves it cannot be
-met.
+met. Slot influence (decision order) uses the bound without this test.
+
+**Limit-restricted hulls.** At a tuning node with prefix contribution P,
+`restrict` narrows each open control j of the loss and limit tiers: a
+position k stays only if the box P + point_j(k) + (every other open control
+at its current hull) passes the box test. A completion that meets the limits
+lies in that box for its own position of j, so it uses only admissible
+positions; the hull of the admissible positions therefore still contains
+every limit-meeting completion, and the loss and handling bounds computed
+with the narrowed hulls bound every such completion. Earlier controls'
+narrowed hulls are used for later ones (each narrowing is valid given the
+previous ones, by the same argument). No admissible position means no
+completion meets the limits: the node is dropped. Only limit-meeting
+completions can be rows, so nothing certifiable is lost. `loss_ties` uses
+the same narrowing.
 
 **Gun Stability lower bound.** With the firing schedule fixed, `kickRms` is
 linear in five scale products: each shot's vertical value is
@@ -892,18 +911,52 @@ a·(spring·vertical) + b·spring + c·(random·vertical) and its horizontal val
 is d·(random·horizontal) + e·(spring·horizontal). `stepToward` and `draw` are
 positively homogeneous in their scale, `decay` is linear, the random stream
 does not depend on the scales, and the source's three coefficient runs
-(`verticalRmsCoefficients`) separate the vertical terms. `rms::Unit` stores
-(a, b, c, d, e) per (sample, shot), computed once per schedule (cached by the
-set of active timing writers). For a box of scales each shot's real value
-lies in Σ coefficient·product-interval. Its smallest |value|, minus a margin
-of 1e-9·Σ|coefficient|·max|product|, bounds the native |value| from below.
-The margin is far above the float error of both the native run and the unit
-run, about 1e-13 relative over the 20-shot recurrences. The RMS of those
-per-shot bounds, shrunk by 1e-9 relative, bounds the native RMS from below.
+(`verticalRmsCoefficients`) separate the vertical terms. So the sum of
+squares is a quadratic form xᵀMx in the products x, with M the Gram matrix of
+the per-(sample, shot) coefficients; `rms::Unit` stores M for vertical (3×3)
+and horizontal (2×2), once per schedule (cached by the set of active timing
+writers). For a box of scales the products lie in a box B (outward-rounded
+interval products, taken independently: a relaxation).
+`quadratic_lower` picks a candidate y in B (the best stationary point over
+B's faces, each coordinate free, at its low end or at its high end) and
+returns Q(y) + Σ_j min over B of ∂_jQ(y)·(x_j − y_j). M is positive
+semidefinite, so Q is convex and Q(x) ≥ Q(y) + ∇Q(y)·(x − y) for every x;
+the minimum of the linear part over the box is taken per coordinate. That
+holds for any y in B, so the face search only affects tightness. The result
+is reduced by 1e-9 times (the form of |M| at the largest |x|, plus the
+gradient's spread over the box), which covers the float error of both the
+native run and the Gram sums (about 1e-13 relative), then floored at 0. The
+RMS of that sum, shrunk by 1e-9 relative, bounds the native RMS from below.
 A schedule the calculator rejects (`gunStabilityTiming` returns null, or a
 motion curve is missing) gives no value, so under an RMS limit no completion
 qualifies and the node is dropped. A tuned timing writer leaves the schedule
-unknown, which never prunes.
+unknown, which never prunes. A unit test compares the bound with a sampled
+minimum.
+
+**Pinned loss with a cutoff.** A pinned core only needs its exact loss when
+some node with it can be alive. `loss_cutoff` finds, by bisection over the
+ordered float bits, the largest loss L at which a node at this selected price
+passes the current phase's test (Max: loss at most the incumbent's; Min:
+`100 − loss ≥ threshold`; Balanced: the merit test at the selected price,
+which is at most the node's price bound, so L only grows). The tests are
+nonincreasing in the loss, so a larger loss fails them. The pinned tuning
+then skips everything whose loss bound or exact loss exceeds L. If it finds
+a row, everything at or below L was explored, so the row's loss is exact and
+its tie list complete. If it finds none and something was skipped, every
+completion's loss exceeds L, and the node takes `next_up(L)` as its loss
+bound, which fails the phase test. That "above L" result is cached with L;
+a later phase reuses it only when L is at least that phase's cutoff, and
+otherwise tunes again.
+
+**Ties recorded during the tuning.** The pinned tuning records every
+loss-tier combination it completes with its exact (unlimited) loss. A
+combination whose loss equals the returned row's loss is never pruned on
+loss, because the incumbent's loss never drops below the final value and
+the cutoff is at least it. Box-test drops only remove combinations that no
+limit-meeting tuning extends. So the recorded combinations at the row's
+loss are a superset of the loss-optimal ones that can carry a row, the
+same list `loss_ties` walks for (`ACCEL_CHECK_TIES=1` compares the two;
+0 mismatches on MP5 and AN-94 limited). More than 64 gives no list.
 
 **Quantized prices.** When exact price levels would exceed 4,096 (Operations
 prices against a 300,000 budget), a price counts as `floor(price / step)`
@@ -928,8 +981,18 @@ prices:
 - every `Addend` any source (weapon, item, laser, tuning grid point) writes
   to a bucket a patch writes is an integer of magnitude at most 2^20, so the
   native sums are exact in any order.
-- swapping two slots' purchase and mount-node variables (σ) maps the Boolean
-  network onto itself and the constraint rows onto themselves as a multiset.
+- swapping two slots' purchase and mount-node variables, extended to a
+  variable map σ, maps the Boolean network onto itself and the constraint
+  rows onto themselves as a multiset. σ is extended to a fixpoint: a mapped
+  Boolean node's arguments map position by position onto its image's (the
+  slot-availability atoms under each mount node), and an unmapped node whose
+  arguments' images are exactly another node's arguments, with the same
+  kind, maps to that node (the "any purchase at this slot" nodes). Each pair
+  is entered in both directions and a conflict rejects the class. How σ is
+  found does not matter for the proof: the checks verify that the final σ
+  maps every Boolean node to a node of the same kind on the mapped arguments
+  and leaves the constraint multiset unchanged, so σ is an automorphism of
+  the legality model.
 - no other slot path sorts between the class's paths, and no class node is
   default-mounted.
 
@@ -943,7 +1006,28 @@ that order (`Symmetry::violates`). The orbit's canonical member breaks no
 pair, so it is never rejected. It is the member `compare_rows` selects among
 the tied builds, so every certificate is unchanged.
 
+**Equivalent items.** At one slot, two choices with the same price, the
+same compiled operations (`Debug` text of the op list, ammo and unmodeled
+flags, and the item's reference, ADS and profile entries), no tuning, no
+child slots, no override (and none requiring them), no mention in the fire
+control, firing-kick or baseline data, and whose exchange σ (purchase and
+mount-node variables) is an automorphism of the Boolean network and the
+constraint rows give builds with the same price and the same native state.
+Every objective, limit value and tuning key ties, so of the pair only the
+smaller quoted id can be the canonical tied build; the other choice is never
+walked (`Symmetry::violates`). σ is found and checked as for patch slots. This is the spec's same-price sight grouping,
+applied to every category.
+
+**Measured effect.** With the two reductions on versus `--no-symmetry`, every
+certificate is identical. AN-94 limited takes 94 s instead of 334 s, M4A1
+7.9 s instead of 10.2 s, and CI-19 1.88 s instead of 2.09 s. The class
+{4/32, 4/34, 4/35} is found on CI-19, M4A1 and SG552. On QJB 201 the
+automorphism check rejects it.
+
 **Evidence.** See the milestone 3 block in the solver-rebuild map and
 `tests/exact_ordinary_native_oracle.mjs --accelerated` (stat-limit fixtures,
-including limits just below the unconstrained optimum's value, and the
-patch-symmetry fixture).
+including a limit just below the unconstrained optimum's value, and the
+patch-symmetry fixture), and `accelerated solve --check-bound N`, which
+under limits also checks that a layout's best tuning is no worse than each
+sampled limit-meeting tuning and that a tuning with the cutoff at the
+sample's loss returns the same row.

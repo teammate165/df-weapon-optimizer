@@ -913,6 +913,33 @@ impl Bounder {
         c
     }
 
+    /// Every `exp` argument of Gun Stability over every subset of the timing-writer nodes (a superset of the legal
+    /// schedules; tuned timing writers are refused). Errors past 2^16 subsets.
+    pub fn exp_arguments(&self, p: &Prepared) -> Result<Vec<f64>, String> {
+        let Ok(Some(profile)) = &p.kick else { return Ok(Vec::new()) };
+        if self.timing_nodes.iter().any(|&n| self.nodes[n].timing_tuned) {
+            return Err("a tuned timing writer: the schedule set is not enumerable".into());
+        }
+        let k = self.timing_nodes.len();
+        if k > 16 {
+            return Err(format!("{k} timing writers: too many subsets to enumerate"));
+        }
+        let mut out: Vec<f64> = Vec::new();
+        let mut schedules = 0usize;
+        for mask in 0u32..(1 << k) {
+            let mounted: Vec<MountedNode> = (0..k).filter(|i| mask >> i & 1 == 1).map(|i| MountedNode { node: self.timing_nodes[i], equipped: true }).collect();
+            let Ok(state) = fold::evaluate(p, &mounted, &Tunes::new()) else { continue };
+            if let Some(iv) = crate::rms::intervals(p, &state)? {
+                schedules += 1;
+                out.extend(crate::rms::exp_arguments(profile, &iv));
+            }
+        }
+        out.sort_by(|a, b| a.total_cmp(b));
+        out.dedup_by(|a, b| a.to_bits() == b.to_bits());
+        eprintln!("exp arguments: {k} timing writers, {schedules} schedules, {} distinct arguments", out.len());
+        Ok(out)
+    }
+
     /// Is this node a timing writer whose activation matters for the schedule?
     pub fn is_timing_writer(&self, n: usize) -> bool {
         self.nodes[n].timing_writer

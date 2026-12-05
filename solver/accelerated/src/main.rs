@@ -191,6 +191,13 @@ fn solve(args: &[String]) -> Result<i32, String> {
         eprintln!("root loss bound: budget split within the root table {split}, slot tables at full budget {full}");
     }
     bounder.per_slot_only = args.iter().any(|a| a == "--per-slot-bound");
+    if args.iter().any(|a| a == "--exp-args") {
+        // Every reachable Gun Stability exp argument with the Rust result, as JSON (tests/accelerated_exp.mjs).
+        let xs = bounder.exp_arguments(&prepared)?;
+        let rows: Vec<(f64, String)> = xs.iter().map(|&x| (x, format!("{:016x}", accelerated::exp::exp(x).to_bits()))).collect();
+        println!("{}", json!({"weapon": prepared.model.weapon_id, "arguments": rows}));
+        return Ok(0);
+    }
     if let Some(n) = flag(args, "--check-bound") {
         let samples: usize = n.parse().map_err(|_| "--check-bound needs a count")?;
         return check_bound(&prepared, &legality, &bounder, samples);
@@ -316,7 +323,7 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
         (seed % n as u64) as usize
     };
     let groups = legality.groups.len();
-    let (mut checked, mut violations, mut prefix_checks, mut pinned_checks) = (0usize, 0usize, 0usize, 0usize);
+    let (mut checked, mut violations, mut prefix_checks, mut pinned_checks, mut tune_checks) = (0usize, 0usize, 0usize, 0usize, 0usize);
     let mut worst_gap = f64::INFINITY;
     let (mut loss_sum, mut gap_sum) = (0.0f64, 0.0f64);
     let mut attempts = 0usize;
@@ -361,6 +368,27 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
         let (mounted, _) = p.graph.mount(&p.model.mounts, &config)?;
         let Some((acc, timing, _tunes, (loss, handling))) = accelerated::tune::sample_point(p, b, &mounted, &mut next)? else { continue };
         checked += 1;
+        // The layout's best tuning is no worse than this sampled (limit-meeting) tuning, and a tuning with the
+        // cutoff at the sample's loss still finds a row (independent checks of the tuning search: tiers,
+        // limit-restricted hulls, cutoff).
+        {
+            let mut stats = TuneStats::default();
+            let best = best_tuning(p, b, &config, &mounted, cost, &mut stats, None)?;
+            tune_checks += 1;
+            match &best {
+                Some(r) if r.loss < loss || r.loss == loss && r.handling <= handling => {}
+                _ => {
+                    violations += 1;
+                    eprintln!("TUNE VIOLATION {:?}: best {:?} worse than sample ({loss}, {handling})", config, best.as_ref().map(|r| (r.loss, r.handling)));
+                }
+            }
+            stats.cutoff = Some(loss);
+            let cut = best_tuning(p, b, &config, &mounted, cost, &mut stats, None)?;
+            if cut.as_ref().map(|r| (r.loss, r.handling)) != best.as_ref().map(|r| (r.loss, r.handling)) {
+                violations += 1;
+                eprintln!("CUTOFF VIOLATION {:?}: with cutoff {loss} {:?}, without {:?}", config, cut.as_ref().map(|r| (r.loss, r.handling)), best.as_ref().map(|r| (r.loss, r.handling)));
+            }
+        }
         if let Some(bd) = b.eval.bound(p, &acc.to_box(timing, b.relevant_mains)) {
             worst_gap = worst_gap.min(loss - bd.loss);
             loss_sum += loss;
@@ -444,7 +472,7 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
             }
         }
     }
-    println!("{}", serde_json::json!({"samples": checked, "prefix_checks": prefix_checks, "pinned_checks": pinned_checks, "violations": violations, "min_gap": worst_gap, "mean_loss": loss_sum / checked as f64, "mean_gap": gap_sum / checked as f64, "weapon": p.model.weapon_id}));
+    println!("{}", serde_json::json!({"samples": checked, "prefix_checks": prefix_checks, "pinned_checks": pinned_checks, "tune_checks": tune_checks, "violations": violations, "min_gap": worst_gap, "mean_loss": loss_sum / checked as f64, "mean_gap": gap_sum / checked as f64, "weapon": p.model.weapon_id}));
     Ok(if violations == 0 { 0 } else { 1 })
 }
 

@@ -9,11 +9,14 @@
 //            60000 / rpm for rpm in [--rpm-min, --rpm-max] by --rpm-step, and the packs' burst gaps)
 //   specials ±0, ±inf, NaN, the overflow/underflow thresholds, the branch boundaries of the algorithm,
 //            subnormal results, x = 1, and k*ln2 ± 64 ulps for every k from -1075 to 1024
+//   enumerated  with --models: every exp argument the Gun Stability run can reach for those compiled models,
+//            over every subset of their timing writers (`accelerated solve --exp-args`), checked against the
+//            solver binary's own exp (milestone 3; the rms set above is sampled)
 // A --jitless child repeats a small dense/wide/specials run, so interpreter and optimized code are both covered.
 //
 //   node tests/accelerated_exp.mjs [--dense 1000000] [--wide 500000] [--bits 500000] [--builds 20]
 //        [--rpm-min 30] [--rpm-max 3000] [--rpm-step 0.5] [--seed 1] [--data <export>/data] [--no-rms]
-//        [--binary solver/target/release/exp_check(.exe)]
+//        [--binary solver/target/release/exp_check(.exe)] [--models <model.json,...>]
 // Without --data the packs come from .scratch/score-speed-export/data, else .scratch/github-pages-site/data.
 //
 // Build the solver first: cargo build --release --manifest-path solver/Cargo.toml
@@ -25,10 +28,10 @@ import {gunStabilityTiming} from '../tools/gun_stability.mjs';
 import {loadRuntime, parseFlags, REPO} from '../tools/proof_cli.mjs';
 
 const usage = 'node tests/accelerated_exp.mjs [--dense N] [--wide N] [--bits N] [--builds N] [--rpm-min 30] [--rpm-max 3000] '
-  + '[--rpm-step 0.5] [--seed 1] [--data <dir>] [--no-rms] [--binary <exe>]';
+  + '[--rpm-step 0.5] [--seed 1] [--data <dir>] [--no-rms] [--binary <exe>] [--models <model.json,...>]';
 const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['no-rms', 'child'], defaults: {
   dense: '1000000', wide: '500000', bits: '500000', builds: '20', 'rpm-min': '30', 'rpm-max': '3000', 'rpm-step': '0.5',
-  seed: '1', data: undefined,
+  seed: '1', data: undefined, models: undefined,
   binary: join(REPO, 'solver/target/release', process.platform === 'win32' ? 'exp_check.exe' : 'exp_check')}});
 if (!existsSync(flags.binary)) {
   console.error(`No exp_check binary at ${flags.binary}; run: cargo build --release --manifest-path solver/Cargo.toml`);
@@ -235,6 +238,24 @@ if (!flags['no-rms']) {
       + `${rms.intervals} distinct intervals, ${rms.durations} distinct blend-out durations, ${rms.grid} grid intervals`);
     run('rms', rms.values);
   }
+}
+if (flags.models) {
+  const solver = join(REPO, 'solver/target/release', process.platform === 'win32' ? 'accelerated.exe' : 'accelerated');
+  let count = 0, wrong = 0;
+  for (const model of flags.models.split(',')) {
+    const run = spawnSync(solver, ['solve', '--model', model, '--request', JSON.stringify({weights: {pattern: 0.5, camera: 0, kick: 0.5}}),
+      '--exp-args'], {encoding: 'utf8', maxBuffer: 1 << 28});
+    if (run.status !== 0) throw new Error(`exp-args failed for ${model}: ${run.stderr}`);
+    const {weapon, arguments: rows} = JSON.parse(run.stdout);
+    let bad = 0;
+    for (const [x, bits] of rows) if (hex(Math.exp(x)) !== bits.toUpperCase()) bad++;
+    const summary = run.stderr.trim().split(/\r?\n/).pop();
+    console.log(`enumerated ${weapon}: ${rows.length} arguments, ${bad} mismatches (${summary})`);
+    count += rows.length;
+    wrong += bad;
+  }
+  total += count;
+  mismatches += wrong;
 }
 if (!flags.child) {
   const child = spawnSync(process.execPath, ['--jitless', fileURLToPath(import.meta.url), '--child', '--no-rms',
