@@ -121,7 +121,8 @@ def build(destination, public=False):
         if name == 'optimizer_presets':
             source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
             target.write_text(source.replace('../builder/optimizer_weights.mjs', '../optimizer_weights.mjs'), 'utf-8')
-        elif name in ('detailed_stat_values', 'optimizer_policy'):
+        elif '../builder/detailed-stats.mjs' in (ROOT / f'tools/{name}.mjs').read_text('utf-8'):
+            # Modules reading the detailed-stat registry import it from the site root.
             source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
             target.write_text(source.replace('../builder/detailed-stats.mjs', '../detailed-stats.mjs'), 'utf-8')
         else:
@@ -131,6 +132,7 @@ def build(destination, public=False):
                  'ordinary_gpu_rank', 'ordinary_gpu_pattern', 'exact_ordinary_progress', 'exact_ordinary_incumbents'):
         source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
         source = source.replace('../docs/optimization/', '../optimization/')
+        source = source.replace('../builder/detailed-stats.mjs', '../detailed-stats.mjs')
         (destination / f'model/{name}.mjs').write_text(source, 'utf-8')
     (destination / 'runtime').mkdir(exist_ok=True)
     for name in ('curves', 'kernel', 'attributes', 'laser_effects'):

@@ -1,4 +1,4 @@
-import {addKickDetails,ignoredStatIds} from './detailed_stat_values.mjs';
+import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs';
 import {generate} from './optimizer_engine.mjs';
 import {statResponse} from './builder_stat_response.mjs';
 import {statIds} from './optimizer_policy.mjs';
@@ -77,7 +77,7 @@ export async function executeModel(input,modules) {
   const stats=calculate(pack,{tacticalEffective:true,mode:r.mode,resolvedLoadout:build,tunes,preservePrecision:true,trajectoryShotCount:Math.max(shotCount,recoilSpanShots)});
   const equippedState=kernel.u(pack,build,{tacticalEffective:true,mode:r.mode,tunes});
   const {numeric,value}=equippedState;
-  addKickDetails(stats.current,pack,build,{mode:r.mode,tacticalEffective:true,tunes},kernel);
+  addDetailedValues(stats.current,pack,build,{mode:r.mode,tacticalEffective:true,tunes},{kernel,curves});
   plotConvertedRecoil(pack, stats, calculate.screeningChartContract, ()=>value);
   if(pack.firingKickProfile){
     const defaultBuild=curves.o(pack,[],r.mode);

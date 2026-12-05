@@ -761,7 +761,7 @@ export function solveExactOrdinary(input, modules, {
     const fixedState = () => fixedNative ??= kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}});
     if (!seedOnly && pruneCalibration && detailedStatsFor) {
       pruning.stat_dominated_controls += reduceOrdinaryStatControls({pack, build, mode, controls, modules,
-        limits: settings.detailedLimits, constrainedTargets, tableCache, errors: pruning, fixedState});
+        limits: settings.detailedLimits, constrainedTargets, tableCache, errors: pruning, fixedState, baselineState});
     }
     const statBound = !seedOnly && pruneCalibration && (detailedStatsFor || hasStatFloors)
       ? prepareOrdinaryStatBound({pack, build, mode, controls, modules, limits: settings.detailedLimits,

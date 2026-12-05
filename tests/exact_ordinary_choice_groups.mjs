@@ -56,7 +56,7 @@ function evaluate({pack, resolve, scorer}, config, lastTune) {
   const state = kernel.u(pack, build, {mode, tacticalEffective:true, tunes});
   const raw = scorer.raw(build, tunes, state);
   const detailed = createDetailedStatEvaluator(pack, mode,
-    Object.fromEntries(Object.keys(detailedStats).map(id => [id, 0])), {kernel, calculate});
+    Object.fromEntries(Object.keys(detailedStats).map(id => [id, 0])), {kernel, calculate, curves});
   return {stats:state.numeric.mainAttr, raw, objectives:scorer.objectives(raw),
     ...detailed(build, tunes, state)};
 }

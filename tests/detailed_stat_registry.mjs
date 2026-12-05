@@ -1,0 +1,126 @@
+// The detailed-stat registry's computations (`builder/detailed-stats.mjs` `value`) must equal the calculator's
+// attribute result (`path`) bit for bit, for every registered stat, on random builds and tunings of every weapon in
+// every mode. Gun Stability is computed by `addGunStability` on both sides and is checked for presence only.
+// Also checks the registry's shape (one entry defines a stat) and the builder's display fill.
+//
+//   node tests/detailed_stat_registry.mjs <export>/data [--count 40] [--seed 1]
+import assert from 'node:assert/strict';
+import {readFileSync, readdirSync} from 'node:fs';
+import {join} from 'node:path';
+import {detailedStats, detailedStatInputs, detailedStatSources, detailedValue} from '../builder/detailed-stats.mjs';
+import {addDetailedValues, createDetailedStatEvaluator, detailedStatValues, ignoredStatIds} from '../tools/detailed_stat_values.mjs';
+import * as curves from '../.scratch/calibration-check/curves.mjs';
+import * as kernel from '../.scratch/calibration-check/kernel.mjs';
+import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
+
+const args = process.argv.slice(2);
+const data = args.find(a => !a.startsWith('--'));
+if (!data) throw Error('Pass <export>/data');
+const flag = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : fallback; };
+const count = Number(flag('--count', 40)), seed = Number(flag('--seed', 1));
+const modules = {curves, kernel, calculate};
+
+// Registry shape.
+const kinds = new Set(['value', 'read', 'num', 'or', 'add', 'mul', 'div', 'fround', 'floor', 'ratioToBase', 'overrideProduct', 'gunStability']);
+for (const [id, stat] of Object.entries(detailedStats)) {
+  for (const key of ['label', 'unit']) assert.equal(typeof stat[key], 'string', `${id}.${key}`);
+  assert(['max', 'min'].includes(stat.direction), `${id}.direction`);
+  assert(Array.isArray(stat.path) && stat.path.length === 2, `${id}.path`);
+  assert(Array.isArray(stat.requires) && Array.isArray(stat.solver), `${id}.requires/solver`);
+  const walk = e => {
+    assert(Array.isArray(e) && kinds.has(e[0]), `${id}: bad expression ${JSON.stringify(e)}`);
+    if (e[0] === 'read') assert(detailedStatSources[e[1]], `${id}: unknown source ${e[1]}`);
+    else if (e[0] === 'value') walk(e[2]);
+    else if (!['num', 'overrideProduct', 'gunStability'].includes(e[0])) e.slice(1).forEach(walk);
+  };
+  walk(stat.value);
+}
+
+function mulberry32(s) {
+  let a = s >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const ids = Object.keys(detailedStats);
+const plain = ids.filter(id => !detailedStatInputs(detailedStats[id].value).gunStability);
+const huge = Object.fromEntries(ids.map(id => [id, detailedStats[id].direction === 'min' ? 0 : 1e300]));
+let builds = 0, values = 0, weapons = 0, differing = new Map(ids.map(id => [id, 0]));
+for (const file of readdirSync(join(data, 'weapons')).filter(f => f.endsWith('.json')).sort()) {
+  const pack = JSON.parse(readFileSync(join(data, 'weapons', file), 'utf8'));
+  weapons++;
+  for (const mode of ['bd', 'sol', 'mp']) {
+    const random = mulberry32(seed * 7919 + Number(pack.weaponId.slice(-5)) + mode.length);
+    const pick = list => list[Math.floor(random() * list.length)];
+    const resolve = config => curves.o(pack, config, mode);
+    const evaluator = createDetailedStatEvaluator(pack, mode, huge, modules);
+    const unavailable = new Set(ignoredStatIds(pack));
+    let stock;
+    for (let n = 0; n < count; n++) {
+      let build = resolve([]);
+      const steps = n === 0 ? 0 : 1 + Math.floor(random() * 12);
+      for (let step = 0; step < steps; step++) {
+        const slots = build.slots.filter(slot => slot.options.length);
+        if (!slots.length) break;
+        const slot = pick(slots);
+        const keep = build.config.filter(row => row.slotPath !== slot.slotPath && !row.slotPath.startsWith(slot.slotPath + '/'));
+        build = resolve(random() < 0.12 ? keep : [...keep, {slotPath: slot.slotPath, itemId: pick(slot.options)}]);
+      }
+      build = resolve(build.config);
+      const tunes = {};
+      for (const row of build.mounted) {
+        for (const id of pack.parts[row.itemId]?.tuneIds ?? []) {
+          const control = curves.c(pack, row, id);
+          if (!control || random() < 0.3) continue;
+          (tunes[row.slotPath] ??= {})[id] = random() < 0.85 && control.enabled !== false ? pick(curves.n(control))
+            : (random() - 0.5) * 2 * (Math.abs(Number(control.range?.maxValue)) || 10) * 1.3;
+        }
+      }
+      let current;
+      try {
+        current = calculate(pack, {mode, tacticalEffective: true, tunes, resolvedLoadout: build, preservePrecision: true,
+          trajectoryShotCount: 2}).current;
+      } catch {
+        continue; // the calculator cannot evaluate this build (missing profile); no value to compare
+      }
+      builds++;
+      const state = kernel.u(pack, build, {mode, tacticalEffective: true, tunes});
+      const withState = evaluator?.(build, tunes, state).detailedValues ?? {};
+      const withoutState = evaluator?.(build, tunes).detailedValues ?? {};
+      const all = detailedStatValues(pack, mode, build, tunes, modules);
+      for (const id of ids) {
+        if (unavailable.has(id)) {
+          assert.equal(withState[id], undefined, `${pack.weaponId} ${mode} ${id}: unavailable stat evaluated`);
+          continue;
+        }
+        assert(Object.is(withState[id], withoutState[id]), `${pack.weaponId} ${mode} ${id}: state ${withState[id]} vs none ${withoutState[id]}`);
+        assert(Object.is(withState[id], all[id]), `${pack.weaponId} ${mode} ${id}: evaluator ${withState[id]} vs values ${all[id]}`);
+      }
+      for (const id of plain) {
+        const expected = detailedValue(current, id);
+        if (expected === undefined) {
+          // Not on the attribute result (weapon kick): the builder fills it from the registry.
+          const filled = structuredClone(current);
+          addDetailedValues(filled, pack, build, {mode, tacticalEffective: true, tunes}, modules);
+          assert(Object.is(detailedValue(filled, id), withState[id]), `${pack.weaponId} ${mode} ${id}: display fill`);
+          continue;
+        }
+        if (!Object.is(expected, withState[id])) {
+          differing.set(id, differing.get(id) + 1);
+          assert.fail(`${pack.weaponId} ${mode} ${id}: calculator ${expected} registry ${withState[id]}\n  ` +
+            JSON.stringify({config: build.config, tunes}).slice(0, 400));
+        }
+        values++;
+      }
+      stock ??= withState;
+    }
+  }
+}
+assert(builds > 0 && values > 0);
+console.log(`detailed-stat registry: ${ids.length} stats, ${weapons} weapons x 3 modes, ${builds} builds, ` +
+  `${values} calculator values bit-identical`);

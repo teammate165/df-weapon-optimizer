@@ -1,10 +1,12 @@
 import {createBranchScoreBound} from './branch_score_bounds.mjs';
 import {isAsh12AimOffset} from './exact_ordinary_bounds.mjs';
 import {shortfall, statIds} from './optimizer_policy.mjs';
+import {detailedStats, detailedStatInputs, detailedStatSourceObject, detailedStatSources, evaluateDetailedStat}
+  from '../builder/detailed-stats.mjs';
 // mountOtherTargets differs from exact_ordinary_bounds' ordinaryOtherTargets
 // (no GGunKickV/GGunkickV); see stat_targets.mjs.
 import {chartTargetSet as chartTargets, kickTargets, mountRecoilTargets as recoilTargets,
-  mountOtherTargets as otherTargets} from './stat_targets.mjs';
+  mountOtherTargets as otherTargets, velocityTuneTarget, tuneModifierByTarget} from './stat_targets.mjs';
 
 function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets, captureKick, ignoredTargets = otherTargets) {
   const ranges = new Map();
@@ -68,7 +70,9 @@ const velocityTune = 'VelocityCalibrationMultiplier';
 
 function statFeasibilityFor(pack, request, modules, errors) {
   const {mode, minimum_stats: minimums = {}, stat_limits: limits = {}} = request;
-  if (limits.gunStabilityHorizontalRms !== undefined || limits.gunStabilityVerticalRms !== undefined) return null;
+  const limited = Object.entries(limits).filter(([id]) => detailedStats[id]);
+  // Gun Stability RMS is not bounded per mount; the whole stat bound declines.
+  if (limited.some(([id]) => detailedStatInputs(detailedStats[id].value).gunStability)) return null;
   const main = Object.keys(minimums).map(key => [key, 'WeaponMainAttribute.MainAttrValues.' + statIds[key]]);
   const targets = new Set(main.map(([, target]) => target));
   const checks = [];
@@ -76,69 +80,110 @@ function statFeasibilityFor(pack, request, modules, errors) {
   const chart = calculate?.screeningChartContract;
   const nativeDetails = chart?.version === 1 && chart.calculate === calculate && chart.kernel?.u === kernel.u;
   if (nativeDetails) {
-    const behavior = pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
-    const scale = [behavior?.kickScales?.randomKickScale || 1, behavior?.kickScales?.springKickScale || 1];
-    const baseline = limits.horizontal !== undefined || limits.vertical !== undefined
-      ? kernel.u(pack, curves.o(pack, []), {mode, tacticalEffective: false, tunes: {}}) : null;
-    const addCheck = (id, inputs, project, minimum = false) => {
-      if (limits[id] === undefined) return;
-      for (const target of inputs) targets.add(target);
+    const needsBaseline = limited.some(([id]) => JSON.stringify(detailedStats[id].value).includes('"ratioToBase"'));
+    const baseline = needsBaseline ? kernel.u(pack, curves.o(pack, []), {mode, tacticalEffective: false, tunes: {}}) : null;
+    // Reference keys a mount can replace, and the operation target that replaces each in this mode.
+    const references = Object.fromEntries(Object.values(detailedStatSources).filter(source => source.referenceTargets?.[mode])
+      .map(source => [source.reference, source.referenceTargets[mode]]));
+    const hull = values => {
+      if (!values.every(Number.isFinite)) throw Error('Unsupported stat profile');
+      return [Math.min(...values), Math.max(...values)];
+    };
+    const reads = e => Array.isArray(e) && e[0] !== 'num' &&
+      (e[0] === 'value' || (e[0] === 'read' && Boolean(detailedStatSources[e[1]].reference)) ||
+        (e[0] !== 'read' && e.slice(1).some(reads)));
+    // The registry expression over a mount box (builder/detailed-stats.mjs). Box-dependent parts use the bound's
+    // widened arithmetic; a static operand (pack data, constants) is applied at the endpoints with the native
+    // operation itself, which is monotone, so the native value stays enclosed.
+    const compile = (id, expression) => {
+      const inputs = new Set();
+      const node = e => {
+        if (e[0] === 'overrideProduct') {
+          // A non-neutral special-fire multiplier requires occurrence and ordering bounds.
+          const neutral = Object.values(pack.combat?.specialFire?.itemOverrides ?? {})
+            .every(override => !(Number(override.baseStatModifiers?.[e[1]]) || 0));
+          if (!neutral || chart.kernel.s !== kernel.s) throw Error('Unsupported special-fire stat multiplier');
+          return {identity: true};
+        }
+        if (!reads(e)) {
+          const value = evaluateDetailedStat(pack, e, {state: {references: {}, value: () => NaN}});
+          return {point: value};
+        }
+        switch (e[0]) {
+          case 'value': {
+            const fallback = node(e[2]);
+            inputs.add(e[1]);
+            if (e[1] === velocityTuneTarget) inputs.add(velocityTune);
+            return {range: api => {
+              const base = fallback.range ? fallback.range(api) : api.point(fallback.point);
+              const value = api.value(e[1], base);
+              return e[1] === velocityTuneTarget ? api.mul(value, api.value(velocityTune, api.point(1))) : value;
+            }};
+          }
+          case 'read': {
+            const source = detailedStatSources[e[1]];
+            const replaced = references[source.reference];
+            return {range: ({references: refs, baseRefs}) => hull([baseRefs[source.reference], ...(replaced ? refs(replaced) : [])]
+              .map(id => e.slice(2).reduce((at, key) => at?.[key], detailedStatSourceObject(pack, e[1], {[source.reference]: id}))))};
+          }
+          case 'fround': case 'floor': {
+            const inner = node(e[1]), f = e[0] === 'fround' ? Math.fround : Math.floor;
+            return {range: api => inner.range(api).map(f)};
+          }
+          case 'add': case 'mul': case 'div': {
+            const left = node(e[1]), right = node(e[2]);
+            if (right.identity && e[0] === 'mul') return left;
+            if (left.identity && e[0] === 'mul') return right;
+            if (left.identity || right.identity) throw Error('Unsupported stat multiplier position');
+            const op = {add: (x, y) => x + y, mul: (x, y) => x * y, div: (x, y) => x / y}[e[0]];
+            if (left.range && right.range) {
+              if (e[0] === 'div') throw Error('Unsupported interval division');
+              return {range: api => api[e[0]](left.range(api), right.range(api))};
+            }
+            const [varying, c, first] = left.range ? [left, right.point, true] : [right, left.point, false];
+            return {range: api => {
+              const values = varying.range(api).map(x => first ? op(x, c) : op(c, x));
+              return [Math.min(...values), Math.max(...values)];
+            }};
+          }
+          case 'ratioToBase': {
+            const inner = node(e[1]);
+            const denominator = evaluateDetailedStat(pack, e[1], {state: baseline});
+            return {range: api => denominator
+              ? api.widen(hull(inner.range(api).map(value => value / denominator))) : [1, 1]};
+          }
+          default: throw Error('Unsupported mount stat expression ' + e[0]);
+        }
+      };
+      const root = node(expression);
+      if (!root.range) throw Error('Static detailed stat ' + id);
+      return {inputs, range: root.range};
+    };
+    for (const [id, limit] of limited) {
+      const minimum = detailedStats[id].direction === 'min';
+      let compiled;
+      try {
+        compiled = compile(id, detailedStats[id].value);
+      } catch {
+        // An unsupported expression leaves the limit to candidate evaluation.
+        if (errors) errors.mount_stat_check_errors = (errors.mount_stat_check_errors ?? 0) + 1;
+        continue;
+      }
+      for (const target of compiled.inputs) targets.add(target);
       checks.push(api => {
         try {
-          const [lo, hi] = project(api);
-          return Number.isFinite(lo) && Number.isFinite(hi) && (minimum ? hi < limits[id] : lo > limits[id]);
+          const [lo, hi] = compiled.range(api);
+          return Number.isFinite(lo) && Number.isFinite(hi) && (minimum ? hi < limit : lo > limit);
         } catch {
           // A thrown check never cuts; count it in the solver's pruning stats.
           if (errors) errors.mount_stat_check_errors = (errors.mount_stat_check_errors ?? 0) + 1;
           return false;
         }
       });
-    };
-    const ads = 'GAiming_ADSTime', speed = 'GMovement_ADSSpeed', walk = 'GMovement_WalkSpeed';
-    const movementRef = mode === 'mp' ? 'BattlefieldMovementSpeedId' : 'MovementSpeedId';
-    const bulletRef = mode === 'mp' ? 'BulletFlyingId_Breakthrough' : 'BulletFlyingId';
-    const hull = values => {
-      if (!values.every(Number.isFinite)) throw Error('Unsupported stat profile');
-      return [Math.min(...values), Math.max(...values)];
-    };
-    addCheck('adsTime', [ads], ({value, baseRefs, point}) =>
-      value(ads, point(pack.handling.aimingProfiles[baseRefs.aimingProfileId]?.adsOnTimeSeconds))
-        .map(value => Math.floor(Math.fround(value) * 1000)));
-    addCheck('adsSpeed', [speed, walk], ({value, references, baseRefs, point, add, mul}) => {
-      const profiles = [baseRefs.movementProfileId, ...references(movementRef)].map(id => pack.handling.movementProfiles[id]);
-      const baseWalk = hull(profiles.map(profile => profile?.walkSpeedCmPerSecond));
-      const baseAds = hull(profiles.map(profile => profile?.adsMovementModifier));
-      return mul(mul(value(walk, baseWalk), point(0.01)), add(point(1), value(speed, baseAds)));
-    }, true);
-    const [random, spring] = kickTargets;
-    const normalized = (range, denominator, widen) => denominator
-      ? widen(hull(range.map(value => value / denominator))) : [1, 1];
-    for (const [index, id] of ['randomKick', 'springKick'].entries()) {
-      const target = kickTargets[index];
-      addCheck(id, [target], ({value, point}) => value(target, point(scale[index])));
     }
-    for (const [id, target] of [['horizontal', 'GRecoil_H'], ['vertical', 'GRecoil_V']]) {
-      addCheck(id, [target], ({value, point, widen}) =>
-        normalized(value(target, point(1)), baseline.value(target, 1), widen));
-    }
-
-    const sway = 'AimMoveGunSway', breath = 'GBreathScale', stand = 'WeaponAppearanceTable.HoldBreathId.StandBreathFactor';
-    addCheck('movementSway', [sway], ({value, point}) => value(sway, point(behavior?.movementScales?.cameraScale || 1)));
-    addCheck('breath', [breath, stand], ({value, point, mul}) =>
-      value(stand, mul(point(pack.weapon.sway.baseBreathRangeDegrees), value(breath, point(1)))));
-    const velocity = 'GBullet_Velocity';
-    // A non-neutral special-fire multiplier requires occurrence and ordering bounds.
-    const standardVelocity = Object.values(pack.combat?.specialFire?.itemOverrides ?? {})
-      .every(override => !(Number(override.baseStatModifiers?.muzzleVelocity) || 0));
-    if (standardVelocity && chart.kernel.s === kernel.s) {
-      addCheck('velocity', [velocity, velocityTune], ({value, references, baseRefs, point, mul}) => {
-        const profiles = [baseRefs.bulletProfileId, ...references(bulletRef)].map(id => pack.combat?.bulletProfiles?.[id]);
-        return mul(mul(value(velocity, hull(profiles.map(profile => profile?.initialSpeedCmPerSecond))),
-          value(velocityTune, point(1))), point(0.01));
-      }, true);
-    }
-    return targets.size ? {targets: [...targets], references: [movementRef, bulletRef],
-      fields: {[speed]: 'addend'}, rejects: api =>
+    const fields = Object.fromEntries(Object.entries(tuneModifierByTarget).filter(([, modifier]) => modifier === 'Addend')
+      .map(([target]) => [target, 'addend']));
+    return targets.size ? {targets: [...targets], references: Object.values(references), fields, rejects: api =>
         shortfall(Object.fromEntries(main.map(([key, target]) => [key, api.widen(api.value(target))[1]])), minimums) > 1e-8 ||
         checks.some(check => check(api))} : null;
   }
@@ -173,8 +218,8 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
     try {
       const feasibility = statFeasibilityFor(pack, request, modules, errors);
       if (!feasibility) {
-        statDiagnostics.status = request.stat_limits?.gunStabilityHorizontalRms !== undefined ||
-          request.stat_limits?.gunStabilityVerticalRms !== undefined
+        statDiagnostics.status = Object.keys(request.stat_limits ?? {}).some(id => detailedStats[id] &&
+          detailedStatInputs(detailedStats[id].value).gunStability)
           ? 'rms_not_supported_by_mount_bound' : 'no_supported_stat_limits';
         return null;
       }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {createDetailedStatEvaluator,addKickDetails,ignoredStatLimits} from '../tools/detailed_stat_values.mjs';
+import {createDetailedStatEvaluator,addDetailedValues,ignoredStatLimits} from '../tools/detailed_stat_values.mjs';
 import {addGunStability} from '../tools/gun_stability.mjs';
 import {detailedStats,detailedValue} from '../builder/detailed-stats.mjs';
 import {createCalibrationStatEvaluator} from '../tools/shared_stats.mjs';
@@ -64,7 +64,7 @@ for(const {id} of stockCatalog.weapons){
           assert.equal(prepared.value(target,1),state.value(target,1),context+' '+target);
         }
         const native=calculate(pack,{...options,resolvedLoadout:build,preservePrecision:true,trajectoryShotCount:2}).current;
-        addKickDetails(native,pack,build,options,kernel);
+        addDetailedValues(native,pack,build,options,{kernel,curves});
         addGunStability(pack,native,state,{curves,kernel});
         for(const [limits,evaluate] of [[projectedLimits,allProjected],[mixedLimits,mixed],[mixedLimits,fallback]]){
           // RMS limits are ignored on weapons without firing-kick data (tools/detailed_stat_values.mjs).

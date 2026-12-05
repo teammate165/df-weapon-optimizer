@@ -38,7 +38,8 @@ for (const weapon of ['18010000052', '18010000017', '18010000038']) {
     // Search (with state) and replay (without) must agree on the limits Exact ordinary certifies.
     const searchValues = evaluate(Object.fromEntries(ids.map(id => [id, 1])), true);
     const replayValues = evaluate(Object.fromEntries(ids.map(id => [id, 1])), false);
-    for (const id of ['adsTime', 'gunStabilityVerticalRms', 'gunStabilityHorizontalRms', 'randomKick', 'springKick']) {
+    // Every registered stat the pack has data for (tests/detailed_stat_registry.mjs checks each against the calculator).
+    for (const id of ids.filter(id => !ignoredStatLimits(pack, {[id]: 1}).length)) {
       assert(Number.isFinite(replayValues[id]), `${weapon} ${mode} ${id} replay value ${replayValues[id]}`);
       assert(Object.is(searchValues[id], replayValues[id]), `${weapon} ${mode} ${id}: search ${searchValues[id]} replay ${replayValues[id]}`);
     }

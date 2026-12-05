@@ -42,7 +42,7 @@ for (const [name, id] of [['control', '3'], ['accuracy', '4'], ['handling', '5']
 
 const nativeState = kernel.u(pack, nativeBuild, {mode: 'bd', tacticalEffective: true, tunes: {}});
 const detailValues = createDetailedStatEvaluator(pack, 'bd',
-  Object.fromEntries(Object.keys(detailedStats).map(id => [id, 0])), {calculate, kernel})(nativeBuild, {}, nativeState).detailedValues;
+  Object.fromEntries(Object.keys(detailedStats).map(id => [id, 0])), {calculate, kernel, curves})(nativeBuild, {}, nativeState).detailedValues;
 for (const [id, definition] of Object.entries(detailedStats)) {
   if (ignoredStatLimits(pack, {[id]: 0}).length) {
     // The AWM has no firing-kick data, so Gun Stability RMS cannot be measured: the limit is ignored and reported.
