@@ -25,6 +25,7 @@ Proof dev tools (Node only, not shipped; usage in each file's header; workflow i
 ```powershell
 node tools/snapshot_code.mjs <dir> [--ref <commit>]  # freeze a code tree (+ WebGPU junction); --clean removes it safely
 node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <dir>] [--data <dir>] [--workers 6] [--gpu] [--start-report <json>] [--seconds 0] [--progress <file>] [--priority above_normal] [--out <json>]
+node tools/proof_digest.mjs <progress.jsonl | out.json | case.log | UI trace.jsonl> | <sweep dir> <weapon id>   # ≤10-line digest; run before opening any proof log
 node tools/compare_proofs.mjs <a.json> <b.json>      # identical certificates? per-phase ms and nodes; exit 3 = different problems (weights, locks, limits)
 node tools/replay_build.mjs --result <json> --weapon <id> [--label Max] [--code <dir>]   # native replay
 node tools/show_partition_plan.mjs --weapon <id> [--code <dir>] [--jobs 32]
