@@ -1,12 +1,46 @@
-* text=auto
-*.py text eol=lf
-*.js text eol=lf
-*.mjs text eol=lf
-*.cjs text eol=lf
-*.html text eol=lf
-*.css text eol=lf
-*.json text eol=lf
-*.md text eol=lf
-*.yml text eol=lf
-*.yaml text eol=lf
+# LF in the index and in every working tree, whatever core.autocrlf says (Git for Windows sets it to true).
+* text=auto eol=lf
+
+# Windows command scripts need CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary: never converted, never diffed or merged as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.avif binary
+*.ico binary
+*.bmp binary
+*.sqlite binary
+*.sqlite3 binary
+*.db binary
+*.zip binary
+*.gz binary
+*.tgz binary
+*.tar binary
+*.7z binary
+*.xz binary
+*.bz2 binary
+*.zst binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.eot binary
+*.pdf binary
+*.wasm binary
+*.exe binary
+*.dll binary
+*.node binary
+*.bin binary
+*.mp3 binary
+*.mp4 binary
+*.wav binary
+*.webm binary
+*.ogg binary
+
+# Vendored upstream files stay byte-identical.
 vendor/scip-7e68f9ca/* -text
