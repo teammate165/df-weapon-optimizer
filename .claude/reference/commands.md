@@ -9,6 +9,8 @@ python tools/build_github_pages.py --public --output .scratch/<dir>   # static s
 python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # serve an export (correct .mjs MIME)
 
 python tools/local_inputs.py                         # check gitignored inputs; in a worktree, copy them from the primary checkout
+python tools/worker_workspace.py setup|teardown <worktree>  # subagent worktree: copy inputs in; stop processes, remove
+python tools/remove_worktree.py <worktree>           # remove a worktree without deleting through its junctions
 python tools/run_tests.py                            # fast Node + Python suite (--known lists known failures)
 python tools/run_tests.py --data .scratch/<dir>/data # + solver tests that need an export
 python tools/run_tests.py <substring>                # filter by test name

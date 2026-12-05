@@ -11,7 +11,9 @@
 // <dest>/.scratch/node-gpu-benchmark; without it --gpu start ranking falls back to CPU, so a warning is printed.
 // The calibration runtime is not copied: prove_weapon.mjs reads it from this checkout (--runtime).
 // --clean never deletes through the junction: it removes the link itself first (non-recursive, checked with
-// lstat), refuses if any other link remains inside, then removes the copy or the git worktree.
+// lstat), refuses if any other link remains inside, then removes the copy, or hands a --ref worktree to
+// tools/remove_worktree.py (which finds and unlinks every junction or symlink inside on its own, so links made
+// here need no separate record).
 import {execFileSync} from 'node:child_process';
 import {cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync} from 'node:fs';
 import {basename, join, resolve} from 'node:path';
@@ -65,8 +67,9 @@ function clean() {
   const leftovers = linksInside(dest);
   if (leftovers.length) fail(`Refusing to delete ${dest}: it still contains links:\n  ${leftovers.join('\n  ')}`);
   if (isWorktree(dest)) {
-    git(['worktree', 'remove', '--force', dest]);
-    console.log(`Removed git worktree ${dest}`);
+    // Discards nothing but this tool's own detached checkout; remove_worktree.py rechecks for links first.
+    execFileSync(process.env.PYTHON || 'python', [join(REPO, 'tools/remove_worktree.py'), dest, '--force'],
+      {cwd: REPO, stdio: 'inherit'});
   } else {
     if (!existsSync(join(dest, 'tools/exact_ordinary_node_pool.mjs'))) fail(`${dest} does not look like a code snapshot`);
     rmSync(dest, {recursive: true});
