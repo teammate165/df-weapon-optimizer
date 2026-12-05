@@ -24,6 +24,7 @@ Documents marked *generated* are written by a script; refresh them through that 
 - [Solver performance](optimization/solver_performance.md): where proof time goes, solver standards, the workflow for speed changes, and the WebGPU verdict
 - [Solver modularity review](optimization/solver_modularity_review.md): architecture map, silent-degradation sites, special cases, and the ten prioritized refactors
 - [Computation audit](optimization/computation_audit.md): measured hot spots per mount node, layout and scored build, with prototyped exact speedups and a ranked list of what to change next
+- [Accelerated solver GPU stages](optimization/accelerated_gpu_stages.md): milestone 5 verdict (no GPU stage adopted), GPU round-trip cost, incumbent and filter ceilings
 - [Equivalent attachment groups](optimization/equivalent_attachment_groups.md): equivalent sights, lasers, magwells and patches
 - [Recoil generator](optimization/recoil_generator.md): Lowest Recoil objective, speed tiers, 40/20/40 weights, Coordinate passes and request format
 - [Highest Agility](optimization/agility_optimizer.md)
