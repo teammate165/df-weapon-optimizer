@@ -15,5 +15,6 @@ pub mod mounts;
 pub mod rms;
 pub mod scorer;
 pub mod search;
+pub mod stats;
 pub mod symmetry;
 pub mod tune;

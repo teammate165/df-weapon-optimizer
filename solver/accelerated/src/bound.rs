@@ -296,9 +296,45 @@ struct Router {
     scored: HashMap<u32, usize>,
     mains: HashMap<u32, usize>,
     timing: Vec<u32>,
+    /// Velocity-tuning layer slot per target (`Evaluator::velocity_layers`).
+    velocity: HashMap<u32, usize>,
 }
 
 impl Router {
+    /// A velocity tuning function's writes fold into the velocity layer (`fold.rs`), not the numeric bucket.
+    fn apply_velocity(&self, c: &mut Contrib, writes: &[u32], modifier: Modifier, lo: f64, hi: f64) -> Result<(), String> {
+        if !(lo.is_finite() && hi.is_finite()) {
+            return Ok(());
+        }
+        for &w in writes {
+            if let Some(&t) = self.velocity.get(&w) {
+                Self::slot(c, t, modifier, lo, hi, false)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn slot(c: &mut Contrib, t: usize, modifier: Modifier, a: f64, b: f64, laser: bool) -> Result<(), String> {
+        match modifier {
+            Modifier::Add => c.add[t] = c.add[t].add(&Sum::term(a, b)),
+            Modifier::MultA => c.mult_a[t] = c.mult_a[t].add(&Sum::term(a, b)),
+            Modifier::MultC => {
+                if laser {
+                    return Err("unsupported: laser Mult_C".into());
+                }
+                c.mult_c[t] = c.mult_c[t].mul(&Prod::factor(a, b))
+            }
+            Modifier::Set => {
+                c.initial[t] = hull_opt(c.initial[t], Some(Iv::new(a, b)));
+                if a == b && !laser {
+                    c.forced[t] = true;
+                }
+            }
+            Modifier::None => {}
+        }
+        Ok(())
+    }
+
     fn apply(&self, c: &mut Contrib, writes: &[u32], modifier: Modifier, lo: f64, hi: f64, laser: bool) -> Result<(), String> {
         if !(lo.is_finite() && hi.is_finite()) {
             return Ok(()); // nonfinite writes are ignored by the calculator
@@ -313,23 +349,7 @@ impl Router {
             }
             if let Some(&t) = self.scored.get(&w) {
                 let (a, b) = if laser { (lo.min(0.0), hi.max(0.0)) } else { (lo, hi) };
-                match modifier {
-                    Modifier::Add => c.add[t] = c.add[t].add(&Sum::term(a, b)),
-                    Modifier::MultA => c.mult_a[t] = c.mult_a[t].add(&Sum::term(a, b)),
-                    Modifier::MultC => {
-                        if laser {
-                            return Err("unsupported: laser Mult_C".into());
-                        }
-                        c.mult_c[t] = c.mult_c[t].mul(&Prod::factor(a, b))
-                    }
-                    Modifier::Set => {
-                        c.initial[t] = hull_opt(c.initial[t], Some(Iv::new(a, b)));
-                        if lo == hi && !laser {
-                            c.forced[t] = true;
-                        }
-                    }
-                    Modifier::None => {}
-                }
+                Self::slot(c, t, modifier, a, b, laser)?;
             }
         }
         Ok(())
@@ -342,6 +362,11 @@ impl Router {
 
 /// Every grid position's value of each scored function of a control: (writes, modifier, values per position).
 pub fn control_functions(p: &Prepared, control: &crate::model::Control) -> Vec<(Vec<u32>, Modifier, Vec<f64>)> {
+    control_functions_layered(p, control).into_iter().map(|(w, m, v, _)| (w, m, v)).collect()
+}
+
+/// `control_functions` with each function's velocity-layer flag.
+pub fn control_functions_layered(p: &Prepared, control: &crate::model::Control) -> Vec<(Vec<u32>, Modifier, Vec<f64>, bool)> {
     let m = &p.model;
     let mut out = Vec::new();
     for function in &control.functions {
@@ -363,7 +388,7 @@ pub fn control_functions(p: &Prepared, control: &crate::model::Control) -> Vec<(
                 }
             })
             .collect();
-        out.push((function.writes.clone(), function.modifier, values));
+        out.push((function.writes.clone(), function.modifier, values, function.velocity));
     }
     out
 }
@@ -374,7 +399,8 @@ impl Bounder {
         let mounts = &m.mounts;
         let t = &p.t;
         let router = Router {
-            scored: eval.target_ids.iter().enumerate().map(|(i, &id)| (id, i)).collect(),
+            scored: eval.target_ids.iter().enumerate().filter(|(_, id)| **id != u32::MAX).map(|(i, &id)| (id, i)).collect(),
+            velocity: eval.velocity_layers.iter().copied().collect(),
             mains: eval.mains.iter().enumerate().map(|(i, &id)| (id, i)).collect(),
             timing: {
                 let mut v = vec![t.fire_interval, t.rate_of_fire, t.fire_rate_mode];
@@ -446,16 +472,16 @@ impl Bounder {
             };
             let handling_targets = [t.ads_time, t.sprint_to_fire];
             for control in controls.iter().filter(|c| c.present && c.enabled) {
-                let functions: Vec<_> = control_functions(p, control)
+                let functions: Vec<_> = control_functions_layered(p, control)
                     .into_iter()
-                    .filter(|(writes, _, _)| writes.iter().any(|w| loss_targets.contains(w) || handling_targets.contains(w) || router.mains.contains_key(w)))
+                    .filter(|(writes, _, _, _)| writes.iter().any(|w| loss_targets.contains(w) || handling_targets.contains(w) || router.mains.contains_key(w)))
                     .collect();
                 if functions.is_empty() {
                     continue; // writes nothing scored at these weights: left untuned
                 }
                 let mut points = vec![Contrib::zero(); control.grid.len()];
                 let (mut loss, mut limit, mut handling) = (false, false, false);
-                for (writes, modifier, values) in &functions {
+                for (writes, modifier, values, velocity) in &functions {
                     if router.writes_timing(writes) {
                         timing_tuned = true;
                     }
@@ -466,7 +492,11 @@ impl Bounder {
                     limit |= writes.iter().any(|w| loss_targets.contains(w));
                     handling |= writes.iter().any(|w| handling_targets.contains(w));
                     for (k, &v) in values.iter().enumerate() {
-                        router.apply(&mut points[k], writes, *modifier, v, v, false)?;
+                        if *velocity {
+                            router.apply_velocity(&mut points[k], writes, *modifier, v, v)?;
+                        } else {
+                            router.apply(&mut points[k], writes, *modifier, v, v, false)?;
+                        }
                     }
                 }
                 let hull = points.iter().skip(1).fold(points[0], |a, b| a.hull(b));
@@ -880,11 +910,8 @@ impl Bounder {
         let Ok(c) = crate::scorer::components(p, &state) else { return Ok(None) };
         let limits = &self.eval.limits;
         if check_limits && limits.any() {
-            let mut v = crate::scorer::limit_values(p, &state, &c, false)?;
-            if limits.rms() {
-                v.rms = self.gun_stability(p, &state)?;
-            }
-            if !limits.met(&v) {
+            let compute = || self.gun_stability(p, &state);
+            if !limits.meets(p, &state, &c, &crate::stats::Gun::new(&compute))? {
                 return Ok(None);
             }
         }

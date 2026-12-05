@@ -2,7 +2,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 3;
+pub const SCHEMA: u32 = 4;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -64,6 +64,8 @@ pub struct Override {
     pub has_rules: bool,
     pub trigger_delay_modifier_ms: f64,
     pub fire_rate: f64,
+    /// `Number(baseStatModifiers[key]) || 0` per key (detailed stats' `override_product`).
+    pub base_stat_modifiers: HashMap<String, f64>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -302,6 +304,44 @@ pub struct Model {
     /// The pack's raw `firingKickProfile` (Gun Stability RMS); None when the pack has none.
     pub firing_kick: Option<serde_json::Value>,
     pub rms_fallbacks: RmsFallbacks,
+    /// Every registered detailed stat (`builder/detailed-stats.mjs`) the Accelerated solver supports.
+    pub detailed_stats: Vec<DetailedStat>,
+    /// Raw main-attribute bases by id ("2".."6"); null when absent (`Number(n) || 0` applies).
+    pub main_attr_bases: HashMap<String, Option<f64>>,
+}
+
+/// One detailed stat: a request may limit it (`stat_limits`).
+#[derive(Deserialize, Debug)]
+pub struct DetailedStat {
+    pub id: String,
+    /// "max": value <= limit; "min": value >= limit.
+    pub direction: String,
+    /// False when the pack lacks data the stat requires: a limit on it is ignored and reported.
+    pub available: bool,
+    pub value: StatExpr,
+}
+
+/// A detailed stat's computation (the registry expression, compiled by the exporter; `stats.rs` interprets it).
+/// `None` numbers are JavaScript `undefined`.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum StatExpr {
+    Const { value: Option<f64> },
+    /// The kernel's `value(target, fallback)`.
+    Value { target: u32, fallback: Box<StatExpr> },
+    /// Pack data by the build's resolved reference `reference` (profile id -> value).
+    Read { reference: String, values: HashMap<String, Option<f64>> },
+    Or { args: Vec<StatExpr> },
+    Add { args: Vec<StatExpr> },
+    Mul { args: Vec<StatExpr> },
+    Div { args: Vec<StatExpr> },
+    Fround { args: Vec<StatExpr> },
+    Floor { args: Vec<StatExpr> },
+    /// `base ? x / base : 1`, `base` being x on the stock build without tactical effects.
+    RatioToBase { args: Vec<StatExpr>, base: Option<f64> },
+    /// Product of (1 + modifier) over the applied special-fire overrides, in kernel order.
+    OverrideProduct { field: String },
+    GunStability { axis: String },
 }
 
 impl Model {

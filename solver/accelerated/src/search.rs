@@ -145,6 +145,8 @@ pub struct Options {
     pub block_end: Vec<usize>,
     /// Interchangeable-slot classes (`symmetry.rs`): only the canonical member of each orbit is walked.
     pub symmetry: crate::symmetry::Symmetry,
+    /// Warfare: no prices, so only Max (`oracleCategories`: a null cost has no Min or Balanced).
+    pub max_only: bool,
 }
 
 pub struct Search<'a> {
@@ -735,7 +737,7 @@ impl<'a> Search<'a> {
                     self.stage = Stage::Done;
                     return false;
                 };
-                if max.score() <= 0.0 {
+                if max.score() <= 0.0 || self.opts.max_only {
                     self.stage = Stage::Done;
                     return false;
                 }

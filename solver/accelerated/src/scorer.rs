@@ -281,38 +281,6 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
     })
 }
 
-/// The detailed-stat values a request can limit (`tools/detailed_stat_values.mjs`), from a build state.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct LimitValues {
-    /// `handling.adsTimeMs`: `Math.floor(Math.fround(ADS seconds) * 1000)`.
-    pub ads_ms: f64,
-    /// `kickDetails`: the random and spring weapon kick (`scale || 1` fallbacks).
-    pub kick_random: f64,
-    pub kick_spring: f64,
-    /// Gun Stability (horizontal, vertical); None when the calculator leaves it unset.
-    pub rms: Option<(f64, f64)>,
-}
-
-/// Limit values of a scored state. `rms`: compute Gun Stability (it needs the profile and costs ~0.1 ms).
-pub fn limit_values(p: &Prepared, state: &State, c: &Components, rms: bool) -> Result<LimitValues, String> {
-    let f = &p.model.rms_fallbacks;
-    let gun = if rms {
-        match &p.kick {
-            Ok(Some(profile)) => crate::rms::gun_stability(p, profile, state)?,
-            Ok(None) => None,
-            Err(e) => return Err(e.clone()),
-        }
-    } else {
-        None
-    };
-    Ok(LimitValues {
-        ads_ms: (jsmath::fround(c.ads_seconds) * 1000.0).floor(),
-        kick_random: state.value(p.t.kick_random, Some(f.random)),
-        kick_spring: state.value(p.t.kick_spring, Some(f.spring)),
-        rms: gun,
-    })
-}
-
 /// `score` and `handlingLoss`: the weighted loss (lower is better) and the handling tiebreak.
 pub fn objectives(c: &Components, baseline: &Components, weights: &[(String, f64)]) -> Result<(f64, f64), String> {
     let mut keys: Vec<&str> = weights.iter().map(|(k, _)| k.as_str()).collect();

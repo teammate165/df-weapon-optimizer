@@ -43,44 +43,84 @@ struct SolveRequest {
     weights: HashMap<String, f64>,
     #[serde(default)]
     stat_limits: HashMap<String, f64>,
+    /// `minimum_stats` as ordered pairs (`shortfall` sums in request order).
+    #[serde(default)]
+    minimum_stats: Vec<(String, f64)>,
+    /// `pattern_constraint.maximum` (`createPatternConstraint`, computed by the front door).
+    #[serde(default)]
+    pattern_max: Option<f64>,
 }
 
-/// Limitable detailed stats (`builder/detailed-stats.mjs` ids) the Accelerated solver supports, all lower-is-better.
-const LIMIT_IDS: [&str; 5] = ["adsTime", "randomKick", "springKick", "gunStabilityHorizontalRms", "gunStabilityVerticalRms"];
-
-/// The request's stat limits, and the ids ignored on this weapon (Gun Stability without a firing-kick profile,
-/// as `ignoredStatIds` does).
-fn parse_limits(p: &Prepared, raw: &HashMap<String, f64>) -> Result<(Limits, Vec<String>), String> {
+/// The request's constraints (`tools/optimizer_policy.mjs` semantics), and the stat-limit ids ignored on this weapon
+/// (the pack lacks data the stat requires, as `ignoredStatIds` reports).
+fn parse_limits(p: &Prepared, request: &SolveRequest) -> Result<(Limits, Vec<String>), String> {
+    let m = &p.model;
     let mut limits = Limits::default();
     let mut ignored = Vec::new();
-    for (id, &value) in raw {
-        if !LIMIT_IDS.contains(&id.as_str()) {
-            return Err(format!("unsupported stat limit {id}: the Accelerated solver supports {}", LIMIT_IDS.join(", ")));
+    let mut ids: Vec<&String> = request.stat_limits.keys().collect();
+    ids.sort();
+    for id in ids {
+        let value = request.stat_limits[id];
+        let Some(stat) = m.detailed_stats.iter().position(|s| &s.id == id) else {
+            return Err(format!("stat_limits requires known detailed stats: {id} is not in the model's registry"));
+        };
+        if !value.is_finite() || value < 0.0 {
+            return Err("stat_limits requires known detailed stats and finite nonnegative values".into());
         }
-        if !value.is_finite() {
-            return Err(format!("stat limit {id} must be a finite number"));
+        let s = &m.detailed_stats[stat];
+        if !s.available {
+            ignored.push(id.clone());
+            continue;
         }
-        let rms = id.starts_with("gunStability");
-        if rms {
-            match &p.kick {
-                Ok(None) => {
-                    ignored.push(id.clone());
-                    continue;
-                }
-                Err(e) => return Err(format!("cannot apply {id}: {e}")),
-                Ok(Some(_)) => {}
+        let gun_stability = accelerated::stats::reads_gun_stability(&s.value);
+        if gun_stability {
+            if let Err(e) = &p.kick {
+                return Err(format!("cannot apply {id}: {e}"));
             }
         }
-        match id.as_str() {
-            "adsTime" => limits.ads_ms = Some(value),
-            "randomKick" => limits.kick_random = Some(value),
-            "springKick" => limits.kick_spring = Some(value),
-            "gunStabilityHorizontalRms" => limits.rms_h = Some(value),
-            _ => limits.rms_v = Some(value),
-        }
+        limits.stats.push(accelerated::stats::StatLimit { id: id.clone(), stat, limit: value, minimum: s.direction == "min", gun_stability });
     }
-    ignored.sort();
+    for (key, minimum) in &request.minimum_stats {
+        let Some(&(_, main)) = accelerated::stats::FLOOR_STATS.iter().find(|(k, _)| k == key) else {
+            return Err("minimum_stats accepts nonnegative control, handling, stability and accuracy only".into());
+        };
+        if !minimum.is_finite() || *minimum < 0.0 {
+            return Err("minimum_stats accepts nonnegative control, handling, stability and accuracy only".into());
+        }
+        let name = format!("WeaponMainAttribute.MainAttrValues.{main}");
+        let target = m.targets.iter().position(|t| *t == name).ok_or_else(|| format!("model lacks {name}"))? as u32;
+        let base = m.main_attr_bases.get(main).copied().flatten().unwrap_or(f64::NAN);
+        limits.floors.push(accelerated::stats::Floor { key: key.clone(), main: target, base, minimum: *minimum });
+    }
+    if let Some(cap) = request.pattern_max {
+        if !cap.is_finite() {
+            return Err("pattern cap must be finite".into());
+        }
+        limits.pattern_max = Some(cap);
+    }
     Ok((limits, ignored))
+}
+
+/// The constrained values of a build: each limited stat (`detailedValues`) and each floored main stat.
+fn constrained_values(p: &Prepared, limits: &Limits, config: &[(String, String)], tunes: &Tunes) -> Result<(Value, Value), String> {
+    let (mounted, _) = p.graph.mount(&p.model.mounts, config)?;
+    let state = accelerated::fold::evaluate(p, &mounted, tunes)?;
+    let compute = || match &p.kick {
+        Ok(Some(profile)) => accelerated::rms::gun_stability(p, profile, &state),
+        Ok(None) => Ok(None),
+        Err(e) => Err(e.clone()),
+    };
+    let gun = accelerated::stats::Gun::new(&compute);
+    let mut detailed = serde_json::Map::new();
+    for s in &limits.stats {
+        let v = accelerated::stats::value(p, &state, &p.model.detailed_stats[s.stat].value, &gun)?;
+        detailed.insert(s.id.clone(), json!(v.json()));
+    }
+    let mut stats = serde_json::Map::new();
+    for f in &limits.floors {
+        stats.insert(f.key.clone(), json!(Limits::floor_value(&state, f)));
+    }
+    Ok((Value::Object(detailed), Value::Object(stats)))
 }
 
 fn row_json(p: &Prepared, row: &accelerated::tune::Row) -> Value {
@@ -106,7 +146,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         .iter()
         .map(|k| (k.to_string(), request.weights.get(*k).copied().unwrap_or(0.0)))
         .collect();
-    let (limits, ignored_limits) = parse_limits(&prepared, &request.stat_limits)?;
+    let (limits, ignored_limits) = parse_limits(&prepared, &request)?;
     let mut legality = Legality::new(&prepared.model.mounts)?;
     let m = &prepared.model;
     let gather = |key: &str| -> Vec<String> {
@@ -122,8 +162,11 @@ fn solve(args: &[String]) -> Result<i32, String> {
         }
         v
     };
-    let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits)?;
-    let budget = m.mounts.budget.ok_or("Detonation budget required")?;
+    let reachable: HashMap<String, Vec<String>> = m.references.keys().map(|k| (k.clone(), gather(k))).collect();
+    let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits.clone(), &reachable)?;
+    // Warfare has no prices (every cost 0, no budget): the budget is 0 and only Max is searched.
+    let priceless = m.mode == "mp";
+    let budget = if priceless { 0.0 } else { m.mounts.budget.ok_or("Detonation or Operations budget required")? };
     let mut bounder = Bounder::new(&prepared, &legality, eval, budget)?;
     let mut block_spans: Vec<(usize, usize)> = Vec::new();
     // Decision order: the slots whose open table loosens the root bound most go first; a slot follows the
@@ -188,7 +231,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         let report: Vec<String> = order.iter().map(|&g| format!("{}:{:.2}", legality.groups[g].path, influence[g])).collect();
         eprintln!("decision order {}", report.join(" "));
         legality.reorder(&order);
-        let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits)?;
+        let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits.clone(), &reachable)?;
         bounder = Bounder::new(&prepared, &legality, eval, budget)?;
     }
     let prep_ms = started.elapsed().as_secs_f64() * 1e3;
@@ -273,7 +316,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
     eprintln!("symmetry classes {classes:?}, {} equivalent-item choices dropped", symmetry.redundant_count());
     let redundant_count = symmetry.redundant_count();
     let classes_json = json!(classes);
-    let opts = Options { seconds, dive_depth: dive, progress: args.iter().any(|a| a == "--progress"), block_end, symmetry };
+    let opts = Options { seconds, dive_depth: dive, progress: args.iter().any(|a| a == "--progress"), block_end, symmetry, max_only: priceless };
     let out = Search::new(&prepared, &bounder, &legality, opts).run()?;
     let label = |proven: bool| if proven { "certified" } else { "best_found" };
     let mut results = Vec::new();
@@ -281,21 +324,13 @@ fn solve(args: &[String]) -> Result<i32, String> {
         if let Some(r) = row {
             let mut j = row_json(&prepared, r);
             if limits.any() {
-                // The witness's limited values, for native replay (`detailedValues`).
-                let (mounted, _) = prepared.graph.mount(&prepared.model.mounts, &r.config)?;
-                let state = accelerated::fold::evaluate(&prepared, &mounted, &r.tunes)?;
-                let c = accelerated::scorer::components(&prepared, &state)?;
-                let v = accelerated::scorer::limit_values(&prepared, &state, &c, limits.rms())?;
-                let mut d = serde_json::Map::new();
-                for (id, value) in [("adsTime", limits.ads_ms.map(|_| v.ads_ms)), ("randomKick", limits.kick_random.map(|_| v.kick_random)),
-                    ("springKick", limits.kick_spring.map(|_| v.kick_spring)), ("gunStabilityHorizontalRms", limits.rms_h.and(v.rms.map(|r| r.0))),
-                    ("gunStabilityVerticalRms", limits.rms_v.and(v.rms.map(|r| r.1)))]
-                {
-                    if let Some(x) = value {
-                        d.insert(id.into(), json!(x));
-                    }
-                }
-                j["detailedValues"] = Value::Object(d);
+                // The witness's constrained values, for native replay.
+                let (detailed, stats) = constrained_values(&prepared, &limits, &r.config, &r.tunes)?;
+                j["detailedValues"] = detailed;
+                j["stats"] = stats;
+            }
+            if priceless {
+                j["cost"] = Value::Null;
             }
             j["label"] = json!(name);
             j["status"] = json!(label(proven));
@@ -310,6 +345,8 @@ fn solve(args: &[String]) -> Result<i32, String> {
         "data_version": stamp.data_version, "data_hash": stamp.data_hash},
         "weapon_id": prepared.model.weapon_id, "mode": prepared.model.mode, "weights": request.weights,
         "stat_limits": request.stat_limits, "ignored_stat_limits": ignored_limits,
+        "minimum_stats": request.minimum_stats.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(),
+        "pattern_max": request.pattern_max,
         "proven": {"maximum": out.proven[0], "minimum": out.proven[1], "balanced": out.proven[2]},
         "search_complete": all, "max_lower_bound": out.max_lower, "results": results, "phases": phases,
         "stats": {"nodes": out.total_nodes, "symmetry_cuts": out.symmetry_cuts, "symmetry_classes": classes_json, "equivalent_item_choices": redundant_count, "frontier_peak": out.frontier_peak, "tune_leaves": out.tune_leaves,
@@ -515,19 +552,36 @@ fn run() -> Result<(), String> {
             Ok(request) => {
                 let config: Vec<(String, String)> = request.config.into_iter().map(|r| (r.slot_path, r.item_id)).collect();
                 match prepared.score(&config, &request.tunes, &request.weights).and_then(|s| {
+                    // Every registered detailed stat (null when the pack lacks its data) and the floored main stats.
                     let state = accelerated::fold::evaluate(&prepared, &s.mounted, &request.tunes)?;
-                    let limits = accelerated::scorer::limit_values(&prepared, &state, &s.components, true)?;
-                    Ok((s, limits))
+                    let compute = || match &prepared.kick {
+                        Ok(Some(profile)) => accelerated::rms::gun_stability(&prepared, profile, &state),
+                        Ok(None) => Ok(None),
+                        Err(e) => Err(e.clone()),
+                    };
+                    let gun = accelerated::stats::Gun::new(&compute);
+                    let mut limits = serde_json::Map::new();
+                    for d in &prepared.model.detailed_stats {
+                        let v = if d.available { accelerated::stats::value(&prepared, &state, &d.value, &gun)?.json() } else { None };
+                        limits.insert(d.id.clone(), json!(v));
+                    }
+                    let mut mains = serde_json::Map::new();
+                    for (key, main) in accelerated::stats::FLOOR_STATS {
+                        let name = format!("WeaponMainAttribute.MainAttrValues.{main}");
+                        let Some(t) = prepared.model.targets.iter().position(|t| *t == name) else { continue };
+                        let base = prepared.model.main_attr_bases.get(main).copied().flatten().unwrap_or(f64::NAN);
+                        mains.insert(key.into(), json!(state.numeric.value(t as u32, base)));
+                    }
+                    Ok((s, limits, mains))
                 }) {
-                    Ok((s, limits)) => {
+                    Ok((s, limits, mains)) => {
                         let nodes = &prepared.model.mounts.nodes;
                         json!({"id": request.id, "ok": true, "loss": s.loss, "handling": s.handling, "cost": s.cost,
                             "components": {"pattern": s.components.pattern, "camera": s.components.camera,
                                 "kick": s.components.kick, "ads_seconds": s.components.ads_seconds,
                                 "sprint_to_fire_seconds": s.components.sprint_to_fire_seconds,
                                 "horizontal_speed": s.components.horizontal_speed},
-                            "limits": {"adsTime": limits.ads_ms, "randomKick": limits.kick_random, "springKick": limits.kick_spring,
-                                "gunStabilityHorizontalRms": limits.rms.map(|r| r.0), "gunStabilityVerticalRms": limits.rms.map(|r| r.1)},
+                            "limits": limits, "stats": mains,
                             "mounted": s.mounted.iter().map(|m| [&nodes[m.node].path, &nodes[m.node].item]).collect::<Vec<_>>()})
                     }
                     Err(e) => json!({"id": request.id, "ok": false, "error": e}),

@@ -11,10 +11,13 @@
 import {compileMounts} from './scip_mount_model.mjs';
 import {presets} from './optimizer_presets.mjs';
 import {createChoiceGroups} from './choice_groups.mjs';
+import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDetailedStats} from '../builder/detailed-stats.mjs';
 
 // Schema 2 (milestone 2): mounts.constraints carry Exact ordinary's automatic-search policy, which Rust applies.
 // Schema 3 (milestone 3): the firing-kick profile and its scale fallbacks (Gun Stability RMS, `tools/gun_stability.mjs`).
-export const ACCELERATED_MODEL_SCHEMA = 3;
+// Schema 4: every registered detailed stat's computation (`detailed_stats`, from builder/detailed-stats.mjs), the
+// main-attribute bases (stat floors) and the overrides' base-stat modifiers.
+export const ACCELERATED_MODEL_SCHEMA = 4;
 
 export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
@@ -259,7 +262,10 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
       rules: override.fireScheduleRules ? override.fireScheduleRules.map(exportRule) : null,
       has_rules: Boolean(override.fireScheduleRules?.length),
       trigger_delay_modifier_ms: Number(override.triggerDelayModifierMs) || 0,
-      fire_rate: Number(override.baseStatModifiers?.fireRate) || 0};
+      fire_rate: Number(override.baseStatModifiers?.fireRate) || 0,
+      // `Number(value) || 0` per modifier, as the calculator reads them (`overrideProduct` stats).
+      base_stat_modifiers: Object.fromEntries(Object.entries(override.baseStatModifiers ?? {})
+        .map(([key, value]) => [key, Number(value) || 0]))};
   }
   // A schedule rule: its raw mode (the calculator tests raw modes) and its normalized form, or null.
   function exportRule(rule) {
@@ -313,6 +319,43 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
     rms_fallbacks: {random: behavior?.kickScales?.randomKickScale || 1, spring: behavior?.kickScales?.springKickScale || 1,
       reference: behavior?.kickScales?.gunKickScale || 1},
   };
+  // Detailed stats (builder/detailed-stats.mjs), each with its computation compiled for Rust (solver/accelerated/src/
+  // stats.rs): parts that read no build state are evaluated here with the registry's own interpreter; pack data read
+  // through a reference becomes a table by profile id; `ratioToBase` carries its stock-build denominator.
+  const unavailable = new Set(unavailableDetailedStats(pack));
+  const baseState = kernel.u(pack, curves.o(pack, []), {mode, tacticalEffective: false, tunes: {}, includeAmmo: false,
+    ammoItemId: null});
+  const numberOrUndefined = (value, where) => {
+    if (value === undefined || typeof value === 'number') return value ?? null;
+    throw Error(`Detailed stat ${where}: non-numeric pack value ${JSON.stringify(value)}`);
+  };
+  const compileStat = (id, e) => {
+    const dynamic = x => Array.isArray(x) && (['value', 'overrideProduct', 'gunStability', 'ratioToBase'].includes(x[0]) ||
+      (x[0] === 'read' && Boolean(detailedStatSources[x[1]].reference)) || (x[0] !== 'read' && x[0] !== 'num' && x.slice(1).some(dynamic)));
+    if (!dynamic(e)) {
+      return {op: 'const', value: numberOrUndefined(evaluateDetailedStat(pack, e, {state: {references: {}, value: () => NaN}}), id)};
+    }
+    switch (e[0]) {
+      case 'value': return {op: 'value', target: intern(e[1]), fallback: compileStat(id, e[2])};
+      case 'read': {
+        const source = detailedStatSources[e[1]];
+        const table = source.table.reduce((at, key) => at?.[key], pack) ?? {};
+        return {op: 'read', reference: source.reference, values: Object.fromEntries(Object.entries(table)
+          .map(([profile, row]) => [profile, numberOrUndefined(e.slice(2).reduce((at, key) => at?.[key], row), id)]))};
+      }
+      case 'or': case 'add': case 'mul': case 'div': case 'fround': case 'floor':
+        return {op: e[0], args: e.slice(1).map(x => compileStat(id, x))};
+      case 'ratioToBase': return {op: 'ratio_to_base', args: [compileStat(id, e[1])],
+        base: numberOrUndefined(evaluateDetailedStat(pack, e[1], {state: baseState}), id)};
+      case 'overrideProduct': return {op: 'override_product', field: e[1]};
+      case 'gunStability': return {op: 'gun_stability', axis: e[1]};
+      default: throw Error(`Detailed stat ${id}: unknown expression ${e[0]}`);
+    }
+  };
+  body.detailed_stats = Object.entries(detailedStats).filter(([, stat]) => stat.solver.includes('accelerated'))
+    .map(([id, stat]) => ({id, direction: stat.direction, available: !unavailable.has(id), value: compileStat(id, stat.value)}));
+  // Stat floors (`minimum_stats`) read `mainAttr[k]`: the main-attribute bucket over the raw base.
+  body.main_attr_bases = Object.fromEntries(MAIN_KEYS.map(key => [key, numberOrNull(pack.weapon.attributes.mainAttrValues?.[key])]));
   const dataHash = modelHash(JSON.stringify(body));
   return {schema: ACCELERATED_MODEL_SCHEMA,
     stamp: {schema: ACCELERATED_MODEL_SCHEMA, runtime_hash: stamp.runtimeHash ?? null, data_version: stamp.dataVersion ?? null,

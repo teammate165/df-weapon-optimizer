@@ -26,7 +26,10 @@ pub const GK_H: usize = 8;
 pub const GKK_H: usize = 9;
 pub const GK_V: usize = 10;
 pub const GKK_V: usize = 11;
-pub const SCORED: usize = 12;
+/// The fixed slots above; `Evaluator::new` assigns the extra slots to the other targets limited stats read, and to
+/// the velocity-tuning layer of a target (`fold.rs` `State::value`).
+pub const CORE: usize = 12;
+pub const SCORED: usize = CORE + 8;
 
 /// Enclosures of one target's fold fields: the possible `initial` writes (and whether one always happens),
 /// the addend sum, the Mult_A sum and the Mult_C product.
@@ -79,34 +82,9 @@ impl Sched {
     }
 }
 
-/// Detailed-stat limits (`stat_limits`) the Accelerated solver applies: a build qualifies only when each value is
-/// finite and at most its limit (all are lower-is-better stats).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Limits {
-    pub ads_ms: Option<f64>,
-    pub kick_random: Option<f64>,
-    pub kick_spring: Option<f64>,
-    pub rms_h: Option<f64>,
-    pub rms_v: Option<f64>,
-}
-
-impl Limits {
-    pub fn any(&self) -> bool {
-        self.ads_ms.is_some() || self.kick_random.is_some() || self.kick_spring.is_some() || self.rms()
-    }
-    pub fn rms(&self) -> bool {
-        self.rms_h.is_some() || self.rms_v.is_some()
-    }
-    /// Does this build's value set meet every limit? (`detailedViolation === 0`.)
-    pub fn met(&self, v: &crate::scorer::LimitValues) -> bool {
-        let ok = |value: f64, limit: Option<f64>| limit.is_none_or(|l| value.is_finite() && value - l <= 0.0);
-        ok(v.ads_ms, self.ads_ms)
-            && ok(v.kick_random, self.kick_random)
-            && ok(v.kick_spring, self.kick_spring)
-            && (!self.rms()
-                || v.rms.is_some_and(|(h, vv)| ok(h, self.rms_h) && ok(vv, self.rms_v)))
-    }
-}
+pub use crate::stats::Limits;
+use crate::model::StatExpr;
+use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
 pub struct BoxIn {
@@ -142,6 +120,147 @@ pub struct Evaluator {
     pub limits: Limits,
     /// Gun Stability scale fallbacks (`|| 1`), as `addGunStability` and `kickDetails` read them.
     rms_fallbacks: crate::model::RmsFallbacks,
+    /// Velocity-tuning layer slot of each target that has one (bucket id, slot).
+    pub velocity_layers: Vec<(u32, usize)>,
+    /// Each limited detailed stat (not Gun Stability) as an interval expression over a box, with its limit.
+    stat_bounds: Vec<(BExpr, f64, bool)>,
+    /// Gun Stability limits: (horizontal?, limit).
+    rms_limits: Vec<(bool, f64)>,
+    /// Floors: (index into `mains`, base, minimum), in request order.
+    floor_mains: Vec<(usize, f64, f64)>,
+    /// Targets the limited stats read.
+    limit_reads: Vec<u32>,
+}
+
+/// A value set of a JavaScript expression over a box: finite or infinite numbers inside `iv` (None: no number),
+/// and whether NaN or undefined is possible.
+#[derive(Clone, Copy, Debug)]
+struct JIv {
+    iv: Option<Iv>,
+    nan: bool,
+    undef: bool,
+}
+
+impl JIv {
+    fn point(x: Option<f64>) -> JIv {
+        match x {
+            None => JIv { iv: None, nan: false, undef: true },
+            Some(x) if x.is_nan() => JIv { iv: None, nan: true, undef: false },
+            Some(x) => JIv { iv: Some(Iv::point(x)), nan: false, undef: false },
+        }
+    }
+    fn full() -> JIv {
+        JIv { iv: Some(Iv::new(f64::NEG_INFINITY, f64::INFINITY)), nan: true, undef: false }
+    }
+    fn hull(self, o: JIv) -> JIv {
+        let iv = match (self.iv, o.iv) {
+            (Some(a), Some(b)) => Some(a.hull(b)),
+            (a, b) => a.or(b),
+        };
+        JIv { iv, nan: self.nan || o.nan, undef: self.undef || o.undef }
+    }
+    /// The result of a numeric operation: undefined and NaN operands give NaN.
+    fn arith(a: JIv, b: JIv, op: impl Fn(Iv, Iv) -> Option<Iv>) -> JIv {
+        let nan = a.nan || a.undef || b.nan || b.undef;
+        match (a.iv, b.iv) {
+            (Some(x), Some(y)) => match op(x, y) {
+                Some(r) if !r.lo.is_nan() && !r.hi.is_nan() => JIv { iv: Some(r), nan, undef: false },
+                _ => JIv::full(),
+            },
+            _ => JIv { iv: None, nan: true, undef: false },
+        }
+    }
+    fn map(a: JIv, f: impl Fn(f64) -> f64) -> JIv {
+        JIv { iv: a.iv.map(|x| Iv::new(f(x.lo), f(x.hi))), nan: a.nan || a.undef, undef: false }
+    }
+}
+
+/// A stat expression compiled against a box layout (`StatExpr` with slots and reachable profile data resolved).
+#[derive(Clone, Debug)]
+enum BExpr {
+    Const(JIv),
+    /// value(target, fallback): numeric slot, optional velocity-layer slot, the kernel default's range.
+    Value { slot: usize, layer: Option<usize>, fallback: Box<BExpr>, default: Iv },
+    Or(Box<BExpr>, Box<BExpr>),
+    Add(Box<BExpr>, Box<BExpr>),
+    Mul(Box<BExpr>, Box<BExpr>),
+    Div(Box<BExpr>, Box<BExpr>),
+    Fround(Box<BExpr>),
+    Floor(Box<BExpr>),
+    Ratio(Box<BExpr>, Option<f64>),
+}
+
+/// Interval division: corners when the divisor excludes zero.
+fn div_iv(a: Iv, d: Iv) -> Option<Iv> {
+    if d.lo <= 0.0 && d.hi >= 0.0 {
+        return None;
+    }
+    let q = [a.lo / d.lo, a.lo / d.hi, a.hi / d.lo, a.hi / d.hi];
+    if q.iter().any(|x| x.is_nan()) {
+        return None;
+    }
+    Some(Iv::new(q.iter().copied().fold(f64::INFINITY, f64::min), q.iter().copied().fold(f64::NEG_INFINITY, f64::max)))
+}
+
+/// The fold of one bucket over a start range (`Buckets::value`): initial (or the start), then the fold fields.
+fn fold_box(t: &TargetBox, start: Iv) -> Iv {
+    let s = match (t.initial, t.forced) {
+        (Some(v), true) => v,
+        (Some(v), false) => v.hull(start),
+        (None, _) => start,
+    };
+    s.add(t.addend).mul(Iv::point(1.0).add(t.mult_a)).mul(t.mult_c)
+}
+
+impl BExpr {
+    fn eval(&self, tb: &[TargetBox; SCORED]) -> JIv {
+        match self {
+            BExpr::Const(v) => *v,
+            BExpr::Value { slot, layer, fallback, default } => {
+                // `A(bucket, target, Number(fallback) || 0)`, an undefined fallback being the kernel default.
+                let f = fallback.eval(tb);
+                let mut start: Option<Iv> = f.iv.map(|x| if x.lo <= 0.0 && x.hi >= 0.0 { x.hull(Iv::point(0.0)) } else { x });
+                if f.nan {
+                    start = Some(start.map_or(Iv::point(0.0), |x| x.hull(Iv::point(0.0))));
+                }
+                if f.undef {
+                    start = Some(start.map_or(*default, |x| x.hull(*default)));
+                }
+                let Some(start) = start else { return JIv::full() };
+                let mut v = fold_box(&tb[*slot], start);
+                if let Some(l) = layer {
+                    v = fold_box(&tb[*l], v);
+                }
+                if v.lo.is_nan() || v.hi.is_nan() {
+                    return JIv::full();
+                }
+                JIv { iv: Some(v), nan: false, undef: false }
+            }
+            BExpr::Or(a, b) => {
+                let a = a.eval(tb);
+                let falsy = a.nan || a.undef || a.iv.is_some_and(|x| x.contains(0.0));
+                let truthy = JIv { iv: a.iv.filter(|x| !(x.lo == 0.0 && x.hi == 0.0)), nan: false, undef: false };
+                if falsy { truthy.hull(b.eval(tb)) } else { truthy }
+            }
+            BExpr::Add(a, b) => JIv::arith(a.eval(tb), b.eval(tb), |x, y| Some(x.add(y))),
+            BExpr::Mul(a, b) => JIv::arith(a.eval(tb), b.eval(tb), |x, y| Some(x.mul(y))),
+            BExpr::Div(a, b) => JIv::arith(a.eval(tb), b.eval(tb), div_iv),
+            BExpr::Fround(a) => JIv::map(a.eval(tb), jsmath::fround),
+            BExpr::Floor(a) => JIv::map(a.eval(tb), f64::floor),
+            BExpr::Ratio(a, base) => match base {
+                Some(d) if jsmath::truthy(*d) => JIv::arith(a.eval(tb), JIv::point(Some(*d)), div_iv),
+                _ => JIv::point(Some(1.0)),
+            },
+        }
+    }
+}
+
+/// Can no value in `v` meet the limit? (Every possible number fails `detailedViolation === 0`; NaN, undefined and
+/// infinities always fail.) The violation term `max(0, gap) / max(1, limit)` is monotone in the value.
+fn limit_impossible(v: JIv, limit: f64, minimum: bool) -> bool {
+    let Some(iv) = v.iv else { return true };
+    let gap = if minimum { limit - iv.hi } else { iv.lo - limit };
+    gap / jsmath::max(1.0, limit) > 0.0
 }
 
 /// Lower bounds from a box: `None` when no build in the box can score.
@@ -154,11 +273,43 @@ pub struct Bound {
 impl Evaluator {
     /// `main_range`: the integer offsets (added to each main's base) the box may reach; `profiles`: every
     /// recoil profile a build may use; `aiming`: every aiming profile id a build may use.
-    pub fn new(p: &Prepared, weights: &[(String, f64)], main_range: (i64, i64), profiles: Vec<String>, aiming: &[String], limits: Limits) -> Result<Evaluator, String> {
+    /// `reachable`: every profile id a build may resolve each reference key to.
+    pub fn new(p: &Prepared, weights: &[(String, f64)], main_range: (i64, i64), profiles: Vec<String>, aiming: &[String], limits: Limits,
+        reachable: &HashMap<String, Vec<String>>) -> Result<Evaluator, String> {
         let t = &p.t;
-        let target_ids = [t.recoil_h, t.recoil_v, t.kick_random, t.kick_spring, t.h_shake, t.v_shake, t.ads_time, t.sprint_to_fire,
-            t.gun_kick_h, t.gunkick_h, t.gun_kick_v, t.gunkick_v];
+        let mut target_ids = [u32::MAX; SCORED];
+        target_ids[..CORE].copy_from_slice(&[t.recoil_h, t.recoil_v, t.kick_random, t.kick_spring, t.h_shake, t.v_shake, t.ads_time,
+            t.sprint_to_fire, t.gun_kick_h, t.gunkick_h, t.gun_kick_v, t.gunkick_v]);
         let m = &p.model;
+        // Extra slots: the targets limited stats read, and the velocity-tuning layer of those that velocity tunes write.
+        let velocity_written: Vec<u32> = m.controls.values().flatten().flat_map(|c| c.functions.iter())
+            .filter(|f| f.velocity).flat_map(|f| f.writes.iter().copied()).collect();
+        let mut next = CORE;
+        let mut velocity_layers: Vec<(u32, usize)> = Vec::new();
+        let mut limit_reads = Vec::new();
+        for s in limits.stats.iter().filter(|s| !s.gun_stability) {
+            let mut read = Vec::new();
+            crate::stats::value_targets(&m.detailed_stats[s.stat].value, &mut read);
+            for target in read {
+                if !limit_reads.contains(&target) {
+                    limit_reads.push(target);
+                }
+                if !target_ids.contains(&target) {
+                    if next == SCORED {
+                        return Err("unsupported: limited stats read more targets than the box holds".into());
+                    }
+                    target_ids[next] = target;
+                    next += 1;
+                }
+                if velocity_written.contains(&target) && !velocity_layers.iter().any(|(t, _)| *t == target) {
+                    if next == SCORED {
+                        return Err("unsupported: limited stats read more targets than the box holds".into());
+                    }
+                    velocity_layers.push((target, next));
+                    next += 1;
+                }
+            }
+        }
         let mut mains: Vec<u32> = Vec::new();
         let mut main_bases = Vec::new();
         let mut mappings = Vec::new();
@@ -194,6 +345,79 @@ impl Evaluator {
                 .collect();
             mappings.push(Mapping { main, target, kind: map.r#type, table, lo });
         }
+        // Floors read main attributes: add them to the box's main list.
+        let mut floor_mains = Vec::new();
+        for f in &limits.floors {
+            let k = match mains.iter().position(|&id| id == f.main) {
+                Some(i) => i,
+                None => {
+                    mains.push(f.main);
+                    main_bases.push(f.base);
+                    mains.len() - 1
+                }
+            };
+            floor_mains.push((k, f.base, f.minimum));
+        }
+        // The kernel default of a target (`baseTargets[target] || 0`) over every reachable profile.
+        let default_of = |target: u32| -> Iv {
+            let mut v = Iv::point(jsmath::or_zero(p.fixed_targets.get(&target).copied().unwrap_or(0.0)));
+            for (key, table) in &p.profile_targets {
+                let ids: Vec<String> = reachable.get(key).cloned().unwrap_or_default();
+                let mut options: Vec<f64> = ids.iter().map(|id| table.profiles.get(id).unwrap_or(&table.missing))
+                    .filter_map(|values| values.get(&target).copied()).collect();
+                if options.is_empty() {
+                    continue;
+                }
+                if ids.iter().any(|id| !table.profiles.get(id).unwrap_or(&table.missing).contains_key(&target)) {
+                    options.push(p.fixed_targets.get(&target).copied().unwrap_or(0.0));
+                }
+                let h = options.iter().map(|&x| jsmath::or_zero(x)).fold(None::<Iv>, |acc, x| Some(acc.map_or(Iv::point(x), |a| a.hull(Iv::point(x)))));
+                v = h.unwrap_or(v);
+            }
+            v
+        };
+        let slot_of = |target: u32| target_ids.iter().position(|&id| id == target);
+        fn compile(e: &StatExpr, p: &Prepared, reachable: &HashMap<String, Vec<String>>, slot_of: &dyn Fn(u32) -> Option<usize>,
+            layers: &[(u32, usize)], default_of: &dyn Fn(u32) -> Iv) -> BExpr {
+            let c = |a: &StatExpr| Box::new(compile(a, p, reachable, slot_of, layers, default_of));
+            match e {
+                StatExpr::Const { value } => BExpr::Const(JIv::point(*value)),
+                StatExpr::Value { target, fallback } => match slot_of(*target) {
+                    Some(slot) => BExpr::Value { slot, layer: layers.iter().find(|(t, _)| t == target).map(|&(_, s)| s),
+                        fallback: c(fallback), default: default_of(*target) },
+                    None => BExpr::Const(JIv::full()),
+                },
+                StatExpr::Read { reference, values } => {
+                    let ids = reachable.get(reference).cloned().unwrap_or_default();
+                    if ids.is_empty() {
+                        return BExpr::Const(JIv::full());
+                    }
+                    BExpr::Const(ids.iter().map(|id| JIv::point(values.get(id).copied().flatten()))
+                        .reduce(JIv::hull).unwrap_or_else(JIv::full))
+                }
+                StatExpr::Or { args } => BExpr::Or(c(&args[0]), c(&args[1])),
+                StatExpr::Add { args } => BExpr::Add(c(&args[0]), c(&args[1])),
+                StatExpr::Mul { args } => BExpr::Mul(c(&args[0]), c(&args[1])),
+                StatExpr::Div { args } => BExpr::Div(c(&args[0]), c(&args[1])),
+                StatExpr::Fround { args } => BExpr::Fround(c(&args[0])),
+                StatExpr::Floor { args } => BExpr::Floor(c(&args[0])),
+                StatExpr::RatioToBase { args, base } => BExpr::Ratio(c(&args[0]), *base),
+                StatExpr::OverrideProduct { field } => {
+                    // Neutral when no override has the modifier; otherwise not bounded (no pruning on it).
+                    let neutral = p.model.items.values().filter_map(|i| i.r#override.as_ref())
+                        .all(|o| o.base_stat_modifiers.get(field).copied().unwrap_or(0.0) == 0.0);
+                    BExpr::Const(if neutral { JIv::point(Some(1.0)) } else { JIv::full() })
+                }
+                StatExpr::GunStability { .. } => BExpr::Const(JIv::full()),
+            }
+        }
+        let stat_bounds = limits.stats.iter().filter(|s| !s.gun_stability)
+            .map(|s| (compile(&m.detailed_stats[s.stat].value, p, reachable, &slot_of, &velocity_layers, &default_of), s.limit, s.minimum))
+            .collect();
+        let rms_limits = limits.stats.iter().filter(|s| s.gun_stability).map(|s| {
+            let horizontal = matches!(&m.detailed_stats[s.stat].value, StatExpr::GunStability { axis } if axis == "horizontal");
+            (horizontal, s.limit)
+        }).collect();
         let ads = aiming
             .iter()
             .filter_map(|id| m.aiming_ads_seconds.get(id))
@@ -201,7 +425,7 @@ impl Evaluator {
             .fold(None::<Iv>, |acc, v| Some(acc.map_or(Iv::point(v), |a| a.hull(Iv::point(v)))))
             .ok_or("no aiming profile")?;
         let f = &m.fallbacks;
-        let fallbacks = [
+        let core_fallbacks = [
             Iv::point(1.0),
             Iv::point(1.0),
             Iv::point(jsmath::or_zero(f.kick_random)),
@@ -215,6 +439,8 @@ impl Evaluator {
             Iv::point(m.rms_fallbacks.reference),
             Iv::point(1.0),
         ];
+        let mut fallbacks = [Iv::point(0.0); SCORED];
+        fallbacks[..CORE].copy_from_slice(&core_fallbacks);
         Ok(Evaluator {
             target_ids,
             mains,
@@ -227,6 +453,11 @@ impl Evaluator {
             main_range,
             limits,
             rms_fallbacks: m.rms_fallbacks,
+            velocity_layers,
+            stat_bounds,
+            rms_limits,
+            floor_mains,
+            limit_reads,
         })
     }
 
@@ -247,19 +478,32 @@ impl Evaluator {
     /// Under limits these count as loss inputs for pinning: a pinned core's limit values are then fixed.
     pub fn loss_targets(&self) -> Vec<usize> {
         let mut v = self.core_loss_targets();
-        if self.limits.ads_ms.is_some() {
-            v.push(ADS);
+        for &target in &self.limit_reads {
+            if let Some(slot) = self.target_ids.iter().position(|&id| id == target) {
+                if !v.contains(&slot) {
+                    v.push(slot);
+                }
+            }
+            if let Some(&(_, slot)) = self.velocity_layers.iter().find(|(t, _)| *t == target) {
+                v.push(slot);
+            }
         }
         if self.limits.rms() {
-            v.extend([GK_H, GKK_H, GK_V, GKK_V]);
+            for slot in [KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V] {
+                if !v.contains(&slot) {
+                    v.push(slot);
+                }
+            }
         }
         v
     }
 
-    /// Which relevant mains feed a loss target through a curve mapping.
+    /// Which relevant mains feed a loss target through a curve mapping, or are floored.
     pub fn loss_mains(&self) -> Vec<bool> {
         let targets = self.loss_targets();
-        (0..self.mains.len()).map(|k| self.mappings.iter().any(|m| m.main == k && targets.contains(&m.target))).collect()
+        (0..self.mains.len())
+            .map(|k| self.mappings.iter().any(|m| m.main == k && targets.contains(&m.target)) || self.floor_mains.iter().any(|f| f.0 == k))
+            .collect()
     }
 
     /// Does the pattern read the firing schedule (the chart kind)?
@@ -321,7 +565,7 @@ impl Evaluator {
             };
             start.add(t.addend).mul(Iv::point(1.0).add(t.mult_a)).mul(t.mult_c)
         };
-        if check_limits && self.limits.any() && !self.limits_possible(&tb, &value, &b.rms) {
+        if check_limits && self.limits.any() && !self.limits_possible(&tb, b) {
             return None;
         }
         let h = value(H);
@@ -341,44 +585,47 @@ impl Evaluator {
             sprint_to_fire_seconds: value(SPRINT).lo,
             horizontal_speed: None,
         };
+        // The pattern cap: every build's pattern is at least the bound.
+        if check_limits && self.limits.pattern_max.is_some_and(|cap| pattern > cap) {
+            return None;
+        }
         let (loss, handling) = objectives(&lower, &p.baseline, &self.weights).ok()?;
         Some(Bound { loss: if loss.is_nan() { f64::NEG_INFINITY } else { loss }, handling: if handling.is_nan() { f64::NEG_INFINITY } else { handling } })
     }
 
-    /// Can any build in the box meet every limit? Each limited value's lower bound is compared with its limit
-    /// (all limited stats are lower-is-better; the floor, `fround` and the RMS are monotone in the bounds used).
-    fn limits_possible(&self, tb: &[TargetBox; SCORED], value: &dyn Fn(usize) -> Iv, rms: &RmsBox) -> bool {
-        let l = &self.limits;
-        let with = |i: usize, fallback: f64| -> Iv {
-            let t = &tb[i];
-            let start = match (t.initial, t.forced) {
-                (Some(v), true) => v,
-                (Some(v), false) => v.hull(Iv::point(fallback)),
-                (None, _) => Iv::point(fallback),
-            };
-            start.add(t.addend).mul(Iv::point(1.0).add(t.mult_a)).mul(t.mult_c)
-        };
-        let above = |lower: f64, limit: Option<f64>| limit.is_some_and(|lim| lower > lim);
-        if let Some(lim) = l.ads_ms {
-            let a = value(ADS).lo;
-            if !a.is_nan() && (jsmath::fround(a) * 1000.0).floor() > lim {
+    /// Can any build in the box meet every limit? Each limited stat's expression is enclosed over the box (with the
+    /// main-attribute curve mappings already applied to `tb`), and floors use each main's largest value.
+    fn limits_possible(&self, tb: &[TargetBox; SCORED], b: &BoxIn) -> bool {
+        for (e, limit, minimum) in &self.stat_bounds {
+            if limit_impossible(e.eval(tb), *limit, *minimum) {
                 return false;
             }
         }
-        let f = &self.rms_fallbacks;
-        let random = with(KICK_RANDOM, f.random);
-        let spring = with(KICK_SPRING, f.spring);
-        if above(random.lo, l.kick_random) || above(spring.lo, l.kick_spring) {
-            return false;
+        if !self.floor_mains.is_empty() {
+            // `shortfall` at each main's largest value is its smallest (float subtraction and addition are monotone).
+            let shortfall = self.floor_mains.iter().fold(0.0, |sum, &(k, base, minimum)| {
+                let upper = jsmath::or_zero(base) + b.mains[k].1 as f64;
+                sum + jsmath::max(0.0, minimum - upper)
+            });
+            if shortfall > 1e-8 {
+                return false;
+            }
         }
-        if l.rms() {
-            if let RmsBox::Known(unit) = rms {
+        if !self.rms_limits.is_empty() {
+            let with = |i: usize, fallback: f64| fold_box(&tb[i], Iv::point(fallback));
+            let f = &self.rms_fallbacks;
+            let random = with(KICK_RANDOM, f.random);
+            let spring = with(KICK_SPRING, f.spring);
+            if let RmsBox::Known(unit) = &b.rms {
                 if f.reference > 0.0 {
                     let horizontal = with(GK_H, f.reference).mul(with(GKK_H, 1.0)).div_pos(f.reference);
                     let vertical = with(GK_V, f.reference).mul(with(GKK_V, 1.0)).div_pos(f.reference);
                     let (h, v) = unit.lower(random, spring, horizontal, vertical);
-                    if above(h, l.rms_h) || above(v, l.rms_v) {
-                        return false;
+                    for &(horizontal_axis, limit) in &self.rms_limits {
+                        let lower = if horizontal_axis { h } else { v };
+                        if (lower - limit) / jsmath::max(1.0, limit) > 0.0 {
+                            return false;
+                        }
                     }
                 }
             }
