@@ -9,6 +9,7 @@ import { combineExactOrdinaryShards, exactOrdinaryDomainContains, planExactOrdin
 import { DOMAIN_REDUCTION_REASONS } from '../tools/exact_ordinary_domain.mjs';
 import { crossCheckCertificate } from '../tools/coordinate_cross_check.mjs';
 import { runExactOrdinaryNodePool } from '../tools/exact_ordinary_node_pool.mjs';
+import { createProgressCompactor } from '../tools/proof_progress_line.mjs';
 import { createBranchScoreBound } from '../tools/branch_score_bounds.mjs';
 import { compileMounts } from '../tools/scip_mount_model.mjs';
 import { createExactOrdinaryMountBound } from '../tools/exact_ordinary_mount_bounds.mjs';
@@ -1064,6 +1065,7 @@ if (options.includes('--full-budget-catalog')) {
         config, tunes, fixed, minimum_stats, pattern_reduction_percent: cap === undefined ? undefined : Number(cap) };
       const start = performance.now();
       let lastProgress = start, lastPhase, loggedGpu = false;
+      const compactProgress = createProgressCompactor();
       const onProgress = time_limit_seconds === 0 ? progress => {
         const now = performance.now();
         if (!loggedGpu && progress.gpu_starts) {
@@ -1075,7 +1077,7 @@ if (options.includes('--full-budget-catalog')) {
         lastPhase = progress.category;
         console.error(`${id} ${mode} ${lastPhase ?? 'search'} at ${Math.round((now - start) / 1000)}s: ${progress.tree_nodes} nodes, ${progress.evaluated} full evaluations`);
         if (progress.proof) console.error('Max proof ' + JSON.stringify(progress.proof));
-        console.error('Partition progress ' + JSON.stringify(progress.partition_progress));
+        console.error('Progress ' + JSON.stringify(compactProgress(progress, now - start)));
       } : undefined;
       try {
         if (subtreeReference) {

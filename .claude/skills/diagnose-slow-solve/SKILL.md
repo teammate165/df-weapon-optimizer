@@ -10,7 +10,7 @@ The goal is a shorter **time to close** (certified proof) with results that stay
 ## Steps
 
 1. **Ask what changed first.** Find the last fast run of the same case (`docs/sweeps/`, `TODO.md`, old sweep `status.json`), then `git log`/`git diff` the solver files since then (`tools/exact_ordinary*.mjs`, `tools/branch_score_bounds.mjs`, `tools/scoring_bounds.mjs`, `tools/gun_stability.mjs`, `tools/detailed_stat_values.mjs`). Before bisecting, replay the current code's best build through the baseline commit's evaluate (`tools/replay_build.mjs`): if it beats the baseline's certificate, the fast run was wrong, not fast (CI-19, 2026-12-03), and you diagnose the current proof as it stands. A regression with a recent diff and a valid baseline is a bisect, not a research project. Done when you can name a baseline (run + commit) whose certificate survives that replay.
-2. **Read the evidence, not the headline.** Sources:
+2. **Read the evidence, not the headline.** Start with `node tools/proof_digest.mjs <log | progress file | out json>` (or `<sweep dir> <weapon id>`): at most 10 lines with phase times, closures, stalls and errors. Open a log only for a counter the digest lacks. Sources:
    - UI solves: `.scratch/exact-ordinary-tracking/<run>.jsonl` (request + progress events)
    - Sweep cases: `<sweep>/<id>-<mode>-N.log` and `.json`
    - How to read them: the [read-logs-efficiently](../read-logs-efficiently/SKILL.md) skill (sample counters, compare two samples) and the [solver-log checklist](../../../docs/lessons/solver-log-checklist.html)

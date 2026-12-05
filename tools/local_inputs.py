@@ -24,31 +24,33 @@ INPUTS = [
 EXPORT = ('.scratch/github-pages-site/data/catalog.json', 'python tools/build_github_pages.py')
 
 
-def primary_checkout():
+def primary_checkout(root=ROOT):
     common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-                            cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+                            cwd=root, capture_output=True, text=True, check=True).stdout.strip()
     return Path(common).parent
 
 
-def missing():
-    return [(path, setup) for path, setup in INPUTS + [EXPORT] if not (ROOT / path).exists()]
+def missing(root=ROOT):
+    return [(path, setup) for path, setup in INPUTS + [EXPORT] if not (Path(root) / path).exists()]
 
 
-def provide():
-    primary = primary_checkout()
+def provide(root=ROOT):
+    """Copy missing inputs from the primary checkout into the checkout at root, then build its export."""
+    root = Path(root).resolve()
+    primary = primary_checkout(root)
     for path, setup in INPUTS:
-        target, source = ROOT / path, primary / path
-        if target.exists() or primary == ROOT or not source.exists():
+        target, source = root / path, primary / path
+        if target.exists() or primary == root or not source.exists():
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         (shutil.copytree if source.is_dir() else shutil.copy2)(source, target)
         print(f'copied {path} from {primary}')
-    if not (ROOT / EXPORT[0]).exists() and all((ROOT / path).exists() for path, _ in INPUTS):
-        subprocess.run([sys.executable, 'tools/build_github_pages.py'], cwd=ROOT, check=True)
+    if not (root / EXPORT[0]).exists() and all((root / path).exists() for path, _ in INPUTS):
+        subprocess.run([sys.executable, 'tools/build_github_pages.py'], cwd=root, check=True)
 
 
-def report():
-    gaps = missing()
+def report(root=ROOT):
+    gaps = missing(root)
     for path, setup in gaps:
         print(f'missing {path}: {setup}')
     return not gaps

@@ -10,8 +10,9 @@
 // --gpu      WebGPU ordinary start ranking (the sweep default; needs .scratch/node-gpu-benchmark under the code root)
 // --start-report  oracle/sweep report whose certified witnesses become ordinary starts, as run_sweep.py does
 // --seconds  time limit, 0 = until certified
-// --progress append one whole JSON progress line at most every --progress-seconds (default 20 s),
-//            with the process CPU time so far (cpu_ms, all threads) for core-use estimates
+// --progress append one compact JSON progress line (tools/proof_progress_line.mjs keys, about 200 bytes) at most
+//            every --progress-seconds (default 20 s), with the process CPU time so far (cpu, ms, all threads) for
+//            core-use estimates; detailed counters are only in --out. Summarize with tools/proof_digest.mjs
 // --priority os.constants.priority name without PRIORITY_ (default above_normal; normal to opt out), set before
 //            proving so old and new code trees run alike; the pool also reads DF_PROOF_PRIORITY
 //            (on Windows a windowless process otherwise runs on efficiency cores only)
@@ -23,6 +24,7 @@
 import {appendFileSync, writeFileSync} from 'node:fs';
 import {constants, getPriority, setPriority} from 'node:os';
 import {resolve} from 'node:path';
+import {createProgressCompactor} from './proof_progress_line.mjs';
 import {baseRequest, codeImport, fail, loadRuntime, loadWeapon, parseFlags, readJson, REPO} from './proof_cli.mjs';
 
 const usage = `node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <root>] [--data <dir>] [--runtime <dir>]
@@ -59,15 +61,16 @@ console.error(`Proving ${name} (${flags.weapon}) ${flags.mode} | code ${code} | 
   `${jobs} jobs, gpu ${flags.gpu ? 'on' : 'off'}, ${seconds ? seconds + ' s limit' : 'no time limit'}, priority ${getPriority()}` +
   (ordinary_starts ? `, ${ordinary_starts.length} start witnesses` : ''));
 const t0 = Date.now();
-let lastLog = 0;
+let lastLog = 0, lastDone;
 const progressMs = Number(flags['progress-seconds']) * 1000;
+const compact = createProgressCompactor();
 const onProgress = flags.progress ? event => {
   const now = Date.now();
-  if (now - lastLog < progressMs) return;
+  if (event.phase_complete ? lastDone === event.category : now - lastLog < progressMs) return;
   lastLog = now;
+  if (event.phase_complete) lastDone = event.category;
   const {user, system} = process.cpuUsage();
-  appendFileSync(flags.progress, JSON.stringify({t: Math.round((now - t0) / 1000), t_ms: now - t0,
-    cpu_ms: Math.round((user + system) / 1000), ...event}) + '\n');
+  appendFileSync(flags.progress, JSON.stringify(compact(event, now - t0, {cpu: Math.round((user + system) / 1000)})) + '\n');
 } : undefined;
 
 const result = await runExactOrdinaryNodePool({pack, shop, prices, request, ...(ordinary_starts ? {ordinary_starts} : {}),
