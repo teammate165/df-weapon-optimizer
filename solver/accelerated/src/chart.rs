@@ -1,0 +1,158 @@
+//! Recoil chart simulation: the calculator's trajectory `f`, the 200 ms horizontal speed tiers and the
+//! pattern losses (`tools/timed_recoil.mjs`, `tools/horizontal_speed.mjs`, `tools/optimizer_presets.mjs`).
+use crate::jsmath;
+use crate::model::{Phase, RecoilProfile};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Point {
+    pub time_ms: f64,
+    pub x: f64,
+    pub y: f64,
+}
+
+struct View<'a> {
+    horizontal: &'a [Option<f64>],
+    vertical: &'a [Option<f64>],
+    horizontal_scale: Option<f64>,
+    vertical_scale: Option<f64>,
+}
+
+const EMPTY: &[Option<f64>] = &[];
+
+fn view(phase: Option<&Phase>) -> View<'_> {
+    View {
+        horizontal: phase.and_then(|p| p.horizontal.as_deref()).unwrap_or(EMPTY),
+        vertical: phase.and_then(|p| p.vertical.as_deref()).unwrap_or(EMPTY),
+        horizontal_scale: phase.and_then(|p| p.horizontal_scale),
+        vertical_scale: phase.and_then(|p| p.vertical_scale),
+    }
+}
+
+fn scale_or_one(x: Option<f64>) -> f64 {
+    match x {
+        Some(v) if jsmath::truthy(v) => v,
+        _ => 1.0,
+    }
+}
+
+/// `values[r] ?? values.at(-1) ?? 0`.
+fn at_or_last(values: &[Option<f64>], index: usize) -> f64 {
+    values.get(index).copied().flatten().or_else(|| values.last().copied().flatten()).unwrap_or(0.0)
+}
+
+/// Calculator `d`: one axis coefficient and its scale for shot `index`.
+fn coefficient(opening: &View, repeat: &View, horizontal: bool, index: usize, opening_count: usize, loop_count: usize) -> (f64, f64) {
+    let (o, os) = if horizontal { (opening.horizontal, opening.horizontal_scale) } else { (opening.vertical, opening.vertical_scale) };
+    if index < opening_count {
+        return (at_or_last(o, index), scale_or_one(os));
+    }
+    let (c, cs) = if horizontal { (repeat.horizontal, repeat.horizontal_scale) } else { (repeat.vertical, repeat.vertical_scale) };
+    if c.is_empty() {
+        // `values.at(-1) || 0`
+        let last = o.last().copied().flatten().unwrap_or(0.0);
+        return (jsmath::or_zero(last), scale_or_one(os));
+    }
+    (at_or_last(c, (index - opening_count) % loop_count), scale_or_one(cs))
+}
+
+/// Calculator `f(profile, H, V, single, count)`: cumulative post-shot chart points, rounded to 5 decimals.
+pub fn trajectory(profile: &RecoilProfile, h: f64, v: f64, single: bool, count: usize) -> Vec<(f64, f64)> {
+    let continuous = view(profile.continuous.as_ref());
+    let active = !continuous.horizontal.is_empty() || !continuous.vertical.is_empty();
+    let single_view = view(profile.single.as_ref());
+    let opening = if single && profile.single.is_some() {
+        single_view
+    } else if active {
+        continuous
+    } else {
+        View {
+            horizontal: &single_view.horizontal[..single_view.horizontal.len().min(1)],
+            vertical: &single_view.vertical[..single_view.vertical.len().min(1)],
+            horizontal_scale: single_view.horizontal_scale,
+            vertical_scale: single_view.vertical_scale,
+        }
+    };
+    let repeat = view(profile.r#loop.as_ref());
+    let opening_count = opening.horizontal.len().max(opening.vertical.len());
+    let loop_count = if !repeat.vertical.is_empty() {
+        repeat.vertical.len()
+    } else if !repeat.horizontal.is_empty() {
+        repeat.horizontal.len()
+    } else {
+        1
+    };
+    let mut p = 0.0;
+    let mut m = 0.0;
+    let mut out = Vec::with_capacity(count);
+    for index in 0..count {
+        let (hv, hs) = coefficient(&opening, &repeat, true, index, opening_count, loop_count);
+        let (vv, vs) = coefficient(&opening, &repeat, false, index, opening_count, loop_count);
+        p += hv * hs * h / 10.0;
+        m -= vv * vs * v / 10.0;
+        out.push((jsmath::round_to(p, 1e5), jsmath::round_to(m, 1e5)));
+    }
+    out
+}
+
+/// `fastestHorizontalSpeed(points, 200)`: the largest net horizontal speed over any 200 ms window.
+pub fn fastest_horizontal_speed(points: &[Point]) -> Result<f64, String> {
+    let window = 200.0;
+    if points.len() < 2 {
+        return Err("Invalid horizontal speed window".into());
+    }
+    for (i, p) in points.iter().enumerate() {
+        if !p.x.is_finite() || !p.time_ms.is_finite() || (i > 0 && p.time_ms <= points[i - 1].time_ms) {
+            return Err("Invalid horizontal speed trajectory".into());
+        }
+    }
+    let count = points.len();
+    let first = points[0].time_ms;
+    let last = points[count - 1].time_ms - window;
+    if last < first {
+        return Err("Trajectory shorter than horizontal speed window".into());
+    }
+    let position = |time: f64, index: usize| {
+        let a = &points[index];
+        let b = &points[index + 1];
+        a.x + (b.x - a.x) * (time - a.time_ms) / (b.time_ms - a.time_ms)
+    };
+    let (mut unshifted, mut shifted, mut left, mut right) = (0usize, 0usize, 0usize, 0usize);
+    let mut speed = -1.0;
+    while unshifted < count || shifted < count {
+        let a = if unshifted < count { points[unshifted].time_ms } else { f64::INFINITY };
+        let b = if shifted < count { points[shifted].time_ms - window } else { f64::INFINITY };
+        let start = jsmath::or_zero(jsmath::min(a, b));
+        if start > last {
+            break;
+        }
+        if a == start {
+            unshifted += 1;
+        }
+        if b == start {
+            shifted += 1;
+        }
+        if start < first {
+            continue;
+        }
+        let end = start + window;
+        while left < count - 2 && points[left + 1].time_ms <= start {
+            left += 1;
+        }
+        while right < count - 2 && points[right + 1].time_ms <= end {
+            right += 1;
+        }
+        let value = (position(end, right) - position(start, left)).abs() / (window / 1000.0);
+        if value > speed {
+            speed = value;
+        }
+    }
+    Ok(speed)
+}
+
+/// `horizontalSpeedMultiplier`.
+pub fn speed_multiplier(speed: f64) -> Result<f64, String> {
+    if !speed.is_finite() || speed < 0.0 {
+        return Err("Invalid horizontal speed".into());
+    }
+    Ok(if speed > 5.0 { 10.0 } else if speed > 4.0 { 6.0 } else if speed > 3.0 { 4.0 } else { 1.0 })
+}

@@ -27,6 +27,10 @@ node tools/compare_proofs.mjs <a.json> <b.json>      # identical certificates? p
 node tools/replay_build.mjs --result <json> --weapon <id> [--label Max] [--code <dir>]   # native replay
 node tools/show_partition_plan.mjs --weapon <id> [--code <dir>] [--jobs 32]
 node tools/compare_sweeps.mjs <new sweep dir> <old sweep dir>
+
+cargo build --release --manifest-path solver/Cargo.toml   # Accelerated solver (Rust); old shells need $HOME/.cargo/bin on PATH
+node tools/export_accelerated_model.mjs --weapon <id> [--mode bd] [--data <dir>]   # model JSON into .scratch/accelerated/models/
+node tests/accelerated_scoring.mjs [--weapons a,b] [--count 3000]   # JS vs Rust scores, bit for bit
 ```
 
 On Windows a windowless proof process runs on efficiency cores only (about half speed). Exact ordinary pools therefore raise their process to above-normal priority by default, which keeps them on performance cores; `$env:DF_PROOF_PRIORITY='normal'` before `run_sweep.py run` or `builder_server.py` opts out (e.g. while gaming) ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).

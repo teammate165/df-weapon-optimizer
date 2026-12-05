@@ -18,6 +18,7 @@ Prerequisites: the calibration runtime in `.scratch/calibration-check/` (see [bu
 | Bounds and pruning | `branch_screening`, `branch_native_ranges`, `integer_addend_fold` (fast-path fold equals the general fold), `native_chart_intervals`, `scoring_bounds`, `bounded_gate`, `deterministic-recoil-norm`, `v8-norm-floor` (`--jitless`) |
 | Coordinate passes / Anytime | `optimizer_constraints`, `anytime_optimizer`, `parallel_search`, `optimizer_selection`, `agility_optimizer` |
 | Shared model and stats | `shared_stats`, `shared_gate`, `choice_groups`, `exhaustive_attachment_gate`, `exhaustive_screening_study`, `screening_ranking_workers`, `scoring_fast_paths`, `detailed_stat_limit_order`, `calibration_reference` |
+| Accelerated solver (`solver/`, `tools/accelerated_model.mjs`) | `accelerated_scoring` (`--data`; random legal builds per weapon scored in JS and Rust must be bit-identical, default MP5 + CI-19 × 3,000, ~5 s; needs `cargo build --release` in `solver/`, else skipped), `cargo test --release` in `solver/` |
 | Builder UI modules | `generate_run`, `part_comparisons`, `saved_builds` |
 | Local server / data sync | `test_builder_server.py` (run after any `builder_server.py` or overlay change), `test_dfttk_sync.py`, `test_operation_prices.py`, `test_scoring_runtime.py`, `test_shared_runtime.py` |
 | Recoil analysis | `test_firing_timeline.py`, `test_recoil_generator.py`, `test_special_effects.py` (drives `special_effects.mjs`, `timed_recoil.mjs`) |

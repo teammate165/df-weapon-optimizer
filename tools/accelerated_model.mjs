@@ -1,0 +1,303 @@
+// Accelerated solver model exporter (dual-host: Node and browser workers; no Node-only APIs).
+//
+// JavaScript stays the single source of truth for data. This module runs the pinned calculator's own
+// collection, reference and routing code once per item and writes the result as plain data, so the Rust
+// solver (solver/) ports only the arithmetic: the bucket fold, curve evaluation, fire control, the recoil
+// chart and the loss. Spec: .scratch/solver-rebuild/spec.md §3 (local-only).
+//
+//   buildAcceleratedModel({pack, shop, prices, mode, modules, request, stamp}) -> model (JSON-safe object)
+//
+// Contract with the Rust side (solver/src/model.rs). Rust refuses any other schema.
+import {compileMounts} from './scip_mount_model.mjs';
+import {presets} from './optimizer_presets.mjs';
+
+export const ACCELERATED_MODEL_SCHEMA = 1;
+
+const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
+const MAIN_KEYS = ['2', '3', '4', '5', '6'];
+const REFERENCE_KEYS = ['waistSpreadProfileId', 'waistRecoilProfileId', 'adsSpreadProfileId', 'adsRecoilProfileId',
+  'movementProfileId', 'bulletProfileId', 'aimingProfileId'];
+// Targets read by the scoring path with an explicit fallback (calculator `value(target, fallback)` calls).
+const SCORED_TARGETS = ['GRecoil_H', 'GRecoil_V', 'GRecoil_HShake', 'GRecoil_VShake', 'GGunkickRandom', 'GGunkickSpring',
+  'GAiming_ADSTime', 'GSprintToFireTime', 'FireInterval', 'GRateOfFire', 'FireRateMode', 'FireCD', 'FireDelayTime',
+  'ChamberTime'];
+
+// 64-bit FNV-1a over UTF-16 code units, as two 32-bit lanes; a cache and checkpoint key, not a security hash.
+export function modelHash(text) {
+  let a = 0x811c9dc5, b = 0x050c5d1f;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ (c + i), 0x01000193) >>> 0;
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+}
+
+const finiteOrNull = value => Number.isFinite(value) ? value : null;
+const numberOrNull = value => finiteOrNull(Number(value));
+const positiveOrNull = value => { const n = Number(value); return Number.isFinite(n) && n > 0 ? n : null; };
+
+export function buildAcceleratedModel({pack, shop, prices, mode, modules, request = {}, stamp = {}}) {
+  const {kernel, curves, calculate} = modules;
+  const native = kernel.u?.screeningStateContract;
+  if (native?.version !== 1 || native.policy !== 'strongest_per_stat_v1') throw Error('Unsupported calculator state contract');
+  if (!['bd', 'sol', 'mp'].includes(mode)) throw Error('Unknown mode ' + mode);
+  if (request.firing === 'spam') throw Error('The Accelerated model covers held fire only');
+  const defaults = {mode, tacticalEffective: true, tunes: {}, ammoItemId: null, includeAmmo: false};
+
+  // Bucket names, interned. Rust indexes buckets by position.
+  const targets = [], targetIndex = new Map();
+  const intern = name => {
+    if (!targetIndex.has(name)) { targetIndex.set(name, targets.length); targets.push(name); }
+    return targetIndex.get(name);
+  };
+  // Every bucket one operation writes, learned from the calculator's own fold: its target, the fold's aliases and
+  // the main-attribute direct rule targets, with multiplicity (a probe Addend of 1 counts the writes per bucket).
+  const routes = new Map();
+  const route = (operation, target) => {
+    const key = operation + '|' + target;
+    if (!routes.has(key)) {
+      const buckets = native.numeric(pack, [{operation, target, modifier: 'Addend', value: 1}]).buckets;
+      const writes = [];
+      for (const [name, bucket] of buckets) {
+        if (!Number.isInteger(bucket.addend) || bucket.addend < 1) throw Error('Unexpected fold route for ' + key);
+        for (let i = 0; i < bucket.addend; i++) writes.push(intern(name));
+      }
+      routes.set(key, writes);
+    }
+    return routes.get(key);
+  };
+
+  // Reference writes, learned by probing the calculator's reference resolver with a marker value.
+  const baseReferences = native.references(pack, mode, [], null);
+  const referenceProbe = new Map();
+  const referenceKey = target => {
+    if (!referenceProbe.has(target)) {
+      const probe = native.references(pack, mode, [{operation: 'StaticAttributeReplace', target, value: '\u0000probe'}], null);
+      referenceProbe.set(target, REFERENCE_KEYS.find(key => probe[key] === '\u0000probe') ?? null);
+    }
+    return referenceProbe.get(target);
+  };
+
+  const exportOperation = op => {
+    const foldable = op.operation === 'StaticAttributeModify' || op.operation === 'StaticAttributeReplace';
+    const value = Number(op.value);
+    const modifier = MODIFIERS[op.modifier] ?? null;
+    const laser = op.sourceKind === 'part' && op.scope === 'TacticalEffective';
+    if (laser && (op.operation !== 'StaticAttributeModify' || op.modifier !== 'Addend' || !Number.isFinite(op.value))) {
+      throw Error('Unsupported enabled laser operation');
+    }
+    const reference = op.operation === 'StaticAttributeReplace' ? referenceKey(op.target) : null;
+    return {
+      // A write with no recognised modifier or a nonfinite value changes no bucket value.
+      writes: foldable && modifier && Number.isFinite(value) ? route(op.operation, op.target) : [],
+      modifier: modifier ?? 'none', value: Number.isFinite(value) ? value : 0,
+      laser: laser ? intern(op.target) : null,
+      reference: reference ? {key: reference, value: String(op.value)} : null,
+    };
+  };
+
+  const base = native.collect(pack, {mounted: []}, defaults).operations;
+  const weaponOps = base.map(exportOperation);
+
+  // Items: native collection of one mounted item under default tuning, minus the weapon's own operations.
+  // Laser selection is per target across the whole build; a per-item pre-selection is consistent with it.
+  const itemIds = Object.keys(pack.parts ?? {});
+  const items = {};
+  for (const itemId of itemIds) {
+    const operations = native.collect(pack, {mounted: [{slotPath: '\u0000', itemId}]}, defaults).operations;
+    if (operations.length < base.length) throw Error('Native collection dropped weapon operations');
+    const override = pack.combat?.specialFire?.itemOverrides?.[itemId] ?? null;
+    items[itemId] = {
+      ops: operations.slice(base.length).map(exportOperation),
+      tune_ids: pack.parts[itemId]?.tuneIds ?? [],
+      bound_ammo: Boolean(pack.parts[itemId]?.boundAmmoByMode?.[mode]),
+      override: override && exportOverride(override),
+      unmodeled: Boolean(pack.combat?.specialFire?.explicitlyUnmodeled?.items?.[itemId]),
+    };
+  }
+
+  // Curves, sorted as the calculator's evaluator sorts them (stable by input).
+  const curveTable = {};
+  const curveRef = id => {
+    const curve = pack.curves?.[id];
+    if (!curve) return null;
+    if (!curveTable[id]) {
+      curveTable[id] = [...curve.points ?? []].sort((a, b) => a.inputValue - b.inputValue).map(p => ({
+        input: p.inputValue, output: p.outputValue, cubic: p.interpolationMode === 'RCIM_Cubic',
+        leave: finiteOrNull(p.leaveTangent), arrive: finiteOrNull(p.arriveTangent)}));
+    }
+    return id;
+  };
+
+  // Tuning controls per mounted context (item, socket, host), as the calculator resolves them, with the grid
+  // positions exactly as JS produces them (toFixed(6)).
+  const compiled = compileMounts({pack, shop, prices, request: {...request, mode,
+    ...(mode === 'bd' && request.budget === undefined ? {budget: shop.weapons[pack.weaponId]?.gunsmithLimit} : {})},
+    allowEmptyRisers: true}, kernel);
+  const controlKey = node => `${node.item}|${node.socketId}|${node.host}`;
+  const controls = {};
+  for (const node of compiled.nodes) {
+    const key = controlKey(node);
+    if (controls[key]) continue;
+    const row = {slotPath: node.path, itemId: node.item, socketId: Number(node.socketId), hostItemId: node.host};
+    controls[key] = (pack.parts[node.item]?.tuneIds ?? []).map(id => {
+      const control = curves.c(pack, row, id);
+      if (!control) return {tune_id: id, present: false};
+      const range = control.range ?? {};
+      return {
+        tune_id: id, present: true, enabled: control.enabled !== false,
+        default_value: Number(range.defaultValue) || 0,
+        min: numberOrNull(range.minValue), max: numberOrNull(range.maxValue),
+        notch: control.sliderType === 'Discrete' && control.notch > 0 ? control.notch : null,
+        grid: curves.n(control),
+        functions: (control.functions ?? []).map(f => ({
+          writes: route('StaticAttributeModify', f.target), modifier: MODIFIERS[f.modifier] ?? 'none',
+          curve: curveRef(f.curveId), velocity: f.target === 'GBullet_Velocity'})),
+      };
+    });
+  }
+
+  // Main-attribute curve mappings, in the calculator's order.
+  const mainBase = pack.weapon.attributes.mainAttrValues;
+  const mappings = [];
+  for (const key of MAIN_KEYS) {
+    const rule = pack.attributeRules?.weaponOverrides?.[key] || pack.attributeRules?.defaults?.[key];
+    for (const mapping of rule?.curveMappings ?? []) {
+      const curveId = mapping.curveIds?.[mode];
+      if (!pack.curves?.[curveId]) continue;
+      const points = [...pack.curves[curveId].points ?? []];
+      const anchor = target => pack.weapon.attributes.independentCurve ? 0
+        : points.filter(p => Math.abs(p.outputValue - target) < 1e-9)
+          .sort((a, b) => Math.abs(a.inputValue) - Math.abs(b.inputValue))[0]?.inputValue || 0;
+      const type = {AbsoluteMapping: 'absolute', AbsoluteMappingThenScale: 'absolute_then_scale',
+        DeltaMapping: 'delta', DeltaMappingThenScale: 'delta_then_scale'}[mapping.mappingType];
+      if (!type) continue;
+      mappings.push({main: intern(`WeaponMainAttribute.MainAttrValues.${key}`), main_base: Number(mainBase[key]) || 0,
+        type, target: intern(mapping.target), curve: curveRef(curveId),
+        anchor: type === 'delta' ? anchor(0) : type === 'delta_then_scale' ? anchor(1) : 0});
+    }
+  }
+  for (const key of MAIN_KEYS) intern(`WeaponMainAttribute.MainAttrValues.${key}`);
+  for (const name of SCORED_TARGETS) intern(name);
+
+  // Base targets (calculator `targets`): fixed values plus per-profile tables, chosen by the resolved references.
+  const handling = pack.handling ?? {}, weapon = pack.weapon;
+  const behavior = handling.weaponBehaviorProfiles?.[weapon.references.weaponBehaviorProfileId];
+  const fixedTargets = native.targets(pack, {});
+  const profileTargets = {
+    bulletProfileId: [pack.combat?.bulletProfiles ?? {}, p => ({GBullet_Range: p?.validDistanceCm || 0, GBullet_Velocity: p?.initialSpeedCmPerSecond || 0})],
+    movementProfileId: [handling.movementProfiles ?? {}, p => ({GMovement_ADSSpeed: p?.adsMovementModifier || 0, GMovement_SilentWalkSpeed: p?.silentMoveSpeedCmPerSecond || 0})],
+    aimingProfileId: [handling.aimingProfiles ?? {}, p => ({GAiming_ADSTime: p?.adsOnTimeSeconds || 0})],
+    waistSpreadProfileId: [handling.spreadProfiles ?? {}, p => ({GSpread_Hip: p?.baseSpreadDegrees?.horizontal || 0, GSpread_Hip_Continuous: p?.maximumSpreadDegrees?.horizontal || 0})],
+  };
+  const baseTargets = {fixed: {}, by_reference: {}};
+  for (const [name, value] of Object.entries(fixedTargets)) baseTargets.fixed[intern(name)] = value;
+  for (const [key, [table, read]] of Object.entries(profileTargets)) {
+    const missing = Object.fromEntries(Object.entries(read(undefined)).map(([name, value]) => [intern(name), value]));
+    const profiles = {};
+    for (const [id, profile] of Object.entries(table)) {
+      profiles[id] = Object.fromEntries(Object.entries(read(profile)).map(([name, value]) => [intern(name), value]));
+    }
+    baseTargets.by_reference[key] = {missing, profiles};
+  }
+  // Cross-check the split against the calculator on the stock references.
+  const stockTargets = native.targets(pack, baseReferences);
+  for (const [name, value] of Object.entries(stockTargets)) {
+    const index = intern(name);
+    let expected = baseTargets.fixed[index];
+    for (const [key, {missing, profiles}] of Object.entries(baseTargets.by_reference)) {
+      if (index in missing) expected = (profiles[baseReferences[key]] ?? missing)[index];
+    }
+    if (!Object.is(expected, value)) throw Error(`Base target split disagrees for ${name}`);
+  }
+
+  const recoilProfile = profile => {
+    const phase = p => p && {
+      horizontal: p.horizontalValues ? p.horizontalValues.map(finiteOrNull) : null,
+      vertical: p.verticalValues ? p.verticalValues.map(finiteOrNull) : null,
+      horizontal_scale: finiteOrNull(p.horizontalScale), vertical_scale: finiteOrNull(p.verticalScale)};
+    return {continuous: phase(profile.continuousFire), single: phase(profile.singleShot), loop: phase(profile.loop)};
+  };
+
+  // Scoring protocol, fixed per weapon and request (the preset decides it once from the stock build).
+  const resolve = config => curves.o(pack, config, mode);
+  const scorer = presets.recoil.create({pack, request: {...request, mode}, kernel, curves, calculate, mode, resolve});
+  const trigger = scorer.triggerPattern;
+  const pattern = trigger ? {kind: 'trigger', chart: trigger.kind.endsWith('-chart-v1'), shots: trigger.shots,
+    single: trigger.kind.startsWith('single')} : {kind: scorer.solverPlan.chartPattern ? 'chart' : 'legacy'};
+
+  const special = pack.combat?.specialFire ?? {}, profile = special.weaponProfile;
+  const sdk = weapon.fireControl.sdkTiming;
+  const fireControl = {
+    supported_modes: [...weapon.fireControl.supportedModes ?? []],
+    fire_interval_seconds: weapon.fireControl.fireIntervalSeconds,
+    burst_count: numberOrNull(weapon.fireControl.burstCount),
+    profile: profile ? {supported_modes: profile.supportedModes ? [...profile.supportedModes] : null,
+      rules: Array.isArray(profile.fireScheduleRules) ? profile.fireScheduleRules.map(exportRule) : [],
+      schedule_status: profile.scheduleStatus || null, trigger_delay_ms: Number(profile.triggerDelayMs) || 0,
+      display_fire_rate_rpm: numberOrNull(profile.displayFireRateRpm)} : null,
+    unmodeled_weapon: Boolean(special.explicitlyUnmodeled?.weapon),
+    sdk: sdk ? {fire_rate_mode_burst: sdk.fireRateMode === 'Burst', fire_interval: numberOrNull(sdk.fireInterval),
+      fire_cd: numberOrNull(sdk.fireCd), fire_delay_time: numberOrNull(sdk.fireDelayTime),
+      chamber_time: numberOrNull(sdk.chamberTime), burst_count: numberOrNull(sdk.burstCount),
+      burst_fire_cd: numberOrNull(sdk.burstFireCd), burst_fire_interval: numberOrNull(sdk.burstFireInterval),
+      auto_fire_single_interval: numberOrNull(sdk.autoFireSingleInterval)} : null,
+  };
+  function exportOverride(override) {
+    return {requires: (override.requiresItemIds ?? []).map(String),
+      supported_modes: override.supportedModes ? [...override.supportedModes] : null,
+      schedule_policy: override.schedulePolicy ?? null,
+      rules: override.fireScheduleRules ? override.fireScheduleRules.map(exportRule) : null,
+      has_rules: Boolean(override.fireScheduleRules?.length),
+      trigger_delay_modifier_ms: Number(override.triggerDelayModifierMs) || 0,
+      fire_rate: Number(override.baseStatModifiers?.fireRate) || 0};
+  }
+  // A schedule rule: its raw mode (the calculator tests raw modes) and its normalized form, or null.
+  function exportRule(rule) {
+    const normalized = curves.d(rule);
+    return {raw_mode: typeof rule?.mode === 'string' ? rule.mode : null, rule: normalized && {
+      mode: normalized.mode, shots: normalized.shots ?? null, rpm: normalized.rpm ?? null,
+      sustained_rpm: normalized.sustainedRpm ?? null, inter_burst_ms: normalized.interBurstIntervalMs ?? null,
+      scale_with_rate: normalized.scaleWithFireRateModifier !== false,
+      interval_scales: normalized.intervalScales ?? null, sustained_scale: normalized.sustainedIntervalScale ?? null}};
+  }
+
+  const recoilProfiles = {};
+  for (const [id, p] of Object.entries(handling.recoilProfiles ?? {})) recoilProfiles[id] = recoilProfile(p);
+
+  // The compiled mount graph: purchasable choices, mount nodes with their activation expressions, and the
+  // linear constraints of compileMounts.
+  const ref = value => typeof value === 'number' ? value : String(value);
+  const model = compiled.model;
+  const mounts = {
+    budget: compiled.budget,
+    players: [...compiled.players.values()].map(p => ({path: p.path, item: p.item, var: ref(p.value), cost: p.cost ?? null})),
+    nodes: compiled.nodes.map(n => ({path: n.path, item: n.item, host: n.host, socket_id: Number(n.socketId),
+      equipped: ref(n.equipped), default_mounted: ref(n.defaultMounted), active: ref(n.active), controls: controlKey(n)})),
+    groups: compiled.groups.map(g => ({key: g.key, path: g.path, host: g.host,
+      slots: g.slots.map(s => ({path: s.path, socket_id: Number(s.socket.socketId),
+        nodes: s.nodes.map(n => compiled.nodes.indexOf(n))}))})),
+    booleans: Object.fromEntries([...model.booleanNodes].map(([name, node]) => [name, {kind: node.kind, args: node.args.map(ref)}])),
+    constraints: model.constraints.map(c => ({name: c.name, terms: [...c.expression.terms], sense: c.sense, bound: c.bound})),
+  };
+
+  const body = {
+    weapon_id: pack.weaponId, mode, targets, weapon_ops: weaponOps, items, curves: curveTable, controls,
+    mappings, base_targets: baseTargets,
+    references: Object.fromEntries(REFERENCE_KEYS.map(key => [key, baseReferences[key] ?? null])),
+    recoil_profiles: recoilProfiles,
+    aiming_ads_seconds: Object.fromEntries(Object.entries(handling.aimingProfiles ?? {}).map(([id, p]) => [id, finiteOrNull(p.adsOnTimeSeconds)])),
+    profile_ids: Object.fromEntries([['bullet', pack.combat?.bulletProfiles], ['movement', handling.movementProfiles],
+      ['aiming', handling.aimingProfiles], ['spread', handling.spreadProfiles], ['recoil', handling.recoilProfiles]]
+      .map(([name, table]) => [name, Object.keys(table ?? {})])),
+    fallbacks: {kick_random: behavior?.kickScales?.randomKickScale ?? 1, kick_spring: behavior?.kickScales?.springKickScale ?? 1,
+      sprint_to_fire: weapon.timings.sprintToFireSeconds},
+    fire_control: fireControl, pattern, baseline: scorer.baseline, mounts,
+  };
+  const dataHash = modelHash(JSON.stringify(body));
+  return {schema: ACCELERATED_MODEL_SCHEMA,
+    stamp: {schema: ACCELERATED_MODEL_SCHEMA, runtime_hash: stamp.runtimeHash ?? null, data_version: stamp.dataVersion ?? null,
+      data_hash: dataHash, exporter: 'tools/accelerated_model.mjs'},
+    ...body};
+}

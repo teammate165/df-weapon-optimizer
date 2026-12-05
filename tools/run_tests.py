@@ -33,6 +33,9 @@ NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
 NODE_DATA = ['exact_ordinary_bounds', 'exact_ordinary_stat_checks', 'exact_ordinary_choice_groups', 'exact_ordinary_mount_bounds',
              'scoring_fast_paths', 'exact_ordinary_native_oracle', 'exact_ordinary_awp_handling',
              'detailed_stat_limit_order', 'coordinate_cross_check', 'stat_directions']
+# Accelerated solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
+ACCELERATED = 'accelerated_scoring'
+ACCELERATED_BINARY = ROOT / 'solver/target/release' / ('accelerated.exe' if sys.platform == 'win32' else 'accelerated')
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects']
@@ -63,6 +66,10 @@ def main():
     jobs += [(name, ['node', *flags, f'tests/{name}.mjs']) for name, flags in NODE_FLAGS.items()]
     if args.data:
         jobs += [(name, ['node', f'tests/{name}.mjs', args.data]) for name in NODE_DATA]
+        if ACCELERATED_BINARY.exists():
+            jobs.append((ACCELERATED, ['node', f'tests/{ACCELERATED}.mjs', '--data', args.data]))
+        else:
+            print(f'(skipped {ACCELERATED}: build the solver with cargo build --release in solver/)')
     jobs += [(name, [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', f'{name}.py'])
              for name in PYTHON]
     jobs = [job for job in jobs if args.filter in job[0]]
