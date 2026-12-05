@@ -819,7 +819,8 @@ covers the reference choice.
 
 **Two ordering choices that need no proof.** Decision order (slots that
 lower the stock loss bound most decide first, a host before its children)
-only changes which open choice a node branches on. Every legal completion is
+only changes which open choice a node branches on (milestone 3 also places
+the barrel's subtree right after the barrel by default). Every legal completion is
 still reached, so the search domain is unchanged. When the pattern does not
 read the firing schedule (the legacy pattern), the schedule is reported as
 unknown, which is the unrestricted case: it never prunes.

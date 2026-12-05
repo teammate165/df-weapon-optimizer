@@ -130,7 +130,14 @@ fn solve(args: &[String]) -> Result<i32, String> {
     // slot of its host. (Any order is exact; this one makes bounds tight early.)
     {
         let n = legality.groups.len();
-        let blocks: Vec<String> = flag(args, "--blocks").map(|v| v.split(',').map(String::from).collect()).unwrap_or_default();
+        // Blocks (ticket 03, ruled 2026-12-05): a block host's subtree follows it contiguously. Default: the barrel,
+        // i.e. the weapon's root slot with socket id 2 (CI-19 80.8k -> 40.4k nodes, MP5 +4%, others unchanged).
+        // `--blocks none` turns it off; `--blocks <path,...>` sets the hosts.
+        let blocks: Vec<String> = match flag(args, "--blocks") {
+            Some("none") => Vec::new(),
+            Some(v) => v.split(',').map(String::from).collect(),
+            None => prepared.model.mounts.groups.iter().filter(|g| g.path.is_empty()).flat_map(|g| g.slots.iter()).filter(|s| s.socket_id == 2).map(|s| s.path.clone()).collect(),
+        };
         let influence: Vec<f64> = (0..n).map(|g| bounder.slot_influence(&prepared, g)).collect();
         let index: HashMap<&str, usize> = legality.groups.iter().enumerate().map(|(i, g)| (g.path.as_str(), i)).collect();
         let parent = |g: usize| -> Option<usize> {
