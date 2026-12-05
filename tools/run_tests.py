@@ -36,6 +36,9 @@ NODE_DATA = ['exact_ordinary_bounds', 'exact_ordinary_stat_checks', 'exact_ordin
 # Accelerated solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
 ACCELERATED = 'accelerated_scoring'
 ACCELERATED_BINARY = ROOT / 'solver/target/release' / ('accelerated.exe' if sys.platform == 'win32' else 'accelerated')
+# Accelerated solver's port of V8 Math.exp vs Node, bit for bit: needs the exp_check binary from the same build.
+ACCELERATED_EXP = 'accelerated_exp'
+ACCELERATED_EXP_BINARY = ROOT / 'solver/target/release' / ('exp_check.exe' if sys.platform == 'win32' else 'exp_check')
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects', 'test_remove_worktree', 'test_worker_workspace']
@@ -64,6 +67,10 @@ def main():
     jobs = [(name, ['node', f'tests/{name}.mjs']) for name in NODE + ['anytime_optimizer']]
     jobs += [(name, ['node', f'tests/{name}.mjs', *extra]) for name, extra in NODE_WITH_ARGS.items()]
     jobs += [(name, ['node', *flags, f'tests/{name}.mjs']) for name, flags in NODE_FLAGS.items()]
+    if ACCELERATED_EXP_BINARY.exists():
+        jobs.append((ACCELERATED_EXP, ['node', f'tests/{ACCELERATED_EXP}.mjs', *(['--data', args.data] if args.data else [])]))
+    else:
+        print(f'(skipped {ACCELERATED_EXP}: build the solver with cargo build --release in solver/)')
     if args.data:
         jobs += [(name, ['node', f'tests/{name}.mjs', args.data]) for name in NODE_DATA]
         if ACCELERATED_BINARY.exists():
