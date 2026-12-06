@@ -59,10 +59,75 @@ All measurements were taken on this machine (24 logical CPUs) with the release b
 - **Live tuning cutoff in Max:** AN-94 limited slowed to 31 s. The tighter "Above cutoff" results cannot be reused by Min and Balanced.
 - **Dedup of AN-94's slowest tunings:** the slowest were the same rail items permuted across `4/17`, `4/19` and `4/20`. These are tuned items, so dedup would need the fold to be independent of order, which does not hold in general. Deferral covers them instead.
 
-## Open
+## Open (as of milestone 6; both researched and fixed 2026-12-06, below)
 
-- At 24 threads a QJB 201 node bound costs about 22 µs, against 7–9 µs at one thread. This is memory and cache pressure (a `Contrib` is about 1.6 KB) plus hyper-threading and E-cores. Shrinking `Contrib` is the next lever.
-- Wall times vary between identical runs (AN-94 limited by up to ±20%). Compare speed with `--runs 3` or more.
+- At 24 threads a QJB 201 node bound costs about 22 µs, against 7–9 µs at one thread. Milestone 6 attributed this to memory and cache pressure plus hyper-threading and E-cores. The cause was subnormal arithmetic on the E-cores: see Gap B.
+- Wall times vary between identical runs (AN-94 limited by up to ±20%). The cause was stale tuning cutoffs, not machine load: see Gap A.
+
+## Gap A: run-to-run variance (stale pinned-tuning cutoffs)
+
+Verdict: **not machine load.** A race in the solver gave stale tuning cutoffs. Fixed: AN-94 limited takes 7.48–7.88 s over 20 runs (SD 0.11 s), against 7.54–15.30 s before (SD 2.53 s). Certificates are identical.
+
+**Load hypothesis tested first (refuted).** AN-94 limited was run 20 times back to back, twice. Each run recorded the solver's own CPU time (`GetProcessTimes`) and the machine's busy time over the same window (`GetSystemTimes`), so background load = machine − solver, including processes that start mid-run. Every scheduled task's `LastRunTime` was snapshotted before and after each batch. (Task Scheduler history is disabled on this machine, so the original milestone 6 runs cannot be checked after the fact.)
+
+- Background load was 0.25–1.2 logical CPUs, no higher in slow runs. One run had the Max phase at 10.8 s with 0.35 background CPUs; runs with Discord using 0.5–0.9 CPUs were fast. corr(Max time, background) = 0.07 in the batch with exact CPU accounting (0.41–0.87 background CPUs), and 0.29 in the first batch, which sampled per-process counters with `typeperf`.
+- No scheduled task ran during either batch. The effective clock (`% Processor Performance`) did not drop in slow runs.
+- Slow runs did more work: corr(Max time, tune bounds) = 0.79, corr(Max time, idle worker time) = 0.94. Min and Balanced were steady (about 1.2 s and 2.9 s). All the variance was in Max.
+
+**Cause.** Every run finds the optimum incumbent (48.112) by 0.2–0.4 s and empties the frontier. The rest of Max is a tail of a few deferred pinned tunings. A worker reads its view of the incumbents only when it pops a node, and the pinned cutoff came from that view. A worker that popped a node before the optimum was known, and then waited in `PinCache::claim` behind another worker's tuning of the same core, tuned with the old cutoff (50.25 instead of 48.11). In one traced slow run, core `0c2201f8…` (loss bound 48.006) was tuned at the 512k budget with cutoff 50.25 and used 512,171 bounds (4.3 s) before deferring. The next worker, with cutoff 48.11, closed it in 10,302 bounds (0.09 s). These tunings run back to back while the other workers wait, so a stale claim adds 3–8 s to Max. Whether one happens depends on thread timing, which gives the bimodal times seen in milestone 6 (about 8 s, sometimes 11–16 s).
+
+**Fix.** `Worker::refresh_view` re-reads the view before a pinned claim and again once the claim makes the worker the tuner. The tuning reads it once, at its start, which is different from the rejected "live tuning cutoff" (proof: [pruning_proofs.md](pruning_proofs.md#accelerated-solver-fresh-incumbents-for-pinned-tunings-exact-zero-sums-2026-12-06)).
+
+| AN-94 limited, 24 threads, 20 interleaved pairs | Max phase min / median / max | Search min / median / max | Search mean ± SD | Tune bounds (median) |
+|---|---|---|---|---|
+| m7 code | 3.39 / 4.00 / 11.09 s | 7.54 / 8.16 / 15.30 s | 9.40 ± 2.53 s | 8.37M |
+| with refresh | 3.34 / 3.52 / 3.73 s | 7.48 / 7.67 / 7.88 s | 7.67 ± 0.11 s | 7.50M |
+
+All 40 certificates are identical.
+
+**Still open (measured, not changed).** The rest of the Max tail is the deferral ladder: a core deferred at 8k, 32k and 128k bound evaluations is re-tuned from scratch each time. On AN-94 each of the four 47.468 cores spends 352k bounds over the ladder (8,383 + 32,320 + 128,270 + 183,113), about 1.9× the 183k of the final tuning, and each step runs on the critical path. Resuming a deferred tuning instead of restarting it would shorten the tail. That needs a proof that the cut-short search state stays valid under a tighter cutoff, so it is a proposal only.
+
+## Gap B: node bound cost at 24 threads (subnormal interval sums)
+
+Verdict: **subnormal floats on the E-cores**, not memory or cache pressure. Fixed: QJB 201 at 24 threads takes 9.4 s instead of 13.3 s (×0.71), with identical certificates. The node bound costs 14.9 µs instead of 22.9 µs; what remains is ordinary hyper-threading and E-core speed.
+
+**Topology.** 8 P-cores with hyper-threading (logical 0–15) and 8 E-cores (16–23). A pure-Python loop runs 2.15× slower on an E-core than on a P-core.
+
+**Decomposition (QJB 201, each process created suspended with its affinity mask; µs = node-bound seconds summed over workers ÷ nodes).**
+
+| Configuration | µs/node, m7 | µs/node, fixed | Search, m7 | Search, fixed |
+|---|---:|---:|---:|---:|
+| 1 thread, P-core | 8.2 | 7.4 | 129.3 s | 118.2 s |
+| 8 threads, one per P-core | 8.8 | 8.1 | 17.5 s | 15.5 s |
+| 16 threads, P-cores with HT | 14.9 | 13.4 | 14.3 s | 13.0 s |
+| 8 threads, E-cores | 145 | 16.5 | 224.9 s | 32.9 s |
+| 1 thread, E-core (20 s probe) | 245 | 14.4 | | |
+| 24 threads, all | 22.9 | 14.9 | 13.3 s | 9.4 s |
+
+- In-process sharing costs little: 7.4 → 8.1 µs from 1 thread to 8 threads on separate P-cores. The 1.6 KB `Contrib` does not cause cache pressure here.
+- Legality ran 1.8× slower on E-cores, which is normal. Node bounds ran 16.6× slower and tie bounds 15.8×, so the problem was inside the bound path.
+- The old 22.9 µs was an average: 16 HT threads at about 15 µs, plus 8 E-core threads at 145 µs that filled a third of the summed seconds while bounding about 5% of the nodes.
+
+**Cause.** A sampling profile of a 1-thread run on an E-core (RIP samples of running threads, symbolized from the PDB) put 86% of samples on two lines of `Contrib::plus`, the `Sum::add` of `add` and `mult_a`; on a P-core the same lines take 15%. `Sum::add` rounded every sum outward, including 0 + 0, which gives the subnormal −5e-324. Most scored targets are empty in most contributions, so every `plus` did dozens of subnormal additions. Gracemont (E-core) takes a microcode assist on subnormal operands where Golden Cove (P-core) does not. The values never mattered, because `widen` of an empty sum is exactly 0.
+
+**Fix.** A zero addend makes a float sum exact, so `add_down`/`add_up` skip the rounding then (proof: [pruning_proofs.md](pruning_proofs.md#accelerated-solver-fresh-incumbents-for-pinned-tunings-exact-zero-sums-2026-12-06); test `empty_and_zero_sums_stay_exact`). After the fix, E-cores run at 2.0× the P-core cost, and QJB 201 scales 1→24 threads 12.6×, against 9.7× before.
+
+**What remains is hardware.** Hyper-threading gives a P-core 1.2× more throughput (8.1 µs → 13.4 µs per thread at two threads per core), and an E-core is 2× slower. Shrinking `Contrib` (only targets a contribution writes) would cut work per node on every core. It is no longer a fix for contention.
+
+## Benchmark with both fixes (2026-12-06)
+
+`node tools/bench_accelerated.mjs --runs 3 --baseline final-m6-24.json`, idle machine, 24 threads:
+
+| Case | m7 code (median) | both fixes (median) | ratio |
+|---|---:|---:|---:|
+| AN-94 limited | 8.1 s | 7.2 s | ×0.89 |
+| QJB 201 | 14.4 s | 9.7 s | ×0.67 |
+| M4A1 | 0.8 s | 0.7 s | ×0.88 |
+| MP5, CI-19, SG552, both Operations cases | 0.1–0.2 s | 0.1 s | noise |
+
+All eight cases are certified, with replays and Node references identical and m6 baseline certificates identical in every run. The m7 column is a single median of 3 and does not capture AN-94's slow tail. The 20-pair A/B above does.
+
+Evidence (local): `.scratch/solver-rebuild/build-evidence/gaps/` in the main checkout. It holds the load batches `an94-a1/` and `an94-a2/` (runs, typeperf, task snapshots), the pinned-tuning traces `trace/`, the A/B `ab/`, the affinity runs `gapb/`, the bench summaries `bench-old.json`, `bench-new.json` and `bench-fixed.json`, the oracle log, and the harness scripts (`repeat2.py`, `load.mjs`, `pins.mjs`, `gapb.py`, `sampler.py`, `topology.py`, `corespeed.py`).
 
 ## Commands
 

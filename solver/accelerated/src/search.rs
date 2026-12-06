@@ -818,6 +818,7 @@ impl<'a> Worker<'a> {
         if let Some(core) = nb.core {
             // Every completion shares this loss: the best tuning of the decided purchases gives it exactly.
             // A cached "above c" still decides the node when c is at least this phase's cutoff.
+            self.refresh_view();
             let cutoff = self.view.loss_cutoff(selected_cost);
             let reuse = |v: &Pin| match v {
                 Pin::Above(c) => cutoff.is_some_and(|k| *c >= k),
@@ -827,6 +828,8 @@ impl<'a> Worker<'a> {
             let exact = match self.pinned.claim(&core, reuse) {
                 Claim::Hit(v) => v,
                 Claim::Mine(prior) => {
+                    // The claim may have waited on another worker's tuning: tune against today's incumbents.
+                    self.refresh_view();
                     let budget = (self.opts.tune_budget > 0).then(|| prior.map_or(self.opts.tune_budget, |b| b.saturating_mul(4)));
                     self.tune.budget = budget.map(|b| self.tune.bounds + b);
                     self.tune.over_budget = false;
@@ -1013,6 +1016,15 @@ impl<'a> Worker<'a> {
     }
 
     // ---- rows ----
+
+    /// Re-read the phase's incumbents when another worker has offered a row since this worker last looked.
+    fn refresh_view(&mut self) {
+        let version = self.pool.version.load(AtomicOrdering::SeqCst);
+        if version != self.view_version {
+            self.view = locked(self.shared).view(self.b);
+            self.view_version = version;
+        }
+    }
 
     fn offer(&mut self, row: Row) {
         let mut g = locked(self.shared);

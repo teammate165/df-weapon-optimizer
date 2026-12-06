@@ -1217,3 +1217,40 @@ stops inside tunings, refusals) and the brute-force oracle `--accelerated`.
 Mutations caught by the interface test: dropping a leaf tuning cut short by a
 stop (Max then finishes with a node lost), and caching a pinned tuning cut
 short by a stop (resumed certificate differs).
+
+## Accelerated solver: fresh incumbents for pinned tunings, exact zero sums (2026-12-06)
+
+Two speed fixes from the post-milestone gap research
+([accelerated_cpu_speed.md](accelerated_cpu_speed.md#gap-a-run-to-run-variance-stale-pinned-tuning-cutoffs),
+[Gap B](accelerated_cpu_speed.md#gap-b-node-bound-cost-at-24-threads-subnormal-interval-sums)). Code:
+`solver/accelerated/src/search.rs` (`Worker::refresh_view`), `interval.rs`
+(`add_down`, `add_up`).
+
+**Pinned tunings read the current incumbents.** A worker re-reads the phase's
+view (incumbents, threshold, Balanced line) before it claims a pinned core and
+again once the claim makes it the core's tuner, which can follow a wait on
+another worker's tuning. "Pinned loss with a cutoff" above holds for any L
+taken from the current phase's test: every incumbent is a genuine row, so a
+newer view only lowers L (Max, Balanced) or raises the threshold (Min), and the
+result is cached with the L it used, as before. The view is read once, at the
+start of the tuning, and not during it, so this is not the "live tuning
+cutoff" that milestone 6 measured and rejected. Phases change only while
+workers are stopped, so a re-read view is always the same phase's.
+
+**Zero addends add exactly.** `Sum::add` rounds each of `lo`, `hi` and `mag`
+outward. When one addend is exactly zero the float sum equals the other
+addend exactly, so `add_down`/`add_up` return it unrounded. The result is the
+same real range, never wider and at most one ulp tighter. The term count `n`
+still adds, so `widen`'s rounding allowance is unchanged. Before this change,
+0 + 0 rounded outward to the subnormal ±5e-324, and every empty target's sums
+drifted through subnormal values. The values never reached a bound (`widen`
+of an empty sum is exactly 0), but subnormal arithmetic is about 30× slower on
+this machine's E-cores.
+
+**Evidence.** All eight benchmark certificates are identical to the
+milestone 6 baseline over three runs each, with replays and references
+identical. The `--accelerated` oracle passes on 59 fixtures with no
+mismatches. `tests/accelerated_interface.mjs` passes (57 checks), as do
+`accelerated_scoring` (bit-identical), the Ctrl+C test and `cargo test`
+(new: `empty_and_zero_sums_stay_exact`). 40 interleaved AN-94 limited runs,
+with and without the refresh, all gave one certificate.

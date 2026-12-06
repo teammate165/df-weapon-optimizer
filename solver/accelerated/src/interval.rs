@@ -66,6 +66,20 @@ impl Iv {
     }
 }
 
+/// `a + b` rounded down. A zero addend makes the float sum exact, so no rounding is needed; rounding it anyway
+/// turns 0 + 0 into the subnormal -5e-324, and arithmetic on subnormals is very slow on some cores (about 30x on
+/// this machine's E-cores; `docs/optimization/accelerated_cpu_speed.md`, "Gap B").
+#[inline]
+fn add_down(a: f64, b: f64) -> f64 {
+    if b == 0.0 { a } else if a == 0.0 { b } else { down(a + b) }
+}
+
+/// `a + b` rounded up; exact (unrounded) when an addend is zero, as in `add_down`.
+#[inline]
+fn add_up(a: f64, b: f64) -> f64 {
+    if b == 0.0 { a } else if a == 0.0 { b } else { up(a + b) }
+}
+
 /// Order-free sum of terms: real range [lo, hi] rounded outward, Σ|term| bound and term count.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sum {
@@ -87,7 +101,7 @@ impl Sum {
         Sum { lo, hi, mag: lo.abs().max(hi.abs()), n: 1 }
     }
     pub fn add(&self, o: &Sum) -> Sum {
-        Sum { lo: down(self.lo + o.lo), hi: up(self.hi + o.hi), mag: up(self.mag + o.mag), n: self.n + o.n }
+        Sum { lo: add_down(self.lo, o.lo), hi: add_up(self.hi, o.hi), mag: add_up(self.mag, o.mag), n: self.n + o.n }
     }
     /// A term range that may or may not be present (the hull with "absent", contributing 0 and no operation).
     pub fn hull(&self, o: &Sum) -> Sum {
@@ -175,6 +189,26 @@ mod tests {
             }
             assert!(range.contains(r));
         }
+    }
+
+    #[test]
+    fn empty_and_zero_sums_stay_exact() {
+        // Empty sums and zero terms add exactly: no subnormal drift (slow on E-cores) and no loosening.
+        let mut acc = Sum::default();
+        for _ in 0..10 {
+            acc = acc.add(&Sum::default());
+        }
+        assert_eq!(acc, Sum::default());
+        let zero = Sum::term(0.0, 0.0);
+        let x = Sum::term(0.25, 0.75);
+        let s = x.add(&zero).add(&Sum::default());
+        assert_eq!((s.lo, s.hi, s.mag, s.n), (0.25, 0.75, 0.75, 2));
+        for v in [s.lo, s.hi, s.mag, acc.lo, acc.hi, acc.mag] {
+            assert!(v == 0.0 || v.is_normal());
+        }
+        // Nonzero addends still round outward.
+        let t = Sum::term(0.1, 0.1).add(&Sum::term(0.2, 0.2));
+        assert!(t.lo < 0.1 + 0.2 && t.hi > 0.1 + 0.2);
     }
 
     #[test]
