@@ -16,15 +16,17 @@
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {join, resolve} from 'node:path';
 import {exportModel} from '../tools/export_accelerated_model.mjs';
 import {exactOrdinaryResult, solveAccelerated} from '../tools/accelerated_solve.mjs';
 import {parseFlags, REPO} from '../tools/proof_cli.mjs';
 
-const usage = 'node tests/accelerated_interface.mjs [--data <dir>] [--runtime <dir>] [--weapons <id,id>]';
+const usage = 'node tests/accelerated_interface.mjs [--data <dir>] [--runtime <dir>] [--weapons <id,id>] [--binary <exe>]';
 const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {data: undefined, runtime: undefined,
-  weapons: '18020000001,18010000038'}});
-const binary = join(REPO, 'solver/target/release', process.platform === 'win32' ? 'accelerated.exe' : 'accelerated');
+  weapons: '18020000001,18010000038', binary: undefined}});
+// --binary: another build (mutation checks).
+const binary = flags.binary ? resolve(flags.binary)
+  : join(REPO, 'solver/target/release', process.platform === 'win32' ? 'accelerated.exe' : 'accelerated');
 if (!existsSync(binary)) {
   console.log('skipped: build the solver with cargo build --release --manifest-path solver/Cargo.toml');
   process.exit(0);
@@ -58,6 +60,7 @@ const certificate = result => JSON.stringify(result.results.map(row => [row.labe
   row.config.map(mount => mount.slotPath + '=' + mount.itemId).sort(), Object.entries(row.tunes).sort()]));
 
 let checks = 0;
+const skipped = [];
 for (const weapon of flags.weapons.split(',')) {
   const {model} = await exportModel({weapon, mode: 'bd', data: flags.data, runtime: flags.runtime, request: {}});
   const text = JSON.stringify(model);
@@ -90,16 +93,26 @@ for (const weapon of flags.weapons.split(',')) {
   checks++;
 
   // 3. Pause in each phase, resume to the same certificates.
-  const nodes = Object.fromEntries(full.result.phases.map((phase, index) => [['max', 'min', 'bal'][index], phase.nodes]));
+  // Stop points are fractions of each phase's nodes in a full run at the same thread count (node counts depend on
+  // it: the frontier is best-first only approximately with several workers).
+  const phaseNodes = result => Object.fromEntries(result.phases.map((phase, index) => [['max', 'min', 'bal'][index], phase.nodes]));
+  const single = await solve(['--model', file, '--request', request, '--threads', '1']);
+  assert.equal(single.status, 0, single.stderr.slice(-2000));
+  assert.equal(certificate(single.result), reference, `${weapon}: 1 thread vs all threads`);
+  const nodesAt = {'1': phaseNodes(single.result), '0': phaseNodes(full.result)};
   // Stops early in a phase (before its rows are found, so a lost node would change a certificate) and midway.
   for (const [threads, fraction] of [['1', 0.05], ['1', 0.5], ['1', 0.95], ['0', 0.05], ['0', 0.5], ['0', 0.95]]) {
     for (const phase of ['max', 'min', 'bal']) {
+      const nodes = nodesAt[threads];
       if (nodes[phase] * fraction < 2) continue;
       const checkpoint = join(directory, `${weapon}-${phase}-${threads}.ckpt.json`);
       const threadArgs = threads === '0' ? [] : ['--threads', threads];
       const first = await solve(['--model', file, '--request', request, '--stop-after',
         `${phase}:${Math.floor(nodes[phase] * fraction)}`, '--checkpoint', checkpoint, ...threadArgs]);
-      if (first.status === 0) continue;  // finished before the stop point (threads race past it): nothing to resume
+      if (first.status === 0) {  // finished before the stop point (threads race past it): nothing to resume
+        skipped.push(`${weapon} ${phase} ${fraction} threads ${threads}`);
+        continue;
+      }
       assert.equal(first.status, 2, first.stderr.slice(-2000));
       assert(first.result.interrupted && first.result.checkpoint === checkpoint);
       const saved = JSON.parse(readFileSync(checkpoint, 'utf8'));
@@ -130,9 +143,29 @@ for (const weapon of flags.weapons.split(',')) {
     }
   }
 
+  // 3b. Stops inside a tuning (one thread, reproducible): a leaf tuning cut short is pushed back whole and a pinned
+  // tuning cut short is neither cached nor used, so the resumed search still reaches the same certificates.
+  const tuneBounds = single.result.stats.tune_bounds;
+  for (const fraction of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+    const at = Math.floor(tuneBounds * fraction);
+    if (at < 1) continue;
+    const checkpoint = join(directory, `${weapon}-tune-${fraction}.ckpt.json`);
+    const first = await solve(['--model', file, '--request', request, '--threads', '1', '--stop-after', `tune:${at}`,
+      '--checkpoint', checkpoint]);
+    if (first.status === 0) {
+      skipped.push(`${weapon} tune ${fraction}`);
+      continue;
+    }
+    assert.equal(first.status, 2, first.stderr.slice(-2000));
+    const second = await solve(['--model', file, '--request', request, '--threads', '1', '--resume', checkpoint]);
+    assert.equal(second.status, 0, second.stderr.slice(-2000));
+    assert.equal(certificate(second.result), reference, `${weapon}: resumed from a stop inside a tuning at ${fraction}`);
+    checks++;
+  }
+
   // 5. Front door: an interrupted solve keeps Best found labels, gaps and today's schema.
   const out = await solveAccelerated({weapon, mode: 'bd', weights, data: flags.data, runtime: flags.runtime,
-    extraArgs: ['--stop-after', `max:${Math.floor(nodes.max / 2)}`], threads: 1});
+    extraArgs: ['--stop-after', `max:${Math.floor(nodesAt['1'].max / 2)}`], threads: 1, binary});
   if (out.interrupted) {
     assert.equal(out.exit, 2);
     const result = exactOrdinaryResult(out, {weights});
@@ -142,7 +175,7 @@ for (const weapon of flags.weapons.split(',')) {
     checks++;
   }
   const done = exactOrdinaryResult(await solveAccelerated({weapon, mode: 'bd', weights, data: flags.data,
-    runtime: flags.runtime}), {weights});
+    runtime: flags.runtime, binary}), {weights});
   assert(done.solver.exhausted && done.solver.name === 'accelerated');
   assert.deepEqual(done.results.map(row => row.label), ['Max', 'Balanced', 'Min']);
   assert(done.results.every(row => row.proof === 'Proven optimal' && row.status === 'best_found' && row.replay === 'identical'));
@@ -152,4 +185,4 @@ for (const weapon of flags.weapons.split(',')) {
 }
 const versionCheck = spawnSync(binary, ['solve'], {encoding: 'utf8'});
 assert.equal(versionCheck.status, 1, 'solve without a model is an error (exit 1)');
-console.log(`accelerated interface: ${checks} checks passed`);
+console.log(`accelerated interface: ${checks} checks passed${skipped.length ? `; ${skipped.length} stop points reached after the phase finished: ${skipped.join(", ")}` : ""}`);

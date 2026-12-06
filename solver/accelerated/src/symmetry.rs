@@ -97,8 +97,27 @@ impl Symmetry {
         let all_paths: Vec<String> = mounts.players.iter().map(|p| quoted(&p.path)).chain(mounts.nodes.iter().map(|n| quoted(&n.path))).collect();
         let mut items: Vec<String> = Vec::new();
         let trace = std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some();
+        // A signature class whose slots are not all interchangeable (e.g. one slot exists under more hosts than the
+        // others) is split into sub-classes of mutually swap-invariant slots; each sub-class must then pass every
+        // condition on its own (the proof covers any class that does).
+        let mut candidates: Vec<Vec<usize>> = Vec::new();
         for mut class in by_signature.into_values().filter(|c| c.len() > 1) {
             class.sort_by_key(|&g| quoted(&groups[g].path));
+            if class.windows(2).all(|w| swap_invariant(m, &groups[w[0]].path, &groups[w[1]].path)) {
+                candidates.push(class);
+                continue;
+            }
+            let mut parts: Vec<Vec<usize>> = Vec::new();
+            for g in class {
+                match parts.iter_mut().find(|part| swap_invariant(m, &groups[part[0]].path, &groups[g].path)) {
+                    Some(part) => part.push(g),
+                    None => parts.push(vec![g]),
+                }
+            }
+            candidates.extend(parts.into_iter().filter(|part| part.len() > 1));
+        }
+        candidates.sort_by_key(|c| quoted(&groups[c[0]].path));
+        for class in candidates {
             let names: Vec<&str> = class.iter().map(|&g| groups[g].path.as_str()).collect();
             let (lo, hi) = (quoted(&groups[class[0]].path), quoted(&groups[*class.last().unwrap()].path));
             let paths: HashSet<String> = class.iter().map(|&g| quoted(&groups[g].path)).collect();
@@ -182,7 +201,11 @@ fn swap_invariant(m: &Model, a: &str, b: &str) -> bool {
     let players_b: Vec<&Player> = mounts.players.iter().filter(|p| p.path == b).collect();
     let nodes_a: Vec<&Node> = mounts.nodes.iter().filter(|n| n.path == a).collect();
     let nodes_b: Vec<&Node> = mounts.nodes.iter().filter(|n| n.path == b).collect();
+    let trace = std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some();
     if players_a.len() != players_b.len() || nodes_a.len() != nodes_b.len() {
+        if trace {
+            eprintln!("symmetry: {a} vs {b}: {}/{} players, {}/{} nodes", players_a.len(), players_b.len(), nodes_a.len(), nodes_b.len());
+        }
         return false;
     }
     let mut players = Vec::new();
@@ -195,7 +218,12 @@ fn swap_invariant(m: &Model, a: &str, b: &str) -> bool {
     }
     let mut nodes = Vec::new();
     for na in &nodes_a {
-        let Some(nb) = nodes_b.iter().find(|n| n.item == na.item && n.host == na.host) else { return false };
+        let Some(nb) = nodes_b.iter().find(|n| n.item == na.item && n.host == na.host) else {
+            if trace {
+                eprintln!("symmetry: {a} vs {b}: no node for item {} host {:?} at {b}", na.item, na.host);
+            }
+            return false;
+        };
         nodes.push((*na, *nb));
     }
     automorphism(m, &players, &nodes, false)
@@ -270,6 +298,9 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
             for (u, v) in x.args.iter().zip(&y.args) {
                 let before = map.len();
                 if !pair(u, v, &mut map) {
+                    if std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some() {
+                        eprintln!("symmetry: downward conflict {from} -> {to}: {u:?} vs {v:?}");
+                    }
                     return false;
                 }
                 grew |= map.len() != before;
@@ -306,7 +337,12 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
             if !b.args.iter().any(|a| matches!(a, Ref::Var(v) if map.contains_key(v))) {
                 continue;
             }
-            let Some(&image) = by_key.get(&key(&b.kind, b.args.iter().map(|a| text(a, &map)).collect())) else { return false };
+            let Some(&image) = by_key.get(&key(&b.kind, b.args.iter().map(|a| text(a, &map)).collect())) else {
+                if std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some() {
+                    eprintln!("symmetry: upward: no image for {name} = {}", key(&b.kind, b.args.iter().map(|a| text(a, &map)).collect()));
+                }
+                return false;
+            };
             if image != name {
                 let before = map.len();
                 if !pair(&Ref::Var(name.clone()), &Ref::Var(image.clone()), &mut map) {
@@ -332,10 +368,14 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
             Ref::Var(n) => n.clone(),
         }
     };
+    let trace = std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some();
     // Boolean network: σ(node) must be the node at σ(name).
     for (name, node) in &mounts.booleans {
         let Some(image) = mounts.booleans.get(&sigma(name)) else { return false };
         if image.kind != node.kind {
+            if trace {
+                eprintln!("symmetry: σ({name}) = {} has kind {} vs {}", sigma(name), image.kind, node.kind);
+            }
             return false;
         }
         let mut x: Vec<String> = node.args.iter().map(arg).collect();
@@ -345,6 +385,9 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
             y.sort();
         }
         if x != y {
+            if trace {
+                eprintln!("symmetry: σ({name}) = {}: arguments {x:?} vs {y:?}", sigma(name));
+            }
             return false;
         }
     }
@@ -359,7 +402,12 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
         *before.entry(row(c.terms.clone(), &c.sense, c.bound)).or_default() += 1;
         *before.entry(row(c.terms.iter().map(|(n, v)| (sigma(n), *v)).collect(), &c.sense, c.bound)).or_default() -= 1;
     }
-    before.values().all(|&v| v == 0)
+    let ok = before.values().all(|&v| v == 0);
+    if !ok && trace {
+        let unmatched: Vec<&String> = before.iter().filter(|(_, v)| **v != 0).map(|(k, _)| k).take(4).collect();
+        eprintln!("symmetry: constraint rows not invariant, e.g. {unmatched:?}");
+    }
+    ok
 }
 
 /// Decision groups whose every choice is a pure patch at a finite price, on plain nodes (no default mount, no

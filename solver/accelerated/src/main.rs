@@ -489,8 +489,10 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let stop_after = match flag(args, "--stop-after") {
         None => None,
         Some(v) => {
-            let (phase, nodes) = v.split_once(':').ok_or("--stop-after needs <max|min|bal>:<nodes>")?;
-            let phase = ["max", "min", "bal"].iter().position(|p| *p == phase).ok_or("--stop-after phase: max, min or bal")?;
+            // <max|min|bal>:<nodes> stops between nodes; tune:<bounds> stops inside a tuning, once a worker's tunings
+            // have evaluated that many bounds (phase index 3).
+            let (phase, nodes) = v.split_once(':').ok_or("--stop-after needs <max|min|bal|tune>:<count>")?;
+            let phase = ["max", "min", "bal", "tune"].iter().position(|p| *p == phase).ok_or("--stop-after phase: max, min, bal or tune")?;
             Some((phase, nodes.parse::<u64>().map_err(|_| "--stop-after nodes: a count")?))
         }
     };
@@ -503,7 +505,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let park_cap = cap("--park-cap", 1 << 21)?;
     let opts = Options { threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, block_end, symmetry, packages,
         max_only: priceless, frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
-        tune_budget: flag(args, "--tune-budget").map_or(Ok(100_000), |v| v.parse::<u64>().map_err(|_| "--tune-budget needs a count"))? };
+        tune_budget: flag(args, "--tune-budget").map_or(Ok(8_000), |v| v.parse::<u64>().map_err(|_| "--tune-budget needs a count"))? };
     let mut out = Search::new(&prepared, &bounder, &legality, opts).run()?;
     let checkpoint = match (flag(args, "--checkpoint"), out.saved.take()) {
         (Some(file), Some(state)) => {

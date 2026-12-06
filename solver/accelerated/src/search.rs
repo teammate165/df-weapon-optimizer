@@ -340,7 +340,8 @@ pub struct Options {
     /// Continue a saved search instead of starting at the root (`--resume`).
     pub resume: Option<Saved>,
     /// Test hook (`--stop-after <phase>:<nodes>`): set the stop flag once this phase (0 Max, 1 Min, 2 Balanced)
-    /// has bounded this many nodes, so tests interrupt each phase at a reproducible point.
+    /// has bounded this many nodes, so tests interrupt each phase at a reproducible point. Phase 3 (`tune:<n>`):
+    /// once a worker's tunings have evaluated n bounds, so the stop lands inside a tuning.
     pub stop_after: Option<(usize, u64)>,
     /// Flattened decisions (ticket 03 experiment): `block_end[d]` > d + 1 makes groups d..block_end[d] one
     /// composite choice, bounded only once complete. Empty: every group is its own (nested) step.
@@ -1474,7 +1475,12 @@ impl<'a> Search<'a> {
                 pool: &pool,
                 pinned: &pinned,
                 s: self.legality.session(),
-                tune: TuneStats { deadline, stop: Some(self.opts.stop.clone()), ..TuneStats::default() },
+                tune: TuneStats {
+                    deadline,
+                    stop: Some(self.opts.stop.clone()),
+                    stop_at_bounds: self.opts.stop_after.filter(|&(phase, _)| phase == 3).map(|(_, n)| n),
+                    ..TuneStats::default()
+                },
                 view: view.clone(),
                 stats: Default::default(),
                 pinned_tunings: 0,

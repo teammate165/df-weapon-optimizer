@@ -42,7 +42,7 @@ ACCELERATED_EXP = 'accelerated_exp'
 ACCELERATED_EXP_BINARY = ROOT / 'solver/target/release' / ('exp_check.exe' if sys.platform == 'win32' else 'exp_check')
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
-          'test_special_effects', 'test_remove_worktree', 'test_worker_workspace']
+          'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_accelerated_ctrl_c']
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.

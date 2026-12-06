@@ -127,6 +127,9 @@ pub struct TuneStats {
     /// its result is then not exact and must not be used (deferred pinned tunings, search.rs).
     pub budget: Option<u64>,
     pub over_budget: bool,
+    /// Test hook (`--stop-after tune:<n>`): set the stop flag once `bounds` reaches n, so a stop lands inside a
+    /// tuning at a reproducible point.
+    pub stop_at_bounds: Option<u64>,
     pub ties: Vec<(f64, Vec<(usize, usize, usize)>)>,
     pub ties_overflow: bool,
 }
@@ -424,6 +427,11 @@ pub fn best_tuning(
         if stats.budget.is_some_and(|b| stats.bounds >= b) {
             stats.over_budget = true;
             return Ok(());
+        }
+        if let (Some(n), Some(flag)) = (stats.stop_at_bounds, &stats.stop) {
+            if stats.bounds >= n {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
         }
         if stats.deadline.is_some_and(|d| std::time::Instant::now() >= d)
             || stats.stop.as_ref().is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed))
