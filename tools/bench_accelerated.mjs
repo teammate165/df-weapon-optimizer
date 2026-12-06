@@ -3,13 +3,14 @@
 //
 //   node tools/bench_accelerated.mjs [--cases data/accelerated_benchmarks.json] [--only <name,...>] [--data <dir>]
 //        [--runtime <dir>] [--threads N] [--seconds 0] [--reference <dir>] [--out <summary.json>] [--no-wait]
-//        [--runs N] [--binary <exe>] [--baseline <summary.json>]
+//        [--runs N] [--binary <exe>] [--baseline <summary.json>] [--solver-args "<flags>"]
 //
 // --runs N solves each case N times in turn (case 1 N times, then case 2, ...); wall_s and search_ms are the medians,
 // runs[] keeps every run, and every run must give the same certificate (else the case is an error). --binary times
 // another solver build (e.g. a frozen copy of an earlier milestone). --baseline compares each case's certificate with
 // the same-named case of an earlier bench summary (label, proof, cost, loss, handling, build, tunes) and reports the
-// median wall-time ratio; a different certificate makes the run exit 1.
+// median wall-time ratio; a different certificate makes the run exit 1. --solver-args passes extra solver flags
+// (space-separated, e.g. "--no-propose --frontier-cap 65536") for A/B measurements.
 //
 // Each case: export the model, solve with the Accelerated solver, replay every witness natively in JS (a row is
 // *certified* only if the search closed and the replay is identical), and compare its certificate with the case's
@@ -26,11 +27,12 @@ import {fail, parseFlags, readJson, REPO} from './proof_cli.mjs';
 
 const usage = `node tools/bench_accelerated.mjs [--cases <json>] [--only <name,...>] [--data <dir>] [--runtime <dir>]
   [--threads N] [--seconds 0] [--reference <dir>] [--out <summary.json>] [--no-wait] [--runs N] [--binary <exe>]
-  [--baseline <summary.json>]`;
+  [--baseline <summary.json>] [--solver-args "<flags>"]`;
 const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['no-wait'], defaults: {
   cases: join(REPO, 'data/accelerated_benchmarks.json'), only: undefined, data: undefined, runtime: undefined,
   threads: undefined, seconds: '0', reference: undefined, out: undefined, runs: '1', binary: undefined,
-  baseline: undefined}});
+  baseline: undefined, 'solver-args': undefined}});
+const extraArgs = flags['solver-args']?.split(/\s+/).filter(Boolean) ?? [];
 const runs = Number(flags.runs);
 if (!Number.isInteger(runs) || runs < 1) fail('--runs must be a positive integer', usage);
 const baseline = flags.baseline ? readJson(flags.baseline) : undefined;
@@ -111,7 +113,7 @@ function compareReference(rows, file) {
 const summary = {bench: 'accelerated', created: new Date().toISOString(), cases_file: resolve(flags.cases),
   git_head: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: REPO, encoding: 'utf8'}).stdout?.trim(),
   threads: flags.threads ?? 'all', seconds: Number(flags.seconds), reference_dir: referenceDir ?? null, runs,
-  binary: flags.binary ? resolve(flags.binary) : null, baseline: flags.baseline ? resolve(flags.baseline) : null, cases: []};
+  binary: flags.binary ? resolve(flags.binary) : null, solver_args: extraArgs, baseline: flags.baseline ? resolve(flags.baseline) : null, cases: []};
 let worst = 0;
 for (const bench of cases) {
   const {weights, ...request} = bench.request ?? {};
@@ -122,7 +124,7 @@ for (const bench of cases) {
     await waitForQuiet();
     const started = performance.now();
     const out = await solveAccelerated({weapon: bench.weapon, mode: bench.mode, weights, request, seconds: Number(flags.seconds),
-      data: flags.data, runtime: flags.runtime, threads: flags.threads, stopOnSigint: true,
+      data: flags.data, runtime: flags.runtime, threads: flags.threads, stopOnSigint: true, extraArgs,
       ...(flags.binary ? {binary: resolve(flags.binary)} : {})});
     const result = exactOrdinaryResult(out, {weights});
     const wall = (performance.now() - started) / 1000;

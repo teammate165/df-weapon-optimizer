@@ -502,7 +502,8 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let frontier_cap = cap("--frontier-cap", 1 << 20)?;
     let park_cap = cap("--park-cap", 1 << 21)?;
     let opts = Options { threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, block_end, symmetry, packages,
-        max_only: priceless, frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose") };
+        max_only: priceless, frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
+        tune_budget: flag(args, "--tune-budget").map_or(Ok(100_000), |v| v.parse::<u64>().map_err(|_| "--tune-budget needs a count"))? };
     let mut out = Search::new(&prepared, &bounder, &legality, opts).run()?;
     let checkpoint = match (flag(args, "--checkpoint"), out.saved.take()) {
         (Some(file), Some(state)) => {
@@ -573,7 +574,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         "frontier": {"open": out.open_nodes, "parked": out.parked_nodes, "peak": out.frontier_peak},
         "stats": {"threads": threads, "nodes": out.total_nodes, "symmetry_cuts": out.symmetry_cuts, "patch_packages": package_json,
             "package_cuts": out.package_cuts, "package_leaf_cuts": out.package_leaf_cuts, "symmetry_classes": classes_json, "equivalent_item_choices": redundant_count, "frontier_peak": out.frontier_peak, "tune_leaves": out.tune_leaves,
-            "tune_bounds": out.tune_bounds, "pinned_tunings": out.pinned_tunings, "proposals": out.proposals, "elapsed_ms": out.elapsed_ms, "prepare_ms": prep_ms,
+            "tune_bounds": out.tune_bounds, "pinned_tunings": out.pinned_tunings, "proposals": out.proposals, "deferrals": out.deferrals, "elapsed_ms": out.elapsed_ms, "prepare_ms": prep_ms,
             "table_cells": bounder.table_cells(), "budget_levels": bounder.levels.count, "decision_groups": legality.groups.len()}});
     println!("{}", serde_json::to_string(&result).map_err(|e| e.to_string())?);
     Ok(if all { 0 } else { 2 })

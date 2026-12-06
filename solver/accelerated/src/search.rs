@@ -47,6 +47,8 @@ enum Pin {
     Failed,
     /// Every completion's loss is strictly above this value (a tuning with a cutoff found nothing at or below it).
     Above(f64),
+    /// The tuning gave up at this budget (bound evaluations); the next attempt gets four times as much.
+    Deferred(u64),
 }
 
 /// The pinned-loss cache, shared by every worker: sharded by core, and a core whose tuning is running is marked
@@ -64,10 +66,13 @@ enum PinSlot {
 /// What `PinCache::claim` found: a usable value, or the caller now owns the core's tuning.
 enum Claim {
     Hit(Pin),
-    Mine,
+    /// The caller tunes; the budget of the core's last deferred attempt, if any.
+    Mine(Option<u64>),
 }
 
 const PIN_SHARDS: usize = 64;
+/// `Pool::push` target for the deferred queue.
+const DEFERRED: usize = usize::MAX;
 
 impl PinCache {
     fn new() -> PinCache {
@@ -86,18 +91,19 @@ impl PinCache {
         let mut map = locked(lock);
         loop {
             match map.get_mut(core) {
-                Some(PinSlot::Done(v)) if reuse(v) => return Claim::Hit(v.clone()),
+                Some(PinSlot::Done(v)) if !matches!(v, Pin::Deferred(_)) && reuse(v) => return Claim::Hit(v.clone()),
                 Some(PinSlot::Busy(_)) => {
                     map = cv.wait(map).unwrap_or_else(|e| e.into_inner());
                 }
                 Some(slot) => {
                     let PinSlot::Done(old) = std::mem::replace(slot, PinSlot::Busy(None)) else { unreachable!() };
+                    let budget = if let Pin::Deferred(b) = old { Some(b) } else { None };
                     *slot = PinSlot::Busy(Some(old));
-                    return Claim::Mine;
+                    return Claim::Mine(budget);
                 }
                 None => {
                     map.insert(core.to_vec(), PinSlot::Busy(None));
-                    return Claim::Mine;
+                    return Claim::Mine(None);
                 }
             }
         }
@@ -172,6 +178,9 @@ struct Node {
     ties: Option<std::sync::Arc<Ties>>,
     handling: f64,
     open_costs: Box<[u64]>,
+    /// Its pinned tuning ran over budget: the node keeps its plain bound and waits in the deferred queue, where
+    /// it is bounded again (with a larger budget) once the frontier has run dry.
+    deferred: bool,
 }
 
 impl Node {
@@ -231,6 +240,7 @@ pub struct Outcome {
     pub tune_bounds: u64,
     pub pinned_tunings: u64,
     pub proposals: u64,
+    pub deferrals: u64,
     pub frontier_peak: usize,
     pub elapsed_ms: u128,
     /// The search stopped early (deadline or stop flag) with nodes still open.
@@ -347,6 +357,8 @@ pub struct Options {
     pub park_cap: usize,
     /// Early incumbents from pinned nodes (`Worker::propose`); `--no-propose` turns them off.
     pub propose: bool,
+    /// First budget (tuning bound evaluations) of a pinned tuning before it is deferred; 0: never defer.
+    pub tune_budget: u64,
 }
 
 /// The incumbents a worker prunes with (see the module comment).
@@ -533,6 +545,8 @@ struct Shared {
 /// parked nodes: the root covers every completion, so nothing a later phase needs is lost.
 struct Pool {
     queues: Vec<Mutex<BinaryHeap<Entry>>>,
+    /// Nodes with a deferred pinned tuning, taken only when every queue is empty.
+    deferred: Mutex<BinaryHeap<Entry>>,
     pending: AtomicUsize,
     queued: AtomicUsize,
     seq: AtomicU64,
@@ -560,6 +574,7 @@ impl Pool {
         let queues = if threads == 1 { 1 } else { 2 * threads };
         Pool {
             queues: (0..queues).map(|_| Mutex::new(BinaryHeap::new())).collect(),
+            deferred: Mutex::new(BinaryHeap::new()),
             pending: AtomicUsize::new(0),
             queued: AtomicUsize::new(0),
             seq: AtomicU64::new(0),
@@ -590,7 +605,7 @@ impl Pool {
             Entry { k1, k2, seq: base + i as u64 + 1, node }
         }).collect();
         {
-            let mut heap = locked(&self.queues[q % self.queues.len()]);
+            let mut heap = if q == DEFERRED { locked(&self.deferred) } else { locked(&self.queues[q % self.queues.len()]) };
             heap.extend(entries);
         }
         let now = self.queued.fetch_add(count, AtomicOrdering::Relaxed) + count;
@@ -627,12 +642,15 @@ impl Pool {
                 return Some(e);
             }
         }
-        None
+        let e = locked(&self.deferred).pop()?;
+        self.queued.fetch_sub(1, AtomicOrdering::Relaxed);
+        Some(e)
     }
 
     /// The smallest key over every heap (infinity when empty).
     fn min_key(&self) -> f64 {
-        (0..self.queues.len()).filter_map(|q| self.top(q).map(|t| t.0)).fold(f64::INFINITY, f64::min)
+        let deferred = locked(&self.deferred).peek().map_or(f64::INFINITY, |e| e.k1);
+        (0..self.queues.len()).filter_map(|q| self.top(q).map(|t| t.0)).fold(deferred, f64::min)
     }
 
     fn held_min(&self) -> f64 {
@@ -640,7 +658,7 @@ impl Pool {
     }
 
     fn for_each_open(&self, mut f: impl FnMut(&Node)) {
-        for q in &self.queues {
+        for q in self.queues.iter().chain(std::iter::once(&self.deferred)) {
             for e in locked(q).iter() {
                 f(&e.node);
             }
@@ -740,6 +758,9 @@ struct Worker<'a> {
     /// Nodes to push and to park, flushed under the lock.
     to_push: Vec<Node>,
     to_park: Vec<Node>,
+    to_defer: Vec<Node>,
+    /// Pinned tunings that ran over budget.
+    deferrals: u64,
 }
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -769,6 +790,7 @@ impl<'a> Worker<'a> {
         let mut pinned = false;
         let mut ties = None;
         let mut tuned_here = false;
+        let mut deferred = false;
         if let Some(core) = nb.core {
             // Every completion shares this loss: the best tuning of the decided purchases gives it exactly.
             // A cached "above c" still decides the node when c is at least this phase's cutoff.
@@ -780,9 +802,20 @@ impl<'a> Worker<'a> {
             let t_pin = std::time::Instant::now();
             let exact = match self.pinned.claim(&core, reuse) {
                 Claim::Hit(v) => v,
-                Claim::Mine => {
+                Claim::Mine(prior) => {
+                    let budget = (self.opts.tune_budget > 0).then(|| prior.map_or(self.opts.tune_budget, |b| b.saturating_mul(4)));
+                    self.tune.budget = budget.map(|b| self.tune.bounds + b);
+                    self.tune.over_budget = false;
                     let v = self.pinned_loss(assign);
-                    if self.tune.stopped {
+                    self.tune.budget = None;
+                    if self.tune.over_budget {
+                        // Gave up: nothing is known about this core yet. Plain bound, deferred.
+                        self.tune.over_budget = false;
+                        self.pinned.finish(&core, Some(Pin::Deferred(budget.unwrap())));
+                        deferred = true;
+                        self.deferrals += 1;
+                        Pin::Failed
+                    } else if self.tune.stopped {
                         // Cut short by a stop: its result is not exact. Keep the plain bound, cache nothing.
                         self.pinned.finish(&core, None);
                         Pin::Failed
@@ -796,7 +829,7 @@ impl<'a> Worker<'a> {
             self.prof[1] += t_pin.elapsed().as_secs_f64();
             match exact {
                 Pin::Unscorable => return None,
-                Pin::Failed => {}
+                Pin::Failed | Pin::Deferred(_) => {}
                 Pin::Above(c) => loss = loss.max(next_up(c)),
                 Pin::Exact(v, t) => {
                     loss = v;
@@ -837,6 +870,7 @@ impl<'a> Worker<'a> {
             loss,
             handling,
             open_costs: nb.costs.0.into_boxed_slice(),
+            deferred,
         };
         if tuned_here && node.ties.is_some() && node.depth < self.legality.groups.len() && self.opts.propose && self.view.alive(&node) {
             self.propose(&node);
@@ -1075,10 +1109,12 @@ impl<'a> Worker<'a> {
 
     /// Keep a node for this phase (frontier) or a later one (parked), or drop it.
     fn settle(&mut self, n: Node) {
-        if self.view.alive(&n) {
-            self.to_push.push(n);
-        } else {
+        if !self.view.alive(&n) {
             self.park(n);
+        } else if n.deferred {
+            self.to_defer.push(n);
+        } else {
+            self.to_push.push(n);
         }
     }
 
@@ -1107,6 +1143,10 @@ impl<'a> Worker<'a> {
             self.park(n);
             return Ok(());
         }
+        if n.deferred {
+            self.to_defer.push(n);
+            return Ok(());
+        }
         if n.depth == self.legality.groups.len() {
             return self.evaluate_leaf(&n);
         }
@@ -1125,6 +1165,21 @@ impl<'a> Worker<'a> {
     fn process(&mut self, node: Node) -> Result<(), String> {
         if self.time_up() {
             self.to_push.push(node);
+            return Ok(());
+        }
+        let node = if node.deferred {
+            // Bound it again: its pinned tuning gets a larger budget and today's (tighter) incumbents.
+            let Some(again) = self.bound(&node.assign, node.depth, node.selected_cost) else { return Ok(()) };
+            if self.tune.stopped {
+                self.to_push.push(node);
+                return Ok(());
+            }
+            again
+        } else {
+            node
+        };
+        if node.deferred && self.view.alive(&node) {
+            self.to_defer.push(node);
             return Ok(());
         }
         if !self.view.alive(&node) {
@@ -1154,6 +1209,9 @@ impl<'a> Worker<'a> {
         if !self.to_push.is_empty() {
             let q = (self.rng % pool.queues.len() as u64) as usize;
             pool.push(self.to_push.drain(..), &self.view, q);
+        }
+        if !self.to_defer.is_empty() {
+            pool.push(self.to_defer.drain(..), &self.view, DEFERRED);
         }
         if !self.to_park.is_empty() {
             let mut parked = locked(&pool.parked);
@@ -1433,6 +1491,8 @@ impl<'a> Search<'a> {
                 unflushed: 0,
                 to_push: Vec::new(),
                 to_park: Vec::new(),
+                to_defer: Vec::new(),
+                deferrals: 0,
             })
             .collect();
         let mut proven = [false; 3];
@@ -1636,6 +1696,7 @@ impl<'a> Search<'a> {
                 tune_bounds: 0,
                 pinned_tunings: 0,
                 proposals: 0,
+                deferrals: 0,
                 frontier_peak: pool.peak.load(AtomicOrdering::Relaxed),
                 elapsed_ms: prior_ms as u128 + started.elapsed().as_millis(),
                 interrupted,
@@ -1660,6 +1721,7 @@ impl<'a> Search<'a> {
             out.tune_bounds += w.tune.bounds;
             out.pinned_tunings += w.pinned_tunings;
             out.proposals += w.proposals;
+            out.deferrals += w.deferrals;
             for (p, q) in prof.iter_mut().zip(w.prof) {
                 *p += q;
             }

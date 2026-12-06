@@ -123,6 +123,10 @@ pub struct TuneStats {
     /// with `cut` then means "every tuning's loss exceeds the cutoff", not "cannot be scored".
     pub cutoff: Option<f64>,
     pub cut: bool,
+    /// When set, a tuning that reaches this many `bounds` (the running total) gives up and sets `over_budget`:
+    /// its result is then not exact and must not be used (deferred pinned tunings, search.rs).
+    pub budget: Option<u64>,
+    pub over_budget: bool,
     pub ties: Vec<(f64, Vec<(usize, usize, usize)>)>,
     pub ties_overflow: bool,
 }
@@ -414,7 +418,11 @@ pub fn best_tuning(
             }
             return Ok(());
         }
-        if stats.stopped {
+        if stats.stopped || stats.over_budget {
+            return Ok(());
+        }
+        if stats.budget.is_some_and(|b| stats.bounds >= b) {
+            stats.over_budget = true;
             return Ok(());
         }
         if stats.deadline.is_some_and(|d| std::time::Instant::now() >= d)
