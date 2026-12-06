@@ -17,7 +17,8 @@ use crate::legal::{Atom, Legality, Session, UNDECIDED};
 use crate::model::{Modifier, Ref};
 use crate::scorer::{chart_timing, MountedNode, Prepared};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use crate::shard::Sharded;
+use std::sync::Arc;
 
 pub const MAX_MAINS: usize = 6;
 
@@ -150,20 +151,61 @@ impl Bits {
             *a |= b;
         }
     }
-    /// {a + b ≤ limit}.
+    /// {a + b ≤ limit}, a word at a time: each element a of `self` ORs `o` shifted up by a, and bits past `limit`
+    /// are cleared at the end (the same set as testing every pair).
     pub fn minkowski(&self, o: &Bits, limit: usize) -> Bits {
-        let mut r = Bits::new(self.0.len() * 64);
-        for a in 0..=limit {
-            if !self.get(a) {
-                continue;
-            }
-            for b in 0..=(limit - a) {
-                if o.get(b) {
-                    r.set(a + b);
+        let words = self.0.len();
+        let mut r = Bits(vec![0; words]);
+        let top = limit.min(words * 64 - 1);
+        let last = top / 64;
+        for (wa, &bits) in self.0.iter().enumerate().take(last + 1) {
+            let mut w = bits;
+            while w != 0 {
+                let a = wa * 64 + w.trailing_zeros() as usize;
+                w &= w - 1;
+                if a > top {
+                    break;
+                }
+                let (shift_words, shift_bits) = (a / 64, (a % 64) as u32);
+                // r[i] |= o[i - shift_words] << shift_bits | o[i - shift_words - 1] >> (64 - shift_bits)
+                for i in shift_words..=last {
+                    let j = i - shift_words;
+                    let mut v = o.0.get(j).copied().unwrap_or(0) << shift_bits;
+                    if shift_bits != 0 && j > 0 {
+                        v |= o.0.get(j - 1).copied().unwrap_or(0) >> (64 - shift_bits);
+                    }
+                    r.0[i] |= v;
                 }
             }
         }
+        // Clear every bit above `top`.
+        let keep = top % 64;
+        if keep < 63 {
+            r.0[last] &= (1u64 << (keep + 1)) - 1;
+        }
+        for w in r.0.iter_mut().skip(last + 1) {
+            *w = 0;
+        }
         r
+    }
+
+    /// The set elements in increasing order.
+    pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        Bits::iter_words(&self.0)
+    }
+
+    /// The set elements of a word slice in increasing order.
+    pub fn iter_words(words: &[u64]) -> impl Iterator<Item = usize> + '_ {
+        words.iter().enumerate().flat_map(|(i, &w)| {
+            let mut w = w;
+            std::iter::from_fn(move || {
+                (w != 0).then(|| {
+                    let b = w.trailing_zeros() as usize;
+                    w &= w - 1;
+                    i * 64 + b
+                })
+            })
+        })
     }
     pub fn first(&self) -> Option<usize> {
         self.0.iter().enumerate().find(|(_, w)| **w != 0).map(|(i, w)| i * 64 + w.trailing_zeros() as usize)
@@ -276,8 +318,8 @@ pub struct Bounder {
     /// Native mount order rank of each node.
     pub rank: Vec<usize>,
     timing_nodes: Vec<usize>,
-    timing_cache: Mutex<HashMap<Vec<usize>, Sched>>,
-    rms_cache: Mutex<HashMap<Vec<u64>, Option<(f64, f64)>>>,
+    timing_cache: Sharded<Vec<usize>, Sched>,
+    rms_cache: Sharded<Vec<u64>, Option<(f64, f64)>>,
     pub relevant_mains: usize,
     /// The weapon's own operations (fold order: before every item), enclosed like an item's.
     pub weapon: Contrib,
@@ -579,8 +621,8 @@ impl Bounder {
             tables: Vec::new(),
             rank,
             timing_nodes,
-            timing_cache: Mutex::new(HashMap::new()),
-            rms_cache: Mutex::new(HashMap::new()),
+            timing_cache: Sharded::new(usize::MAX),
+            rms_cache: Sharded::new(1 << 16),
             relevant_mains: router.mains.len(),
             weapon,
             root_table: None,
@@ -787,18 +829,24 @@ impl Bounder {
                     continue;
                 }
             }
+            // Possible items (activation upper bound 1) and whether one is definitely mounted; `atom_bounds` is
+            // memoized per session epoch, so the passes below re-read it cheaply instead of collecting a list.
             let mut definite = None;
-            let mut possible: Vec<usize> = Vec::new();
+            let mut first = None;
+            let mut count = 0usize;
+            let mut any_loss = false;
             for &n in list {
                 let (lo, hi) = s.atom_bounds(self.nodes[n].active);
                 if hi == 1 {
-                    possible.push(n);
+                    count += 1;
+                    first.get_or_insert(n);
+                    any_loss |= !self.node_loss_free[n];
                     if lo == 1 {
                         definite = Some(n);
                     }
                 }
             }
-            if possible.is_empty() {
+            if count == 0 {
                 continue;
             }
             let part = |n: usize, s: &mut Session, open: &mut Vec<(usize, usize)>, core: &mut Vec<usize>, uncertain: &mut bool| -> Contrib {
@@ -808,18 +856,22 @@ impl Bounder {
                 }
                 c
             };
-            if possible.len() == 1 && definite.is_some() {
-                if !self.node_loss_free[possible[0]] {
-                    core.push(possible[0]);
+            if count == 1 && definite.is_some() {
+                let only = first.unwrap();
+                if !self.node_loss_free[only] {
+                    core.push(only);
                 }
-                let c = part(possible[0], s, open, core, uncertain);
+                let c = part(only, s, open, core, uncertain);
                 acc = acc.plus(&c);
             } else {
-                if possible.iter().any(|&n| !self.node_loss_free[n]) {
+                if any_loss {
                     *uncertain = true;
                 }
                 let mut h: Option<Contrib> = if definite.is_some() { None } else { Some(Contrib::zero()) };
-                for &n in &possible {
+                for &n in list {
+                    if s.atom_bounds(self.nodes[n].active).1 != 1 {
+                        continue;
+                    }
                     let c = part(n, s, open, core, uncertain);
                     h = Some(match h {
                         None => c,
@@ -861,8 +913,8 @@ impl Bounder {
             return Sched::unknown();
         }
         active.sort_by_key(|&n| self.rank[n]);
-        if let Some(t) = self.timing_cache.lock().unwrap().get(&active) {
-            return t.clone();
+        if let Some(t) = self.timing_cache.get(&active) {
+            return t;
         }
         let mounted: Vec<MountedNode> = active.iter().map(|&n| MountedNode { node: n, equipped: true }).collect();
         let state = fold::evaluate(p, &mounted, &Tunes::new());
@@ -890,7 +942,7 @@ impl Bounder {
             _ => RmsBox::Unknown,
         };
         let t = Sched { chart, rms };
-        self.timing_cache.lock().unwrap().insert(active, t.clone());
+        self.timing_cache.insert(active, t.clone());
         t
     }
 
@@ -929,15 +981,11 @@ impl Bounder {
         let s = crate::rms::scales(p, state);
         let mut key: Vec<u64> = vec![s.random.to_bits(), s.spring.to_bits(), s.horizontal.to_bits(), s.vertical.to_bits()];
         key.extend(iv.iter().map(|x| x.to_bits()));
-        if let Some(v) = self.rms_cache.lock().unwrap().get(&key) {
-            return Ok(*v);
+        if let Some(v) = self.rms_cache.get(&key) {
+            return Ok(v);
         }
         let v = crate::rms::kick_rms(profile, &s, &iv)?.filter(|(h, v)| h.is_finite() && v.is_finite());
-        let mut cache = self.rms_cache.lock().unwrap();
-        if cache.len() >= 1 << 16 {
-            cache.clear();
-        }
-        cache.insert(key, v);
+        self.rms_cache.insert(key, v);
         Ok(v)
     }
 
@@ -1004,5 +1052,55 @@ pub struct NodeBound {
 impl NodeBound {
     pub fn infeasible() -> NodeBound {
         NodeBound { loss: f64::INFINITY, handling: f64::INFINITY, selected: 0, costs: Bits::new(1), feasible: false, core: None }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Bits;
+
+    fn naive(x: &Bits, o: &Bits, limit: usize) -> Bits {
+        let mut r = Bits::new(x.0.len() * 64);
+        for a in 0..=limit {
+            if !x.get(a) {
+                continue;
+            }
+            for b in 0..=(limit - a) {
+                if o.get(b) {
+                    r.set(a + b);
+                }
+            }
+        }
+        r
+    }
+
+    #[test]
+    fn minkowski_matches_pairwise() {
+        // xorshift, so the test needs no dependency
+        let mut seed = 0x9e3779b97f4a7c15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for n in [1usize, 63, 64, 65, 127, 128, 200, 256, 1000] {
+            for _ in 0..200 {
+                let density = next() % 4;
+                let mut x = Bits::new(n);
+                let mut o = Bits::new(n);
+                for i in 0..n {
+                    if next() % (1 + density * 8) == 0 {
+                        x.set(i);
+                    }
+                    if next() % (1 + density * 8) == 0 {
+                        o.set(i);
+                    }
+                }
+                let limit = (next() as usize) % n;
+                assert_eq!(x.minkowski(&o, limit), naive(&x, &o, limit), "n {n} limit {limit}");
+                assert_eq!(x.iter().collect::<Vec<_>>(), (0..x.0.len() * 64).filter(|&i| x.get(i)).collect::<Vec<_>>());
+            }
+        }
     }
 }

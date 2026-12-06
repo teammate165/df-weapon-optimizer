@@ -16,6 +16,7 @@ pub mod packages;
 pub mod rms;
 pub mod scorer;
 pub mod search;
+pub mod shard;
 pub mod stats;
 pub mod symmetry;
 pub mod tune;

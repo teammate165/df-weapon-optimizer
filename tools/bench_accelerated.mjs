@@ -1,8 +1,15 @@
-// Accelerated solver benchmark (spec §9): run every benchmark case once, with the checks, write one summary JSON and
-// print it through tools/proof_digest.mjs. Node only; not shipped.
+// Accelerated solver benchmark (spec §9): run every benchmark case (--runs times, default once), with the checks, write
+// one summary JSON and print it through tools/proof_digest.mjs. Node only; not shipped.
 //
 //   node tools/bench_accelerated.mjs [--cases data/accelerated_benchmarks.json] [--only <name,...>] [--data <dir>]
 //        [--runtime <dir>] [--threads N] [--seconds 0] [--reference <dir>] [--out <summary.json>] [--no-wait]
+//        [--runs N] [--binary <exe>] [--baseline <summary.json>]
+//
+// --runs N solves each case N times in turn (case 1 N times, then case 2, ...); wall_s and search_ms are the medians,
+// runs[] keeps every run, and every run must give the same certificate (else the case is an error). --binary times
+// another solver build (e.g. a frozen copy of an earlier milestone). --baseline compares each case's certificate with
+// the same-named case of an earlier bench summary (label, proof, cost, loss, handling, build, tunes) and reports the
+// median wall-time ratio; a different certificate makes the run exit 1.
 //
 // Each case: export the model, solve with the Accelerated solver, replay every witness natively in JS (a row is
 // *certified* only if the search closed and the replay is identical), and compare its certificate with the case's
@@ -18,10 +25,20 @@ import {solveAccelerated, exactOrdinaryResult} from './accelerated_solve.mjs';
 import {fail, parseFlags, readJson, REPO} from './proof_cli.mjs';
 
 const usage = `node tools/bench_accelerated.mjs [--cases <json>] [--only <name,...>] [--data <dir>] [--runtime <dir>]
-  [--threads N] [--seconds 0] [--reference <dir>] [--out <summary.json>] [--no-wait]`;
+  [--threads N] [--seconds 0] [--reference <dir>] [--out <summary.json>] [--no-wait] [--runs N] [--binary <exe>]
+  [--baseline <summary.json>]`;
 const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['no-wait'], defaults: {
   cases: join(REPO, 'data/accelerated_benchmarks.json'), only: undefined, data: undefined, runtime: undefined,
-  threads: undefined, seconds: '0', reference: undefined, out: undefined}});
+  threads: undefined, seconds: '0', reference: undefined, out: undefined, runs: '1', binary: undefined,
+  baseline: undefined}});
+const runs = Number(flags.runs);
+if (!Number.isInteger(runs) || runs < 1) fail('--runs must be a positive integer', usage);
+const baseline = flags.baseline ? readJson(flags.baseline) : undefined;
+const median = values => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
 
 const defaultReference = join(REPO, '.scratch/solver-rebuild/research/01-evidence');
 const referenceDir = flags.reference ?? (existsSync(defaultReference) ? defaultReference : undefined);
@@ -63,6 +80,10 @@ async function waitForQuiet() {
 
 const mountKey = row => (row.config ?? []).map(mount => mount.slotPath + '=' + mount.itemId).sort().join(',');
 
+/** Certificate fields compared between runs and with a --baseline summary (results as the summary stores them). */
+const certificate = results => JSON.stringify(results.map(({label, proof, cost, loss, handling, config, tunes}) =>
+  [label, proof, cost, loss, handling, mountKey({config}), tunes ?? {}]));
+
 /** Certificate comparison with a Node reference: label, proof, cost, loss, handling, build, and the tunes of the
  * controls the Accelerated row lists (it omits controls that write nothing scored). */
 function compareReference(rows, file) {
@@ -89,34 +110,63 @@ function compareReference(rows, file) {
 
 const summary = {bench: 'accelerated', created: new Date().toISOString(), cases_file: resolve(flags.cases),
   git_head: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: REPO, encoding: 'utf8'}).stdout?.trim(),
-  threads: flags.threads ?? 'all', seconds: Number(flags.seconds), reference_dir: referenceDir ?? null, cases: []};
+  threads: flags.threads ?? 'all', seconds: Number(flags.seconds), reference_dir: referenceDir ?? null, runs,
+  binary: flags.binary ? resolve(flags.binary) : null, baseline: flags.baseline ? resolve(flags.baseline) : null, cases: []};
 let worst = 0;
 for (const bench of cases) {
-  await waitForQuiet();
   const {weights, ...request} = bench.request ?? {};
-  const started = performance.now();
   const row = {name: bench.name, weapon: bench.weapon, mode: bench.mode, request: bench.request};
+  const timings = [];
   try {
+   for (let attempt = 0; attempt < runs; attempt++) {
+    await waitForQuiet();
+    const started = performance.now();
     const out = await solveAccelerated({weapon: bench.weapon, mode: bench.mode, weights, request, seconds: Number(flags.seconds),
-      data: flags.data, runtime: flags.runtime, threads: flags.threads, stopOnSigint: true});
+      data: flags.data, runtime: flags.runtime, threads: flags.threads, stopOnSigint: true,
+      ...(flags.binary ? {binary: resolve(flags.binary)} : {})});
     const result = exactOrdinaryResult(out, {weights});
-    Object.assign(row, {wall_s: (performance.now() - started) / 1000, search_ms: out.stats.elapsed_ms,
+    const wall = (performance.now() - started) / 1000;
+    const results = result.results.map(({label, proof, cost, loss, handling, config, tunes, replay}) =>
+      ({label, proof, cost, loss, handling, config, tunes, replay}));
+    timings.push({wall_s: wall, search_ms: out.stats.elapsed_ms, nodes: out.stats.nodes, exit: out.exit,
+      frontier_peak: out.frontier.peak, certificate: certificate(results)});
+    if (attempt > 0) {
+      if (timings[attempt].certificate !== timings[0].certificate) throw new Error(`run ${attempt + 1} certificate differs from run 1`);
+      worst = out.exit === 1 ? 1 : worst === 1 ? 1 : Math.max(worst, out.exit);
+      continue;
+    }
+    Object.assign(row, {wall_s: wall, search_ms: out.stats.elapsed_ms,
       prepare_ms: Math.round(out.stats.prepare_ms), export_ms: out.export_ms, certified: out.exit === 0, exit: out.exit,
       replay_ok: out.replay_ok, labels: result.solver.labels, nodes: out.stats.nodes, threads: out.stats.threads,
       frontier_peak: out.frontier.peak, stamp: out.stamp,
       phases: result.solver.phases.map(phase => ({phase: phase.phase, ms: phase.elapsed_ms, nodes: phase.nodes,
         exhausted: phase.exhausted, gap: phase.gap})),
-      results: result.results.map(({label, proof, cost, loss, handling, config, tunes, replay}) =>
-        ({label, proof, cost, loss, handling, config, tunes, replay})),
+      results,
       reference: compareReference(result.results, bench.reference && referenceDir ? join(referenceDir, bench.reference) : undefined)});
     worst = out.exit === 1 ? 1 : worst === 1 ? 1 : Math.max(worst, out.exit);
+   }
+    if (runs > 1) {
+      Object.assign(row, {wall_s: median(timings.map(run => run.wall_s)), search_ms: median(timings.map(run => run.search_ms)),
+        runs: timings.map(({certificate: _, ...run}) => run)});
+    }
+    if (baseline) {
+      const before = baseline.cases?.find(other => other.name === bench.name);
+      if (!before?.results) row.baseline = {status: 'missing'};
+      else {
+        const same = certificate(before.results) === certificate(row.results);
+        row.baseline = {status: same ? 'identical' : 'different', wall_s: before.wall_s, search_ms: before.search_ms,
+          wall_ratio: row.wall_s / before.wall_s, search_ratio: row.search_ms / before.search_ms};
+        if (!same) worst = 1;
+      }
+    }
   } catch (error) {
-    Object.assign(row, {wall_s: (performance.now() - started) / 1000, error: String(error.message ?? error).slice(0, 500), exit: 1});
+    Object.assign(row, {wall_s: timings.reduce((sum, run) => sum + run.wall_s, 0), error: String(error.message ?? error).slice(0, 500), exit: 1});
     worst = 1;
   }
   summary.cases.push(row);
   console.error(`${bench.name}: ${row.error ? 'error' : row.certified ? 'certified' : 'Best found'} in ${row.wall_s.toFixed(1)} s` +
-    (row.reference ? `, reference ${row.reference.status}` : ''));
+    (runs > 1 ? ` (median of ${runs})` : '') + (row.reference ? `, reference ${row.reference.status}` : '') +
+    (row.baseline ? `, baseline ${row.baseline.status}` + (row.baseline.search_ratio ? ` (search ×${row.baseline.search_ratio.toFixed(2)})` : '') : ''));
 }
 summary.exit = worst;
 mkdirSync(dirname(outFile), {recursive: true});

@@ -49,6 +49,75 @@ enum Pin {
     Above(f64),
 }
 
+/// The pinned-loss cache, shared by every worker: sharded by core, and a core whose tuning is running is marked
+/// busy, so another worker that reaches the same core waits for that result instead of tuning it again (spec §10
+/// item 6, "pinned tunings"). A busy entry keeps the value it replaced, restored if the tuning is cut short.
+struct PinCache {
+    shards: Vec<(Mutex<HashMap<Vec<usize>, PinSlot>>, Condvar)>,
+}
+
+enum PinSlot {
+    Busy(Option<Pin>),
+    Done(Pin),
+}
+
+/// What `PinCache::claim` found: a usable value, or the caller now owns the core's tuning.
+enum Claim {
+    Hit(Pin),
+    Mine,
+}
+
+const PIN_SHARDS: usize = 64;
+
+impl PinCache {
+    fn new() -> PinCache {
+        PinCache { shards: (0..PIN_SHARDS).map(|_| (Mutex::new(HashMap::new()), Condvar::new())).collect() }
+    }
+
+    fn shard(&self, core: &[usize]) -> &(Mutex<HashMap<Vec<usize>, PinSlot>>, Condvar) {
+        let h = core.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x0000_0100_0000_01b3));
+        &self.shards[(h >> 32) as usize % PIN_SHARDS]
+    }
+
+    /// A cached value that `reuse` accepts, waiting while another worker tunes the core; otherwise the core is
+    /// marked busy and the caller must call `finish`.
+    fn claim(&self, core: &[usize], reuse: impl Fn(&Pin) -> bool) -> Claim {
+        let (lock, cv) = self.shard(core);
+        let mut map = locked(lock);
+        loop {
+            match map.get_mut(core) {
+                Some(PinSlot::Done(v)) if reuse(v) => return Claim::Hit(v.clone()),
+                Some(PinSlot::Busy(_)) => {
+                    map = cv.wait(map).unwrap_or_else(|e| e.into_inner());
+                }
+                Some(slot) => {
+                    let PinSlot::Done(old) = std::mem::replace(slot, PinSlot::Busy(None)) else { unreachable!() };
+                    *slot = PinSlot::Busy(Some(old));
+                    return Claim::Mine;
+                }
+                None => {
+                    map.insert(core.to_vec(), PinSlot::Busy(None));
+                    return Claim::Mine;
+                }
+            }
+        }
+    }
+
+    /// End a claimed tuning: store its exact result, or (None: cut short) restore what was there before.
+    fn finish(&self, core: &[usize], result: Option<Pin>) {
+        let (lock, cv) = self.shard(core);
+        let mut map = locked(lock);
+        let previous = match map.remove(core) {
+            Some(PinSlot::Busy(previous)) => previous,
+            _ => None,
+        };
+        if let Some(v) = result.or(previous) {
+            map.insert(core.to_vec(), PinSlot::Done(v));
+        }
+        cv.notify_all();
+    }
+}
+
 /// Order-preserving map of finite floats to integers (and back), for bisection over floats.
 /// The decided choices of an assignment as (slot path, item id) rows.
 fn config_from(legality: &Legality, assign: &[u16]) -> Vec<(String, String)> {
@@ -106,9 +175,6 @@ struct Node {
 impl Node {
     fn score_ub(&self) -> f64 {
         100.0 - self.loss
-    }
-    fn costs(&self) -> Bits {
-        Bits(self.open_costs.to_vec())
     }
 }
 
@@ -301,8 +367,7 @@ impl View {
     /// (after, before), or None when none can. With exact levels the bound is the smallest reachable price there;
     /// with quantized levels each candidate `selected + c·step` is at most the true price of its completions.
     fn cost_lb(&self, n: &Node, after: Option<f64>, before: Option<f64>) -> Option<f64> {
-        let bits = n.costs();
-        (0..bits.0.len() * 64).filter(|&c| bits.get(c)).map(|c| n.selected_cost + c as f64 * self.step).find_map(|t| {
+        Bits::iter_words(&n.open_costs).map(|c| n.selected_cost + c as f64 * self.step).find_map(|t| {
             if before.is_some_and(|b| t >= b) {
                 return None;
             }
@@ -443,6 +508,8 @@ struct Shared {
     frontier_peak: usize,
     /// Workers holding a popped node.
     active: usize,
+    /// Workers blocked on the condition variable (waiting for nodes).
+    waiting: usize,
     /// Per worker: the frontier key of the node it holds (infinity when none), so the phase bound covers held
     /// nodes too.
     held: Vec<f64>,
@@ -526,7 +593,7 @@ struct Worker<'a> {
     legality: &'a Legality,
     opts: &'a Options,
     shared: &'a (Mutex<Shared>, Condvar),
-    pinned: &'a Mutex<HashMap<Vec<usize>, Pin>>,
+    pinned: &'a PinCache,
     s: Session<'a>,
     tune: TuneStats,
     view: View,
@@ -577,26 +644,26 @@ impl<'a> Worker<'a> {
             // Every completion shares this loss: the best tuning of the decided purchases gives it exactly.
             // A cached "above c" still decides the node when c is at least this phase's cutoff.
             let cutoff = self.view.loss_cutoff(selected_cost);
-            let reuse = |v: &&Pin| match v {
+            let reuse = |v: &Pin| match v {
                 Pin::Above(c) => cutoff.is_some_and(|k| *c >= k),
                 _ => true,
             };
-            let cached = locked(self.pinned).get(&core).filter(reuse).cloned();
-            let exact = match cached {
-                Some(v) => v,
-                None => {
-                    let t_pin = std::time::Instant::now();
+            let t_pin = std::time::Instant::now();
+            let exact = match self.pinned.claim(&core, reuse) {
+                Claim::Hit(v) => v,
+                Claim::Mine => {
                     let v = self.pinned_loss(assign);
-                    self.prof[1] += t_pin.elapsed().as_secs_f64();
                     if self.tune.stopped {
                         // Cut short by a stop: its result is not exact. Keep the plain bound, cache nothing.
+                        self.pinned.finish(&core, None);
                         Pin::Failed
                     } else {
-                        locked(self.pinned).insert(core, v.clone());
+                        self.pinned.finish(&core, Some(v.clone()));
                         v
                     }
                 }
             };
+            self.prof[1] += t_pin.elapsed().as_secs_f64();
             match exact {
                 Pin::Unscorable => return None,
                 Pin::Failed => {}
@@ -872,16 +939,19 @@ impl<'a> Worker<'a> {
         Ok(())
     }
 
-    fn flush(&mut self, g: &mut Shared) {
+    /// Hand the buffered nodes to the frontier and the parked list; returns how many were pushed to the frontier.
+    fn flush(&mut self, g: &mut Shared) -> usize {
         g.phase_nodes += self.unflushed;
         self.unflushed = 0;
         if self.opts.stop_after.is_some_and(|(phase, nodes)| self.view.stage_index() == phase && g.stage == self.view.stage && g.phase_nodes >= nodes) {
             self.opts.stop.store(true, AtomicOrdering::SeqCst);
         }
+        let pushed = self.to_push.len();
         for n in self.to_push.drain(..) {
             g.push(n, &self.view);
         }
         g.parked.append(&mut self.to_park);
+        pushed
     }
 
     /// Work on the shared frontier until the phase's frontier is empty with no node held, or the search stops.
@@ -897,16 +967,22 @@ impl<'a> Worker<'a> {
                     cv.notify_all();
                     break;
                 }
+                g.waiting += 1;
                 g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
+                g.waiting -= 1;
                 continue;
             };
             g.active += 1;
+            if g.waiting > 0 && !g.heap.is_empty() {
+                // Chain wake: nodes remain, so another waiter can start too.
+                cv.notify_one();
+            }
             g.held[self.id] = entry.k1;
             self.view = g.view(self.b);
             drop(g);
             let result = self.process(entry.node);
             g = locked(lock);
-            self.flush(&mut g);
+            let pushed = self.flush(&mut g);
             g.active -= 1;
             g.held[self.id] = f64::INFINITY;
             if let Err(e) = result {
@@ -916,7 +992,17 @@ impl<'a> Worker<'a> {
             if self.stopped {
                 g.stopped = true;
             }
-            cv.notify_all();
+            // Wake a waiting worker per pushed node, or every waiter when the phase may be over (nothing open and
+            // nothing held) or the search stops; this worker loops back to pop a node itself.
+            if g.waiting > 0 {
+                if g.stopped || g.active == 0 && g.heap.is_empty() || pushed > g.waiting {
+                    cv.notify_all();
+                } else {
+                    for _ in 1..pushed {
+                        cv.notify_one();
+                    }
+                }
+            }
         }
     }
 }
@@ -1084,6 +1170,7 @@ impl<'a> Search<'a> {
                 seq: 0,
                 frontier_peak: resume.as_ref().map_or(0, |r| r.frontier_peak),
                 active: 0,
+                waiting: 0,
                 held: vec![f64::INFINITY; threads],
                 phase_nodes: 0,
                 stopped: false,
@@ -1091,7 +1178,7 @@ impl<'a> Search<'a> {
             }),
             Condvar::new(),
         ));
-        let pinned: Mutex<HashMap<Vec<usize>, Pin>> = Mutex::new(HashMap::new());
+        let pinned = PinCache::new();
         let view = locked(&shared.0).view(self.b);
         let mut workers: Vec<Worker> = (0..threads)
             .map(|id| Worker {
