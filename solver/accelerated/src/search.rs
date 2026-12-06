@@ -4,13 +4,17 @@
 //! objective is fixed (Max's certified score fixes Min's threshold; Max and Min fix Balanced's endpoint line).
 //! Workers expand the frontier best-first by the current phase's bound and dive depth-first below `dive_depth`.
 //!
-//! Parallelism (spec §7): one worker per logical CPU (`Options::threads`) shares the frontier, the parked nodes,
-//! the row archive and the phase's incumbents (`Shared`, one mutex), and the pinned-loss cache. A worker prunes
-//! with a copy of the incumbents (`View`) refreshed whenever it takes the lock; incumbents only improve within a
-//! phase, so a stale copy prunes less, never wrongly. A phase ends when the frontier is empty and no worker holds
-//! a node; phase transitions run on one thread. Every phase is an exact search under a total order
+//! Parallelism (spec §7): one worker per logical CPU (`Options::threads`). The frontier (`Pool`) is a set of
+//! locked heaps: a push goes to a random heap, a pop takes the better top of two, so exploration is best-first
+//! only approximately. Past `frontier_cap` open nodes a popped node is dived instead of expanded, and past
+//! `park_cap` parked nodes the next phase restarts from the root. Pinned tunings over their budget wait in a
+//! deferred heap, taken only when the others are empty. The row archive and the phase's incumbents (`Shared`)
+//! sit behind their own mutex with a version counter; a worker prunes with a copy (`View`) refreshed when the
+//! version changes. Incumbents only improve within a phase, so a stale copy prunes less, never wrongly. The
+//! pinned-loss cache (`PinCache`) runs one tuning per core at a time. A phase ends when `pending` (open plus
+//! held nodes) reaches 0; phase transitions run on one thread. Every phase is an exact search under a total order
 //! (`compare_rows`), so the certificates do not depend on the order nodes are explored in, nor on the number of
-//! workers; node counts do.
+//! workers; node counts do. Proofs: `docs/optimization/pruning_proofs.md`, "CPU speed changes".
 //!
 //! Categories and ties follow today's rules (`tools/exact_ordinary.mjs` `categories`, `exact_ordinary_phase.mjs`):
 //! - Max: smallest loss, then handling, then price, then canonical keys.

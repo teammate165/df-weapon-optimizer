@@ -1,0 +1,74 @@
+# Accelerated solver: CPU speed and known gaps (milestone 6)
+
+Built on branch `solver-m6` (2026-12-06, spec §10 item 6). The milestone makes the CPU solver scale across threads and closes the gaps milestones 4–5 left open. Every certificate is identical to `solver-m5`'s. Soundness notes: [pruning proofs, "CPU speed changes"](pruning_proofs.md#accelerated-solver-cpu-speed-changes-milestone-6).
+
+All measurements were taken on this machine (24 logical CPUs) with the release build and `tools/bench_accelerated.mjs` (50/50 weights, camera 0). The m5 binary was frozen from `solver-m5` and run back to back with m6 on an idle machine. Times are search time.
+
+## Result
+
+| Case | m5, 24 threads | m6, 24 threads | ratio | m5, 1 thread | m6, 1 thread | ratio | m6 speed-up, 1→24 threads |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| MP5 | 0.08 s | 0.08 s | ×0.96 | 0.19 s | 0.15 s | ×0.80 | 1.9× |
+| CI-19 | 0.21 s | 0.17 s | ×0.80 | 1.29 s | 0.79 s | ×0.61 | 4.6× |
+| SG552 | 0.10 s | 0.08 s | ×0.81 | 0.43 s | 0.32 s | ×0.75 | 4.0× |
+| AN-94 limited | 22.90 s | 7.77 s | ×0.34 | 98.5 s | 72.5 s | ×0.74 | 9.3× |
+| M4A1 | 1.06 s | 0.74 s | ×0.70 | 8.39 s | 6.65 s | ×0.79 | 9.0× |
+| QJB 201 | 25.21 s | 14.75 s | ×0.59 | 186.8 s | 123.7 s | ×0.66 | 8.4× |
+| MP5 Operations | 0.12 s | 0.07 s | ×0.64 | 0.32 s | 0.13 s | ×0.40 | 1.9× |
+| CI-19 Operations | 0.20 s | 0.12 s | ×0.60 | 1.50 s | 0.61 s | ×0.41 | 5.1× |
+
+- The 24-thread columns are the median of 3 runs. The 1-thread columns are one run each. Every run of every case certified Max, Min and Balanced with a certificate identical to m5's (`--baseline`). All six Node references are identical.
+- Under m5, 1→24 threads gave 4.3× on AN-94 limited and 7.4× on QJB 201.
+- Single-thread cost recovered: m6 is faster than m5 at one thread on every case. Milestone 5 measured the sharing overhead at about 7%.
+- QJB 201 peak frontier: 2.57M nodes (m5) vs 1.05M (m6), held at `--frontier-cap`. A Balanced-phase checkpoint is now 17.2 MB, against 36 MB at m4. It resumes to the same certificate.
+- QJB 201 walks more nodes (11.5M vs 10.0M), because nodes past the cap are dived rather than expanded best-first.
+
+## What changed, in order of effect
+
+1. **Deferred pinned tunings** (AN-94 limited). A pinned tuning that exceeds 8,000 bound evaluations stops. Its node keeps the plain bound and waits in a deferred queue. Workers take that queue only when the main frontier is empty, and each retry gets 4× the budget. By then incumbents are usually good enough to prune the node without tuning it.
+   - AN-94 limited by budget (5 runs each): 4k 9.0 s, 8k 8.5 s, 16k 8.1 s, 25k 10.8 s. The default is 8,000 (`--tune-budget`): close to the best, with less work per deferral than 16k. Only AN-94 limited was swept.
+2. **Sharded frontier** (`Pool`): 2×threads locked heaps. A push goes to a random heap, and a pop takes the better top of two. The exact termination counter `pending` covers queued and held nodes. Incumbents sit behind their own lock with a version counter.
+3. **Faster node bounds.**
+   - Word-level min-plus composition of cost-level sets.
+   - No allocation in `visit`.
+   - Sharded firing-schedule and Gun Stability caches.
+   - Incremental legality: only the rows that the changed decision group reaches are checked. On M4A1 at one thread, legality fell from 2.1 s to 0.4 s of 8.4 s.
+4. **One tuning per pinned core** (`PinCache`). A worker that reaches a core already being tuned waits for the result instead of tuning it again. Under m5 the same core was tuned on 4 workers at once.
+5. **Bounded frontier** (spec §5.2). Past `--frontier-cap` (default 2^20) a popped node is dived. Past `--park-cap` (default 2^21) parking stops and the next phase restarts from the root.
+6. **Early incumbents.** A freshly pinned node that is still alive is completed cheapest-first to a legal build, which is tuned and offered as a real row (`--no-propose` turns this off). This made no measurable difference on AN-94 limited (19.0 s without, 19.6 s with, before deferral) and helps a little on CI-19 and M4A1. It was kept because it is sound and it is a spec item.
+
+## Known gaps closed
+
+- **Why QJB 201's patch-slot class was rejected.** `4/32` is offered under three hosts (15 mount nodes), while `4/34` and `4/35` are offered under two (10). Exchanging `4/32` with either one is therefore not a legality automorphism, so the full class was correctly rejected.
+  - A failing class is now split into sub-classes of mutually swap-invariant slots. QJB 201 gets `{4/34, 4/35}`.
+  - The effect is small: 11.6M → 11.47M nodes, same certificate.
+  - `ACCEL_TRACE_SYMMETRY=1` prints the reason each pair fails.
+- **Ctrl+C test.** `tests/test_accelerated_ctrl_c.py` sends a real console control event (`CTRL_BREAK_EVENT` to a new process group) to a 1-thread QJB 201 solve after 2 s.
+  - It checks exit 2, Best found rows and a checkpoint, then resumes the checkpoint to all *certified*.
+  - Mutation check: a handler that ignores Ctrl+Break makes the test fail.
+- **Stop push-back of cut-short tunings, mutation-tested.**
+  - New test hook: `--stop-after tune:<bounds>` stops inside a tuning.
+  - `tests/accelerated_interface.mjs` stops at five points inside tunings and resumes to the same certificate. It also takes its stop points from each thread count's own full run (56 checks).
+  - Two mutations are caught:
+    - Dropping a leaf whose tuning was cut short: "stopped in max". Max finishes with a node lost.
+    - Treating a pinned tuning cut short as final: the resumed certificate differs.
+
+## Tried and not adopted
+
+- **mimalloc allocator:** about 3% faster. Not worth a new dependency.
+- **Live tuning cutoff in Max:** AN-94 limited slowed to 31 s. The tighter "Above cutoff" results cannot be reused by Min and Balanced.
+- **Dedup of AN-94's slowest tunings:** the slowest were the same rail items permuted across `4/17`, `4/19` and `4/20`. These are tuned items, so dedup would need the fold to be independent of order, which does not hold in general. Deferral covers them instead.
+
+## Open
+
+- At 24 threads a QJB 201 node bound costs about 22 µs, against 7–9 µs at one thread. This is memory and cache pressure (a `Contrib` is about 1.6 KB) plus hyper-threading and E-cores. Shrinking `Contrib` is the next lever.
+- Wall times vary between identical runs (AN-94 limited by up to ±20%). Compare speed with `--runs 3` or more.
+
+## Commands
+
+```sh
+node tools/bench_accelerated.mjs --runs 3 --data <data> --reference <dir> --baseline <m5-summary.json>
+node tools/bench_accelerated.mjs --runs 1 --threads 1 --data <data> --binary <m5.exe> --out m5-1.json
+ACCEL_PROFILE=1 solver/target/release/accelerated solve --model <model> --request '<json>' --threads 1
+ACCEL_CHECK_LEGALITY=1 ...   # compare every incremental legality check with the full one
+```
