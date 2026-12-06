@@ -53,7 +53,8 @@ if(!isMainThread){
   await Promise.all(ready);
   const tasks=pool.map(worker=>new Promise((resolve,reject)=>{worker.once('message',resolve);worker.once('error',reject);worker.postMessage({run:true});}));
   const results=await Promise.all(tasks),report={passed:results.every(r=>r.passed),workers_requested:16,workers_ready:16,participating_workers:results.map(r=>r.id),elapsed_ms:performance.now()-began,checks:['ceil(N/200) boundaries and BigInt','strict near-tie transitivity','multiplicity boundary aliases','global-K shard merge parity','native two-stage exact gate reference suite in each worker'],results};
-  const dir='data/optimizer_validation/ranking_20261118';fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(dir+'/validation.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
+  // The tracked data/optimizer_validation/ranking_20261118/validation.json is the 2026-11-18 record; reruns (elapsed_ms differs) go to .scratch.
+  const dir='.scratch/test-output/screening_ranking_workers';fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(dir+'/validation.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
   if(!report.passed)process.exitCode=1;
  }finally{await Promise.all(pool.map(w=>w.terminate()));}
 }

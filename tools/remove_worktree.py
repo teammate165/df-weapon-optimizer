@@ -19,6 +19,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -84,6 +85,25 @@ def unlink(path):
         raise Refused(f'Could not remove the link {path}; the worktree was not removed')
 
 
+def remove_empty_folders(root, attempts=10, delay=0.5):
+    """Delete root if it holds only empty folders and no links, retrying while Windows releases handles.
+
+    Uses os.rmdir only, which removes an empty folder and nothing else, so no file or link target is touched."""
+    for attempt in range(attempts):
+        if find_links(root):
+            return
+        for folder, _, files in os.walk(root, topdown=False, followlinks=False):
+            if files:
+                return
+            try:
+                os.rmdir(folder)
+            except OSError:
+                break
+        if not os.path.lexists(root):
+            return
+        time.sleep(delay)
+
+
 def worktrees(cwd):
     """[(path, locked)] from `git worktree list --porcelain`; the first entry is the primary checkout."""
     listed = []
@@ -138,8 +158,13 @@ def remove(target, force=False, dry_run=False, log=print):
     if remaining:
         raise Refused('Links remain; the worktree was not removed:\n  ' + '\n  '.join(remaining))
     # Run git from the primary checkout: a process whose cwd is inside the worktree blocks its deletion.
-    git(['worktree', 'remove', *(['--force'] if force or dirty else []), target], primary)
+    removal = git(['worktree', 'remove', *(['--force'] if force or dirty else []), target], primary, check=False)
     git(['worktree', 'prune'], primary)
+    if removal.returncode and any(norm(path) == norm(target) for path, _ in worktrees(primary)[1:]):
+        raise Refused(f'git worktree remove failed in {primary}:\n{removal.stderr.strip()}')
+    if os.path.lexists(target):
+        # Windows often leaves the deregistered folder behind ("Permission denied") while a handle closes.
+        remove_empty_folders(target)
     if os.path.lexists(target):
         raise Refused(f'git removed the worktree entry but {target} is still on disk (a process may hold it open); '
                       f'run this tool again after stopping it, or delete the folder by hand once '

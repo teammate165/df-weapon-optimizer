@@ -6,7 +6,7 @@
 //        [--runs N] [--binary <exe>] [--baseline <summary.json>] [--solver-args "<flags>"]
 //
 // --runs N solves each case N times in turn (case 1 N times, then case 2, ...); wall_s and search_ms are the medians,
-// runs[] keeps every run, and every run must give the same certificate (else the case is an error). --binary times
+// runs[] keeps every run, spread gives min/max/SD wall time and the node range (flagged above ×1.15 and 0.5 s), and every run must give the same certificate (else the case is an error). --binary times
 // another solver build (e.g. a frozen copy of an earlier milestone). --baseline compares each case's certificate with
 // the same-named case of an earlier bench summary (label, proof, cost, loss, handling, build, tunes) and reports the
 // median wall-time ratio; a different certificate makes the run exit 1. --solver-args passes extra solver flags
@@ -41,6 +41,21 @@ const median = values => {
   const mid = sorted.length >> 1;
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
+// A max/min wall-time ratio above this (and over 0.5 s apart) flags the case: identical runs should agree, and a bimodal spread
+// (2026-12-06: 7.5-15.3 s on AN-94 limited) was a solver timing race, not machine load.
+const SPREAD_WARN = 1.15;
+const spreadOf = timings => {
+  const walls = timings.map(run => run.wall_s), nodes = timings.map(run => run.nodes);
+  const mean = walls.reduce((sum, value) => sum + value, 0) / walls.length;
+  const sd = Math.sqrt(walls.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (walls.length - 1));
+  const ratio = Math.max(...walls) / Math.min(...walls);
+  return {wall_min: Math.min(...walls), wall_max: Math.max(...walls), wall_sd: sd, ratio,
+    nodes_min: Math.min(...nodes), nodes_max: Math.max(...nodes),
+    warn: ratio > SPREAD_WARN && Math.max(...walls) - Math.min(...walls) > 0.5};
+};
+const spreadText = spread => `${spread.wall_min.toFixed(1)}-${spread.wall_max.toFixed(1)} s, SD ${spread.wall_sd.toFixed(2)} s, ` +
+  `nodes ${spread.nodes_min}-${spread.nodes_max}` + (spread.warn ? `; WARNING spread ×${spread.ratio.toFixed(2)}: ` +
+  'compare each run\'s nodes and wall_s in runs[] (a solver race or machine load)' : '');
 
 const defaultReference = join(REPO, '.scratch/solver-rebuild/research/01-evidence');
 const referenceDir = flags.reference ?? (existsSync(defaultReference) ? defaultReference : undefined);
@@ -149,7 +164,7 @@ for (const bench of cases) {
    }
     if (runs > 1) {
       Object.assign(row, {wall_s: median(timings.map(run => run.wall_s)), search_ms: median(timings.map(run => run.search_ms)),
-        runs: timings.map(({certificate: _, ...run}) => run)});
+        spread: spreadOf(timings), runs: timings.map(({certificate: _, ...run}) => run)});
     }
     if (baseline) {
       const before = baseline.cases?.find(other => other.name === bench.name);
@@ -167,7 +182,7 @@ for (const bench of cases) {
   }
   summary.cases.push(row);
   console.error(`${bench.name}: ${row.error ? 'error' : row.certified ? 'certified' : 'Best found'} in ${row.wall_s.toFixed(1)} s` +
-    (runs > 1 ? ` (median of ${runs})` : '') + (row.reference ? `, reference ${row.reference.status}` : '') +
+    (runs > 1 ? ` (median of ${runs}` + (row.spread ? `; ${spreadText(row.spread)}` : '') + ')' : '') + (row.reference ? `, reference ${row.reference.status}` : '') +
     (row.baseline ? `, baseline ${row.baseline.status}` + (row.baseline.search_ratio ? ` (search ×${row.baseline.search_ratio.toFixed(2)})` : '') : ''));
 }
 summary.exit = worst;

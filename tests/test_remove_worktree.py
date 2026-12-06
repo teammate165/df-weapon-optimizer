@@ -117,5 +117,22 @@ class RemoveWorktreeTest(unittest.TestCase):
         self.assertEqual(snapshot(self.precious), self.before)
 
 
+    def test_leftover_folder_removed_only_when_empty(self):
+        """The Windows leftover after a "Permission denied" removal: empty folders go, files and links stay."""
+        empty = self.temp / 'leftover-empty'
+        (empty / 'a/b').mkdir(parents=True)
+        remove_worktree.remove_empty_folders(empty, attempts=1)
+        self.assertFalse(os.path.lexists(empty))
+        with_file = self.temp / 'leftover-file'
+        (with_file / 'a').mkdir(parents=True)
+        (with_file / 'a/keep.txt').write_text('keep\n')
+        remove_worktree.remove_empty_folders(with_file, attempts=1)
+        self.assertTrue((with_file / 'a/keep.txt').exists())
+        with_link = self.temp / 'leftover-link'
+        make_dir_link(self.precious, with_link / 'link')
+        remove_worktree.remove_empty_folders(with_link, attempts=1)
+        self.assertTrue(os.path.lexists(with_link / 'link'))
+        self.assertEqual(snapshot(self.precious), self.before)
+
 if __name__ == '__main__':
     unittest.main()
