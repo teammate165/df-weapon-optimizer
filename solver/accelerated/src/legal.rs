@@ -61,6 +61,9 @@ pub struct Legality {
     vars: Vec<Var>,
     names: HashMap<String, u32>,
     rows: Vec<Row>,
+    /// Per row: the decision groups its value depends on (through the Boolean network), as a bit mask; every bit
+    /// when there are more than 64 groups. Recomputed by `reorder`.
+    row_groups: Vec<u64>,
     pub groups: Vec<Group>,
     /// For each player (model order): its group and domain index, if it is a decision.
     pub player_choice: Vec<Option<(usize, usize)>>,
@@ -74,11 +77,13 @@ pub struct Session<'a> {
     pub legality: &'a Legality,
     pub assignment: Vec<u16>,
     epoch: u32,
-    seen: Vec<u32>,
-    low: Vec<u8>,
-    high: Vec<u8>,
+    /// Per variable, packed so one load answers a lookup: `epoch << 2 | low << 1 | high`, valid when its epoch
+    /// is the session's (epochs stay below 2^30).
+    memo: Vec<u32>,
     pub evaluations: u64,
 }
+
+const EPOCH_LIMIT: u32 = 1 << 30;
 
 impl Legality {
     pub fn new(mounts: &Mounts) -> Result<Legality, String> {
@@ -170,7 +175,44 @@ impl Legality {
             }
             rows.push(Row { terms, constant: 0.0, sense, bound: c.bound });
         }
-        Ok(Legality { vars, names, rows, groups, player_choice })
+        let mut legality = Legality { vars, names, rows, groups, player_choice, row_groups: Vec::new() };
+        legality.row_groups = legality.compute_row_groups();
+        Ok(legality)
+    }
+
+    /// The decision groups each row depends on (see `row_groups`).
+    fn compute_row_groups(&self) -> Vec<u64> {
+        if self.groups.len() > 64 {
+            return vec![u64::MAX; self.rows.len()];
+        }
+        // Memoized depth-first walk of the Boolean network (acyclic: a definition only reads earlier atoms).
+        fn deps(l: &Legality, i: usize, memo: &mut [Option<u64>], depth: usize) -> u64 {
+            if let Some(m) = memo[i] {
+                return m;
+            }
+            let v = &l.vars[i];
+            let m = if depth > 4096 {
+                u64::MAX
+            } else {
+                match v.kind {
+                    Kind::Decision if v.group != u32::MAX => 1u64 << v.group,
+                    Kind::Decision => 0,
+                    _ => v.args.iter().fold(0, |m, a| match a {
+                        Atom::Const(_) => m,
+                        Atom::Var(j) => m | deps(l, *j as usize, memo, depth + 1),
+                    }),
+                }
+            };
+            memo[i] = Some(m);
+            m
+        }
+        let mut memo = vec![None; self.vars.len()];
+        self.rows.iter().map(|r| r.terms.iter().fold(0, |m, &(i, _)| m | deps(self, i as usize, &mut memo, 0))).collect()
+    }
+
+    /// The bit of decision group `g` for `Session::possible_after`.
+    pub fn group_bit(&self, g: usize) -> u64 {
+        if self.groups.len() > 64 { u64::MAX } else { 1u64 << g }
     }
 
     /// Reorder the decision groups: position i takes the group now at `order[i]`.
@@ -188,6 +230,7 @@ impl Legality {
         for pc in self.player_choice.iter_mut().flatten() {
             pc.0 = inverse[pc.0];
         }
+        self.row_groups = self.compute_row_groups();
     }
 
     /// Purchase variables a single-variable row fixes at zero (policy exclusions, forbidden items).
@@ -218,15 +261,18 @@ impl Legality {
         }
     }
 
+    /// (variables, constraint rows, row terms): diagnostics.
+    pub fn size(&self) -> (usize, usize, usize) {
+        (self.vars.len(), self.rows.len(), self.rows.iter().map(|r| r.terms.len()).sum())
+    }
+
     pub fn session(&self) -> Session<'_> {
         let n = self.vars.len();
         Session {
             legality: self,
             assignment: vec![UNDECIDED; self.groups.len()],
             epoch: 1,
-            seen: vec![0; n],
-            low: vec![0; n],
-            high: vec![0; n],
+            memo: vec![0; n],
             evaluations: 0,
         }
     }
@@ -235,9 +281,9 @@ impl Legality {
 impl<'a> Session<'a> {
     /// Forget cached values; call after changing the assignment.
     pub fn touch(&mut self) {
-        self.epoch = self.epoch.wrapping_add(1);
-        if self.epoch == 0 {
-            self.seen.iter_mut().for_each(|s| *s = 0);
+        self.epoch += 1;
+        if self.epoch == EPOCH_LIMIT {
+            self.memo.iter_mut().for_each(|s| *s = 0);
             self.epoch = 1;
         }
     }
@@ -249,8 +295,9 @@ impl<'a> Session<'a> {
 
     fn bounds(&mut self, i: u32) -> (u8, u8) {
         let iu = i as usize;
-        if self.seen[iu] == self.epoch {
-            return (self.low[iu], self.high[iu]);
+        let m = self.memo[iu];
+        if m >> 2 == self.epoch {
+            return (((m >> 1) & 1) as u8, (m & 1) as u8);
         }
         self.evaluations += 1;
         let l = self.legality;
@@ -292,9 +339,7 @@ impl<'a> Session<'a> {
                 (lo, hi)
             }
         };
-        self.seen[iu] = self.epoch;
-        self.low[iu] = lo;
-        self.high[iu] = hi;
+        self.memo[iu] = self.epoch << 2 | (lo as u32) << 1 | hi as u32;
         (lo, hi)
     }
 
@@ -309,8 +354,18 @@ impl<'a> Session<'a> {
     /// Can the current partial assignment still be completed legally, as far as interval reasoning shows?
     /// (Exact on complete assignments.)
     pub fn possible(&mut self) -> bool {
+        self.possible_after(u64::MAX)
+    }
+
+    /// `possible()` for an assignment that differs only in the groups of `changed` (a bit mask, `group_bit`) from
+    /// one already known to be possible: a row that depends on none of those groups has the same bounds as there,
+    /// so only the other rows are checked. `u64::MAX` checks every row.
+    pub fn possible_after(&mut self, changed: u64) -> bool {
         let l = self.legality;
-        for r in &l.rows {
+        for (r, &groups) in l.rows.iter().zip(&l.row_groups) {
+            if groups & changed == 0 {
+                continue;
+            }
             let (mut lower, mut upper) = (r.constant, r.constant);
             for &(i, a) in &r.terms {
                 let (lo, hi) = self.bounds(i);

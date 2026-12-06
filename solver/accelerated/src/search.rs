@@ -124,6 +124,12 @@ impl PinCache {
     }
 }
 
+/// Diagnostic (`ACCEL_CHECK_LEGALITY`): compare every incremental legality check with the full one.
+fn check_legality() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("ACCEL_CHECK_LEGALITY").is_some())
+}
+
 /// Order-preserving map of finite floats to integers (and back), for bisection over floats.
 /// The decided choices of an assignment as (slot path, item id) rows.
 fn config_from(legality: &Legality, assign: &[u16]) -> Vec<(String, String)> {
@@ -744,8 +750,9 @@ struct Worker<'a> {
     /// Early-incumbent builds offered (`propose`).
     proposals: u64,
     nodes: u64,
-    /// Seconds in node bounds, pinned tunings, tie bounds, leaf tunings (diagnostic, ACCEL_PROFILE).
-    prof: [f64; 7],
+    /// Seconds in node bounds, pinned tunings, tie bounds, leaf tunings, frontier pops, flushes, idle waits and
+    /// legality checks (diagnostic, ACCEL_PROFILE).
+    prof: [f64; 8],
     symmetry_cuts: u64,
     package_cuts: u64,
     package_leaf_cuts: u64,
@@ -772,12 +779,24 @@ impl<'a> Worker<'a> {
     // ---- bounds ----
 
     fn bound(&mut self, assign: &[u16], depth: usize, selected_cost: f64) -> Option<Node> {
+        self.bound_after(assign, depth, selected_cost, u64::MAX)
+    }
+
+    /// `bound` for an assignment that differs from an already legal one only in the groups of `changed`
+    /// (`Legality::group_bit`), so the legality check reads only the rows those groups reach.
+    fn bound_after(&mut self, assign: &[u16], depth: usize, selected_cost: f64, changed: u64) -> Option<Node> {
         self.nodes += 1;
         self.unflushed += 1;
         self.stats[self.view.stage_index()].nodes += 1;
         self.s.assignment.copy_from_slice(assign);
         self.s.touch();
-        if !self.s.possible() {
+        let t_legal = std::time::Instant::now();
+        let possible = self.s.possible_after(changed);
+        self.prof[7] += t_legal.elapsed().as_secs_f64();
+        if check_legality() && possible != self.s.possible() {
+            eprintln!("LEGALITY MISMATCH at depth {depth}: incremental {possible}, full {}", !possible);
+        }
+        if !possible {
             return None;
         }
         let t_node = std::time::Instant::now();
@@ -927,7 +946,8 @@ impl<'a> Worker<'a> {
             assign[d] = c as u16;
             self.s.assignment.copy_from_slice(assign);
             self.s.touch();
-            if self.s.possible() {
+            // The prefix before d is legal (the node, then each step below): only group d changed.
+            if self.s.possible_after(self.legality.group_bit(d)) {
                 *cost += p;
                 if self.complete(assign, d + 1, cost, steps) {
                     return true;
@@ -1069,7 +1089,7 @@ impl<'a> Worker<'a> {
             if selected > self.b.budget {
                 continue;
             }
-            if let Some(child) = self.bound(&assign, d + 1, selected) {
+            if let Some(child) = self.bound_after(&assign, d + 1, selected, self.legality.group_bit(d)) {
                 out.push(child);
             }
         }
@@ -1079,7 +1099,7 @@ impl<'a> Worker<'a> {
     /// Every legal completion of groups d..end within the budget, each bounded once as one composite choice.
     fn composite(&mut self, assign: &mut Vec<u16>, d: usize, end: usize, selected: f64, out: &mut Vec<Node>) {
         if d == end {
-            if let Some(child) = self.bound(assign, end, selected) {
+            if let Some(child) = self.bound_after(assign, end, selected, self.legality.group_bit(end - 1)) {
                 out.push(child);
             }
             return;
@@ -1101,7 +1121,8 @@ impl<'a> Worker<'a> {
             }
             self.s.assignment.copy_from_slice(assign);
             self.s.touch();
-            if self.s.possible() {
+            // The prefix before d was legal (checked one level up, or the node itself): only group d changed.
+            if self.s.possible_after(self.legality.group_bit(d)) {
                 self.composite(assign, d + 1, end, next, out);
             }
         }
@@ -1486,7 +1507,7 @@ impl<'a> Search<'a> {
                 pinned_tunings: 0,
                 proposals: 0,
                 nodes: 0,
-                prof: [0.0; 7],
+                prof: [0.0; 8],
                 symmetry_cuts: 0,
                 package_cuts: 0,
                 package_leaf_cuts: 0,
@@ -1712,7 +1733,7 @@ impl<'a> Search<'a> {
                 saved: None,
             }
         };
-        let mut prof = [0.0; 7];
+        let mut prof = [0.0; 8];
         for w in &workers {
             for i in 0..3 {
                 out.stats[i].nodes += w.stats[i].nodes;
@@ -1761,8 +1782,8 @@ impl<'a> Search<'a> {
             });
         }
         if std::env::var_os("ACCEL_PROFILE").is_some() {
-            eprintln!("profile s (summed over workers): node bounds {:.1}, pinned tunings {:.1}, tie bounds {:.1}, leaf tunings {:.1}, frontier pop {:.1}, flush {:.1}, idle {:.1}; frontier pushes {}",
-                prof[0], prof[1], prof[2], prof[3], prof[4], prof[5], prof[6], pool.seq.load(AtomicOrdering::Relaxed));
+            eprintln!("profile s (summed over workers): node bounds {:.1}, pinned tunings {:.1}, tie bounds {:.1}, leaf tunings {:.1}, frontier pop {:.1}, flush {:.1}, idle {:.1}, legality {:.1}; frontier pushes {}",
+                prof[0], prof[1], prof[2], prof[3], prof[4], prof[5], prof[6], prof[7], pool.seq.load(AtomicOrdering::Relaxed));
         }
         Ok(out)
     }

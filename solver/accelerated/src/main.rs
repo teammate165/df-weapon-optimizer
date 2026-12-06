@@ -354,7 +354,9 @@ fn solve(args: &[String]) -> Result<i32, String> {
         bounder = Bounder::new(&prepared, &legality, eval, budget)?;
     }
     let prep_ms = started.elapsed().as_secs_f64() * 1e3;
-    eprintln!("prepared in {prep_ms:.0} ms: {} decision groups, {} table cells, {} levels", legality.groups.len(), bounder.table_cells(), bounder.levels.count);
+    let (vars, rows, terms) = legality.size();
+    eprintln!("prepared in {prep_ms:.0} ms: {} decision groups, {} table cells, {} levels; legality {vars} variables, {rows} rows, {terms} terms",
+        legality.groups.len(), bounder.table_cells(), bounder.levels.count);
     if args.iter().any(|a| a == "--diag") {
         let (split, full) = bounder.root_diagnostics(&prepared);
         eprintln!("root loss bound: budget split within the root table {split}, slot tables at full budget {full}");

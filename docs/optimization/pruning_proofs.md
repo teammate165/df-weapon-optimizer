@@ -1138,3 +1138,82 @@ two patch-package fixtures the solver asserts layer-3 cuts and identical
 certificates with `--no-packages`, `--no-dominance` and `--no-packages
 --no-symmetry`. `accelerated solve --check-bound 600` under five new limits,
 two floors and a pattern cap on MP5: 0 violations.
+
+## Accelerated solver: CPU speed changes (milestone 6)
+
+Milestone 6 (spec §10 item 6, 2026-12-06) changed how the Accelerated solver
+schedules work, not what a bound or a reduction proves. Code:
+`solver/accelerated/src/search.rs`, `bound.rs`, `tune.rs`, `shard.rs`,
+`symmetry.rs`. Each change below keeps every phase an exact search under the
+total order `compare_rows`, so certificates cannot depend on it.
+
+**Sharded frontier and termination.** Open nodes sit in several locked heaps
+(a push goes to a random heap, a pop takes the better top of two), so the
+order is best-first only approximately; any order is exact because no node is
+dropped except by a phase test against a genuine incumbent. A phase ends when
+`pending` reaches 0. `pending` counts nodes in the heaps plus nodes workers
+hold: a push adds before the node is visible, and a worker subtracts its held
+node only after pushing that node's children. So `pending` is 0 only when no
+node is open or held, and the phase's frontier is exhausted.
+
+**Bounded frontier.** Past `frontier_cap` open nodes a popped node is dived
+depth-first by its worker instead of expanded into the heaps (the dive is the
+same exact recursion as below `dive_depth`; on a stop it hands back every
+unfinished child). Past `park_cap` parked nodes, parking stops for the phase
+and the next phase starts from the root instead of from the parked nodes.
+The root's completions are every legal build, so the next phase misses
+nothing; nodes it no longer needs are pruned by its own tests. A checkpoint
+records the overflow (`rewalk`) so a resumed run restarts the same way.
+
+**One tuning per pinned core, sharded caches.** A core being tuned is marked
+busy; a worker that reaches it waits for the result instead of tuning it too.
+The value stored is what the tuning would have stored anyway, so a cache hit
+is the same value a recomputation gives. The firing-schedule and Gun
+Stability caches are split into locked shards; their values are functions of
+their keys, so sharding and eviction change only speed.
+
+**Deferred pinned tunings.** A pinned tuning may stop at a budget of bound
+evaluations (`TuneStats::budget`). A tuning stopped this way proves nothing:
+the core's cache entry records only the budget (`Pin::Deferred`, never used as
+a value), and the node keeps its plain bound, a valid lower bound for every
+completion (the same rule as a tuning cut short by a stop). The node waits in a
+deferred queue that workers take only when the heaps are empty, and is bounded
+again there with four times the budget. Budgets grow without limit, so each
+deferred node is eventually bounded exactly or pruned, and the deferred queue
+counts in `pending`, so no phase ends while one waits.
+
+**Early incumbents.** When a worker finishes a pinned tuning and the node is
+still alive, it completes the node cheapest-first to a legal build (checked
+by the exact legality model on the complete assignment) and tunes it among the
+core's loss-optimal ties, as a leaf under a pinned node is tuned. The row is a
+genuine build scored by the same exact scorer and offered like any leaf's row.
+Offering a genuine row can only tighten incumbents: a phase's certified row is
+the unique minimum of `compare_rows` over all legal builds meeting its test,
+and it is never pruned (pruning is strict or tie-safe against genuine rows),
+so it is still found and still wins. Nothing comes from outside the request.
+
+**Symmetry sub-classes.** When a signature class fails the swap test (QJB
+201: `4/32` is offered under three hosts, `4/34` and `4/35` under two), its
+slots are split into groups of mutually swap-invariant slots, and each group
+must pass every condition of "Interchangeable patch slots" above on its own
+(no path sorting between, legality automorphism, pure patches). The proof
+there covers any class that passes, so a sub-class needs nothing new.
+
+**Incremental legality.** `Session::possible` checks every policy row's
+interval bounds. Each row depends on a fixed set of decision groups (the
+groups its variables reach through the Boolean network; `row_groups`, all
+groups past 64). A child differs from its parent only in the group just
+decided, and the parent passed the check (it was bounded, or it is the
+previous level of the same walk), so a row that does not depend on that group
+has exactly the parent's bounds and passes again. `possible_after` checks only
+the other rows, and returns what `possible` returns. Checked on all eight
+benchmark models with `ACCEL_CHECK_LEGALITY=1` (every incremental check
+compared with the full one): 0 mismatches.
+
+**Evidence.** `tools/bench_accelerated.mjs --baseline` against the frozen
+`solver-m5` binary: all eight benchmark certificates identical over every run;
+`tests/accelerated_interface.mjs` (pauses in each phase at 1 and 24 threads,
+stops inside tunings, refusals) and the brute-force oracle `--accelerated`.
+Mutations caught by the interface test: dropping a leaf tuning cut short by a
+stop (Max then finishes with a node lost), and caching a pinned tuning cut
+short by a stop (resumed certificate differs).
