@@ -1,0 +1,32 @@
+---
+name: solver-experiment
+description: Test a solver idea (bound, search order, data layout, parallelism) on the local Accelerated solver (Rust, `solver/`) and record a measured verdict. Use when the user says "try X in the solver", "would Y be faster", "research a speed-up", "prototype a bound", or "launch a research into" a solver gap; also when an experiment should run in a background Orca agent.
+---
+
+# Solver experiment
+
+The Accelerated solver is the research testbed: ideas are measured there quickly, and the winners are ported to the live JS solver as separate work. Every experiment ends in a **verdict** (win, loss or no effect) backed by medians, spreads and identical certificates.
+
+Standing rules: results stay exact (*certified* or *Best found*); no per-weapon special cases; no stored, seeded or precomputed answers in the solver (within-proof caches derived from the request are fine); targeted benchmark cases only, never a full sweep unless asked; one timed run on the machine at a time; Cargo only inside `solver/`.
+
+## Steps
+
+1. **Hypothesis.** Write `.scratch/solver-rebuild/research/NN-<slug>.md` (next free number): the question, the change, the expected counter movement (nodes, µs per bound, phase time), the cases, and the completion criterion, written before coding. Done when the note names a measurable prediction.
+2. **Workspace.** Branch and worktree from `source`, then `python tools/worker_workspace.py setup <worktree>`, then `cargo build --release` inside `solver/`. Copy the built binary to `.scratch/accelerated/control-<sha>.exe` as the **control**. Done when the control runs one case.
+3. **Measure.** Pick 3–5 cases from `data/accelerated_benchmarks.json` that exercise the idea (`--only`). Run the control with `node tools/bench_accelerated.mjs --only <cases> --runs 5 --binary <control> --out <control.json>`, build the treatment, then `--runs 5 --baseline <control.json> --out <treatment.json>`. Read medians, the spread line and node counts; a flagged spread is investigated (compare `runs[]`) before any conclusion. For per-node cost use `ACCEL_PROFILE=1` and `--threads`; A/B flags go through `--solver-args`. Done when both summaries exist with unflagged spreads, or the spread itself is the finding.
+4. **Exactness.** All of: `--baseline` reports every certificate identical; the brute-force fixtures pass (`node tests/exact_ordinary_native_oracle.mjs <export>/data --accelerated --accelerated-only`, on a current export); `cargo test` in `solver/` passes; a soundness argument for any bound or pruning change is added to `docs/optimization/pruning_proofs.md`. Done when every check passes, or the idea is rejected as unsound.
+5. **Record.** Fill the note's measurements (tables) and verdict with confidence; add one line to `.scratch/solver-rebuild/map.md` "Decisions so far" pointing at it. A kept change also gets a section in `docs/optimization/accelerated_cpu_speed.md` (or the topic's doc). Commit on the experiment branch; merge into `source` and push only when the user says so. Done when the note, the map line and the commit exist.
+6. **Port-back verdict.** State whether the idea applies to the live solver (`tools/exact_ordinary*.mjs`, `tools/branch_score_bounds.mjs`, `tools/scoring_bounds.mjs`) and the expected gain there. If it does, add a TODO.md item (within its size budget, else in the note). Done when the report says port, don't port, or unknown with the reason.
+
+## Background mode
+
+For a long experiment, run it in an Orca worker:
+
+- **Ticket.** Write the brief to a file under `.scratch/` that holds the hypothesis, the rules above, and a numbered deliverables checklist (exact paths, the map section, commit on its own branch, no push or merge, stop its background processes).
+- **Launch.** Start it with `orca worktree create ... --agent claude --prompt "Read and carry out <absolute ticket path>"`. A long inline prompt loses its scope.
+- **Monitor.** Check progress with `orca terminal read --terminal <handle>`, without `--json`, and correct the worker's scope as soon as it drifts.
+- **Finish.** Tick each deliverable against the checklist. Copy its local evidence out of the worktree, commit and merge, then run `python tools/worker_workspace.py teardown <worktree>` from outside it.
+
+## Report
+
+Lead with the verdict in one line, for example "Smaller Contrib: QJB 201 search 13.3 → 9.4 s at 24 threads; certificates identical; port: yes". Follow it with a control vs treatment table: case, median, spread, nodes. Then give the port-back verdict and anything the user needs to decide.

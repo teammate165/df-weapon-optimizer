@@ -26,6 +26,8 @@ The goal is a shorter **time to close** (certified proof) with results that stay
 
    Measure on the regression set in `docs/optimization/solver_performance.md` (workflow step 7), old and new under the same load; full sweeps only when the user asks.
 
+   For the Accelerated solver (`solver/`), measure with `node tools/bench_accelerated.mjs --only <cases> --runs 5 --baseline <summary>`: the baseline check gates certificates. Read the spread line, not only the median. A flagged spread means comparing each run's node counts and wall times in `runs[]` before blaming machine load: the 2026-12-06 spread of 7.5–15.3 s was a race between solver threads ([write-up](../../../docs/optimization/accelerated_cpu_speed.md)).
+
    A broad bound that is "valid but slower" is a regression: revert it. Done when time to close drops and every certificate matches.
 6. **Record.** One section per case in `docs/sweeps/<case>.md` (or the existing stall report): cause, evidence paths, before/after numbers, and what remains unmeasured. Add or close the matching TODO.md item.
 
