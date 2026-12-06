@@ -494,7 +494,15 @@ fn solve(args: &[String]) -> Result<i32, String> {
             Some((phase, nodes.parse::<u64>().map_err(|_| "--stop-after nodes: a count")?))
         }
     };
-    let opts = Options { threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, block_end, symmetry, packages, max_only: priceless };
+    // Bounded frontier (spec §5.2): open and parked node caps (see search.rs `Pool`); they change node counts, never
+    // certificates, so checkpoints do not record them.
+    let cap = |name: &str, default: usize| -> Result<usize, String> {
+        flag(args, name).map_or(Ok(default), |v| v.parse::<usize>().map_err(|_| format!("{name} needs a count")).map(|v| v.max(1)))
+    };
+    let frontier_cap = cap("--frontier-cap", 1 << 20)?;
+    let park_cap = cap("--park-cap", 1 << 21)?;
+    let opts = Options { threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, block_end, symmetry, packages,
+        max_only: priceless, frontier_cap, park_cap };
     let mut out = Search::new(&prepared, &bounder, &legality, opts).run()?;
     let checkpoint = match (flag(args, "--checkpoint"), out.saved.take()) {
         (Some(file), Some(state)) => {

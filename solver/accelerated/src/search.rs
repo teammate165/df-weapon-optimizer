@@ -32,7 +32,7 @@ use crate::scorer::Prepared;
 use crate::tune::{best_tuning, compare_rows, loss_ties, Row, Ties, TuneStats};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
@@ -271,6 +271,9 @@ pub struct Saved {
     pub frontier: Vec<String>,
     /// Nodes parked for a later phase, in the same form.
     pub parked: Vec<String>,
+    /// Parking overflowed in the saved phase (`Options::park_cap`): the next phase restarts from the root.
+    #[serde(default)]
+    pub rewalk: bool,
     pub elapsed_ms: u64,
     pub total_nodes: u64,
     pub frontier_peak: usize,
@@ -335,6 +338,10 @@ pub struct Options {
     pub packages: Option<crate::packages::Packages>,
     /// Warfare: no prices, so only Max (`oracleCategories`: a null cost has no Min or Balanced).
     pub max_only: bool,
+    /// Bounded frontier (see `Pool`): past this many open nodes, popped nodes are dived instead of expanded.
+    pub frontier_cap: usize,
+    /// Past this many parked nodes, parking stops and the next phase restarts from the root.
+    pub park_cap: usize,
 }
 
 /// The incumbents a worker prunes with (see the module comment).
@@ -502,21 +509,138 @@ struct Shared {
     balanced: Option<Row>,
     balanced_merit: f64,
     line: Option<(f64, f64, f64, f64)>,
-    heap: BinaryHeap<Entry>,
-    parked: Vec<Node>,
-    seq: u64,
-    frontier_peak: usize,
-    /// Workers holding a popped node.
-    active: usize,
-    /// Workers blocked on the condition variable (waiting for nodes).
-    waiting: usize,
-    /// Per worker: the frontier key of the node it holds (infinity when none), so the phase bound covers held
-    /// nodes too.
-    held: Vec<f64>,
-    /// Nodes bounded in the current phase, as workers flush them.
-    phase_nodes: u64,
-    stopped: bool,
     error: Option<String>,
+}
+
+/// The frontier and everything workers exchange per node (spec §5.2), kept off the incumbents' lock. The open
+/// nodes sit in several independently locked heaps (a MultiQueue: a push goes to a random heap, a pop takes the
+/// better top of two random heaps), so workers rarely meet on one lock; best-first order is approximate, which
+/// changes node counts but never a certificate (every phase is exact under a total order). With one worker there
+/// is one heap, so the order is exact best-first as before.
+///
+/// Termination is exact: `pending` counts the nodes in the heaps plus the nodes workers hold. A worker pushes a
+/// node's children before it releases the node, so `pending` reaches 0 only when nothing is open or held.
+///
+/// Bounded frontier (spec §5.2, §10 item 6): once `queued` reaches `Options::frontier_cap`, a popped node is dived
+/// depth-first by its worker instead of being expanded into the heaps, so the heaps stop growing (a dive hands
+/// back its unfinished children only when stopped). Once the parked nodes reach `Options::park_cap`, parking stops
+/// for the rest of the phase (`park_overflow`) and the next phase restarts from the root instead of from the
+/// parked nodes: the root covers every completion, so nothing a later phase needs is lost.
+struct Pool {
+    queues: Vec<Mutex<BinaryHeap<Entry>>>,
+    pending: AtomicUsize,
+    queued: AtomicUsize,
+    seq: AtomicU64,
+    peak: AtomicUsize,
+    /// Idle workers sleep here (with a timeout, so a wakeup missed in a race costs at most a millisecond).
+    idle: Mutex<()>,
+    wake: Condvar,
+    sleepers: AtomicUsize,
+    /// Workers holding a popped node.
+    active: AtomicUsize,
+    /// Per worker: the frontier key (f64 bits) of the node it holds, infinity when none, so the phase bound
+    /// covers held nodes too.
+    held: Vec<AtomicU64>,
+    /// Nodes bounded in the current phase, as workers flush them.
+    phase_nodes: AtomicU64,
+    stopped: AtomicBool,
+    parked: Mutex<Vec<Node>>,
+    park_overflow: AtomicBool,
+    /// Bumped whenever an incumbent or the phase changes, so workers refresh their `View` only then.
+    version: AtomicU64,
+}
+
+impl Pool {
+    fn new(threads: usize) -> Pool {
+        let queues = if threads == 1 { 1 } else { 2 * threads };
+        Pool {
+            queues: (0..queues).map(|_| Mutex::new(BinaryHeap::new())).collect(),
+            pending: AtomicUsize::new(0),
+            queued: AtomicUsize::new(0),
+            seq: AtomicU64::new(0),
+            peak: AtomicUsize::new(0),
+            idle: Mutex::new(()),
+            wake: Condvar::new(),
+            sleepers: AtomicUsize::new(0),
+            active: AtomicUsize::new(0),
+            held: (0..threads).map(|_| AtomicU64::new(f64::INFINITY.to_bits())).collect(),
+            phase_nodes: AtomicU64::new(0),
+            stopped: AtomicBool::new(false),
+            parked: Mutex::new(Vec::new()),
+            park_overflow: AtomicBool::new(false),
+            version: AtomicU64::new(0),
+        }
+    }
+
+    /// Push nodes (keyed under `view`) into heap `q`; they count as pending from now on.
+    fn push(&self, nodes: impl ExactSizeIterator<Item = Node>, view: &View, q: usize) {
+        let count = nodes.len();
+        if count == 0 {
+            return;
+        }
+        self.pending.fetch_add(count, AtomicOrdering::SeqCst);
+        let base = self.seq.fetch_add(count as u64, AtomicOrdering::Relaxed);
+        let entries: Vec<Entry> = nodes.enumerate().map(|(i, node)| {
+            let (k1, k2) = view.keys(&node);
+            Entry { k1, k2, seq: base + i as u64 + 1, node }
+        }).collect();
+        {
+            let mut heap = locked(&self.queues[q % self.queues.len()]);
+            heap.extend(entries);
+        }
+        let now = self.queued.fetch_add(count, AtomicOrdering::Relaxed) + count;
+        self.peak.fetch_max(now, AtomicOrdering::Relaxed);
+        if self.sleepers.load(AtomicOrdering::Relaxed) > 0 {
+            self.wake.notify_all();
+        }
+    }
+
+    fn top(&self, q: usize) -> Option<(f64, f64, u64)> {
+        locked(&self.queues[q]).peek().map(|e| (e.k1, e.k2, e.seq))
+    }
+
+    /// The better top of two random heaps, else the first non-empty heap from a random start.
+    fn pop(&self, rng: &mut u64) -> Option<Entry> {
+        let n = self.queues.len();
+        let mut next = || {
+            *rng ^= *rng << 13;
+            *rng ^= *rng >> 7;
+            *rng ^= *rng << 17;
+            (*rng % n as u64) as usize
+        };
+        let (a, b) = (next(), next());
+        let pick = match (self.top(a), self.top(b)) {
+            (Some(x), Some(y)) => Some(if (y.0, y.1, y.2) < (x.0, x.1, x.2) { b } else { a }),
+            (Some(_), None) => Some(a),
+            (None, Some(_)) => Some(b),
+            (None, None) => None,
+        };
+        let start = pick.unwrap_or_else(&mut next);
+        for i in 0..n {
+            if let Some(e) = locked(&self.queues[(start + i) % n]).pop() {
+                self.queued.fetch_sub(1, AtomicOrdering::Relaxed);
+                return Some(e);
+            }
+        }
+        None
+    }
+
+    /// The smallest key over every heap (infinity when empty).
+    fn min_key(&self) -> f64 {
+        (0..self.queues.len()).filter_map(|q| self.top(q).map(|t| t.0)).fold(f64::INFINITY, f64::min)
+    }
+
+    fn held_min(&self) -> f64 {
+        self.held.iter().map(|h| f64::from_bits(h.load(AtomicOrdering::Relaxed))).fold(f64::INFINITY, f64::min)
+    }
+
+    fn for_each_open(&self, mut f: impl FnMut(&Node)) {
+        for q in &self.queues {
+            for e in locked(q).iter() {
+                f(&e.node);
+            }
+        }
+    }
 }
 
 impl Shared {
@@ -532,13 +656,6 @@ impl Shared {
             exact_levels: b.levels.exact,
             step: b.levels.step,
         }
-    }
-
-    fn push(&mut self, n: Node, view: &View) {
-        let (k1, k2) = view.keys(&n);
-        self.seq += 1;
-        self.heap.push(Entry { k1, k2, seq: self.seq, node: n });
-        self.frontier_peak = self.frontier_peak.max(self.heap.len());
     }
 
     fn merit(&self, score: f64, cost: f64) -> f64 {
@@ -592,7 +709,8 @@ struct Worker<'a> {
     b: &'a Bounder,
     legality: &'a Legality,
     opts: &'a Options,
-    shared: &'a (Mutex<Shared>, Condvar),
+    shared: &'a Mutex<Shared>,
+    pool: &'a Pool,
     pinned: &'a PinCache,
     s: Session<'a>,
     tune: TuneStats,
@@ -601,13 +719,16 @@ struct Worker<'a> {
     pinned_tunings: u64,
     nodes: u64,
     /// Seconds in node bounds, pinned tunings, tie bounds, leaf tunings (diagnostic, ACCEL_PROFILE).
-    prof: [f64; 4],
+    prof: [f64; 7],
     symmetry_cuts: u64,
     package_cuts: u64,
     package_leaf_cuts: u64,
     deadline: Option<Instant>,
     stopped: bool,
-    /// Nodes bounded since the last flush (added to `Shared::phase_nodes`).
+    /// The `Pool::version` the view was read at.
+    view_version: u64,
+    rng: u64,
+    /// Nodes bounded since the last flush (added to `Pool::phase_nodes`).
     unflushed: u64,
     /// Nodes to push and to park, flushed under the lock.
     to_push: Vec<Node>,
@@ -762,9 +883,23 @@ impl<'a> Worker<'a> {
     // ---- rows ----
 
     fn offer(&mut self, row: Row) {
-        let mut g = locked(&self.shared.0);
+        let mut g = locked(self.shared);
         g.offer(row);
+        self.pool.version.fetch_add(1, AtomicOrdering::SeqCst);
+        self.view_version = self.pool.version.load(AtomicOrdering::SeqCst);
         self.view = g.view(self.b);
+    }
+
+    /// Park a node a later phase may need, unless parking overflowed in this phase (then the next phase
+    /// restarts from the root and the node is dropped).
+    fn park(&mut self, n: Node) {
+        if self.pool.park_overflow.load(AtomicOrdering::Relaxed) {
+            return;
+        }
+        if self.view.later(&n) {
+            self.to_park.push(n);
+            self.stats[self.view.stage_index()].parked += 1;
+        }
     }
 
     fn evaluate_leaf(&mut self, n: &Node) -> Result<(), String> {
@@ -869,9 +1004,8 @@ impl<'a> Worker<'a> {
     fn settle(&mut self, n: Node) {
         if self.view.alive(&n) {
             self.to_push.push(n);
-        } else if self.view.later(&n) {
-            self.to_park.push(n);
-            self.stats[self.view.stage_index()].parked += 1;
+        } else {
+            self.park(n);
         }
     }
 
@@ -897,10 +1031,7 @@ impl<'a> Worker<'a> {
             return Ok(());
         }
         if !self.view.alive(&n) {
-            if self.view.later(&n) {
-                self.to_park.push(n);
-                self.stats[self.view.stage_index()].parked += 1;
-            }
+            self.park(n);
             return Ok(());
         }
         if n.depth == self.legality.groups.len() {
@@ -924,13 +1055,13 @@ impl<'a> Worker<'a> {
             return Ok(());
         }
         if !self.view.alive(&node) {
-            if self.view.later(&node) {
-                self.to_park.push(node);
-                self.stats[self.view.stage_index()].parked += 1;
-            }
+            self.park(node);
             return Ok(());
         }
-        if node.depth >= self.opts.dive_depth || node.depth == self.legality.groups.len() {
+        if node.depth >= self.opts.dive_depth
+            || node.depth == self.legality.groups.len()
+            || self.pool.queued.load(AtomicOrdering::Relaxed) >= self.opts.frontier_cap
+        {
             return self.dive(node);
         }
         for k in self.children(&node) {
@@ -939,69 +1070,80 @@ impl<'a> Worker<'a> {
         Ok(())
     }
 
-    /// Hand the buffered nodes to the frontier and the parked list; returns how many were pushed to the frontier.
-    fn flush(&mut self, g: &mut Shared) -> usize {
-        g.phase_nodes += self.unflushed;
+    /// Hand the buffered nodes to the frontier and the parked list.
+    fn flush(&mut self) {
+        let pool = self.pool;
+        let total = pool.phase_nodes.fetch_add(self.unflushed, AtomicOrdering::Relaxed) + self.unflushed;
         self.unflushed = 0;
-        if self.opts.stop_after.is_some_and(|(phase, nodes)| self.view.stage_index() == phase && g.stage == self.view.stage && g.phase_nodes >= nodes) {
+        if self.opts.stop_after.is_some_and(|(phase, nodes)| self.view.stage_index() == phase && total >= nodes) {
             self.opts.stop.store(true, AtomicOrdering::SeqCst);
         }
-        let pushed = self.to_push.len();
-        for n in self.to_push.drain(..) {
-            g.push(n, &self.view);
+        if !self.to_push.is_empty() {
+            let q = (self.rng % pool.queues.len() as u64) as usize;
+            pool.push(self.to_push.drain(..), &self.view, q);
         }
-        g.parked.append(&mut self.to_park);
-        pushed
+        if !self.to_park.is_empty() {
+            let mut parked = locked(&pool.parked);
+            if parked.len() + self.to_park.len() > self.opts.park_cap {
+                // Too many parked nodes: the next phase restarts from the root instead (see `Pool`).
+                pool.park_overflow.store(true, AtomicOrdering::SeqCst);
+                parked.clear();
+                parked.shrink_to_fit();
+                self.to_park.clear();
+            } else {
+                parked.append(&mut self.to_park);
+            }
+        }
     }
 
-    /// Work on the shared frontier until the phase's frontier is empty with no node held, or the search stops.
+    /// Work on the shared frontier until nothing is open or held in this phase, or the search stops.
     fn work(&mut self) {
-        let (lock, cv) = self.shared;
-        let mut g = locked(lock);
+        let pool = self.pool;
         loop {
-            if g.stopped {
+            if pool.stopped.load(AtomicOrdering::Relaxed) {
                 break;
             }
-            let Some(entry) = g.heap.pop() else {
-                if g.active == 0 {
-                    cv.notify_all();
+            let t_pop = Instant::now();
+            let Some(entry) = pool.pop(&mut self.rng) else {
+                self.prof[4] += t_pop.elapsed().as_secs_f64();
+                if pool.pending.load(AtomicOrdering::SeqCst) == 0 {
+                    pool.wake.notify_all();
                     break;
                 }
-                g.waiting += 1;
-                g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
-                g.waiting -= 1;
+                // Other workers hold nodes whose children may come: sleep briefly.
+                let t_idle = Instant::now();
+                pool.sleepers.fetch_add(1, AtomicOrdering::SeqCst);
+                let g = locked(&pool.idle);
+                let _ = pool.wake.wait_timeout(g, std::time::Duration::from_millis(1));
+                pool.sleepers.fetch_sub(1, AtomicOrdering::SeqCst);
+                self.prof[6] += t_idle.elapsed().as_secs_f64();
                 continue;
             };
-            g.active += 1;
-            if g.waiting > 0 && !g.heap.is_empty() {
-                // Chain wake: nodes remain, so another waiter can start too.
-                cv.notify_one();
+            self.prof[4] += t_pop.elapsed().as_secs_f64();
+            pool.active.fetch_add(1, AtomicOrdering::Relaxed);
+            pool.held[self.id].store(entry.k1.to_bits(), AtomicOrdering::Relaxed);
+            let version = pool.version.load(AtomicOrdering::SeqCst);
+            if version != self.view_version {
+                self.view = locked(self.shared).view(self.b);
+                self.view_version = version;
             }
-            g.held[self.id] = entry.k1;
-            self.view = g.view(self.b);
-            drop(g);
             let result = self.process(entry.node);
-            g = locked(lock);
-            let pushed = self.flush(&mut g);
-            g.active -= 1;
-            g.held[self.id] = f64::INFINITY;
+            let t_flush = Instant::now();
+            self.flush();
+            self.prof[5] += t_flush.elapsed().as_secs_f64();
+            pool.held[self.id].store(f64::INFINITY.to_bits(), AtomicOrdering::Relaxed);
+            pool.active.fetch_sub(1, AtomicOrdering::Relaxed);
             if let Err(e) = result {
-                g.error.get_or_insert(e);
+                locked(self.shared).error.get_or_insert(e);
                 self.stopped = true;
             }
             if self.stopped {
-                g.stopped = true;
+                pool.stopped.store(true, AtomicOrdering::SeqCst);
+                pool.wake.notify_all();
             }
-            // Wake a waiting worker per pushed node, or every waiter when the phase may be over (nothing open and
-            // nothing held) or the search stops; this worker loops back to pop a node itself.
-            if g.waiting > 0 {
-                if g.stopped || g.active == 0 && g.heap.is_empty() || pushed > g.waiting {
-                    cv.notify_all();
-                } else {
-                    for _ in 1..pushed {
-                        cv.notify_one();
-                    }
-                }
+            // This node is done: its children (if any) are already pending.
+            if pool.pending.fetch_sub(1, AtomicOrdering::SeqCst) == 1 {
+                pool.wake.notify_all();
             }
         }
     }
@@ -1010,8 +1152,8 @@ impl<'a> Worker<'a> {
 /// The current phase's objective: its incumbent, the bound over the open and held nodes (never past the
 /// incumbent), and the gap between them (0 when the phase is proven). Max: loss (lower bound), Min: price (lower
 /// bound), Balanced: endpoint-line merit (upper bound).
-fn phase_gap(g: &Shared) -> (Option<f64>, Option<f64>, Option<f64>) {
-    let key = g.heap.peek().map_or(f64::INFINITY, |e| e.k1).min(g.held.iter().copied().fold(f64::INFINITY, f64::min));
+fn phase_gap(g: &Shared, pool: &Pool) -> (Option<f64>, Option<f64>, Option<f64>) {
+    let key = pool.min_key().min(pool.held_min());
     let open = key.is_finite().then_some(key);
     match g.stage {
         Stage::Max | Stage::Min => {
@@ -1053,9 +1195,9 @@ fn num(v: Option<f64>) -> String {
 /// nodes, `gap` their distance (0 = proven), `n` nodes bounded in this phase, `nps` nodes per second since the
 /// previous line, `fr` frontier size, `pk` parked nodes, `act` workers holding a node, `done` 1 when the phase
 /// just finished. `prev` carries (phase, nodes, seconds) between lines.
-fn progress_line(g: &Shared, elapsed: f64, done: bool, prev: &mut (Stage, u64, f64)) -> String {
-    let (inc, bound, gap) = phase_gap(g);
-    let n = g.phase_nodes;
+fn progress_line(g: &Shared, pool: &Pool, elapsed: f64, done: bool, prev: &mut (Stage, u64, f64)) -> String {
+    let (inc, bound, gap) = phase_gap(g, pool);
+    let n = pool.phase_nodes.load(AtomicOrdering::Relaxed);
     let nps = if prev.0 == g.stage && elapsed > prev.2 && n >= prev.1 { Some(((n - prev.1) as f64 / (elapsed - prev.2)).round()) } else { None };
     *prev = (g.stage, n, elapsed);
     let bound_key = if g.stage == Stage::Balanced { "ub" } else { "lb" };
@@ -1066,9 +1208,9 @@ fn progress_line(g: &Shared, elapsed: f64, done: bool, prev: &mut (Stage, u64, f
         num(bound),
         num(gap.map(|x| x.max(0.0))),
         nps.map_or("null".into(), |v| format!("{v}")),
-        g.heap.len(),
-        g.parked.len(),
-        g.active,
+        pool.queued.load(AtomicOrdering::Relaxed),
+        locked(&pool.parked).len(),
+        pool.active.load(AtomicOrdering::Relaxed),
         if done { ",\"done\":1" } else { "" }
     )
 }
@@ -1086,17 +1228,18 @@ impl<'a> Search<'a> {
     }
 
     /// Move to the next stage: fix its objective from the certified earlier phases and re-test parked nodes.
-    fn advance(g: &mut Shared, b: &Bounder, opts: &Options, stats: &mut [PhaseStats; 3]) -> bool {
-        let parked = std::mem::take(&mut g.parked);
+    fn advance(g: &mut Shared, b: &Bounder, opts: &Options, stats: &mut [PhaseStats; 3], pool: &Pool) -> Option<bool> {
+        let parked = std::mem::take(&mut *locked(&pool.parked));
+        let rewalk = pool.park_overflow.swap(false, AtomicOrdering::SeqCst);
         match g.stage {
             Stage::Max => {
                 let Some(max) = &g.max else {
                     g.stage = Stage::Done;
-                    return false;
+                    return None;
                 };
                 if max.score() <= 0.0 || opts.max_only {
                     g.stage = Stage::Done;
-                    return false;
+                    return None;
                 }
                 g.threshold = 0.6 * max.score();
                 g.stage = Stage::Min;
@@ -1107,13 +1250,13 @@ impl<'a> Search<'a> {
             Stage::Min => {
                 let (Some(max), Some(min)) = (g.max.clone(), g.min.clone()) else {
                     g.stage = Stage::Done;
-                    return false;
+                    return None;
                 };
                 let min = g.archive.values().find(|r| r.score() >= g.threshold).cloned().unwrap_or(min);
                 g.min = Some(min.clone());
                 if min.config_key == max.config_key && min.tunes_key == max.tunes_key || !(max.score() > min.score()) {
                     g.stage = Stage::Done;
-                    return false;
+                    return None;
                 }
                 let slope = (max.score() - min.score()) / (max.cost - min.cost);
                 g.line = Some((min.score(), min.cost, slope, max.cost));
@@ -1125,19 +1268,35 @@ impl<'a> Search<'a> {
             }
             _ => {
                 g.stage = Stage::Done;
-                return false;
+                return None;
             }
         }
+        pool.version.fetch_add(1, AtomicOrdering::SeqCst);
+        if rewalk {
+            // Parking overflowed: the caller restarts this phase from the root.
+            return Some(true);
+        }
         let view = g.view(b);
+        let mut alive = Vec::new();
+        let mut keep = Vec::new();
         for n in parked {
             if view.alive(&n) {
-                g.push(n, &view);
+                alive.push(n);
             } else if view.later(&n) {
-                g.parked.push(n);
+                keep.push(n);
                 stats[view.stage_index()].parked += 1;
             }
         }
-        true
+        // Spread over the heaps, so the first pops do not all meet on one lock.
+        let q = pool.queues.len();
+        let per = alive.len().div_ceil(q).max(1);
+        let mut rest = alive.into_iter();
+        for k in 0..q {
+            let part: Vec<Node> = rest.by_ref().take(per).collect();
+            pool.push(part.into_iter(), &view, k);
+        }
+        *locked(&pool.parked) = keep;
+        Some(false)
     }
 
     pub fn run(self) -> Result<Outcome, String> {
@@ -1152,7 +1311,8 @@ impl<'a> Search<'a> {
             "bal" => Ok(Stage::Balanced),
             other => Err(format!("checkpoint: unknown phase {other}")),
         };
-        let shared = Arc::new((
+        let pool = Arc::new(Pool::new(threads));
+        let shared = Arc::new(
             Mutex::new(Shared {
                 stage: match &resume {
                     Some(r) => stage_of(&r.stage)?,
@@ -1165,21 +1325,13 @@ impl<'a> Search<'a> {
                 balanced: resume.as_ref().and_then(|r| r.balanced.clone()),
                 balanced_merit: resume.as_ref().and_then(|r| r.balanced_merit).unwrap_or(f64::NEG_INFINITY),
                 line: resume.as_ref().and_then(|r| r.line),
-                heap: BinaryHeap::new(),
-                parked: Vec::new(),
-                seq: 0,
-                frontier_peak: resume.as_ref().map_or(0, |r| r.frontier_peak),
-                active: 0,
-                waiting: 0,
-                held: vec![f64::INFINITY; threads],
-                phase_nodes: 0,
-                stopped: false,
                 error: None,
             }),
-            Condvar::new(),
-        ));
+        );
+        pool.peak.store(resume.as_ref().map_or(0, |r| r.frontier_peak), AtomicOrdering::Relaxed);
+        pool.park_overflow.store(resume.as_ref().is_some_and(|r| r.rewalk), AtomicOrdering::SeqCst);
         let pinned = PinCache::new();
-        let view = locked(&shared.0).view(self.b);
+        let view = locked(&shared).view(self.b);
         let mut workers: Vec<Worker> = (0..threads)
             .map(|id| Worker {
                 id,
@@ -1188,6 +1340,7 @@ impl<'a> Search<'a> {
                 legality: self.legality,
                 opts: &self.opts,
                 shared: &shared,
+                pool: &pool,
                 pinned: &pinned,
                 s: self.legality.session(),
                 tune: TuneStats { deadline, stop: Some(self.opts.stop.clone()), ..TuneStats::default() },
@@ -1195,12 +1348,14 @@ impl<'a> Search<'a> {
                 stats: Default::default(),
                 pinned_tunings: 0,
                 nodes: 0,
-                prof: [0.0; 4],
+                prof: [0.0; 7],
                 symmetry_cuts: 0,
                 package_cuts: 0,
                 package_leaf_cuts: 0,
                 deadline,
                 stopped: false,
+                view_version: 0,
+                rng: 0x9e37_79b9_7f4a_7c15u64 ^ (id as u64 + 1).wrapping_mul(0xbf58_476d_1ce4_e5b9),
                 unflushed: 0,
                 to_push: Vec::new(),
                 to_park: Vec::new(),
@@ -1213,7 +1368,7 @@ impl<'a> Search<'a> {
             None => {
                 let root = vec![UNDECIDED; self.legality.groups.len()];
                 if let Some(n) = workers[0].bound(&root, 0, 0.0) {
-                    locked(&shared.0).push(n, &view);
+                    pool.push(std::iter::once(n), &view, 0);
                 }
             }
             Some(r) => {
@@ -1246,20 +1401,18 @@ impl<'a> Search<'a> {
                     }).collect();
                     jobs.into_iter().map(|j| j.join().unwrap_or_default()).collect()
                 });
-                let mut g = locked(&shared.0);
-                for (b, park) in bounded.into_iter().flatten() {
-                    if park {
-                        g.parked.push(b);
-                    } else {
-                        g.push(b, &view);
-                    }
+                let q = pool.queues.len();
+                for (k, part) in bounded.into_iter().enumerate() {
+                    let (parked, open): (Vec<(Node, bool)>, Vec<(Node, bool)>) = part.into_iter().partition(|(_, park)| *park);
+                    locked(&pool.parked).extend(parked.into_iter().map(|(b, _)| b));
+                    pool.push(open.into_iter().map(|(b, _)| b).collect::<Vec<_>>().into_iter(), &view, k % q);
                 }
             }
         }
         // Progress lines on stdout from their own thread, so a long tuning or dive never delays them.
         let finished = Arc::new(AtomicBool::new(false));
         let reporter = (self.opts.progress_every > 0.0).then(|| {
-            let (shared, finished, every) = (shared.clone(), finished.clone(), self.opts.progress_every);
+            let (shared, pool, finished, every) = (shared.clone(), pool.clone(), finished.clone(), self.opts.progress_every);
             std::thread::spawn(move || {
                 let mut prev = (Stage::Done, 0, 0.0);
                 let mut next = every;
@@ -1270,7 +1423,7 @@ impl<'a> Search<'a> {
                         continue;
                     }
                     next += every;
-                    let line = progress_line(&locked(&shared.0), elapsed, false, &mut prev);
+                    let line = progress_line(&locked(&shared), &pool, elapsed, false, &mut prev);
                     println!("{line}");
                 }
             })
@@ -1282,7 +1435,7 @@ impl<'a> Search<'a> {
         let mut failure = None;
         loop {
             let stage_started = Instant::now();
-            let stage = locked(&shared.0).stage;
+            let stage = locked(&shared).stage;
             if workers.len() == 1 {
                 workers[0].work();
             } else {
@@ -1292,7 +1445,7 @@ impl<'a> Search<'a> {
                     }
                 });
             }
-            let mut g = locked(&shared.0);
+            let mut g = locked(&shared);
             if let Some(e) = g.error.take() {
                 failure = Some(e);
                 break;
@@ -1303,28 +1456,46 @@ impl<'a> Search<'a> {
                 _ => 2,
             };
             stats[index].ms += stage_started.elapsed().as_millis();
-            let done = !g.stopped && g.heap.is_empty();
+            let done = !pool.stopped.load(AtomicOrdering::SeqCst) && pool.queued.load(AtomicOrdering::SeqCst) == 0;
             if stage == Stage::Max {
                 max_lower = if done {
                     g.max.as_ref().map_or(f64::INFINITY, |m| m.loss)
                 } else {
-                    g.heap.iter().map(|e| e.node.loss).fold(f64::INFINITY, f64::min).min(g.max.as_ref().map_or(f64::INFINITY, |m| m.loss))
+                    let mut lowest = f64::INFINITY;
+                    pool.for_each_open(|n| lowest = lowest.min(n.loss));
+                    lowest.min(g.max.as_ref().map_or(f64::INFINITY, |m| m.loss))
                 };
             }
             if !done {
                 interrupted = true;
-                open_bound[index] = phase_gap(&g).1;
+                open_bound[index] = phase_gap(&g, &pool).1;
                 break;
             }
             proven[index] = true;
             if self.opts.progress_every > 0.0 {
                 let elapsed = prior_ms as f64 / 1e3 + started.elapsed().as_secs_f64();
-                println!("{}", progress_line(&g, elapsed, true, &mut done_prev));
+                println!("{}", progress_line(&g, &pool, elapsed, true, &mut done_prev));
             }
-            if !Self::advance(&mut g, self.b, &self.opts, &mut stats) {
-                break;
+            match Self::advance(&mut g, self.b, &self.opts, &mut stats, &pool) {
+                None => break,
+                Some(rewalk) => {
+                    let view = g.view(self.b);
+                    drop(g);
+                    if rewalk {
+                        // Parking overflowed in the phase that just ended: this phase starts from the root.
+                        let root = vec![UNDECIDED; self.legality.groups.len()];
+                        workers[0].view = view.clone();
+                        if let Some(n) = workers[0].bound(&root, 0, 0.0) {
+                            if view.alive(&n) {
+                                pool.push(std::iter::once(n), &view, 0);
+                            } else if view.later(&n) {
+                                locked(&pool.parked).push(n);
+                            }
+                        }
+                    }
+                }
             }
-            g.phase_nodes = 0;
+            pool.phase_nodes.store(0, AtomicOrdering::Relaxed);
         }
         finished.store(true, AtomicOrdering::Relaxed);
         if let Some(h) = reporter {
@@ -1334,7 +1505,7 @@ impl<'a> Search<'a> {
             return Err(e);
         }
         let mut out = {
-            let g = locked(&shared.0);
+            let g = locked(&shared);
             // The final picks, from the archive (best row per price), as `categories` selects them. An interrupted
             // Max still yields Min and Balanced picks from its incumbent (Best found).
             let max = g.max.clone();
@@ -1390,16 +1561,16 @@ impl<'a> Search<'a> {
                 tune_leaves: 0,
                 tune_bounds: 0,
                 pinned_tunings: 0,
-                frontier_peak: g.frontier_peak,
+                frontier_peak: pool.peak.load(AtomicOrdering::Relaxed),
                 elapsed_ms: prior_ms as u128 + started.elapsed().as_millis(),
                 interrupted,
                 open_bound,
-                open_nodes: g.heap.len(),
-                parked_nodes: g.parked.len(),
+                open_nodes: pool.queued.load(AtomicOrdering::Relaxed),
+                parked_nodes: locked(&pool.parked).len(),
                 saved: None,
             }
         };
-        let mut prof = [0.0; 4];
+        let mut prof = [0.0; 7];
         for w in &workers {
             for i in 0..3 {
                 out.stats[i].nodes += w.stats[i].nodes;
@@ -1418,7 +1589,9 @@ impl<'a> Search<'a> {
             }
         }
         if interrupted {
-            let g = locked(&shared.0);
+            let g = locked(&shared);
+            let mut frontier = Vec::new();
+            pool.for_each_open(|n| frontier.push(prefix_text(n)));
             out.saved = Some(Saved {
                 stage: stage_name(g.stage).into(),
                 max: g.max.clone(),
@@ -1435,15 +1608,17 @@ impl<'a> Search<'a> {
                     ms: out.stats[i].ms as u64,
                     parked: out.stats[i].parked,
                 }),
-                frontier: g.heap.iter().map(|e| prefix_text(&e.node)).collect(),
-                parked: g.parked.iter().map(prefix_text).collect(),
+                frontier,
+                parked: locked(&pool.parked).iter().map(prefix_text).collect(),
+                rewalk: pool.park_overflow.load(AtomicOrdering::SeqCst),
                 elapsed_ms: out.elapsed_ms as u64,
                 total_nodes: out.total_nodes,
                 frontier_peak: out.frontier_peak,
             });
         }
         if std::env::var_os("ACCEL_PROFILE").is_some() {
-            eprintln!("profile s (summed over workers): node bounds {:.1}, pinned tunings {:.1}, tie bounds {:.1}, leaf tunings {:.1}", prof[0], prof[1], prof[2], prof[3]);
+            eprintln!("profile s (summed over workers): node bounds {:.1}, pinned tunings {:.1}, tie bounds {:.1}, leaf tunings {:.1}, frontier pop {:.1}, flush {:.1}, idle {:.1}; frontier pushes {}",
+                prof[0], prof[1], prof[2], prof[3], prof[4], prof[5], prof[6], pool.seq.load(AtomicOrdering::Relaxed));
         }
         Ok(out)
     }
