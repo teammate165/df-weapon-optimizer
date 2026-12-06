@@ -61,6 +61,7 @@ const certificate = result => JSON.stringify(result.results.map(row => [row.labe
 
 let checks = 0;
 const skipped = [];
+const later = [];  // stops that threads carried past the requested phase into a later one (still resumed and checked)
 for (const weapon of flags.weapons.split(',')) {
   const {model} = await exportModel({weapon, mode: 'bd', data: flags.data, runtime: flags.runtime, request: {}});
   const text = JSON.stringify(model);
@@ -117,7 +118,11 @@ for (const weapon of flags.weapons.split(',')) {
       assert(first.result.interrupted && first.result.checkpoint === checkpoint);
       const saved = JSON.parse(readFileSync(checkpoint, 'utf8'));
       assert.equal(saved.kind, 'accelerated-checkpoint');
-      assert.equal(saved.state.stage, phase, `stopped in ${phase}`);
+      // With several threads the phase can end before its stop point; the stop then lands in a later phase. That
+      // checkpoint is still resumed and must reach the same certificates.
+      const stages = ['max', 'min', 'bal'];
+      assert(stages.indexOf(saved.state.stage) >= stages.indexOf(phase), `stopped in ${saved.state.stage}, asked ${phase}`);
+      if (saved.state.stage !== phase) later.push(`${weapon} ${phase}->${saved.state.stage} ${fraction} threads ${threads}`);
       const second = await solve(['--model', file, '--request', request, '--resume', checkpoint, ...threadArgs]);
       assert.equal(second.status, 0, second.stderr.slice(-2000));
       assert(second.result.resumed);
@@ -185,4 +190,5 @@ for (const weapon of flags.weapons.split(',')) {
 }
 const versionCheck = spawnSync(binary, ['solve'], {encoding: 'utf8'});
 assert.equal(versionCheck.status, 1, 'solve without a model is an error (exit 1)');
-console.log(`accelerated interface: ${checks} checks passed${skipped.length ? `; ${skipped.length} stop points reached after the phase finished: ${skipped.join(", ")}` : ""}`);
+console.log(`accelerated interface: ${checks} checks passed${skipped.length ? `; ${skipped.length} stop points reached after the phase finished: ${skipped.join(", ")}` : ""}` +
+  (later.length ? `; ${later.length} stops landed in a later phase: ${later.join(", ")}` : ""));

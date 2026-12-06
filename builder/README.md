@@ -20,7 +20,9 @@ Run from the project root with Python 3 and Node.js:
 python tools/builder_server.py
 ```
 
-Open http://127.0.0.1:8766. Stop with Ctrl+C. No Python or frontend packages need installing. The model modules in `.scratch/calibration-check/` must exist; prepare them with `python tools/verify_calibration_reference.py` if missing.
+Open http://127.0.0.1:8766. Stop with Ctrl+C.
+
+The local Workshop also offers **Accelerated (local)**: the same Lowest Recoil question as Exact ordinary, solved by the Rust Accelerated solver on this computer (build it once with `cargo build --release --manifest-path solver/Cargo.toml`). Each build is labelled *Proven optimal* (certified) or *Best found*. **Stop search** ends it early and keeps every phase's best build so far with its gap (Max in loss, Min in price, Balanced in merit); a second click cancels. `$env:DF_ACCELERATED_THREADS='8'` before starting the server caps its threads. It is not on the live site. No Python or frontend packages need installing. The model modules in `.scratch/calibration-check/` must exist; prepare them with `python tools/verify_calibration_reference.py` if missing.
 
 For **Lowest Recoil**, select **Exact ordinary** to enumerate
 concrete ordinary attachment configurations and their legal calibration tuples.

@@ -522,7 +522,7 @@ $('generate').onclick=async()=>{
  };
  const run=createGenerateRun((payload,options)=>api('optimize',payload,options));
  // Accelerated (local) stops through the server, which answers with every phase's best build so far.
- if(accelerated){const runId=crypto.randomUUID();run.runId=runId;run.stop=()=>api.stop(runId);}
+ if(accelerated){const runId=crypto.randomUUID();run.runId=runId;run.stop=()=>api.stop(runId);$('cancel-generate').textContent='Stop search';}
  state.searchController=run;
  const feedback=(message,error=false)=>{$('results').innerHTML=`<p class="search-feedback ${error?'error':''}" role="status">${esc(message)}</p>`;};
  // Progress card: headline, a bar, then the detailed counters. Exact ordinary has a

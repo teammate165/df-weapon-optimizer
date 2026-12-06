@@ -101,7 +101,7 @@ async function run() {
     await page.locator('#optimizer-tab').click();
     const stopped = await generate({method: 'accelerated', onSearching: async () => {
       await page.waitForFunction(() => / nodes/.test(document.querySelector('.search-progress')?.innerText ?? ''), null, {timeout: 120000});
-      assert.equal(await page.locator('#cancel-generate').innerText(), 'Cancel generation');
+      assert.equal(await page.locator('#cancel-generate').innerText(), 'Stop search');
       await page.locator('#cancel-generate').click();
       assert.match(await page.locator('#cancel-generate').innerText(), /Stopping/);
     }});
