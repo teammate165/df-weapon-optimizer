@@ -803,3 +803,9 @@ The scratch SVD branch certificate checked that every potentially loss-relevant 
 ## 2026-12-05 moved from TODO
 
 - [x] **Verify the widened Gun Stability RMS in the builder and live site.** Done 2026-12-03 in code: the 20-shot model covers Auto, Single and Burst and continues past magazines under 20 rounds (59 of 69 weapons measured on the default build); RMS limits are ignored and reported on the 9 weapons without firing-kick data. 2026-12-04, static preview: the limit picker disables both Gun Stability limits, labelled "no firing-kick data", on those 9 weapons (AWM checked), and SR-25, 18010000014, 18020000012 and M4A1 show both RMS rows, with no console errors (`.scratch/browser-qa/rms-limits-preview.cjs`). Live checked after deploying source `6370dcc` (Pages `e835a3d`): same result. [Model gate](tools/gun_stability.mjs) · [Display behavior and limits](docs/recoil/absolute_kick_and_sway_sources.md#builder-display)
+
+## 2026-12-06 moved from TODO
+
+- [x] **Build the Accelerated solver.** Rust core in `solver/`, JS front door, five milestones (exporter + scoring, CPU slice, full problem, interface, GPU stages). Done when the spec's acceptance passes on all benchmark weapons. [Spec](.scratch/solver-rebuild/spec.md) (local) · [ADR 0001](docs/adr/0001-accelerated-solver-gpu-in-wgsl-not-cuda.md) · [ADR 0002](docs/adr/0002-accelerated-solver-rust-native-and-wasm.md)
+  - 2026-12-05/06: m1-6 done (`solver-m1`..`m6`): bit-exact scoring, CPU solver, all constraints, bench 8/8, no GPU stage ([GPU](docs/optimization/accelerated_gpu_stages.md)); m6 faster ([CPU](docs/optimization/accelerated_cpu_speed.md)). [Map](.scratch/solver-rebuild/map.md#build-progress) (local)
+  - 2026-12-06: m7 `solver-m7`: Workshop "Accelerated (local)" done (live-site export behaviourally unchanged, user-accepted). Map finished 2026-12-06; branches chained into `source`.
