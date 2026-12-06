@@ -38,11 +38,12 @@ node tools/accelerated_solve.mjs --weapon <id> [--weights <json>] [--seconds 0] 
 node tools/prove_weapon.mjs --weapon <id> --solver accelerated [--request <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--progress <file>] [--out <json>]   # today's --out schema; compare_proofs.mjs reads it
 node tools/bench_accelerated.mjs [--only <name,...>] [--reference <dir>] [--out <json>]   # benchmark cases (data/accelerated_benchmarks.json) with replay; waits for other proofs; prints the digest
 python tools/run_sweep.py new <name> --solver accelerated [--threads N] ...           # Accelerated sweep (binary frozen into the snapshot, 1 case at a time)
+node tests/accelerated_workshop_browser.cjs          # local Workshop: Accelerated (local) MP5 vs Exact ordinary, stopped CI-19, refusal (starts its own server)
 node tests/accelerated_interface.mjs [--data <dir>]   # stdin protocol, progress lines, stop, pause/resume in every phase, refusals
 node tests/exact_ordinary_native_oracle.mjs <export>/data --accelerated --accelerated-only   # Accelerated vs brute-force fixtures + known failures
 solver/target/release/accelerated solve --model <json> --check-bound 3000   # bound soundness: random layouts, prefixes, pinned loss and tie sets; slow
 ```
 
-On Windows a windowless proof process runs on efficiency cores only (about half speed). Exact ordinary pools therefore raise their process to above-normal priority by default, which keeps them on performance cores; `$env:DF_PROOF_PRIORITY='normal'` before `run_sweep.py run` or `builder_server.py` opts out (e.g. while gaming) ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).
+On Windows a windowless proof process runs on efficiency cores only (about half speed). Exact ordinary pools therefore raise their process to above-normal priority by default, which keeps them on performance cores; `$env:DF_PROOF_PRIORITY='normal'` before `run_sweep.py run` or `builder_server.py` opts out (e.g. while gaming). For the Workshop's Accelerated (local) method, `$env:DF_ACCELERATED_THREADS='8'` before `builder_server.py` caps the Rust solver's threads (default: one per logical CPU) ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).
 
 `tests/README.md` maps tests and lists browser tests (`*.cjs`, Playwright from `.scratch/browser-qa/node_modules`, `STATIC_SITE_URL`).

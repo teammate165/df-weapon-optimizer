@@ -1,6 +1,7 @@
 """Local builder and optimizer: python tools/builder_server.py (Python 3 + Node)."""
 import argparse
 import json
+import re
 import sqlite3
 import subprocess
 import tempfile
@@ -125,6 +126,26 @@ def catalog():
     return dict(weapons=weapons, names=names, slots=slots, shop=shop, prices=prices, provenance=dict(data_version=MANIFEST['dataVersion'], runtime_version=MANIFEST['version'], price_sources=sources, model_policies={'laser_bonus_stacking': 'strongest_per_stat_v1'}, global_verified=False))
 
 
+# Streamed Accelerated (local) runs by the page's run id, so POST /api/stop can reach the bridge's stdin.
+RUNS = {}
+RUNS_LOCK = threading.Lock()
+RUN_ID = re.compile(r'[A-Za-z0-9-]{8,64}')
+
+
+def stop_run(run_id):
+    """Ask a streamed Accelerated run to stop; it answers with Best found rows. False if no such run."""
+    with RUNS_LOCK:
+        process = RUNS.get(run_id)
+    if process is None or process.poll() is not None:
+        return False
+    try:
+        process.stdin.write('{"cmd":"stop"}\n')
+        process.stdin.flush()
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def execute(action, request, on_progress=None):
     if action not in ('evaluate', 'optimize'):
         raise ValueError('Unknown action')
@@ -134,6 +155,9 @@ def execute(action, request, on_progress=None):
         raise ValueError('Unknown mode')
     if not isinstance(request.get('shot_count', 20), int) or not 2 <= request.get('shot_count', 20) <= 200:
         raise ValueError('Shot count must be 2–200')
+    run_id = request.pop('run_id', None)
+    if run_id is not None and not (isinstance(run_id, str) and RUN_ID.fullmatch(run_id)):
+        raise ValueError('Invalid run id')
     data = catalog()
     if action == 'optimize' and request['mode'] == 'bd':
         request['budgets'] = [data['shop']['weapons'][request['weapon_id']]['gunsmithLimit']]
@@ -144,20 +168,23 @@ def execute(action, request, on_progress=None):
         source = Path(directory) / 'input.json'
         source.write_text(json.dumps(payload), 'utf-8')
         if on_progress is not None:
-            return execute_stream(source, on_progress)
+            return execute_stream(source, on_progress, run_id)
         # Exhaustive screening has no deadline; the solve budget starts at calibration.
         timeout = None if action == 'optimize' else 180
-        result = subprocess.run(['node', str(ROOT / 'tools/builder_bridge.mjs'), str(source), str(REFERENCE)], capture_output=True, text=True, encoding='utf-8', timeout=timeout)
+        result = subprocess.run(['node', str(ROOT / 'tools/builder_bridge.mjs'), str(source), str(REFERENCE)], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding='utf-8', timeout=timeout)
     if result.returncode:
         error = next((line.strip() for line in result.stderr.splitlines() if line.startswith('Error:')), 'The model could not resolve this build.')
         raise ValueError(error.removeprefix('Error: '))
     return json.loads(result.stdout)
 
 
-def execute_stream(source, on_progress):
+def execute_stream(source, on_progress, run_id=None):
     """Heartbeat writes detect disconnected browsers even during a SCIP solve."""
     with tempfile.TemporaryFile(mode='w+', encoding='utf-8') as errors:
-        process = subprocess.Popen(['node', str(ROOT / 'tools/builder_bridge.mjs'), str(source), str(REFERENCE)], stdout=subprocess.PIPE, stderr=errors, text=True, encoding='utf-8')
+        process = subprocess.Popen(['node', str(ROOT / 'tools/builder_bridge.mjs'), str(source), str(REFERENCE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True, encoding='utf-8')
+        if run_id:
+            with RUNS_LOCK:
+                RUNS[run_id] = process
         lines = Queue()
 
         def read_lines():
@@ -191,11 +218,18 @@ def execute_stream(source, on_progress):
                 raise ValueError(error.removeprefix('Error: '))
             return result
         finally:
+            if run_id:
+                with RUNS_LOCK:
+                    RUNS.pop(run_id, None)
             if process.poll() is None:
                 process.kill()
             process.wait()
             reader.join(timeout=2)
             process.stdout.close()
+            try:
+                process.stdin.close()
+            except OSError:
+                pass
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -229,6 +263,17 @@ class Handler(SimpleHTTPRequestHandler):
         origin = self.headers.get('Origin')
         if origin and origin != 'http://' + self.headers.get('Host', ''):
             self.reply(403, dict(error='Cross-origin request rejected'))
+            return
+        if self.path == '/api/stop':
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                run_id = json.loads(self.rfile.read(length)).get('run_id') if 0 < length <= 1000 else None
+            except (ValueError, AttributeError):
+                run_id = None
+            if not (isinstance(run_id, str) and RUN_ID.fullmatch(run_id)):
+                self.reply(400, dict(error='Invalid run id'))
+            else:
+                self.reply(200, dict(stopping=stop_run(run_id)))
             return
         action = {'/api/evaluate': 'evaluate', '/api/optimize': 'optimize'}.get(self.path)
         if not action:

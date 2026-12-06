@@ -20,12 +20,20 @@ export function runtimeHash(directory = join(REPO, '.scratch/calibration-check')
   return hash.digest('hex').slice(0, 16);
 }
 
-export async function exportModel({weapon, mode = 'bd', data, runtime, request = {}}) {
-  const {modules} = await loadRuntime(runtime);
-  const {pack, shop, prices, data: dataDir} = loadWeapon(data, weapon);
-  const catalog = JSON.parse(readFileSync(join(dataDir, 'catalog.json'), 'utf8'));
+// `inline` ({pack, shop, prices, dataVersion}, plus optional `modules`) exports a weapon the caller already holds,
+// such as the local Workshop's pack; otherwise the pack and catalog come from the export in `data`.
+export async function exportModel({weapon, mode = 'bd', data, runtime, request = {}, inline}) {
+  const modules = inline?.modules ?? (await loadRuntime(runtime)).modules;
+  let pack, shop, prices, dataVersion;
+  if (inline) {
+    ({pack, shop, prices, dataVersion = null} = inline);
+  } else {
+    let dataDir;
+    ({pack, shop, prices, data: dataDir} = loadWeapon(data, weapon));
+    dataVersion = JSON.parse(readFileSync(join(dataDir, 'catalog.json'), 'utf8')).provenance?.data_version ?? null;
+  }
   const model = buildAcceleratedModel({pack, shop, prices, mode, modules, request,
-    stamp: {runtimeHash: runtimeHash(runtime), dataVersion: catalog.provenance?.data_version ?? null}});
+    stamp: {runtimeHash: runtimeHash(runtime), dataVersion}});
   return {model, pack, shop, prices, modules};
 }
 

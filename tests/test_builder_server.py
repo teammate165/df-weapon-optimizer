@@ -1,11 +1,14 @@
 """Builder API integration: real source resolution and optimizer result round-trip."""
+import os
+import subprocess
 import sys
 import json
 import unittest
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from builder_server import execute, pack
+from builder_server import ROOT, execute, pack, stop_run
 
 
 class BuilderTests(unittest.TestCase):
@@ -140,6 +143,68 @@ class BuilderTests(unittest.TestCase):
         an94 = execute('evaluate', dict(weapon_id='18010000052', mode='bd', response_stat='3'))
         curve = an94['response_curve']
         self.assertAlmostEqual(curve['series'][0]['values'][curve['xs'].index(curve['current_main'])], an94['stats']['current']['raw']['aimContinueVerticalRecoilScale'])
+
+
+ACCELERATED_BINARY = Path(__file__).resolve().parents[1] / 'solver/target/release' / (
+    'accelerated.exe' if sys.platform == 'win32' else 'accelerated')
+
+
+@unittest.skipUnless(ACCELERATED_BINARY.exists(), 'Accelerated solver not built (cargo build --release --manifest-path solver/Cargo.toml)')
+class AcceleratedLocalTests(unittest.TestCase):
+    """Accelerated (local): the Workshop's route to the Rust solver (spec §10 milestone 7)."""
+    request = dict(weapon_id='18020000001', mode='bd', preset='recoil', time_limit_seconds=0,
+                   weights=dict(pattern=0.5, camera=0, kick=0.5))
+
+    def test_certifies_mp5_with_exact_ordinary_rows(self):
+        accelerated = execute('optimize', dict(self.request, search_method='accelerated'))
+        exact = execute('optimize', dict(self.request, search_method='exact_ordinary_staged'))
+        self.assertEqual(accelerated['solver']['name'], 'accelerated')
+        self.assertTrue(accelerated['solver']['exhausted'])
+        self.assertEqual(accelerated['solver']['labels'], dict(Max='certified', Min='certified', Balanced='certified'))
+        key = lambda result: [(row['label'], row['proof'], row['cost'], row['loss'], row['handling'], row['score'],
+                               sorted((m['slotPath'], m['itemId']) for m in row['config'])) for row in result['results']]
+        self.assertEqual(key(accelerated), key(exact))
+        for row in accelerated['results']:
+            self.assertEqual((row['certified'], row['gap']), (True, 0))
+            self.assertEqual(set(row['stats']), {'control', 'handling', 'stability', 'accuracy'})
+            self.assertEqual(row['recoil_path']['status'], 'modeled')
+
+    def test_refusals_reach_the_page(self):
+        for change, message in ((dict(preset='agility'), 'Lowest Recoil only'),
+                                (dict(time_limit_seconds=0.5), 'search time')):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, message):
+                execute('optimize', dict(self.request, search_method='accelerated', **change))
+        with self.assertRaisesRegex(ValueError, 'Invalid run id'):
+            execute('optimize', dict(self.request, search_method='accelerated', run_id='../x'))
+        self.assertFalse(stop_run('no-such-run-0000'))
+        script = ("import('./tools/accelerated_workshop.mjs').then(m=>console.log(m.acceleratedRefusal("
+                  "{preset:'recoil'},'missing.exe')))")
+        refusal = subprocess.run(['node', '-e', script], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        self.assertIn('not built', refusal)
+
+    def test_stop_returns_best_found_rows_with_gaps(self):
+        # One thread, so the stop sent at the first progress event lands mid-search on CI-19.
+        os.environ['DF_ACCELERATED_THREADS'] = '1'
+        try:
+            run_id = 'test-stop-' + uuid.uuid4().hex
+            sent = []
+
+            def progress(event):
+                if event and event.get('solver') == 'accelerated' and not sent:
+                    sent.append(stop_run(run_id))
+            result = execute('optimize', dict(self.request, weapon_id='18010000038', search_method='accelerated',
+                                              run_id=run_id), progress)
+        finally:
+            del os.environ['DF_ACCELERATED_THREADS']
+        self.assertEqual(sent, [True])
+        self.assertTrue(result['solver']['interrupted'])
+        self.assertFalse(result['solver']['exhausted'])
+        rows = [row for row in result['results'] if row['status'] == 'best_found']
+        self.assertTrue(any(row['proof'] == 'Best found' for row in rows))
+        for row in rows:
+            if not row['certified']:
+                self.assertEqual(row['proof'], 'Best found')
+                self.assertGreaterEqual(row['gap'], 0)
 
 
 if __name__ == '__main__':

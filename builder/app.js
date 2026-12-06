@@ -45,6 +45,8 @@ const api=createClient();
 const {defaultTimeLimit,hardwareAcceleration}=api.capabilities;
 if(hardwareAcceleration!==undefined)$('hardware-acceleration').checked=hardwareAcceleration;
 if(defaultTimeLimit!==undefined)$('solver-time-limit').value=defaultTimeLimit;
+// The Rust Accelerated solver runs only beside the local server; the Pages client has no such capability.
+if(api.capabilities.acceleratedSolver)$('optimizer-search-method').insertAdjacentHTML('afterbegin','<option value="accelerated">Accelerated (local)</option>');
 function setBusy(value){state.busy=value;document.querySelectorAll('button,input,select').forEach(el=>el.disabled=value);$('generate').hidden=Boolean(state.searchController);$('cancel-generate').hidden=!state.searchController;$('cancel-generate').disabled=!state.searchController||state.searchController.signal.aborted;document.body.setAttribute('aria-busy',String(value));if(!value){detailedLimits.refreshPicker();updateActions();}}
 function updateLimitFeedback(message){
  $('detailed-limit-status').textContent=message??(detailedLimits.valid()
@@ -371,7 +373,7 @@ function objectiveRequest(r){
  return {preset,[template.field]:{...(r[template.field]??template.defaults)},
   ...(preset==='agility'&&r.weights?{weights:{...r.weights}}:{}),
   ...(r.firing?{firing:r.firing}:{}),
-  ...(r.search_method?{search_method:['exact_ordinary','exact_ordinary_staged'].includes(r.search_method)?'exact_ordinary_staged':'coordinate_passes',
+  ...(r.search_method?{search_method:['exact_ordinary','exact_ordinary_staged'].includes(r.search_method)?'exact_ordinary_staged':r.search_method==='accelerated'?'accelerated':'coordinate_passes',
    ...(r.search_method==='coordinate_passes'?{passes:r.passes}:{})}:{})};
 }
 const currentObjective=()=>objectiveRequest({preset:selectedPreset(),[presetTemplates[selectedPreset()].field]:weightSelections[selectedPreset()]});
@@ -451,9 +453,11 @@ function updatePreset(){
 }
 $('optimizer-preset').onchange=()=>{redistribution=undefined;updatePreset();refreshWeightPreview();};
 const coordinatePasses=()=>$('optimizer-search-method').value==='coordinate_passes';
+const acceleratedSearch=()=>$('optimizer-search-method').value==='accelerated';
 function updateSearchNote(){
  $('optimizer-search-note').textContent=coordinatePasses()
   ?'Coordinate passes: very fast search.'
+  :acceleratedSearch()?'Accelerated (local): exhaustive search by the Rust solver on this computer. Stop keeps the best builds found so far.'
   :'Exact ordinary: slow but exhaustive search.';
 }
 // One-line summaries shown when a settings group is folded.
@@ -478,13 +482,13 @@ function syncSearchMethod(){
  const coordinate=coordinatePasses();
  $('optimizer-time-options').hidden=coordinate;
  $('optimizer-pass-options').hidden=!coordinate;
- $('hardware-acceleration-option').hidden=coordinate||hardwareAcceleration===undefined;
+ $('hardware-acceleration-option').hidden=coordinate||acceleratedSearch()||hardwareAcceleration===undefined;
 }
 $('optimizer-search-method').onchange=()=>{syncSearchMethod();updateSearchNote();};
 
 $('generate').onclick=async()=>{
  if(state.busy||!state.model)return;
- const coordinate=coordinatePasses();
+ const coordinate=coordinatePasses(),accelerated=acceleratedSearch();
  const timeLimit=Number($('solver-time-limit').value);
  let started=Date.now(),progress,searchProgress=null;
  const progressText=()=>{
@@ -497,6 +501,13 @@ $('generate').onclick=async()=>{
   const budget=timeLimit;
   const clock=budget===0?`${elapsed}s elapsed / no time limit`:`${elapsed}s of ${budget}s`;
   if(!p)return `Preparing exact search... ${clock}.`;
+  if(p.solver==='accelerated'){
+   const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced'})[p.category]??'Proving';
+   // Each phase's incumbent and gap are in its own units: Max loss, Min price, Balanced merit.
+   const unit=({maximum:'loss',minimum:'price',balanced:'merit'})[p.category]??'',digits=p.category==='minimum'?0:4;
+   const best=Number.isFinite(p.incumbent)?` Best ${unit} ${fmt(p.incumbent,digits)}${Number.isFinite(p.gap)?`, gap ${fmt(p.gap,digits)}`:''}.`:' No build found yet.';
+   return `${stage} / ${clock}.${best} ${count(p.nodes)} nodes${Number.isFinite(p.nodes_per_second)?` (${count(p.nodes_per_second)}/s)`:''}, ${count(p.frontier)} open, ${count(p.active_workers)} threads active.`;
+  }
   const ordinaryStage=({maximum:'Proving Maximum',minimum:'Proving Minimum Acceptable',balanced:'Proving Balanced'})[p.category];
   const count=n=>Number(n??0).toLocaleString();
   const partitions=p.partitions===undefined?'':` ${count(p.closed_partitions)}/${count(p.partitions)} partitions closed.`;
@@ -510,6 +521,8 @@ $('generate').onclick=async()=>{
   return `${ordinaryStage??'Proving ordinary builds'} / ${clock}.${partitions}${workers}${max} ${count(p.tree_nodes)} mount nodes, ${count(p.mount_bound_cuts)} mount bound cuts.${price} ${count(p.evaluated)} builds scored (${count(Math.round(p.scored_per_second??0))}/s across workers).${detail}`;
  };
  const run=createGenerateRun((payload,options)=>api('optimize',payload,options));
+ // Accelerated (local) stops through the server, which answers with every phase's best build so far.
+ if(accelerated){const runId=crypto.randomUUID();run.runId=runId;run.stop=()=>api.stop(runId);}
  state.searchController=run;
  const feedback=(message,error=false)=>{$('results').innerHTML=`<p class="search-feedback ${error?'error':''}" role="status">${esc(message)}</p>`;};
  // Progress card: headline, a bar, then the detailed counters. Exact ordinary has a
@@ -529,8 +542,9 @@ $('generate').onclick=async()=>{
   $('cancel-generate').focus();
   const input={...request(),...currentObjective(),
    ...(coordinate?{search_method:'coordinate_passes',passes:Number($('optimizer-passes').value)}:{
-    search_method:'exact_ordinary_staged',
+    search_method:accelerated?'accelerated':'exact_ordinary_staged',
     time_limit_seconds:timeLimit,
+    ...(accelerated?{run_id:run.runId}:{}),
     ...(!$('hardware-acceleration-option').hidden?
       {hardware_acceleration:$('hardware-acceleration').checked}:{}),
    }),
@@ -557,12 +571,15 @@ $('generate').onclick=async()=>{
   state.results={...result,request:r};state.resultIndex=0;
   clearInterval(progress);renderResults();foldSettings(false);
   const incomplete=result.solver?.exhausted===false;
-  status(r.stat_limits&&!match?noMatch:incomplete?'Search incomplete. See each build for its proof status.':
+  status(r.stat_limits&&!match?noMatch:result.solver?.interrupted?'Search stopped. Each build shows its proof status and gap.':incomplete?'Search incomplete. See each build for its proof status.':
    result.proof_scope?'Search complete. See each build for its proof status.':'Search complete - Best builds found.');
  }catch(error){clearInterval(progress);const cancelled=error.name==='AbortError';feedback(cancelled?'Search cancelled. Your equipped build is unchanged.':error.message,!cancelled);status(cancelled?'Search cancelled.':error.message,!cancelled);}
- finally{clearInterval(progress);const restoreFocus=document.activeElement===$('cancel-generate');state.searchController=null;$('cancel-generate').textContent='Cancel generation';$('cancel-generate').removeAttribute('aria-disabled');setBusy(false);if(restoreFocus)$('generate').focus();}
+ finally{clearInterval(progress);const restoreFocus=document.activeElement===$('cancel-generate');state.searchController=null;$('cancel-generate').textContent='Cancel generation';$('cancel-generate').removeAttribute('data-stopping');$('cancel-generate').removeAttribute('aria-disabled');setBusy(false);if(restoreFocus)$('generate').focus();}
 };
-$('cancel-generate').onclick=()=>{const cancel=$('cancel-generate');if(state.searchController?.signal.aborted)return;cancel.textContent='Cancelling…';cancel.setAttribute('aria-disabled','true');state.searchController?.abort();};
+$('cancel-generate').onclick=()=>{const cancel=$('cancel-generate'),run=state.searchController;if(!run||run.signal.aborted)return;
+ // First click on an Accelerated run: graceful stop (Best found rows). A second click cancels outright.
+ if(run.stop&&!cancel.dataset.stopping){cancel.dataset.stopping='1';cancel.textContent='Stopping… (click to cancel)';run.stop().catch(()=>{});return;}
+ cancel.textContent='Cancelling…';cancel.setAttribute('aria-disabled','true');run.abort();};
 
 let solutionPreviewSerial=0;
 const solutionPreviewCache=new Map();
@@ -603,10 +620,12 @@ function renderResults(){
  const ordered=rows.map((r,i)=>({r,i})).sort((a,b)=>(rank[solutionName(a.r)]??3)-(rank[solutionName(b.r)]??3));
  const picker=rows.length>1?`<div class="result-picker">${ordered.map(({r,i})=>`<button data-result="${i}" title="${esc(r.category_note??solutionName(r))}" aria-pressed="${state.resultIndex===i}">${esc(solutionName(r))}</button>`).join('')}</div>`:'';
  const stat=(key,label)=>`<section class="solution-panel solution-preview-stat" data-stat="${key}" aria-label="${label}"><div class="solution-cell-title"><span>${label}</span></div><strong>${fmt(row.stats[key])}</strong></section>`;
- const context=`<p class="solution-context">${esc(name(run.weapon_id))} &middot; ${esc(run.mode.toUpperCase())} &middot; ${esc(solutionName(row))}${row.proof?' &middot; '+esc(row.proof):''}</p>`;
+ const gap=row.proof==='Best found'&&Number.isFinite(row.gap)?` (gap ${({Max:`${fmt(row.gap,4)} loss`,Min:`${fmt(row.gap,0)} price`})[row.label]??`${fmt(row.gap,4)} merit`})`:'';
+ const context=`<p class="solution-context">${esc(name(run.weapon_id))} &middot; ${esc(run.mode.toUpperCase())} &middot; ${esc(solutionName(row))}${row.proof?' &middot; '+esc(row.proof+gap):''}</p>`;
+ const solver=run.solver?.name==='accelerated'?`<p class="helper" id="accelerated-result">Accelerated (local) &middot; ${esc((run.solver.stats?.nodes??0).toLocaleString())} nodes &middot; model ${esc(run.solver.stamp?.data_hash??'')} &middot; ${esc(Object.entries(run.solver.labels??{}).map(([label,status])=>`${label} ${status==='certified'?'certified':'Best found'}`).join(', '))}</p>`:'';
  const cap=run.pattern_constraint;
  const pattern=cap?`<p class="helper" id="pattern-constraint-result">${cap.pattern_model==='legacy-multiplier-v1'?'Pattern proxy':'Pattern loss'} ${row.status==='best_found'?`${fmt(row.components.pattern)} / `:''}cap ${fmt(cap.maximum)} &middot; reference ${fmt(cap.reference)}</p>`:'';
- $('results').innerHTML=context+picker+pattern+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>Cost</span><strong>${row.cost===null?'Unpriced':fmt(row.cost,0)}</strong></section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`);
+ $('results').innerHTML=context+solver+picker+pattern+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>Cost</span><strong>${row.cost===null?'Unpriced':fmt(row.cost,0)}</strong></section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`);
  document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);renderResults();});
  const apply=$('results').querySelector('[data-apply]');
  if(apply)apply.onclick=()=>{

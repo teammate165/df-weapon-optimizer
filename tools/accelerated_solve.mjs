@@ -27,7 +27,7 @@ import {fail, loadRuntime, loadWeapon, parseFlags, REPO} from './proof_cli.mjs';
 const usage = 'node tools/accelerated_solve.mjs --weapon <id> [--mode bd] [--weights <json>] [--request <json>] [--seconds 0] ' +
   '[--threads N] [--checkpoint <file>] [--resume <file>] [--out <json>] [--model <json>] [--data <dir>] [--runtime <dir>] ' +
   '[--binary <exe>] [--progress]';
-const DEFAULT_BINARY = join(REPO, 'solver/target/release', process.platform === 'win32' ? 'accelerated.exe' : 'accelerated');
+export const DEFAULT_BINARY = join(REPO, 'solver/target/release', process.platform === 'win32' ? 'accelerated.exe' : 'accelerated');
 
 /** Replay one result row natively: the JS score of its build and tuning, compared bit for bit. */
 export function replayRow({row, pack, mode, weights, modules, shop, prices, limits = {}, minimums = {}, patternMax = null}) {
@@ -75,10 +75,9 @@ export function replayRow({row, pack, mode, weights, modules, shop, prices, limi
   return {identical: problems.length === 0, problems, js: {loss, handling, cost, detailed: detailed?.detailedValues}};
 }
 
-/** Solve and replay. Returns the solver output with replay results and final labels. */
 /** Run `accelerated solve --stdin`: progress lines go to onProgress as they arrive, the last line is the result.
  * With stopOnSigint, the first SIGINT asks the solver to stop (it answers with Best found results), a second kills it. */
-function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false} = {}) {
+function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false, signal} = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(binary, args, {stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true});
     let pending = '', result, stderr = '', interrupts = 0;
@@ -90,6 +89,9 @@ function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false
       else stop();
     };
     if (stopOnSigint) process.on('SIGINT', sigint);
+    // An aborted `signal` asks for the same graceful stop as the first Ctrl+C (the local Workshop's Stop button).
+    if (signal?.aborted) queueMicrotask(stop);
+    else signal?.addEventListener('abort', stop, {once: true});
     child.stdin.on('error', () => {});
     child.stdin.write(input.model + '\n' + input.request + '\n');
     child.stdout.setEncoding('utf8');
@@ -113,6 +115,7 @@ function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false
     child.on('error', reject);
     child.on('close', status => {
       if (stopOnSigint) process.off('SIGINT', sigint);
+      signal?.removeEventListener('abort', stop);
       if (pending.trim()) {
         const row = JSON.parse(pending.trim());
         if (row.solver === 'accelerated') result = row;
@@ -123,9 +126,11 @@ function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false
   });
 }
 
+/** Solve and replay one weapon. `inline` ({pack, shop, prices, dataVersion, modules}) solves a pack the caller holds
+ * instead of one from the export in `data`; aborting `signal` stops the search gracefully (Best found rows, gaps). */
 export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern: 0.5, camera: 0, kick: 0.5}, request = {},
   seconds = 0, model: modelFile, data, runtime, binary = DEFAULT_BINARY, progress = false, extraArgs = [], threads,
-  checkpoint, resume, onProgress, progressSeconds = 2, stopOnSigint = false}) {
+  checkpoint, resume, onProgress, progressSeconds = 2, stopOnSigint = false, inline, signal}) {
   if (!existsSync(binary)) throw new Error(`No solver binary at ${binary}; run: cargo build --release --manifest-path solver/Cargo.toml`);
   // The request keys the Accelerated solver models: Lowest Recoil with every constraint Exact ordinary accepts
   // (user ruling 2026-12-05). Anything else would change the question.
@@ -142,7 +147,7 @@ export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern:
     ({modules} = await loadRuntime(runtime));
     ({pack, shop, prices} = loadWeapon(data, weapon));
   } else {
-    const exported = await exportModel({weapon, mode, data, runtime, request});
+    const exported = await exportModel({weapon, mode, data, runtime, request, inline});
     ({pack, shop, prices, modules} = exported);
     modelFile = join(REPO, '.scratch/accelerated/models', `${weapon}-${mode}-${exported.model.stamp.data_hash}` +
       (Object.keys(request).length ? '-request' : '') + '.json');
@@ -167,7 +172,7 @@ export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern:
   const solveStarted = performance.now();
   const out = await runSolver(binary, args, {model: readFileSync(modelFile, 'utf8'), request: JSON.stringify(solverRequest)}, {
     onProgress: onProgress ?? (progress ? row => console.error(JSON.stringify(row)) : undefined),
-    onLog: progress ? chunk => process.stderr.write(chunk) : undefined, stopOnSigint});
+    onLog: progress ? chunk => process.stderr.write(chunk) : undefined, stopOnSigint, signal});
   out.solve_wall_ms = Math.round(performance.now() - solveStarted);
   let mismatch = false;
   for (const result of out.results) {
