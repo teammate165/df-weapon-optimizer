@@ -149,6 +149,8 @@ fn next_up(x: f64) -> f64 {
 }
 
 const TIE_CAP: usize = 64;
+/// Choice tries per early-incumbent completion (`Worker::complete`), so a hard-to-complete node costs little.
+const PROPOSE_STEPS: u32 = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
@@ -228,6 +230,7 @@ pub struct Outcome {
     pub tune_leaves: u64,
     pub tune_bounds: u64,
     pub pinned_tunings: u64,
+    pub proposals: u64,
     pub frontier_peak: usize,
     pub elapsed_ms: u128,
     /// The search stopped early (deadline or stop flag) with nodes still open.
@@ -342,6 +345,8 @@ pub struct Options {
     pub frontier_cap: usize,
     /// Past this many parked nodes, parking stops and the next phase restarts from the root.
     pub park_cap: usize,
+    /// Early incumbents from pinned nodes (`Worker::propose`); `--no-propose` turns them off.
+    pub propose: bool,
 }
 
 /// The incumbents a worker prunes with (see the module comment).
@@ -717,6 +722,8 @@ struct Worker<'a> {
     view: View,
     stats: [PhaseStats; 3],
     pinned_tunings: u64,
+    /// Early-incumbent builds offered (`propose`).
+    proposals: u64,
     nodes: u64,
     /// Seconds in node bounds, pinned tunings, tie bounds, leaf tunings (diagnostic, ACCEL_PROFILE).
     prof: [f64; 7],
@@ -761,6 +768,7 @@ impl<'a> Worker<'a> {
         let mut handling = nb.handling;
         let mut pinned = false;
         let mut ties = None;
+        let mut tuned_here = false;
         if let Some(core) = nb.core {
             // Every completion shares this loss: the best tuning of the decided purchases gives it exactly.
             // A cached "above c" still decides the node when c is at least this phase's cutoff.
@@ -780,6 +788,7 @@ impl<'a> Worker<'a> {
                         Pin::Failed
                     } else {
                         self.pinned.finish(&core, Some(v.clone()));
+                        tuned_here = true;
                         v
                     }
                 }
@@ -819,7 +828,7 @@ impl<'a> Worker<'a> {
                 }
             }
         }
-        Some(Node {
+        let node = Node {
             assign: assign.into(),
             depth,
             selected_cost,
@@ -828,7 +837,71 @@ impl<'a> Worker<'a> {
             loss,
             handling,
             open_costs: nb.costs.0.into_boxed_slice(),
-        })
+        };
+        if tuned_here && node.ties.is_some() && node.depth < self.legality.groups.len() && self.opts.propose && self.view.alive(&node) {
+            self.propose(&node);
+        }
+        Some(node)
+    }
+
+    // ---- early incumbents ----
+
+    /// Live early incumbent (spec §10 item 6): a pinned node that is still alive has the same exact loss for
+    /// every completion, so its cheapest legal completion, tuned among the core's loss-optimal tunings, is a real
+    /// build at that loss. Offer it now instead of waiting for the walk to reach a leaf under this node: tighter
+    /// incumbents prune nodes before their long pinned tunings start. The row is scored exactly like any leaf
+    /// (`best_tuning`), so it is a genuine candidate; offering extra genuine rows never changes a certificate
+    /// (each phase's winner is the unique best under `compare_rows`), only how soon nodes are pruned. Nothing is
+    /// stored or looked up across runs: the build comes from this request's own search.
+    fn propose(&mut self, n: &Node) {
+        let mut assign = n.assign.to_vec();
+        let mut cost = n.selected_cost;
+        let mut steps = PROPOSE_STEPS;
+        if !self.complete(&mut assign, n.depth, &mut cost, &mut steps) {
+            return;
+        }
+        self.proposals += 1;
+        let config = self.config_of(&assign);
+        let Ok((mounted, price)) = self.p.graph.mount(&self.p.model.mounts, &config) else { return };
+        let t = Instant::now();
+        let tuned = best_tuning(self.p, self.b, &config, &mounted, price, &mut self.tune, n.ties.as_deref());
+        self.prof[3] += t.elapsed().as_secs_f64();
+        if let Ok(Some(row)) = tuned {
+            self.offer(row);
+        }
+    }
+
+    /// The cheapest-first legal completion of groups d.. within the budget (depth-first, at most `steps` tries).
+    fn complete(&mut self, assign: &mut [u16], d: usize, cost: &mut f64, steps: &mut u32) -> bool {
+        if d == assign.len() {
+            return true;
+        }
+        let group = &self.legality.groups[d];
+        let price = |c: usize| if c == 0 { 0.0 } else { group.choices[c - 1].cost };
+        let mut order: Vec<usize> = (0..=group.choices.len()).filter(|&c| price(c).is_finite()).collect();
+        order.sort_by(|&a, &b| price(a).total_cmp(&price(b)).then(a.cmp(&b)));
+        for c in order {
+            if *steps == 0 {
+                break;
+            }
+            *steps -= 1;
+            let p = price(c);
+            if *cost + p > self.b.budget {
+                continue;
+            }
+            assign[d] = c as u16;
+            self.s.assignment.copy_from_slice(assign);
+            self.s.touch();
+            if self.s.possible() {
+                *cost += p;
+                if self.complete(assign, d + 1, cost, steps) {
+                    return true;
+                }
+                *cost -= p;
+            }
+        }
+        assign[d] = UNDECIDED;
+        false
     }
 
     fn config_of(&self, assign: &[u16]) -> Vec<(String, String)> {
@@ -1347,6 +1420,7 @@ impl<'a> Search<'a> {
                 view: view.clone(),
                 stats: Default::default(),
                 pinned_tunings: 0,
+                proposals: 0,
                 nodes: 0,
                 prof: [0.0; 7],
                 symmetry_cuts: 0,
@@ -1561,6 +1635,7 @@ impl<'a> Search<'a> {
                 tune_leaves: 0,
                 tune_bounds: 0,
                 pinned_tunings: 0,
+                proposals: 0,
                 frontier_peak: pool.peak.load(AtomicOrdering::Relaxed),
                 elapsed_ms: prior_ms as u128 + started.elapsed().as_millis(),
                 interrupted,
@@ -1584,6 +1659,7 @@ impl<'a> Search<'a> {
             out.tune_leaves += w.tune.leaves;
             out.tune_bounds += w.tune.bounds;
             out.pinned_tunings += w.pinned_tunings;
+            out.proposals += w.proposals;
             for (p, q) in prof.iter_mut().zip(w.prof) {
                 *p += q;
             }
