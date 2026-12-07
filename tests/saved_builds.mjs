@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createSavedBuildStore} from '../builder/saved-builds.js';
+import {createSavedBuildStore,RECOIL_SCORING,savedScoringNote} from '../builder/saved-builds.js';
 
 class BrowserCookies{
  data=new Map([['unrelated','keep']]);
@@ -68,4 +68,15 @@ const passBuild={...simpler,preset:'agility',objective_weights:{handling:.5,accu
 assert.equal(optimizerStore.read(optimizerStore.save(passBuild,'Pass result').id).build.passes,12);
 assert.throws(()=>optimizerStore.save({...passBuild,passes:0},'Bad passes'),/Invalid coordinate pass settings/);
 assert.throws(()=>optimizerStore.save({...exactBuild,search_method:'unknown'},'Bad method'),/Invalid search method/);
+// Lowest Recoil saves carry the scoring they were made under (kick score, 2026-12-07); an older save has none and
+// loads with a one-time note. Highest Agility saves are unaffected.
+assert.equal(RECOIL_SCORING,'kick-felt-v1');
+const stamped=optimizerStore.read(optimizerStore.save(exactBuild,'Stamped').id).build;
+assert.equal(stamped.recoil_scoring,'kick-felt-v1');
+assert.equal(savedScoringNote(stamped),'');
+const {recoil_scoring:_,...older}=stamped;
+assert.match(savedScoringNote(older),/saved under the previous Lowest Recoil scoring/);
+assert.equal(optimizerStore.read(optimizerStore.save(passBuild,'Agility').id).build.recoil_scoring,undefined);
+assert.equal(savedScoringNote({...passBuild}),'');
+assert.equal(savedScoringNote(simpler),'');
 console.log('Saved builds passed: reload, Unicode, chunking, overwrite, blocked/partial/evicting writes, capacity, corruption, deletion and both search methods.');

@@ -1,11 +1,11 @@
 import {createGenerateRun, slotState} from './generate-run.mjs';
 import {createClient} from './deployment.js';
 import {imageLoaded,prepareImageCache} from './image-loading.js';
-import {createSavedBuildStore} from './saved-builds.js';
+import {createSavedBuildStore,savedScoringNote} from './saved-builds.js';
 import {slotIcons} from './assets/slot-icons.js';
 import {portraits} from './assets/portraits.js';
 import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js';
-import {majorStatGroups,recoilSpanMetrics,gunStabilityMetrics,detailRows,statLabel} from './stat-definitions.js';
+import {majorStatGroups,recoilSpanMetrics,detailRows,statLabel} from './stat-definitions.js';
 import {createStatResponseView} from './stat-response-view.js';
 import {createRecoilChart} from './recoil-chart.js';
 import {createWeaponImage} from './weapon-layers.js';
@@ -325,11 +325,12 @@ function renderCalibrationSummary(){
  if(!state.model)return;const {base,current}=state.model.stats;
  const row=path=>{const [group,key]=path.split('.');return [statLabel(path),current[group][key],base[group][key]];};
  const recoilSpan='recoil.'+recoilSpanMetrics[1][0];
- const gunStability=gunStabilityMetrics.every(([key])=>Number.isFinite(current.recoil[key]));
+ // Unit kick sizes where the weapon has firing-kick data, else the legacy kick ratio; Gun Stability is hidden.
+ const unitKicks=['randomKickHorizontal','randomKickVertical'].every(key=>Number.isFinite(current.recoil[key])&&Number.isFinite(base.recoil[key]));
  const metrics=[...majorStatGroups.map(g=>[g.title,current.panel[g.key],base.panel[g.key]]),row('handling.adsTimeMs'),
   row(Number.isFinite(current.recoil[recoilSpanMetrics[1][0]])&&Number.isFinite(base.recoil[recoilSpanMetrics[1][0]])?recoilSpan:'recoil.autoVertical'),
   row('stability.fireCameraStability'),
-  ...(gunStability?gunStabilityMetrics.map(([key])=>row('recoil.'+key)):[row('recoil.fireWeaponStability')])];
+  ...(unitKicks?[row('recoil.randomKickHorizontal'),row('recoil.randomKickVertical')]:[row('recoil.fireWeaponStability')])];
  $('calibration-stats').innerHTML=metrics.map(([label,value,baseline])=>`<span>${esc(label)}<strong>${fmt(value,3)}<small>${value-baseline>0?'+':''}${fmt(value-baseline,3)}</small></strong></span>`).join('');
 }
 function renderStats(){
@@ -360,7 +361,7 @@ function drawGraph(){
 }
 // Presets share controls, constraints and solution rendering; add display metadata here.
 const presetTemplates={
- recoil:{title:'Lowest Recoil',priorities:'ADS recoil, then Handling for ties',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Gun Stability',camera:'Camera Stability'},field:'weights'},
+ recoil:{title:'Lowest Recoil',priorities:'ADS recoil, then Handling for ties',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Stability'},field:'weights'},
  agility:{title:'Highest Agility',priorities:'Weighted Handling, hip-fire spread and ADS recoil',defaults:defaultAgilityWeights,labels:{handling:'Handling',accuracy:'Hip-fire accuracy',recoil:'ADS recoil'},field:'objective_weights'}
 };
 const weightSelections=Object.fromEntries(Object.entries(presetTemplates).map(([key,preset])=>[key,{...preset.defaults}]));
@@ -565,7 +566,7 @@ $('generate').onclick=async()=>{
   const match=result.results.find(row=>row.status==='best_found');
   const noMatch=result.solver?.infeasible?'No ordinary build meets all active limits.':'No matching build found within the search budget.';
   if(r.stat_limits){
-   const ignored=result.ignored_stat_limits?.length?' Gun Stability limits were ignored: this weapon has no firing-kick data.':'';
+   const ignored=result.ignored_stat_limits?.length?' Some limits were ignored: this weapon has no firing-kick data.':'';
    updateLimitFeedback((match?'A build meets all active limits.':noMatch)+ignored);
   }
   state.results={...result,request:r};state.resultIndex=0;
@@ -713,7 +714,7 @@ async function loadSavedBuild(id){
    foldSettings(true);
   }
   state.locks=new Set(build.locked_slots.filter(path=>model.build.slots.some(s=>s.slotPath===path)));
-  tab('builder');renderSlots();updateActions();pane('weapon');$('saved-builds-dialog').close();status(`Loaded ${saved.name}.`);
+  tab('builder');renderSlots();updateActions();pane('weapon');$('saved-builds-dialog').close();status(`Loaded ${saved.name}.${savedScoringNote(build)}`);
  }catch(error){$('saved-build-status').textContent=error.message;}finally{setBusy(false);}
 }
 $('open-saved-builds').onclick=()=>showSavedBuilds();

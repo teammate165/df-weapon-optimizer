@@ -7,12 +7,19 @@
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
-import {detailedStats, detailedStatInputs, detailedStatSources, detailedValue} from '../builder/detailed-stats.mjs';
+import {detailedStats, detailedStatInputs, detailedStatSources, detailedValue, limitChoiceIds} from '../builder/detailed-stats.mjs';
 import {addDetailedValues, createDetailedStatEvaluator, detailedStatValues, ignoredStatIds} from '../tools/detailed_stat_values.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
 import {convertedRecoilPlan, convertedRecoilPoints, pointSpan} from '../tools/recoil_span.mjs';
+
+// Gun Stability is hidden from the builder (2026-12-07): flagged in the registry, absent from the limit picker, still
+// a stat the server computes and accepts.
+assert.equal(detailedStats.gunStabilityHorizontalRms.hidden, true);
+assert.equal(detailedStats.gunStabilityVerticalRms.hidden, true);
+assert.deepEqual(limitChoiceIds(), Object.keys(detailedStats).filter(id => !id.startsWith('gunStability')));
+assert(Object.values(detailedStats).every(stat => stat.hidden === undefined || stat.hidden === true));
 
 const args = process.argv.slice(2);
 const data = args.find(a => !a.startsWith('--'));

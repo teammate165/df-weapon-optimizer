@@ -12,8 +12,12 @@ const grouped=groupStatChanges([...merged,...accuracy]);
 assert.deepEqual(grouped.map(g=>g.title),['Control','Accuracy']);
 assert.equal(grouped[1].summary.label,'Accuracy');
 assert.equal(grouped[1].details[0].path,'waist.hipSpreadDeg');
-// Kick axis multipliers are factors of the unit kick rows: hidden when Gun Stability RMS exists, shown otherwise.
-const kick=(axis,rms)=>({recoil:{gunKickHorizontal:axis,gunKickVertical:1,...(rms===undefined?{}:{gunStabilityHorizontalRms:rms,gunStabilityVerticalRms:0.44})}});
-assert.deepEqual(statChanges(kick(1,0.183),kick(0.774,0.142)).map(c=>c.path),['recoil.gunStabilityHorizontalRms']);
-assert.deepEqual(statChanges(kick(1),kick(0.774)).map(c=>c.path),['recoil.gunKickHorizontal']);
+// Gun Stability is hidden (2026-12-07). Kick axis multipliers are factors of the unit kick rows: hidden when the unit
+// kicks exist, shown otherwise; the legacy ratio then reads "Kick scale", never "Gun Stability".
+const kick=(axis,unit)=>({recoil:{gunKickHorizontal:axis,gunKickVertical:1,fireWeaponStability:axis,
+  ...(unit===undefined?{}:{randomKickHorizontal:unit,randomKickVertical:0.3,gunStabilityHorizontalRms:unit,gunStabilityVerticalRms:0.44})}});
+assert.deepEqual(statChanges(kick(1,0.183),kick(0.774,0.142)).map(c=>c.path),['recoil.randomKickHorizontal']);
+const legacy=statChanges(kick(1),kick(0.774));
+assert.deepEqual(legacy.map(c=>c.path),['recoil.fireWeaponStability','recoil.gunKickHorizontal']);
+assert(legacy.every(c=>!/Gun Stability/.test(c.label)),JSON.stringify(legacy.map(c=>c.label)));
 console.log('Matching recoil modes merge; distinct source values remain separate; kick axes yield to unit rows.');

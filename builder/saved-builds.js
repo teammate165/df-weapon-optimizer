@@ -2,6 +2,13 @@ import {defaultAgilityWeights,defaultRecoilWeights,validateWeights} from './opti
 const PREFIX='dfw_saved_v1_';
 const CHUNK_SIZE=3300,MAX_CHUNKS=4,MAX_STORAGE=32000;
 const YEAR=365*24*60*60;
+// The Lowest Recoil scoring a save was made under: kick in units squared against the felt level (2026-12-07).
+export const RECOIL_SCORING='kick-felt-v1';
+// A one-time note for a Lowest Recoil save made before the current scoring; its weights load as saved.
+export function savedScoringNote(build){
+ return build?.preset==='recoil'&&build.recoil_scoring!==RECOIL_SCORING
+  ?' This build was saved under the previous Lowest Recoil scoring; its weights now score kick in units.':'';
+}
 
 function encode(value){
  const bytes=new TextEncoder().encode(JSON.stringify(value));
@@ -44,7 +51,7 @@ export function createSavedBuildStore({document:doc=globalThis.document,secure=g
    const p=decode(chunks.join(''));
    if(p.v!==1||p.i!==id||typeof p.n!=='string'||!p.n.trim()||p.n.length>80||typeof p.u!=='string')throw Error();
    const build={weapon_id:p.w,mode:p.m,config:p.c.map(([slotPath,itemId])=>({slotPath,itemId})),tunes:Object.fromEntries(p.t.map(([slot,values])=>[slot,Object.fromEntries(values)])),shot_count:p.s,locked_slots:p.l,
-    ...(p.o?{preset:p.o.p,...(p.o.w?{weights:p.o.w}:{}),...(p.o.a?{objective_weights:p.o.a}:{}),...(p.o.f?{firing:p.o.f}:{}),...(p.o.s?{search_method:p.o.s,passes:p.o.n}:{})}:{})};
+    ...(p.o?{preset:p.o.p,...(p.o.k?{recoil_scoring:p.o.k}:{}),...(p.o.w?{weights:p.o.w}:{}),...(p.o.a?{objective_weights:p.o.a}:{}),...(p.o.f?{firing:p.o.f}:{}),...(p.o.s?{search_method:p.o.s,passes:p.o.n}:{})}:{})};
    validate(build);
    return {id,name:p.n,updated_at:p.u,build};
   }catch{throw Error('This saved build is incomplete or unreadable. You can delete it and save a new copy.');}
@@ -60,7 +67,8 @@ export function createSavedBuildStore({document:doc=globalThis.document,secure=g
   if(!name||name.length>80)throw Error('Use a build name between 1 and 80 characters');
   if(!validId(id))throw Error('Invalid saved build ID');
   const p={v:1,i:id,n:name,u:new Date().toISOString(),w:build.weapon_id,m:build.mode,c:build.config.map(c=>[c.slotPath,c.itemId]),t:Object.entries(build.tunes).map(([slot,values])=>[slot,Object.entries(values)]),s:build.shot_count,l:build.locked_slots};
-  if(build.preset)p.o={p:build.preset,w:build.weights,a:build.objective_weights,f:build.firing,s:build.search_method,n:build.passes};
+  if(build.preset)p.o={p:build.preset,w:build.weights,a:build.objective_weights,f:build.firing,s:build.search_method,n:build.passes,
+   ...(build.preset==='recoil'?{k:RECOIL_SCORING}:{})};
   const encoded=encode(p),n=Math.ceil(encoded.length/CHUNK_SIZE),revision=random();
   if(n>MAX_CHUNKS)throw Error('This build is too large for cookie storage. Download the JSON instead.');
   const before=owned(),old=jar().get(metaKey(id)),meta=encode({r:revision,n});

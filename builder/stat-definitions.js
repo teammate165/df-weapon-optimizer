@@ -14,6 +14,9 @@ export const recoilSpanMetrics = [
   ['adsHorizontalSpan', '20-shot horizontal recoil', 'units'],
   ['adsVerticalSpan', '20-shot vertical recoil', 'units'],
 ];
+// The unit kick sizes (builder/detailed-stats.mjs); present only for weapons with firing-kick data.
+const unitKickMetrics = ['randomKickHorizontal', 'randomKickVertical'];
+// Hidden from every view (statRowPlan); kept so the rows can be recognised.
 export const gunStabilityMetrics = [
   ['gunStabilityHorizontalRms', 'Horizontal Gun Stability', 'units'],
   ['gunStabilityVerticalRms', 'Vertical Gun Stability', 'units'],
@@ -28,7 +31,8 @@ export const statDefinitions = [
   define('recoil.autoHorizontal', 'Auto horizontal recoil', '×', -1),
   define('recoil.singleVertical', 'Single vertical recoil', '×', -1),
   define('recoil.singleHorizontal', 'Single horizontal recoil', '×', -1),
-  define('recoil.fireWeaponStability', 'Gun Stability', '×', -1),
+  // The legacy kick ratio (the earlier Gun Stability): shown only for weapons without unit kicks.
+  define('recoil.fireWeaponStability', 'Kick scale', '×', -1),
   define('recoil.gunKickHorizontal', 'Horizontal kick', '×', -1),
   define('recoil.gunKickVertical', 'Vertical kick', '×', -1),
   // Weapon kick sizes in model units (builder/detailed-stats.mjs; the detailed-stat limits use the same values).
@@ -84,15 +88,17 @@ export function statLabel(path, labelOverride) {
 const close = (a, b) => Math.abs(a - b) < 1e-7;
 // Which rows a pair of stat snapshots shows, and with which label. Shared by the
 // stats pane (default vs current) and part tooltips (equipped vs candidate):
-//  - Gun Stability RMS replaces the legacy Gun Stability ratio when both exist, and the
-//    horizontal/vertical kick axis multipliers too: each axis scale is already a factor of
-//    that axis's kick sizes and Gun Stability (all in units). Weapons without firing-kick
-//    data keep the multipliers, their only kick rows.
+//  - Gun Stability RMS is never shown (Lowest Recoil scores kick; 2026-12-07).
+//  - The unit kick sizes replace the legacy kick ratio and the horizontal/vertical kick axis
+//    multipliers when both snapshots have them: each axis scale is already a factor of that
+//    axis's kick sizes. Weapons without firing-kick data keep the ratio and the multipliers,
+//    their only kick rows.
 //  - Matching auto/single recoil merges into one "<Axis> recoil" row.
 //  - A 20-shot recoil span replaces its auto multiplier when both snapshots have it.
 export function statRowPlan(a, b) {
   const hidden = new Set(), labels = new Map();
-  if (gunStabilityMetrics.every(([key]) => Number.isFinite(a?.recoil?.[key]) && Number.isFinite(b?.recoil?.[key]))) {
+  for (const [key] of gunStabilityMetrics) hidden.add('recoil.' + key);
+  if (unitKickMetrics.every(key => Number.isFinite(a?.recoil?.[key]) && Number.isFinite(b?.recoil?.[key]))) {
     for (const path of ['recoil.fireWeaponStability', 'recoil.gunKickHorizontal', 'recoil.gunKickVertical']) hidden.add(path);
   }
   for (const axis of ['Vertical', 'Horizontal']) {

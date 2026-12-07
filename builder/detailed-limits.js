@@ -1,4 +1,4 @@
-import {detailedStats,detailedStatRequirements,detailedValue} from './detailed-stats.mjs';
+import {detailedStats,detailedStatRequirements,detailedValue,limitChoiceIds} from './detailed-stats.mjs';
 
 export function createDetailedLimits(root,onChange){
   const add=root.querySelector('#add-limit');
@@ -19,7 +19,8 @@ export function createDetailedLimits(root,onChange){
 
   function refreshPicker(){
     picker.replaceChildren(new Option('Select a stat...', ''));
-    for(const [id,stat] of Object.entries(detailedStats)){
+    for(const id of limitChoiceIds()){
+      const stat=detailedStats[id];
       if(fields.has(id))continue;
       const option=new Option(ignored.has(id)?stat.label+' (no '+missing(id)+')':stat.label,id);
       option.disabled=ignored.has(id);

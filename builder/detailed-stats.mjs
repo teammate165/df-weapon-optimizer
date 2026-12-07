@@ -88,10 +88,12 @@ export const detailedStats = {
     springKick('leftRight', 'H', ['springLeftRight', 'springHorizontal'])),
   springKickVertical: kickStat('Vertical spring kick', 'springKickVertical',
     springKick('up', 'V', ['springUp', 'springVertical'])),
-  gunStabilityHorizontalRms: {label: 'Horizontal Gun Stability', unit: 'units', direction: 'max',
+  // Gun Stability is hidden from the builder (`hidden`): Lowest Recoil scores kick, and in-game testing found the RMS
+  // a poor guide to felt recoil (2026-12-07). The server still computes and accepts it.
+  gunStabilityHorizontalRms: {label: 'Horizontal Gun Stability', unit: 'units', direction: 'max', hidden: true,
     path: ['recoil', 'gunStabilityHorizontalRms'], value: ['gunStability', 'horizontal'], requires: ['firingKickProfile'],
     feeds: {control: 'higher'}},
-  gunStabilityVerticalRms: {label: 'Vertical Gun Stability', unit: 'units', direction: 'max',
+  gunStabilityVerticalRms: {label: 'Vertical Gun Stability', unit: 'units', direction: 'max', hidden: true,
     path: ['recoil', 'gunStabilityVerticalRms'], value: ['gunStability', 'vertical'], requires: ['firingKickProfile'],
     feeds: {control: 'higher'}},
   breath: {label: 'Breath sway range', unit: '°', direction: 'max', path: ['stability', 'breathRangeDeg'],
@@ -102,6 +104,9 @@ export const detailedStats = {
     value: value('AimMoveGunSway', ['or', read('behavior', 'movementScales', 'cameraScale'), num(1)]),
     feeds: {stability: 'higher'}},
 };
+
+/** The stats the builder offers as limits: every registry stat not marked `hidden`, in registry order. */
+export const limitChoiceIds = () => Object.keys(detailedStats).filter(id => !detailedStats[id].hidden);
 for (const stat of Object.values(detailedStats)) {
   stat.requires ??= [];
   stat.lossAligned ??= false;
