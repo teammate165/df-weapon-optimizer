@@ -1,7 +1,7 @@
 // Live-site routing of Lowest Recoil Exact to the Accelerated solver as WebAssembly (plan
 // docs/superpowers/plans/2026-12-07-live-wasm-solver.md, Task 4), in Chrome against a static export:
 //   certifies             AKM kick only: engine wasm, every row Proven optimal, costs and losses equal to native
-//   stop returns best found  M4A1 stopped after its first incumbent; QJB 201 stopped at 3 s: resolves within 1 s
+//   stop returns best found  M4A1 (mixed weights) stopped after its first incumbent; QJB 201 stopped at 3 s: resolves within 1 s
 //   fallback on load failure accelerated.wasm 404: SG 552 runs on Node (15 s limit), engine node, engine_reason names the load
 //   routing               Highest Agility and Coordinate passes never post accelerated-solve; engine=node forces Node
 //
@@ -87,7 +87,8 @@ async function run() {
     // stop returns best found
     {
       const {page, errors} = await open();
-      const m4 = await solve(page, base(M4A1), {stopOnIncumbent: true});
+      // Mixed weights: M4A1 has rows within ~1 s and runs ~6 s natively, so the stop lands mid-search.
+      const m4 = await solve(page, {...base(M4A1), weights: {pattern: 0.4, camera: 0.2, kick: 0.4}}, {stopOnIncumbent: true});
       assert.equal(m4.solver.engine, 'wasm');
       assert.equal(m4.solver.interrupted, true);
       assert(m4.rows.length && m4.rows.every(row => row.proof === 'Best found' && row.status === 'best_found'), JSON.stringify(m4.rows));
