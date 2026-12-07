@@ -1,59 +1,34 @@
-# Handoff (2026-12-04)
+# Handoff (2026-12-08)
 
 ## State
 
-- **Live:** https://teammate165.github.io/df-weapon-optimizer/ runs source `6370dcc` (Pages commit `e835a3d`), verified with `tests/github_pages.cjs` and the RMS picker check on live.
-- **Source:** `source` is at `d96f8ab`, pushed, working tree clean. After the live build it adds:
-  - `0eb3410`: the pre-commit hook skips trees without `tools/` (the Pages checkout shares `core.hooksPath`);
-  - `d96f8ab`: Exact ordinary proofs default to above-normal process priority (`DF_PROOF_PRIORITY=normal` opts out). This is Node-only, so the site needs no redeploy.
-- **This session's solver work, all certified with identical certificates:**
-  - patch packages;
-  - runtime splitting of open partitions (Node pool only);
-  - the fixed-factor product-set mount bound for riser layouts;
-  - audit items #1–#9 and #11, plus the Coordinate passes eviction fix.
-
-  CI-19 Detonation now certifies in 57 s alone, against about 1,530 s on 2026-12-02. Details: [solver_performance.md](optimization/solver_performance.md).
-- **In progress, not merged: browser runtime splitting ("option 2", user-approved).** The browser cannot use SharedArrayBuffer: GitHub Pages is not cross-origin isolated, and the user rejected header or service-worker changes. Design:
-  - Busy browser workers hand back untried branches on a timer, through the existing `split` hook in `tools/mount_search.mjs` (`requested()`/`give()`): first after 1 s, then at most every 2 s.
-  - The client queues the pieces for idle workers. A partition closes only when all its pieces finish, and the merge is validated by `combineExactOrdinarySplit` and `validateExactPartitionSplits`.
-
-  A subagent was stopped partway because of the usage limit. Its partial, **untested** diff is saved at `.scratch/parallel-work4/browser-split-partial/change.patch` (local only). It touches:
-  - `builder/static-client.js`
-  - `builder/static-worker.js`
-  - `tools/exact_ordinary.mjs`
-  - `tools/mount_search.mjs`
-  - `tests/exact_ordinary_browser.cjs`
-  - `docs/optimization/problem_definition.md`
-
-  Its worktree `.claude/worktrees/agent-af560b24ba4847084` still exists; its junctions have been removed.
+- **Live site:** unchanged this session (still the 2026-12-04 build). Nothing is pushed. Release only on "push to live", push only on "push".
+- **Branches (all local, stacked):**
+  - `source` (`87e3440`, 11 commits ahead of `origin/source`): the Lowest Recoil kick score (kick = (H/0.2)² + (V/0.2)², Gun Stability hidden), merged; the Highest Agility kick move is shelved (proposal in `docs/optimization/recoil_generator.md`).
+  - `live-solver-cleanup` (`d42187d`, on `source`): stored solver starts removed, hardware acceleration opt-in (`webgpu=1`), WebAssembly spike doc.
+  - `live-wasm-solver` (`68dd934`, on `live-solver-cleanup`, **checked out**): phase 1 of [the live WebAssembly solver design](superpowers/specs/2026-12-07-live-wasm-solver-design.md), finished and reviewed. Lowest Recoil Exact on the site runs the Rust solver compiled to `wasm32-wasip1` in a nested worker, with JS replay of every row; Node Exact ordinary is the fallback (`solver.engine`, `engine_reason`, `?engine=node`). Stop keeps Best found rows. `run_tests.py --data` OK, 6 browser suites pass, `verify_accelerated` 13/13. Timings: [spike doc, "Shipped"](optimization/accelerated_wasm_spike.md#shipped-phase-1-2026-12-08).
+  - `exp-joint-kick` (`04f1f18`, on `source`, Orca worktree `C:/Users/son70/orca/workspaces/df-weapon-optimizer/joint-kick-bound`): joint kick bound, verdict win (QJB 201 kick-only 83.5 → 57.8 s at 1 thread; certificates identical). **Not merged.**
+- **Uncommitted:** `docs/superpowers/plans/2026-12-07-lowest-recoil-kick.md` (old plan, untracked; keep or delete). This handoff and the archive move.
+- **The user has not answered** the finishing menu for `live-wasm-solver`: 1 merge into `live-solver-cleanup`, 2 push and PR, 3 keep.
 
 ## Next action
 
-Finish browser runtime splitting. The retro is done: its fixes are the "Worktree and subagent workflow" item in [TODO.md](../TODO.md) ([details](workflow_retro_2026-12-04.md)). Doing items 1–3 first makes step 1 below safer.
+Ask the user which finishing option they want for `live-wasm-solver` (and whether `live-solver-cleanup` → `source` should be merged first), plus whether to merge `exp-joint-kick`. Do not push or deploy without "push" / "push to live". Stop when the branches are where the user says.
 
-1. Review the partial patch, then finish or redo it on a branch or worktree from `d96f8ab`. Spec and rules: `.scratch/parallel-base4/common.md` (local), plus the design above.
-2. Acceptance:
-   - A browser test that forces splits gives certificates equal to an unsplit run.
-   - `tests/github_pages.cjs`, `exact_ordinary_browser.cjs --staged`, `exact_ordinary_webgpu_browser.cjs` and `anytime_browser.cjs` (archived 2026-12-06) pass on a fresh `--public` export.
-   - Browser proofs on CI-19 `18010000038`, QJB 201 `18040000004`, MP5 `18020000001` and M4A1 `18010000001` (old `d96f8ab` export vs new, run one after another) match the Node reference certificates.
-3. Stop condition: if the timer hand-off makes any browser proof slower beyond noise, report the numbers and do not merge.
-4. Do not deploy without the user's "push to live".
+If they say to go on with solver work instead: run the decision-order experiment below with the `solver-experiment` skill.
 
-**Warning:** `git worktree remove --force` and `rm -rf` follow Windows junctions. This once emptied `.scratch/calibration-check`. Before removing any worktree, `cmd /c rmdir` every junction inside it. If the runtime goes missing again, restore it from any sweep's `source/.scratch/calibration-check`.
+## Evidence
 
-## Evidence (`.scratch` paths are local only)
+- Joint kick bound note and evidence (local only): `.scratch/solver-rebuild/research/15-joint-kick-bound.md`, `15-evidence/`.
+- WebAssembly spike and shipped timings: [accelerated_wasm_spike.md](optimization/accelerated_wasm_spike.md); scripts in `docs/optimization/wasm-spike/`.
+- Exports used (local only): `.scratch/pages-wasm` (fresh build of `live-wasm-solver`), `.scratch/cleanup-export` (older, built at `87e3440`).
+- Build note: never hand-copy `builder/*.js` into an export. The copies lose the build's `?v=` import strings, modules load twice, and Node's mount bounds silently stop running. Rebuild with `python tools/build_github_pages.py --public --output <dir>`.
 
-- Regression recheck sweep: `.scratch/regression-20261204-063422` ([sweep log](sweeps/README.md)).
-- Subagent deliverables and evidence:
-  - `.scratch/parallel-work2/runtime-split/` (Node reference proofs `evidence/new-<id>.json`);
-  - `.scratch/parallel-work3/core-use/`;
-  - `.scratch/parallel-work3/riser-cut/`.
-- Stock/grip/foregrip dominance measurement: `.scratch/stock-dominance/` (verdict: not worth a proof).
-- Browser RMS picker check: `.scratch/browser-qa/rms-limits-preview.cjs <site url>`.
+## Open questions / hypotheses (unverified)
 
-## Open questions (unverified)
-
-- **MP5 p18 riser layouts:** 2,396 nodes still remain with slot `11` undecided. The guess is that the bound combines an optic at `11` with items under a riser's sub-sockets path by path (riser item in [TODO.md](../TODO.md)).
-- **Browser gain:** about 10–25% on long-tail weapons is an estimate from the Node results; the browser's per-piece setup cost has not been measured.
-- **Operations mode:** checked only on MP5 and CI-19, where it is tiny (one Max row, under 1 s). There has been no Operations sweep since these changes.
-- **TODO.md** is about 22 KB, over its 15 KB budget. Its solver items carry measurements that belong in the linked docs; trim it next session.
+- **Decision order (QJB 201).** `main.rs` orders slots by `slot_influence` (each slot's own kick-input effect) and path parents only. Slot 5 (magazine) is 9th although it switches slot 72's default barrel on and off (and slot 2's barrels off). The bound then counts both hosts' muzzle and grip. Forcing slot 5 first took Max from 6.57M nodes / 49.6 s to 76k / 0.9 s on one thread. Hypothesis: rank slots also by the activation and schedule changes their choices cause (or a one-step look-ahead bound). Must be checked on QJB 201, M4A1, AKM, CI-19 and MP5; a joint-aware order already hurt QJB 201 at 50/50.
+- **Port the joint kick bound to Node:** expected about ×0.7 on kick-weighted requests; unmeasured. Lower priority once Node is retired (phase 2).
+- **Live WebAssembly, review items left open:**
+  - Important 3: after a Stop, an already-proven earlier phase shows Best found. The fix is per-phase proven flags in hook lines.
+  - Minor: the Stop button shows on exact searches that cannot stop gracefully; the build assumes `solver/target` and doesn't check the module's imports; the nested worker leaks if `postMessage` throws; early stops can return no rows; there is no browser test for a WebAssembly time limit expiring mid-search; the browser stamp uses the data version.
+- **Phase 2:** retire Node Exact ordinary after phase 1 runs live and is compared on the targeted weapons (TODO.md item).
