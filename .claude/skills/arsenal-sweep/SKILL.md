@@ -11,7 +11,7 @@ Sweeps are for re-certifying the catalog when the user asks. To test a solver ch
 
 ## Defaults (use unless the user says otherwise)
 
-Detonation (`bd`) only, Compound Bow excluded, no time limit (`--seconds 0`), 4 cases at once, 6 CPU workers and 32 partitions per case, hardware acceleration on. With `--solver accelerated`: 4 cases at once, each with logical CPUs / 4 threads. Warfare (`mp`) is unpriced: Max only. Keep these worker/partition counts. A slow sweep is a solver question, not a worker-count question.
+Detonation (`bd`) only, Compound Bow excluded, no time limit (`--seconds 0`), 4 cases at once, 6 CPU workers and 32 partitions per case, hardware acceleration on. With `--solver accelerated`: 4 cases at once, each with logical CPUs / 4 threads; an all-mode Accelerated sweep (204 cases) takes about 3 min against hours for Node, but it still runs only when asked. For a solver change use `tools/diff_accelerated.mjs` instead. Warfare (`mp`) is unpriced: Max only. Keep these worker/partition counts. A slow sweep is a solver question, not a worker-count question.
 
 ## Launch
 

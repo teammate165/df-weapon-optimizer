@@ -1,6 +1,6 @@
 ---
 name: diagnose-slow-solve
-description: Find and fix why an Exact ordinary solve or sweep case is slow or stalled. Use when the user pastes a progress line ("Proving Maximum / 1304s ... partitions closed"), says a weapon is "stalling", "stuck", "investigate why it took so long", "find the root issue", or reports a regression after a solver change.
+description: Find and fix why a Node Exact ordinary solve or sweep case is slow or stalled (the Accelerated solver has diagnose-accelerated-stall). Use when the user pastes a progress line ("Proving Maximum / 1304s ... partitions closed"), says a weapon is "stalling", "stuck", "investigate why it took so long", "find the root issue", or reports a regression after a solver change.
 ---
 
 # Diagnose a slow solve
@@ -17,8 +17,6 @@ The goal is a shorter **time to close** (certified proof) with results that stay
 
    Identify the phase (Max → Min → Balanced) and the closed/total partitions. Then separate mount traversal (mount nodes, bound evaluations, cache hits, cuts) from full candidate scoring. Known traps: "builds scored/s" is not progress, and the displayed Max loss gap comes from stale initial partition root floors, so it is not the live frontier. Done when you can state which counter grows without closing partitions.
 3. **Reproduce small.** Replay one slow partition with the frozen solver, the recorded incumbent and the same cutoff, as a finite probe of 8–40 s. Profile split: mount bound / layout tuning / legality. Done when the probe reproduces the slow counter.
-
-   For the Accelerated solver, rerun the case for 5–10 s with `ACCEL_WHY=1` before adding any instrumentation. Its stderr line tallies why Max keeps nodes (`loss< unpinned` on a near-tie means the Handling tiebreak cannot prune yet) and why nodes fail to pin, with the open loss slots as `d<n>`, the n-th group (from 0) of the printed `decision order`. A progress `df` that climbs while `n` stands still is a pinned tuning retried without end. `ACCEL_PROFILE=1` gives the time split. To see where threads spend time, sample stacks from the running solver with `cdb` (WinDbg, installed 2026-12-07), from PowerShell: `& (Join-Path (Get-AppxPackage Microsoft.WinDbg).InstallLocation 'amd64\cdb.exe') -pv -p <pid> -y solver	argetelease -c '~*k 6; qd'`. Count the `accelerated!` frames; the release build carries debug info. The first sample found the pattern bound computed at pattern weight 0.
 4. **Fix globally.** Keep the fix free of per-weapon branches (the user rejects them). It must cover both search methods (Exact ordinary and Coordinate passes) and preflight, for all 4 major and 10 detailed stat limits. Prototype in `.scratch/` until it passes step 5.
 5. **Prove it is exact and faster.**
    - Matched baseline vs treatment on the same partition and incumbent: compare time to close (and node counts)
@@ -27,8 +25,6 @@ The goal is a shorter **time to close** (certified proof) with results that stay
    - Native replay of returned builds
 
    Measure on the regression set in `docs/optimization/solver_performance.md` (workflow step 7), old and new under the same load; full sweeps only when the user asks.
-
-   For the Accelerated solver (`solver/`), measure with `node tools/bench_accelerated.mjs --only <cases> --runs 5 --baseline <summary>`: the baseline check gates certificates. Read the spread line, not only the median. A flagged spread means comparing each run's node counts and wall times in `runs[]` before blaming machine load: the 2026-12-06 spread of 7.5–15.3 s was a race between solver threads ([write-up](../../../docs/optimization/accelerated_cpu_speed.md)).
 
    A broad bound that is "valid but slower" is a regression: revert it. Done when time to close drops and every certificate matches.
 6. **Record.** One section per case in `docs/sweeps/<case>.md` (or the existing stall report): cause, evidence paths, before/after numbers, and what remains unmeasured. Add or close the matching TODO.md item.

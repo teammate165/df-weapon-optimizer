@@ -18,6 +18,19 @@ At interruption, each query's optimistic bound is the maximum of its incumbent a
 
 The current percentile screen can only guarantee downstream optimality if it retains a representative of each needed optimum. That requires a completion-aware discard proof or exhaustive retention. Default rank alone fails even on a two-by-two domain. In the prototype a core with d=0 beats d=4 before tuning. Mandatory suffix choices −4 and −3 give the kept core best score 991 and the discarded core score 1000. If default must be legal, a corresponding reversal follows with a provisional d=1 core, d=4 competitor and suffix choices 0 and −4. Rank guarantees for the current default DAG do not extend through calibration.
 
+## Checklist for a new bound, pin or pruning rule
+
+Answer each question in the change's section below, with the code line that makes it true. Each one comes from a bug or a near miss.
+1. **Inputs read.** List every input the rule treats as fixed or known, such as the firing schedule, a mapped main attribute, an open slot's writes or the ADS profile. Every open choice that can change one of them must be decided, or covered by the rule's range. (The firing schedule was required even with the pattern unread, 2026-12-07; the ADS profile was assumed single, 2026-12-06.)
+2. **Zero weights and caps.** At each weight set to 0, the rule neither reads nor waits on that term, and a cap or stat limit still reads it. Check `{1,0,0}`, `{0,1,0}` and `{0,0,1}` (`tools/diff_accelerated.mjs --weights pattern,camera,kick`). (Pattern weight 0 stalled forever, 2026-12-07.)
+3. **Cache keys.** A cached value (pinned loss, tuning, table) is keyed on everything it depends on: the representative's decided core, plus any value the rule assumed, such as flat-mapping constants. Two nodes that share a key must have bit-identical inputs.
+4. **The representative.** If the rule scores one layout for a whole node, say what happens when that layout is unscorable or infeasible while a completion is not. The node must keep its plain bound, never be dropped.
+5. **Ties.** Losses compare exactly, with no tolerance. An outward-rounded interval bound cannot show a tie, so only a pinned node can prune on the Handling tiebreak. A rule that weakens pinning turns ties into searches.
+6. **Rounding.** Interval operations round outward. A shortcut that claims bit equality must show that the same float operations run on the same values (integer sums are exact).
+7. **Scope.** Name the condition that switches the rule off (stat limits, floors, RMS limits, Warfare, trigger patterns). A refusal must test the items that can actually mount, not every item in the model (ASh-12, 2026-12-07).
+
+Evidence for each answer: `tools/verify_accelerated.mjs` passes, and `tools/diff_accelerated.mjs` against the control build shows no `different` or `lost` cases.
+
 ## Ordered native chart interval proof
 
 The opt-in `createNativeChartInterval` bound covers the pinned automatic chart calculation when the profile and shot times are fixed and the incoming horizontal and vertical scales already have valid interval enclosures. It replays the chart's operations in their native order, including per-shot profile lookup, signed accumulation, the native five-decimal rounding operation, and 200 ms piecewise-linear interpolation.
@@ -79,8 +92,7 @@ Both audited x64 instruction selectors map Float64Sqrt to the same scalar square
 
 The research objective version `binary64-normalized-hypot-v1` defines its own two-argument norm. It takes the larger absolute input as the scale, divides the smaller by that scale with binary64 arithmetic, and computes the binary64 sum (s=1+r^2). The final product is the correctly rounded binary64 square root of (s) times the scale, rounded in that multiplication. This specifies the individual operations and intermediate rounding points. It is a versioned normalized norm, with no promise that an implementation-approximated Math.hypot elsewhere gives the same bits. [ECMAScript Number arithmetic](https://tc39.es/ecma262/multipage/ecmascript-data-types-and-values.html#sec-ecmascript-language-types-number-type).
 
-Since (1 le s le 2), (s 	imes 2^{52}) is an exactly representable integer and the square root lies on the binary64 grid of spacing (2^{-52}) when rounded. With integer (N=(s 	imes 2^{52}) 	imes 2^{52}), find (k=lfloorsqrt{N}
-floor). The exact integer comparison (4N>(2k+1)^2) determines whether to round up. Equality is impossible because the right side is odd. A native Math.sqrt estimate is accepted only after integer comparisons verify the floor root, with integer Newton iteration as fallback. Thus the host estimate cannot affect the returned bits.
+Since (1 \le s \le 2), (s \times 2^{52}) is an exactly representable integer and the square root lies on the binary64 grid of spacing (2^{-52}) when rounded. With integer (N=(s \times 2^{52}) \times 2^{52}), find (k=\lfloor\sqrt{N}\rfloor). The exact integer comparison (4N>(2k+1)^2) determines whether to round up. Equality is impossible because the right side is odd. A native Math.sqrt estimate is accepted only after integer comparisons verify the floor root, with integer Newton iteration as fallback. Thus the host estimate cannot affect the returned bits.
 
 For each pair of axis intervals, bound the smaller absolute component from below, the larger absolute component from below and from above, and divide the smaller lower by the larger upper. Division is monotone for nonnegative numerator and positive denominator. The deterministic square root, binary64 addition and multiplication, and final nonnegative weighted score are monotone on these inputs. The resulting norm lower bound uses the same versioned arithmetic as the scorer, including both normalization constants and the final product. If the lower scale is zero, the norm lower bound is zero. This proof is independent of runtime Math.hypot and does not need a V8 version or launch flag.
 
