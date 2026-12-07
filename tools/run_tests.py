@@ -39,6 +39,9 @@ ACCELERATED = 'accelerated_scoring'
 ACCELERATED_INTERFACE = 'accelerated_interface'
 # Progress hook lines (--hook-ms) leave the search unchanged; the overhead timing is a manual run.
 ACCELERATED_SESSION = 'accelerated_session'
+# The browser's WebAssembly runner vs native: needs the wasm32-wasip1 build (see docs/github_pages.md).
+ACCELERATED_WASM = 'accelerated_wasm'
+ACCELERATED_WASM_FILE = ROOT / 'solver/target/wasm32-wasip1/release/accelerated.wasm'
 ACCELERATED_BINARY = ROOT / 'solver/target/release' / ('accelerated.exe' if sys.platform == 'win32' else 'accelerated')
 # Accelerated solver's port of V8 Math.exp vs Node, bit for bit: needs the exp_check binary from the same build.
 ACCELERATED_EXP = 'accelerated_exp'
@@ -80,6 +83,10 @@ def main():
             jobs.append((ACCELERATED, ['node', f'tests/{ACCELERATED}.mjs', '--data', args.data]))
             jobs.append((ACCELERATED_INTERFACE, ['node', f'tests/{ACCELERATED_INTERFACE}.mjs', '--data', args.data]))
             jobs.append((ACCELERATED_SESSION, ['node', f'tests/{ACCELERATED_SESSION}.mjs', '--data', args.data, '--skip-overhead']))
+            if ACCELERATED_WASM_FILE.exists():
+                jobs.append((ACCELERATED_WASM, ['node', f'tests/{ACCELERATED_WASM}.mjs', '--data', args.data]))
+            else:
+                print(f'(skipped {ACCELERATED_WASM}: build solver/ for --target wasm32-wasip1)')
         else:
             print(f'(skipped {ACCELERATED}: build the solver with cargo build --release in solver/)')
     jobs += [(name, [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', f'{name}.py'])
