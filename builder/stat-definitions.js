@@ -84,13 +84,16 @@ export function statLabel(path, labelOverride) {
 const close = (a, b) => Math.abs(a - b) < 1e-7;
 // Which rows a pair of stat snapshots shows, and with which label. Shared by the
 // stats pane (default vs current) and part tooltips (equipped vs candidate):
-//  - Gun Stability RMS replaces the legacy Gun Stability ratio when both exist.
+//  - Gun Stability RMS replaces the legacy Gun Stability ratio when both exist, and the
+//    horizontal/vertical kick axis multipliers too: each axis scale is already a factor of
+//    that axis's kick sizes and Gun Stability (all in units). Weapons without firing-kick
+//    data keep the multipliers, their only kick rows.
 //  - Matching auto/single recoil merges into one "<Axis> recoil" row.
 //  - A 20-shot recoil span replaces its auto multiplier when both snapshots have it.
 export function statRowPlan(a, b) {
   const hidden = new Set(), labels = new Map();
   if (gunStabilityMetrics.every(([key]) => Number.isFinite(a?.recoil?.[key]) && Number.isFinite(b?.recoil?.[key]))) {
-    hidden.add('recoil.fireWeaponStability');
+    for (const path of ['recoil.fireWeaponStability', 'recoil.gunKickHorizontal', 'recoil.gunKickVertical']) hidden.add(path);
   }
   for (const axis of ['Vertical', 'Horizontal']) {
     const auto = 'recoil.auto' + axis, single = 'recoil.single' + axis, span = 'recoil.ads' + axis + 'Span';

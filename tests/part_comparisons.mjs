@@ -12,4 +12,8 @@ const grouped=groupStatChanges([...merged,...accuracy]);
 assert.deepEqual(grouped.map(g=>g.title),['Control','Accuracy']);
 assert.equal(grouped[1].summary.label,'Accuracy');
 assert.equal(grouped[1].details[0].path,'waist.hipSpreadDeg');
-console.log('Matching recoil modes merge; distinct source values remain separate.');
+// Kick axis multipliers are factors of the unit kick rows: hidden when Gun Stability RMS exists, shown otherwise.
+const kick=(axis,rms)=>({recoil:{gunKickHorizontal:axis,gunKickVertical:1,...(rms===undefined?{}:{gunStabilityHorizontalRms:rms,gunStabilityVerticalRms:0.44})}});
+assert.deepEqual(statChanges(kick(1,0.183),kick(0.774,0.142)).map(c=>c.path),['recoil.gunStabilityHorizontalRms']);
+assert.deepEqual(statChanges(kick(1),kick(0.774)).map(c=>c.path),['recoil.gunKickHorizontal']);
+console.log('Matching recoil modes merge; distinct source values remain separate; kick axes yield to unit rows.');
