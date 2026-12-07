@@ -25,6 +25,9 @@ function element(tag, text, className) {
 
 function duration(value) {
   if (!Number.isFinite(value)) return '—';
+  // Most Accelerated cases finish within a second: show milliseconds below 1 s and seconds.milliseconds below 1 min.
+  if (value < 1) return Math.round(Math.max(0, value) * 1000) + ' ms';
+  if (value < 60) return value.toFixed(3) + ' s';
   const seconds = Math.max(0, Math.floor(value));
   const clock = [Math.floor(seconds / 60) % 60, seconds % 60].map(part => String(part).padStart(2, '0')).join(':');
   return seconds >= 3600 ? Math.floor(seconds / 3600) + ':' + clock : clock;
@@ -133,7 +136,8 @@ function renderDetail() {
     const observed = row.phases.find(entry => entry.phase === phase);
     const actual = row.samples.some(sample => sample.phase === phase);
     const current = phase === latest?.phase && state === 'active';
-    const complete = observed?.exhausted || phaseKeys.indexOf(latest?.phase) > index;
+    const complete = observed?.exhausted || phaseKeys.indexOf(latest?.phase) > index ||
+      row.samples.some(sample => sample.phase === phase && sample.done);
     const node = element('div', undefined, 'phase');
     node.dataset.state = current ? 'current' : complete ? 'complete' : 'waiting';
     node.append(element('strong', phaseName[phase]), element('span', current ? 'Proving' :
@@ -150,6 +154,10 @@ function renderDetail() {
     ['Max conservative lower loss', proof && loss(proof.lower_loss)],
     ['Max absolute loss gap', proof && loss(proof.absolute_gap)],
     ['Closed Max partitions', proof && proof.closed_partitions + ' / ' + proof.partitions],
+    ['Best found (phase)', latest?.incumbent != null ? String(latest.incumbent) : null],
+    ['Proved bound (phase)', latest?.bound != null ? String(latest.bound) : null],
+    ['Gap (phase)', latest?.gap != null ? String(latest.gap) : null],
+    ['Open frontier / parked nodes', latest?.frontier != null ? number(latest.frontier) + ' / ' + number(latest.parked) : null],
     ['Process PID', row.pid], ['Last log update', row.updated && new Date(row.updated).toLocaleTimeString()],
     ['Last sample runtime', latest && duration(latest.seconds)],
     ['Latest mount nodes', latest && number(latest.nodes)],

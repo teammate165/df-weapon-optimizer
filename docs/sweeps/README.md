@@ -8,9 +8,22 @@ Catalog sweeps run the staged Exact ordinary solver per weapon and mode and repl
 | --- | --- |
 | [Sweep history](history.md) | 2026-11-21 to 2026-11-30 sweeps, slow-case profiles, matched closure trials and isolated worker experiments. |
 | [AS Val Detonation proof stall](asval_detonation_stall.md) | Legacy multiplier proof stall and its certified follow-up. |
+| [Accelerated AKM and ASh-12 stalls](accelerated_profile_stalls.md) | 2026-12-06/07 Accelerated sweeps: ADS profile hull, per-case fixtures, trigger-pattern bound, Warfare main `Set`s, fixture and queue speed-ups. |
 | [M250 and QJB 201 proof stalls](m250_qjb201_proof_stalls.md) | Firing-schedule stalls, Monolith magazine order and shared exact timing order. |
 | [PSG-1 Detonation proof](psg1_detonation_proof.md) | Max proof work and the asymmetric kick mount bound. |
 | [Exact ordinary slow configurations](exact_ordinary_slow_configurations.md) | User-reported SVCH and AN-94 slow proofs. |
+
+## Accelerated all-mode sweep (2026-12-07)
+
+`.scratch/arsenal-accel-20261207-012235`: Accelerated solver, Detonation, Operations and Warfare, Compound Bow excluded, 4 cases at once with 6 threads each, 60 s skip rule (never triggered).
+
+| Planned | Certified | Failed/open | Skipped | Cross-check |
+| --- | --- | --- | --- | --- |
+| 204 | 204 | 0 | 0 | 204 passed |
+
+- **Wall time:** 62 s of oracle fixtures, then 130 s for all 204 cases. The median solve took 0.95 s and the 90th percentile 3.0 s.
+- **Slowest solves:** QJB 201 Detonation 10.6 s, M4A1 Detonation 6.3 s, CAR-15 Operations 5.2 s, K416 Operations 5.2 s, QBZ95-1 Operations 4.7 s.
+- **Fixes since the cancelled runs:** see the [stall report](accelerated_profile_stalls.md).
 
 ## Regression-set recheck (2026-12-04)
 

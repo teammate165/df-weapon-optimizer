@@ -18,7 +18,8 @@ manifest), skipped.json, <id>-<mode>-<attempt>.json (oracle report) and .log
 solver/; the oracle's --solver=accelerated) instead of the Node pool. The
 snapshot then also freezes the release binary (build it first:
 cargo build --release --manifest-path solver/Cargo.toml). Each case uses
-every logical CPU (--threads to change), so concurrency defaults to 1;
+4 cases run at once, each with a quarter of the logical CPUs (--concurrency
+and --threads to change; certificates do not depend on the thread count);
 --workers, --partitions and GPU starts do not apply.
 
 Each certified case is cross-checked against a short Coordinate passes solve
@@ -129,7 +130,9 @@ def cmd_new(args):
         shutil.copy2(binary, source / 'solver/target/release' / name)
         args.gpu = False
     if args.concurrency is None:
-        args.concurrency = 1 if accelerated else 4
+        args.concurrency = 4
+    if accelerated and args.threads is None:
+        args.threads = max(1, (os.cpu_count() or 4) // args.concurrency)
     if args.gpu:
         link_gpu_module(source)
     (source / 'data').mkdir()
@@ -213,11 +216,28 @@ def cmd_run(args):
         env['DF_GPU_STARTS'] = '1'
     node = shutil.which('node')
     flags = {} if os.name != 'nt' else {'creationflags': subprocess.CREATE_NO_WINDOW}
+    accelerated = config.get('solver') == 'accelerated'
 
     def save(state):
         write_json(manifest, dict(state=state, planned=len(plan), runner_pid=os.getpid(),
                                   pending=len(pending), results=results,
                                   active=[entry for _, entry in active.values()]))
+
+    # The oracle's brute-force fixtures (data and code self-checks, ~3 min) run once per sweep, not per case.
+    fixtures = sweep / 'fixtures.json'
+    if not read_json(fixtures, {}).get('passed') and pending:
+        print('Verifying oracle fixtures once for the sweep...', flush=True)
+        save('verifying fixtures')
+        started = time.time()
+        with (sweep / 'fixtures.log').open('wb') as out:
+            code = subprocess.run([node, 'tests/exact_ordinary_native_oracle.mjs', config['data'],
+                                   *(['--accelerated'] if accelerated else [])],
+                                  cwd=source, stdout=out, stderr=subprocess.STDOUT, env=env, **flags).returncode
+        write_json(fixtures, dict(passed=code == 0, exit_code=code, seconds=round(time.time() - started, 1)))
+        if code:
+            write_json(manifest, dict(previous, state='fixtures_failed'))
+            sys.exit(f'Oracle fixtures failed (exit {code}); see {sweep / "fixtures.log"}')
+        print(f'Fixtures passed in {time.time() - started:.0f} s', flush=True)
 
     save('running')
     while pending or active:
@@ -267,9 +287,8 @@ def cmd_run(args):
                 attempt += 1
             report, log = (sweep / f'{stem}-{attempt}.{suffix}' for suffix in ('json', 'log'))
             with report.open('xb') as stdout, log.open('xb') as stderr:
-                accelerated = config.get('solver') == 'accelerated'
                 child = subprocess.Popen([
-                    node, 'tests/exact_ordinary_native_oracle.mjs', config['data'], '--full-budget-catalog',
+                    node, 'tests/exact_ordinary_native_oracle.mjs', config['data'], '--full-budget-catalog', '--skip-fixtures',
                     '--staged', '--require-certificates', f"--weapon={row['id']}", f"--mode={row['mode']}",
                     f"--seconds={config['seconds']}", f"--workers={config['workers']}",
                     f"--partitions={config['partitions']}",
@@ -283,7 +302,8 @@ def cmd_run(args):
             print('Started', row['weapon'], row['mode'], child.pid, flush=True)
             save('running')
         if active:
-            time.sleep(2)
+            # Most Accelerated cases finish in 1-3 s: refill a freed slot within 0.1 s, not on a 2 s tick.
+            time.sleep(0.1)
     failures = sum(not certified(row) for row in results)
     save('complete_with_errors' if failures else 'complete')
     print('Sweep', 'complete_with_errors' if failures else 'complete')
@@ -431,10 +451,10 @@ def main():
     new.add_argument('--workers', type=int, default=6, help='CPU workers per case (default 6)')
     new.add_argument('--partitions', type=int, default=32, help='partitions per phase (default 32)')
     new.add_argument('--concurrency', type=int, default=None,
-                     help='cases at once (default 4; 1 with --solver accelerated)')
+                     help='cases at once (default 4)')
     new.add_argument('--solver', choices=('node', 'accelerated'), default='node',
                      help='node (Exact ordinary pool, default) or accelerated (Rust, solver/)')
-    new.add_argument('--threads', type=int, help='Accelerated solver threads per case (default: every logical CPU)')
+    new.add_argument('--threads', type=int, help='Accelerated solver threads per case (default: logical CPUs / concurrency)')
     new.add_argument('--no-gpu', dest='gpu', action='store_false', help='disable hardware acceleration starts')
     new.add_argument('--no-cross-check', dest='cross_check', action='store_false',
                      help='skip the Coordinate passes cross-check of each certified Max')

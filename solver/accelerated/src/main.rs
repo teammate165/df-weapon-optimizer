@@ -301,6 +301,9 @@ fn solve(args: &[String]) -> Result<i32, String> {
             None => prepared.model.mounts.groups.iter().filter(|g| g.path.is_empty()).flat_map(|g| g.slots.iter()).filter(|s| s.socket_id == 2).map(|s| s.path.clone()).collect(),
         };
         let influence: Vec<f64> = (0..n).map(|g| bounder.slot_influence(&prepared, g)).collect();
+        // At equal influence, groups that can change the loss go first: a node pins (exact loss, so loss ties fall to
+        // the Handling tiebreak) only once every such group is decided. M4A1 camera-only, 2026-12-07.
+        let touches: Vec<bool> = (0..n).map(|g| bounder.decision_touches_loss(g)).collect();
         let index: HashMap<&str, usize> = legality.groups.iter().enumerate().map(|(i, g)| (g.path.as_str(), i)).collect();
         let parent = |g: usize| -> Option<usize> {
             let path = &legality.groups[g].path;
@@ -329,7 +332,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         while order.len() < n {
             let next = (0..n)
                 .filter(|&g| !placed[g] && parents[g].is_none_or(|q| placed[q]))
-                .max_by(|&a, &b| influence[a].total_cmp(&influence[b]).then(b.cmp(&a)))
+                .max_by(|&a, &b| influence[a].total_cmp(&influence[b]).then(touches[a].cmp(&touches[b])).then(b.cmp(&a)))
                 .unwrap();
             placed[next] = true;
             order.push(next);
@@ -338,7 +341,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
                 let start = order.len() - 1;
                 while let Some(g) = (0..n)
                     .filter(|&g| !placed[g] && under(g, next) && parents[g].is_none_or(|q| placed[q]))
-                    .max_by(|&a, &b| influence[a].total_cmp(&influence[b]).then(b.cmp(&a)))
+                    .max_by(|&a, &b| influence[a].total_cmp(&influence[b]).then(touches[a].cmp(&touches[b])).then(b.cmp(&a)))
                 {
                     placed[g] = true;
                     order.push(g);

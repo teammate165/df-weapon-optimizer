@@ -17,7 +17,7 @@ import {presets} from '../tools/optimizer_presets.mjs';
 import {createDetailedStatEvaluator, ignoredStatIds} from '../tools/detailed_stat_values.mjs';
 import {detailedStats} from '../builder/detailed-stats.mjs';
 import {statIds} from '../tools/optimizer_policy.mjs';
-import {parseFlags, REPO} from '../tools/proof_cli.mjs';
+import {acceleratedScratch, parseFlags, REPO} from '../tools/proof_cli.mjs';
 
 const usage = 'node tests/accelerated_scoring.mjs [--weapons <id,id>] [--count 3000] [--seed 1] [--mode bd] [--data <dir>] [--runtime <dir>] [--binary <exe>]';
 const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {weapons: '18020000001,18010000038', count: '3000',
@@ -42,7 +42,7 @@ function mulberry32(seed) {
   };
 }
 
-const outDir = join(REPO, '.scratch/accelerated/models');
+const outDir = acceleratedScratch('models');
 mkdirSync(outDir, {recursive: true});
 let failed = false;
 

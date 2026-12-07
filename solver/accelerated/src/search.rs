@@ -459,7 +459,18 @@ impl View {
     // ---- phase tests ----
 
     fn max_alive(&self, n: &Node) -> bool {
-        self.max.is_none_or(|m| n.loss < m.0 || n.loss == m.0 && (!n.pinned || n.handling <= m.1))
+        let alive = self.max.is_none_or(|m| n.loss < m.0 || n.loss == m.0 && (!n.pinned || n.handling <= m.1));
+        if crate::why::on() {
+            crate::why::keep(match self.max {
+                None => 1,
+                Some(_) if !alive => 0,
+                Some(m) if n.loss < m.0 => if n.pinned { 2 } else { 3 },
+                Some(_) if !n.pinned => 4,
+                Some(m) if n.handling < m.1 => 5,
+                Some(_) => 6,
+            });
+        }
+        alive
     }
 
     fn min_alive(&self, n: &Node) -> bool {
@@ -841,6 +852,7 @@ impl<'a> Worker<'a> {
                         self.pinned.finish(&core, Some(Pin::Deferred(budget.unwrap())));
                         deferred = true;
                         self.deferrals += 1;
+                        crate::why::DEFERRALS.fetch_add(1, AtomicOrdering::Relaxed);
                         Pin::Failed
                     } else if self.tune.stopped {
                         // Cut short by a stop: its result is not exact. Keep the plain bound, cache nothing.
@@ -855,6 +867,10 @@ impl<'a> Worker<'a> {
             };
             self.prof[1] += t_pin.elapsed().as_secs_f64();
             match exact {
+                // The core's representative layout cannot be scored. With the firing schedule unread by the loss, the
+                // schedule writers are loss-free and left out of the core, so a completion may schedule (and score)
+                // differently: keep the plain bound. Otherwise every completion shares the schedule: drop the node.
+                Pin::Unscorable if !self.b.eval.uses_timing() => {}
                 Pin::Unscorable => return None,
                 Pin::Failed | Pin::Deferred(_) => {}
                 Pin::Above(c) => loss = loss.max(next_up(c)),
@@ -1371,7 +1387,7 @@ fn progress_line(g: &Shared, pool: &Pool, elapsed: f64, done: bool, prev: &mut (
     *prev = (g.stage, n, elapsed);
     let bound_key = if g.stage == Stage::Balanced { "ub" } else { "lb" };
     format!(
-        "{{\"t\":{elapsed:.1},\"ph\":\"{}\",\"inc\":{},\"{bound_key}\":{},\"gap\":{},\"n\":{n},\"nps\":{},\"fr\":{},\"pk\":{},\"act\":{}{}}}",
+        "{{\"t\":{elapsed:.1},\"ph\":\"{}\",\"inc\":{},\"{bound_key}\":{},\"gap\":{},\"n\":{n},\"nps\":{},\"fr\":{},\"pk\":{},\"act\":{},\"df\":{}{}}}",
         stage_name(g.stage),
         num(inc),
         num(bound),
@@ -1380,6 +1396,7 @@ fn progress_line(g: &Shared, pool: &Pool, elapsed: f64, done: bool, prev: &mut (
         pool.queued.load(AtomicOrdering::Relaxed),
         locked(&pool.parked).len(),
         pool.active.load(AtomicOrdering::Relaxed),
+        crate::why::DEFERRALS.load(AtomicOrdering::Relaxed),
         if done { ",\"done\":1" } else { "" }
     )
 }
@@ -1602,6 +1619,9 @@ impl<'a> Search<'a> {
                     next += every;
                     let line = progress_line(&locked(&shared), &pool, elapsed, false, &mut prev);
                     println!("{line}");
+                    if crate::why::on() {
+                        eprintln!("{}", crate::why::report());
+                    }
                 }
             })
         });
@@ -1796,6 +1816,9 @@ impl<'a> Search<'a> {
                 total_nodes: out.total_nodes,
                 frontier_peak: out.frontier_peak,
             });
+        }
+        if crate::why::on() {
+            eprintln!("{}", crate::why::report());
         }
         if std::env::var_os("ACCEL_PROFILE").is_some() {
             eprintln!("profile s (summed over workers): node bounds {:.1}, pinned tunings {:.1}, tie bounds {:.1}, leaf tunings {:.1}, frontier pop {:.1}, flush {:.1}, idle {:.1}, legality {:.1}; frontier pushes {}",

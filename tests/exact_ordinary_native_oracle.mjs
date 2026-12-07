@@ -66,8 +66,15 @@ function equipmentKey(config) {
   return JSON.stringify(config.map(({ slotPath, itemId }) => [slotPath, itemId]).sort());
 }
 
+// The weight-free part of a score (mounts, fold, raw components, stats, detailed values) for one pack, request (less its
+// weights) and norm: the fixtures enumerate the same builds once per weight set and once more for Exact ordinary.
+const weightFree = new WeakMap();
+
 function native(pack, request, portableLegacyNorm) {
   const mode = request.mode;
+  const packMemo = weightFree.get(pack) ?? weightFree.set(pack, new Map()).get(pack);
+  const scope = JSON.stringify({ ...request, weights: undefined, portableLegacyNorm: Boolean(portableLegacyNorm) });
+  const memo = packMemo.get(scope) ?? packMemo.set(scope, new Map()).get(scope);
   const resolve = config => curves.o(pack, config, mode);
   const scorer = presets.recoil.create({ pack, request, ...modules, mode, resolve,
     recoilNorm: portableLegacyNorm ? deterministicNorm : undefined });
@@ -76,30 +83,59 @@ function native(pack, request, portableLegacyNorm) {
     ? Infinity : reference * (1 - request.pattern_reduction_percent / 100);
   const costs = mode === 'bd' ? shop.partCosts : prices;
   function score(config, tunes) {
+    const key = ordinaryConfigKey(config) + '#' + ordinaryTunesKey(tunes);
+    const known = memo.get(key) ?? memo.set(key, measure(config, tunes)).get(key);
+    const { cost, components, stats, detailedValues } = known;
+    const [loss, handling] = scorer.objectives(components);
+    const shortfall = Object.entries(request.minimum_stats ?? {})
+      .reduce((sum, [key, minimum]) => sum + Math.max(0, minimum - stats[key]), 0);
+    const limits = Object.entries(request.stat_limits ?? {});
+    const meetsLimits = limits.every(([id, limit]) => Number.isFinite(detailedValues[id]) &&
+      (detailedStats[id].direction === 'min' ? detailedValues[id] >= limit : detailedValues[id] <= limit));
+    return { cost, loss, handling, gain: 100 - loss, components, stats, detailedValues,
+      eligible: (cost === null || cost <= request.budget + 1e-8) && shortfall <= 1e-8 &&
+        components.pattern <= cap && meetsLimits };
+  }
+  // One resolved build per layout, its checks and its tuning grids: scoring never changes the build (every fixture's
+  // builds compare equal before and after scoring, 2026-12-07), so the tunings of a layout share it.
+  const layouts = new Map();
+  function layout(config) {
+    const key = ordinaryConfigKey(config);
+    if (layouts.has(key)) return layouts.get(key);
     const build = resolve(config);
     assert.equal(equipmentKey(build.config), equipmentKey(config), 'Native mount identities changed on replay');
     for (const lock of request.fixed ?? []) {
       assert(build.mounted.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId));
     }
-    for (const [path, settings] of Object.entries(tunes)) {
-      const attachment = build.mounted.find(row => row.slotPath === path);
-      assert(attachment);
-      for (const [id, value] of Object.entries(settings)) {
-        const control = curves.c(pack, attachment, id);
-        assert(control && control.enabled !== false && curves.n(control).includes(value),
-          'Witness tuning position is outside the native grid');
-      }
-    }
     const cost = mode === 'mp' ? null : build.mounted
       .filter(row => row.source === 'equipped')
       .reduce((sum, row) => sum + costs[row.itemId], 0);
     assert(cost === null || Number.isFinite(cost));
+    const grids = new Map();
+    const grid = (path, id) => {
+      const gridKey = path + '|' + id;
+      if (!grids.has(gridKey)) {
+        const attachment = build.mounted.find(row => row.slotPath === path);
+        assert(attachment);
+        const control = curves.c(pack, attachment, id);
+        grids.set(gridKey, new Set(control && control.enabled !== false ? curves.n(control) : []));
+      }
+      return grids.get(gridKey);
+    };
+    const entry = { build, cost, grid };
+    layouts.set(key, entry);
+    return entry;
+  }
+  function measure(config, tunes) {
+    const { build, cost, grid } = layout(config);
+    for (const [path, settings] of Object.entries(tunes)) {
+      for (const [id, value] of Object.entries(settings)) {
+        assert(grid(path, id).has(value), 'Witness tuning position is outside the native grid');
+      }
+    }
     const state = kernel.u(pack, build, { mode, tacticalEffective: true, tunes });
     const stats = Object.fromEntries(Object.entries(targets).map(([key, id]) => [key, state.numeric.mainAttr[id]]));
     const components = scorer.raw(build, tunes, state);
-    const [loss, handling] = scorer.objectives(components);
-    const shortfall = Object.entries(request.minimum_stats ?? {})
-      .reduce((sum, [key, minimum]) => sum + Math.max(0, minimum - stats[key]), 0);
     const limits = Object.entries(request.stat_limits ?? {});
     const detailedValues = {};
     if (limits.length) {
@@ -109,14 +145,10 @@ function native(pack, request, portableLegacyNorm) {
       if (limits.some(([id]) => detailedStats[id].value[0] === 'gunStability')) {
         addGunStability(pack, current, state, {curves, kernel});
       }
-      addDetailedValues(current, pack, build, {mode, tunes}, {kernel, curves});
+      addDetailedValues(current, pack, build, {mode, tunes}, {kernel, curves, calculate});
       for (const [id] of limits) detailedValues[id] = detailedValue(current, id);
     }
-    const meetsLimits = limits.every(([id, limit]) => Number.isFinite(detailedValues[id]) &&
-      (detailedStats[id].direction === 'min' ? detailedValues[id] >= limit : detailedValues[id] <= limit));
-    return { cost, loss, handling, gain: 100 - loss, components, stats, detailedValues,
-      eligible: (cost === null || cost <= request.budget + 1e-8) && shortfall <= 1e-8 &&
-        components.pattern <= cap && meetsLimits };
+    return { cost, components, stats, detailedValues };
   }
   return { resolve, score, reference, cap };
 }
@@ -143,16 +175,21 @@ function* selections(sockets, depth = 0, config = []) {
   }
 }
 
-function* tuneGrid(controls, index = 0, tuning = {}) {
-  if (index === controls.length) {
-    yield tuning;
-    return;
+function* tuneGrid(controls) {
+  // Each control's positions once, not once per prefix of the enumeration.
+  const axes = controls.map(({ path, id, control }) => ({ path, id, values: positions(control) }));
+  function* walk(index, tuning) {
+    if (index === axes.length) {
+      yield tuning;
+      return;
+    }
+    const { path, id, values } = axes[index];
+    for (const value of values) {
+      (tuning[path] ??= {})[id] = value;
+      yield* walk(index + 1, tuning);
+    }
   }
-  const { path, id, control } = controls[index];
-  for (const value of positions(control)) {
-    (tuning[path] ??= {})[id] = value;
-    yield* tuneGrid(controls, index + 1, tuning);
-  }
+  yield* walk(0, {});
 }
 
 function oracleCategories(rows) {
@@ -450,7 +487,7 @@ const report = [];
 
 // --accelerated (spec §9 check 2): every fixture is also solved by the Accelerated solver (no skips: every
 // constraint Exact ordinary accepts, Warfare, and the portable legacy norm, whose scores are the same numbers), on the
-// same three-position tune grid, at the default weights (camera weighted) and at camera 0. Every phase must be
+// same three-position tune grid, at the default weights (camera weighted), at camera 0, at kick only and at camera only. Every phase must be
 // certified, match the exhaustive optimum's price and scores, take the canonical (smallest key) tied build, and
 // replay natively. --accelerated-only skips the Exact ordinary checks.
 const acceleratedBinary = fileURLToPath(new URL('../solver/target/release/accelerated' +
@@ -462,13 +499,17 @@ function verifyAccelerated(fixture, pack, request, sockets) {
   assert(existsSync(acceleratedBinary), 'Build the Accelerated solver: cargo build --release --manifest-path solver/Cargo.toml');
   const grid = { ...modules, curves: { ...curves, n: positions } };
   const acceleratedModel = buildAcceleratedModel({ pack, shop, prices, mode, modules: grid, request, stamp: {} });
-  const directory = fileURLToPath(new URL('../.scratch/accelerated/fixtures/', import.meta.url));
+  const directory = process.env.ACCEL_SCRATCH ? join(process.env.ACCEL_SCRATCH, 'fixtures')
+    : fileURLToPath(new URL('../.scratch/accelerated/fixtures/', import.meta.url));
   mkdirSync(directory, { recursive: true });
-  const file = join(directory, `${id}-${acceleratedCase++}.json`);
+  // The process id keeps parallel oracle processes (--shard) off each other's model files.
+  const file = join(directory, `${id}-${process.pid}-${acceleratedCase++}.json`);
   writeFileSync(file, JSON.stringify(acceleratedModel));
   const checked = [];
   const certificates = [];
-  for (const weights of [defaultRecoilWeights, { pattern: 0.5, camera: 0, kick: 0.5 }]) {
+  // Known failure: a pattern weight of exactly 0 stalled the Accelerated pinned tunings forever (2026-12-07).
+  for (const weights of [defaultRecoilWeights, { pattern: 0.5, camera: 0, kick: 0.5 }, { pattern: 0, camera: 0, kick: 1 },
+    { pattern: 0, camera: 1, kick: 0 }]) {
     const scorer = native(pack, { ...request, weights }, fixture.portableLegacyNorm);
     const rows = [];
     for (const config of selections(sockets)) {
@@ -547,7 +588,7 @@ function verifyAccelerated(fixture, pack, request, sockets) {
         'The fixture must need tuning ' + context);
     }
     certificates.push(JSON.stringify(out.results.map(row => [row.label, ordinaryConfigKey(row.config), ordinaryTunesKey(row.tunes)])));
-    checked.push({ camera: weights.camera, categories: out.results.length, nodes: out.stats.nodes });
+    checked.push({ pattern: weights.pattern, camera: weights.camera, categories: out.results.length, nodes: out.stats.nodes });
   }
   if (certificates[0] !== certificates[1]) acceleratedCameraDiffers++;
   return checked;
@@ -1003,17 +1044,42 @@ async function verifyFixture(fixture) {
 
 // --fixture-filter=<text>: only fixtures whose JSON contains the text (for development).
 const fixtureFilter = options.find(option => option.startsWith('--fixture-filter='))?.slice('--fixture-filter='.length);
-for (const fixture of fixtures) {
-  if (fixtureFilter && !JSON.stringify(fixture).includes(fixtureFilter)) continue;
-  report.push(await verifyFixture(fixture));
+// --skip-fixtures: no brute-force fixtures (about 3 min). Sweeps verify them once per sweep (tools/run_sweep.py)
+// and pass this to every case.
+const skipFixtures = options.includes('--skip-fixtures');
+// --shard=i/n: only fixtures whose index is i modulo n, so n processes cover them all in parallel
+// (tools/verify_accelerated.mjs). Shard 0 also runs the checks after the fixtures; the camera check below then
+// reports its count for the runner to sum.
+const shardText = optionValue('shard');
+const shard = shardText && (([index, count]) => ({ index: +index, count: +count }))(shardText.split('/'));
+if (shard) assert(Number.isInteger(shard.index) && Number.isInteger(shard.count) && shard.index >= 0 && shard.index < shard.count,
+  '--shard=i/n needs 0 <= i < n');
+// Largest first to the least-loaded shard, sized by the fixture's layout count (each socket: its choices or empty);
+// the CI-19 patch fixture then runs alone. Every process computes the same assignment.
+const shardOf = new Map();
+if (shard) {
+  const size = fixture => fixture.sockets.reduce((product, [, ...choices]) => product * (choices.length + 1), 1);
+  const load = Array(shard.count).fill(0);
+  for (const index of fixtures.map((_, i) => i).sort((a, b) => size(fixtures[b]) - size(fixtures[a]) || a - b)) {
+    const target = load.indexOf(Math.min(...load));
+    shardOf.set(index, target);
+    load[target] += size(fixtures[index]);
+  }
 }
-if (options.includes('--accelerated') && !fixtureFilter) {
+for (const [index, fixture] of (skipFixtures ? [] : fixtures).entries()) {
+  if (shard && shardOf.get(index) !== shard.index) continue;
+  if (fixtureFilter && !JSON.stringify(fixture).includes(fixtureFilter)) continue;
+  const started = performance.now();
+  const row = await verifyFixture(fixture);
+  report.push({ ...row, fixture_ms: Math.round(performance.now() - started) });
+}
+if (options.includes('--accelerated') && !fixtureFilter && !skipFixtures) {
   // Known failure: camera at weight 0 vs weighted. Dropping the camera term must change some certificate.
-  assert(acceleratedCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');
+  if (!shard) assert(acceleratedCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');
   report.push({ accelerated_camera_changes: acceleratedCameraDiffers });
 }
 
-{
+if (!shard || shard.index === 0) {
   // Search scope: every reason is documented, and a request without exclusions keeps
   // the CI-19 handguard panels in the domain (the 2026-11-30 sweep searched without them).
   assert(Object.isFrozen(DOMAIN_REDUCTION_REASONS));

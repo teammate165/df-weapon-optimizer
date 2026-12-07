@@ -5,6 +5,9 @@ import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+/** Scratch directory of the Accelerated tests and tools: $ACCEL_SCRATCH when set (tools/verify_accelerated.mjs gives
+ *  each parallel process its own, so none reads another's half-written model), else .scratch/accelerated. */
+export const acceleratedScratch = (...parts) => join(process.env.ACCEL_SCRATCH ?? join(REPO, '.scratch/accelerated'), ...parts);
 
 // --name value / --flag (boolean when listed in `booleans`); everything else is positional. Unknown flags fail.
 export function parseFlags(argv, {defaults = {}, booleans = [], usage = ''} = {}) {

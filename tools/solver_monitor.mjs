@@ -13,6 +13,8 @@ const staticFiles = new Map([
 ]);
 const modes = {bd: 'Detonation', sol: 'Operations', mp: 'Warfare'};
 const progressLine = /^(\d+) (bd|sol|mp) (\w+) at (\d+)s: (\d+) nodes, (\d+) full evaluations$/;
+// Accelerated (Rust) progress: `Progress {"t":..,"ph":"max|min|bal","inc":..,"lb"|"ub":..,"gap":..,"n":..,"done":1?}`.
+const acceleratedPhase = {max: 'maximum', min: 'minimum', bal: 'balanced'};
 const key = row => row.id + '-' + row.mode;
 
 async function optional(path) {
@@ -47,6 +49,13 @@ async function inspect(row, state, now) {
     if (match && match[1] === row.id && match[2] === row.mode) {
       samples.push({phase: match[3], seconds: +match[4], nodes: +match[5], evaluated: +match[6]});
     }
+    if (line.startsWith('Progress {')) {
+      try {
+        const p = JSON.parse(line.slice('Progress '.length));
+        samples.push({phase: acceleratedPhase[p.ph] ?? p.ph, seconds: p.t, nodes: p.n, evaluated: null,
+          incumbent: p.inc, bound: p.lb ?? p.ub, gap: p.gap, frontier: p.fr, parked: p.pk, done: p.done === 1});
+      } catch { /* The solver may still be writing its newest line. */ }
+    }
     if (line.startsWith('GPU starts {')) {
       try { gpu = JSON.parse(line.slice('GPU starts '.length)); }
       catch { /* The solver may still be writing its newest line. */ }
@@ -80,8 +89,8 @@ async function inspect(row, state, now) {
 async function snapshot() {
   const [manifestText, planText, skip, skippedText] = await Promise.all(
     ['status.json', 'plan.json', 'ash12-skipped.txt', 'skipped.json'].map(file => optional(join(sweep, file))));
-  const manifest = parseJson(manifestText);
-  if (!manifest) throw Error('Sweep status.json is unavailable');
+  // Before the runner's first save (or while it verifies the oracle fixtures) only the plan exists.
+  const manifest = parseJson(manifestText) ?? {state: 'not started', results: [], active: []};
   const plan = parseJson(planText) ?? [];
   const byKey = new Map(plan.map(row => [key(row), {row, state: 'queued'}]));
   const merge = (rows, getState) => {
@@ -100,7 +109,7 @@ async function snapshot() {
     const {start_report, ...safeRow} = row;
     return inspect(safeRow, state === 'queued' && manifest.state === 'canceled' ? 'unqueued' : state, now);
   }));
-  return {now, sweep: basename(sweep), planned: manifest.planned, pending: manifest.pending,
+  return {now, sweep: basename(sweep), planned: manifest.planned ?? plan.length, pending: manifest.pending ?? plan.length,
     runner: {pid: manifest.runner_pid, state: manifest.state, alive: processExists(manifest.runner_pid)}, cases};
 }
 

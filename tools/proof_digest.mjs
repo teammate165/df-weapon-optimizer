@@ -270,7 +270,8 @@ if (last) {
   const previous = run.samples.at(-2);
   const nps = last.nps ?? (previous?.ph === last.ph && last.t > previous.t ? (last.n - previous.n) / (last.t - previous.t) : undefined);
   const cores = previous?.cpu != null && last.cpu != null && last.t > previous.t ? ` cores ${((last.cpu - previous.cpu) / 1000 / (last.t - previous.t)).toFixed(1)}` : '';
-  const where = last.fr != null ? `frontier ${num(last.fr)} parked ${num(last.pk)}` : `${last.cl ?? '?'}/${last.P ?? '?'} closed`;
+  const where = last.fr != null ? `frontier ${num(last.fr)} parked ${num(last.pk)}` + (last.df ? ` deferred tunings ${num(last.df)}` : '')
+    : `${last.cl ?? '?'}/${last.P ?? '?'} closed`;
   const bound = last.fr != null ? ` inc ${loss(last.inc)} ${last.ub != null ? 'ub ' + loss(last.ub) : 'lb ' + loss(last.lb)} gap ${loss(last.gap)}`
     : last.ph === 'max' ? ` inc ${loss(last.inc)} lb ${loss(last.lb)}` : last.best != null ? ` best ${loss(last.best)}` : '';
   out.push(`latest (${run.samples.length} samples): t=${last.t}s ${LABELS[last.ph] ?? last.ph} ${where}` +

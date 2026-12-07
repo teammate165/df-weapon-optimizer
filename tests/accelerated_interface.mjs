@@ -12,14 +12,15 @@
 //    ones (the 5% stops come before the phase's rows are found, so a node lost on the way changes a certificate);
 // 4. refusals: a checkpoint resumed with other weights, another decision order flag or an edited stamp is refused;
 // 5. front door: solveAccelerated with a stop point gives Best found rows with gaps; exactOrdinaryResult keeps
-//    today's schema (proof labels, solver.exhausted, phases) and every witness replays identically.
+//    today's schema (proof labels, solver.exhausted, phases) and every witness replays identically;
+// 6. M4A1 Detonation at pattern weight 0 (kick only) certifies within 30 s.
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {exportModel} from '../tools/export_accelerated_model.mjs';
 import {exactOrdinaryResult, solveAccelerated} from '../tools/accelerated_solve.mjs';
-import {parseFlags, REPO} from '../tools/proof_cli.mjs';
+import {acceleratedScratch, parseFlags, REPO} from '../tools/proof_cli.mjs';
 
 const usage = 'node tests/accelerated_interface.mjs [--data <dir>] [--runtime <dir>] [--weapons <id,id>] [--binary <exe>]';
 const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {data: undefined, runtime: undefined,
@@ -33,7 +34,7 @@ if (!existsSync(binary)) {
 }
 const weights = {pattern: 0.5, camera: 0, kick: 0.5};
 const request = JSON.stringify({weights, stat_limits: {}, minimum_stats: []});
-const directory = join(REPO, '.scratch/accelerated/interface-test');
+const directory = acceleratedScratch('interface-test');
 mkdirSync(directory, {recursive: true});
 
 /** Run `accelerated solve`; stdin gets `input` lines and stays open for `commands`. */
@@ -187,6 +188,18 @@ for (const weapon of flags.weapons.split(',')) {
   assert.deepEqual(done.solver.phases.map(phase => phase.phase), ['maximum', 'minimum', 'balanced']);
   checks++;
   console.log(`${weapon}: protocol, stop, pause/resume and front door ok`);
+}
+{
+  // 6. Known failure (2026-12-07): with a pattern weight of exactly 0 the pinned tunings of M4A1 Detonation tied in every
+  //    bound and were retried without end (no nodes, no incumbent). Kick only must certify within 30 s (~0.2 s).
+  const {model} = await exportModel({weapon: '18010000001', mode: 'bd', data: flags.data, runtime: flags.runtime, request: {}});
+  const kickOnly = JSON.stringify({weights: {pattern: 0, camera: 0, kick: 1}, stat_limits: {}, minimum_stats: []});
+  const run = await solve(['--stdin', '--seconds', '30'], {model: JSON.stringify(model), req: kickOnly});
+  assert.equal(run.status, 0, 'pattern weight 0 must certify: ' + run.stderr.slice(-500));
+  assert(run.result?.search_complete && run.result.results.every(row => row.status === 'certified'),
+    'pattern weight 0: every phase certified');
+  checks++;
+  console.log('18010000001: pattern weight 0 certified');
 }
 const versionCheck = spawnSync(binary, ['solve'], {encoding: 'utf8'});
 assert.equal(versionCheck.status, 1, 'solve without a model is an error (exit 1)');

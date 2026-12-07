@@ -74,11 +74,14 @@ pub enum RmsBox {
 pub struct Sched {
     pub chart: Timing,
     pub rms: RmsBox,
+    /// The ADS recoil profile every build in the box uses (index into `Evaluator::profiles`), when every writer
+    /// of `adsRecoilProfileId` is decided; None: any reachable profile.
+    pub profile: Option<usize>,
 }
 
 impl Sched {
     pub fn unknown() -> Sched {
-        Sched { chart: Timing::Unknown, rms: RmsBox::Unknown }
+        Sched { chart: Timing::Unknown, rms: RmsBox::Unknown, profile: None }
     }
 }
 
@@ -93,6 +96,8 @@ pub struct BoxIn {
     pub mains: Vec<(i64, i64)>,
     pub timing: Timing,
     pub rms: RmsBox,
+    /// See `Sched::profile`.
+    pub profile: Option<usize>,
 }
 
 struct Mapping {
@@ -465,9 +470,18 @@ impl Evaluator {
         self.weights.iter().find(|(k, _)| k == key).map_or(0.0, |(_, w)| *w)
     }
 
-    /// Scored targets the loss reads at these weights (stat limits excluded).
+    /// Scored targets the loss reads at these weights (stat limits excluded). A zero-weight term reads nothing (its
+    /// targets cannot change the loss), except that a pattern cap still reads the pattern's H and V. Keeping an
+    /// unread term's targets made its tunings tie in every bound, so pinned tunings enumerated them without end
+    /// (pattern weight exactly 0, 2026-12-07).
     pub fn core_loss_targets(&self) -> Vec<usize> {
-        let mut v = vec![H, V, KICK_RANDOM, KICK_SPRING];
+        let mut v = Vec::new();
+        if self.weight("pattern") > 0.0 || self.limits.pattern_max.is_some() {
+            v.extend([H, V]);
+        }
+        if self.weight("kick") > 0.0 {
+            v.extend([KICK_RANDOM, KICK_SPRING]);
+        }
         if self.camera() {
             v.extend([H_SHAKE, V_SHAKE]);
         }
@@ -506,9 +520,31 @@ impl Evaluator {
             .collect()
     }
 
-    /// Does the pattern read the firing schedule (the chart kind)?
+    /// The mapped values of every mapping onto a loss target when each is constant over its main's `range` (the
+    /// box's main offsets, as `BoxIn::mains`), in mapping order; None when one varies or leaves its table.
+    pub fn loss_mappings_flat(&self, range: &[(i64, i64)]) -> Option<Vec<f64>> {
+        let targets = self.loss_targets();
+        let mut values = Vec::new();
+        for map in self.mappings.iter().filter(|m| targets.contains(&m.target)) {
+            let (lo, hi) = range[map.main];
+            let base = self.main_bases[map.main] as i64;
+            let (a, z) = (base + lo - map.lo, base + hi - map.lo);
+            if a < 0 || z as usize >= map.table.len() {
+                return None;
+            }
+            let v = map.table[a as usize];
+            if !(a..=z).all(|k| map.table[k as usize].to_bits() == v.to_bits()) {
+                return None;
+            }
+            values.push(v);
+        }
+        Some(values)
+    }
+
+    /// Does the loss read the firing schedule: the chart pattern, weighted or capped? At pattern weight 0 without a cap
+    /// nothing reads it, and requiring it before a node pins kept camera-only nodes unpinned (2026-12-07).
     pub fn uses_timing(&self) -> bool {
-        self.pattern_kind == "chart"
+        self.pattern_kind == "chart" && (self.weight("pattern") > 0.0 || self.limits.pattern_max.is_some())
     }
 
     /// Are the camera terms scored? (Zero-weight terms are dropped from bounds.)
@@ -570,9 +606,15 @@ impl Evaluator {
         }
         let h = value(H);
         let v = value(V);
+        // A zero-weight pattern without a cap is skipped by `objectives`, so its bound (the chart's, the costliest
+        // part of a node bound) is not computed.
+        let read_pattern = self.weight("pattern") > 0.0 || self.limits.pattern_max.is_some();
         let pattern = match self.pattern_kind.as_str() {
-            "chart" => self.chart_lower(p, h, v, &b.timing),
+            _ if !read_pattern => 0.0,
+            "chart" => self.chart_lower(p, h, v, &b.timing, b.profile),
             "legacy" => hypot_lower(h.min_abs(), v.min_abs()),
+            "trigger" if p.model.pattern.chart == Some(true) => self.trigger_lower(p, h, v, b.profile),
+            "trigger" => hypot_lower(h.min_abs(), v.min_abs()),
             _ => f64::NEG_INFINITY,
         };
         let kick = hypot_lower(value(KICK_RANDOM).min_abs(), value(KICK_SPRING).min_abs());
@@ -633,7 +675,35 @@ impl Evaluator {
         true
     }
 
-    fn chart_lower(&self, p: &Prepared, h: Iv, v: Iv, timing: &Timing) -> f64 {
+    /// How many ADS recoil profiles the chart bound encloses.
+    pub fn profile_count(&self) -> usize {
+        self.profiles.len()
+    }
+
+    /// The index of an ADS recoil profile id in the reachable set the chart bound encloses.
+    pub fn profile_index(&self, id: &str) -> Option<usize> {
+        self.profiles.iter().position(|x| x == id)
+    }
+
+    /// Lower bound of the trigger pattern (`scorer::components`, "trigger" with a chart): the least over the box's
+    /// possible ADS profiles of `trigger_pattern_lower`.
+    fn trigger_lower(&self, p: &Prepared, h: Iv, v: Iv, profile: Option<usize>) -> f64 {
+        let (Some(shots), single) = (p.model.pattern.shots, p.model.pattern.single == Some(true)) else {
+            return f64::NEG_INFINITY;
+        };
+        let ids = match profile {
+            Some(i) => &self.profiles[i..=i],
+            None => &self.profiles[..],
+        };
+        let mut best = f64::INFINITY;
+        for id in ids {
+            let Some(profile) = p.model.recoil_profiles.get(id) else { return f64::NEG_INFINITY };
+            best = best.min(trigger_pattern_lower(profile, h, v, single, shots as usize));
+        }
+        if best == f64::INFINITY { f64::NEG_INFINITY } else { best }
+    }
+
+    fn chart_lower(&self, p: &Prepared, h: Iv, v: Iv, timing: &Timing, profile: Option<usize>) -> f64 {
         let singles: &[bool] = match timing {
             Timing::Known(t) => {
                 if t.single {
@@ -649,7 +719,13 @@ impl Evaluator {
             _ => None,
         };
         let mut best = f64::INFINITY;
-        for id in &self.profiles {
+        // A box whose profile is decided bounds that profile's chart only; otherwise the least over every
+        // reachable profile (a build's chart is one of them).
+        let ids = match profile {
+            Some(i) => &self.profiles[i..=i],
+            None => &self.profiles[..],
+        };
+        for id in ids {
             let Some(profile) = p.model.recoil_profiles.get(id) else { continue };
             for &single in singles {
                 let pointwise = pattern_lower(profile, h, v, single, times);
@@ -672,6 +748,36 @@ pub fn hypot_lower(a: f64, b: f64) -> f64 {
         return h;
     }
     down(h * (1.0 - 16.0 * EPS))
+}
+
+/// Lower bound of the trigger pattern `mx + my - ny` (`scorer::components`) for H in `h`, V in `v`: mx = max(0, max|x_i|),
+/// my = max(0, max y_i), ny = min(0, min y_i) over the first `shots` chart points. Each point is a running float sum of
+/// terms fl(fl(c·H)/10) (resp. -fl(fl(c·V)/10)) rounded to 5 decimals: monotone in H (resp. V) term by term, so the sums
+/// at the interval ends, in the trajectory's own order, enclose every point. Float `+`/`-` are monotone, so the
+/// formula on the enclosures' near ends, in the scorer's order, is at most the exact value.
+fn trigger_pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bool, shots: usize) -> f64 {
+    if !(h.lo.is_finite() && h.hi.is_finite() && v.lo.is_finite() && v.hi.is_finite()) {
+        return f64::NEG_INFINITY;
+    }
+    let (mut p_lo, mut p_hi, mut m_lo, mut m_hi) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut mx, mut my, mut ny) = (f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY);
+    for (ch, cv) in chart::shot_coefficients(profile, single, shots) {
+        let (a, b) = (ch * h.lo / 10.0, ch * h.hi / 10.0);
+        p_lo += a.min(b);
+        p_hi += a.max(b);
+        let (c, d) = (cv * v.lo / 10.0, cv * v.hi / 10.0);
+        m_lo -= c.max(d);
+        m_hi -= c.min(d);
+        let x = Iv::new(jsmath::round_to(p_lo, 1e5), jsmath::round_to(p_hi, 1e5));
+        mx = mx.max(x.min_abs());
+        my = my.max(jsmath::round_to(m_lo, 1e5));
+        ny = ny.min(jsmath::round_to(m_hi, 1e5));
+    }
+    if mx == f64::NEG_INFINITY {
+        return f64::NEG_INFINITY;
+    }
+    // The scorer: jsmath::max(0, max) and jsmath::min(0, min), then mx + my - ny.
+    jsmath::max(0.0, mx) + jsmath::max(0.0, my) - jsmath::min(0.0, ny)
 }
 
 /// Lower bound of the chart pattern loss `vertical + tier(speed) · horizontal` for H in `h`, V in `v`.

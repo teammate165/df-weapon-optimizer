@@ -1254,3 +1254,57 @@ mismatches. `tests/accelerated_interface.mjs` passes (57 checks), as do
 `accelerated_scoring` (bit-identical), the Ctrl+C test and `cargo test`
 (new: `empty_and_zero_sums_stay_exact`). 40 interleaved AN-94 limited runs,
 with and without the refresh, all gave one certificate.
+
+## Accelerated solver: the box's ADS recoil profile (2026-12-06)
+
+Weapons whose parts can swap the ADS recoil profile (`adsRecoilProfileId`) stalled: AKM Detonation ran 5.3 hours with Max open, and ASh-12 had its node count frozen with all 24 workers tuning. The chart bound took the least pattern over every reachable profile, even for a fully mounted layout. On ASh-12 the two profiles give pattern floors of 5.78 and 4.47. A layout on the first profile was therefore bounded 3.9–5.3 loss points below its exact loss, even at a single point, and its best tuning enumerated up to 440,000 of the 101⁵ grid positions. [Stall report](../sweeps/accelerated_profile_stalls.md). Code: `solver/accelerated/src/bound.rs` (`profile_nodes`, `profile_of`), `boxeval.rs` (`Sched::profile`, `BoxIn::profile`, `chart_lower`).
+
+**Claim.** If every node whose operations write `adsRecoilProfileId` has a decided activation, then every completion of the box uses the profile that folding exactly those active writers gives. The chart bound may then enclose that profile alone.
+
+**Proof.** The fold resolves references in native operation order, from the weapon's own reference. Each kept operation that carries a reference overwrites it. Only writer nodes carry `adsRecoilProfileId` operations, so the final value is the last write among the active writers in native order, or the weapon's own when no writer is active. Folding the active writers alone (sorted by native rank) visits those writes in the same order. Inactive nodes and nodes that write other targets do not change the value, and tunes carry no references. The kept-or-dropped rule for laser operations depends on other nodes. So when any laser operation carries a reference, no profile is fixed (`profile_nodes` is None) and the bound keeps the hull. For each single profile, the pointwise and affine chart bounds are the ones proved above ("Affine chart bound"). The least over a superset of profiles, which is the old behaviour while any writer is undecided, is still a lower bound. A tuning's layout is fully mounted, so `layout_timing` always fixes its profile. With one reachable profile, tracking is off, because the hull already equals that profile.
+
+**Evidence.**
+- **Speed:** ASh-12 Detonation went from open at 120 s (gap 3.39, pinned tunings 719.6 of 720 worker-seconds) to all three phases certified in 0.1 s of search. AKM went from open at 5.3 h to certified in 0.28 s (sweep weights).
+- **AKM exactness:** with the default weights (0.4/0.2/0.4), AKM's three certificates equal Node Exact ordinary's from the 2026-12-03 sweep in loss, cost and handling (Max 30.984285353158803 at 800; Node took 29 min).
+- **Bound checks:** `--check-bound 3000` on both weapons found 0 violations, with a mean point gap of 2e-13 (it was several loss points before).
+- **Benchmarks:** all eight cases give identical certificates and node counts. The remaining time differences matched a rerun of the old binary, so they are run order, not the change.
+- **Suite:** the `--accelerated` oracle fixtures, `accelerated_scoring` (bit-identical), `accelerated_interface` and `cargo test` pass.
+
+## Accelerated solver: trigger patterns and weapon-level main sets (2026-12-07)
+
+Found by the 2026-12-07 Accelerated sweep ([stall report](../sweeps/accelerated_profile_stalls.md#2026-12-07-sweep-trigger-patterns-and-a-warfare-refusal)). Code: `solver/accelerated/src/boxeval.rs` (`trigger_lower`, `trigger_pattern_lower`) and `bound.rs` (`Bounder::new`, weapon operations).
+
+**Trigger pattern bound.** Burst and single-trigger weapons (`pattern.kind` `trigger` with a chart: M16A4, MK4, the shotguns, marksman and sniper rifles, the .357) score `mx + my − ny` over the first `shots` chart points, where mx = max(0, max|xᵢ|), my = max(0, max yᵢ) and ny = min(0, min yᵢ). The box evaluator had no case for this kind, so its pattern bound was −∞ and the loss bound never pruned.
+- **Point enclosure:** each point is a running float sum of fl(fl(c·H)/10) terms, or of −fl(fl(c·V)/10) for y, rounded to 5 decimals. Each term is monotone in H (or V) whatever the sign of c. Float addition and subtraction are monotone in each operand, and rounding is monotone. So the sums at the interval ends, accumulated in the trajectory's own order with each term's least (or greatest) end, enclose xᵢ and yᵢ.
+- **Bound:** |xᵢ| is then at least `min_abs` of the x enclosure, yᵢ at least its low end, and yᵢ at most its high end. Max and min are monotone, so `max(0, ·) + max(0, ·) − min(0, ·)` on those ends, evaluated in the scorer's order, is at most the exact value.
+- **Profiles:** the bound takes the least over the box's possible ADS profiles, as the chart bound does. A trigger pattern without a chart is `hypot(H, V)`, bounded like `legacy`.
+
+**Weapon-level Set on a curve-mapped main.** In Warfare, ASh-12's own operations Set main attribute 5 to 56 (base 57), and the box refused any non-Add write to a mapped main. The weapon's operations fold before every item. A Set replaces the bucket's start value, while Add writes accumulate separately. So when no mountable item Sets that main, its value is 56 + ΣAdd, which is the base shifted by the integer 56 − 57. The router adds that shift as a constant to the weapon's main range. Non-integer values, or an item Set on the same main, are still refused.
+
+**Evidence.**
+- **Trigger weapons:** all 19 skipped Detonation cases and 5 Operations cases now certify in 11–1,071 ms of search, with every replay identical. Before the fix, each was still open at 60 s. The 14 with a Node certificate from the 2026-12-03 sweep match it in loss, cost and handling for all three categories. The rest pass `--check-bound 1500` with 0 violations (mean point gap about 2e-13).
+- **ASh-12 Warfare:** certified in 42 ms of search, equal to Node's `prove_weapon` Max (39.6436933885275, Handling 162.82965234019616), with 0 violations in 1,500 samples.
+- **The other weapons with a Warfare main `Set`:** M7, K437, Vector, SR-3M and M14 now certify in Warfare, and each Max matches Node's `prove_weapon` in loss and Handling.
+- **Suite:** the `--accelerated` oracle fixtures, `cargo test`, `accelerated_scoring` (bit-identical) and `accelerated_interface` pass. All eight benchmark certificates and node counts are unchanged.
+
+## Accelerated solver: unread terms and flat main-attribute mappings (2026-12-07)
+
+Found on M4A1 Detonation at zero-weight objectives ([stall report](../sweeps/accelerated_profile_stalls.md#2026-12-07-stall-at-a-pattern-weight-of-exactly-0-fixed)). Code: `boxeval.rs` (`core_loss_targets`, `uses_timing`, `loss_mappings_flat`), `bound.rs` (`node_loss_free`, `node_main_only`, `Bounder::node`), `search.rs` (pinned `Unscorable`), `main.rs` (decision order).
+
+**A zero-weight term reads nothing.** `objectives` skips a zero weight, so a term's targets cannot change the loss.
+- **Targets:** H and V (pattern) and the two kick targets now join the loss targets only when their weight is positive. A pattern cap still reads H and V, and stat limits add their own reads.
+- **Schedule:** the firing schedule is read only by the chart pattern (weighted or capped) and by RMS limits. Otherwise a node may pin without a known schedule, and items that write only the schedule count as loss-free. Tuned schedules stay conservative.
+- **Bound:** the box bound computes the pattern term only when it is weighted or capped. `objectives` skips a zero weight, so the value never enters the bound (M4A1 camera-only 11.7 s → 7.4 s, all 13 benchmark certificates identical).
+- **Scorability:** the schedule still decides whether a layout scores (an unmodeled or non-automatic schedule fails scoring). A pinned core's representative layout may then be unscorable while a completion is not. In that case the node keeps its plain bound instead of being dropped. That is always sound: no exact value is claimed.
+
+**Flat mappings pin a node.** A node is pinned when every completion shares one exact loss. Open (or undecided) choices may now remain if they reach loss inputs only through curve-mapped main attributes, and every mapping onto a loss target takes one constant value over the whole range the mains can take in the node. That range is the box's range joined with the decided part alone, which is where the representative `pinned_loss` scores lies.
+- **Why the loss is identical:** main attributes are integer sums, exact in floating point. Each mapped input is then the same table value (a `Set`, `Add` or `Mult_C` of that constant) in every completion. These choices write no other loss input, and the fold applies the same operations to the same values. So every completion's loss inputs, and its loss, are bit-identical to the representative's.
+- **Restriction:** off under floors and stat limits, which read mains (or more) for eligibility.
+- **Cache key:** a pinned value is cached per core. A flat pin appends the mapped constants to the core key, so a core shares its value only with nodes whose mapped inputs are the same constants (another flat stretch of a curve has another value).
+
+**Decision order.** At equal slot influence, groups that can change the loss go before loss-free ones. Influence counts improvements only, so a group that can only worsen the loss scored 0 and was decided last, keeping every node above it unpinned. Only the order changes; certificates do not depend on it.
+
+**Evidence.**
+- **M4A1 Detonation:** at `{0, 0, 1}` it certifies in 0.1 s, matching JS Exact ordinary exactly. At `{1, 0, 0}`, 0.2 s. At `{0, 1, 0}`, 10.6 s (75 M → 6.8 M nodes); it never finished before.
+- **Differential check:** 6 weapons × 5 zero-weight combinations against the pre-fix binary. All 17 cases the old binary finished within 60 s give identical certificates, and the 13 it never finished now certify in 10 ms to 10.6 s.
+- **Suite:** the oracle now brute-forces every fixture at kick-only and camera-only weights too, and passes. All 8 benchmark certificates are identical, with node counts within run-to-run spread.

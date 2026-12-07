@@ -22,7 +22,7 @@ import {exportModel} from './export_accelerated_model.mjs';
 import {presets} from './optimizer_presets.mjs';
 import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs';
 import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs';
-import {fail, loadRuntime, loadWeapon, parseFlags, REPO} from './proof_cli.mjs';
+import {acceleratedScratch, fail, loadRuntime, loadWeapon, parseFlags, REPO} from './proof_cli.mjs';
 
 const usage = 'node tools/accelerated_solve.mjs --weapon <id> [--mode bd] [--weights <json>] [--request <json>] [--seconds 0] ' +
   '[--threads N] [--checkpoint <file>] [--resume <file>] [--out <json>] [--model <json>] [--data <dir>] [--runtime <dir>] ' +
@@ -44,8 +44,10 @@ export function replayRow({row, pack, mode, weights, modules, shop, prices, limi
   } catch (error) {
     problems.push(`JS cannot score it: ${error.message ?? error}`);
   }
+  // Warfare is unpriced: its cost is null, as in builder_model and the Coordinate cross-check.
   const costs = mode === 'bd' ? shop.partCosts : prices;
-  const cost = build.mounted.filter(r => r.source === 'equipped').reduce((total, r) => total + costs[r.itemId], 0);
+  const cost = mode === 'mp' ? null
+    : build.mounted.filter(r => r.source === 'equipped').reduce((total, r) => total + costs[r.itemId], 0);
   if (!problems.length) {
     if (!Object.is(loss, row.loss)) problems.push(`loss js=${loss} rust=${row.loss}`);
     if (!Object.is(handling, row.handling)) problems.push(`handling js=${handling} rust=${row.handling}`);
@@ -149,7 +151,7 @@ export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern:
   } else {
     const exported = await exportModel({weapon, mode, data, runtime, request, inline});
     ({pack, shop, prices, modules} = exported);
-    modelFile = join(REPO, '.scratch/accelerated/models', `${weapon}-${mode}-${exported.model.stamp.data_hash}` +
+    modelFile = acceleratedScratch('models', `${weapon}-${mode}-${exported.model.stamp.data_hash}` +
       (Object.keys(request).length ? '-request' : '') + '.json');
     mkdirSync(dirname(modelFile), {recursive: true});
     writeFileSync(modelFile, JSON.stringify(exported.model));
@@ -226,6 +228,9 @@ if (process.argv[1]?.replace(/\\/g, '/').endsWith('tools/accelerated_solve.mjs')
     request: undefined, seconds: '0', out: undefined, model: undefined, data: undefined, runtime: undefined,
     binary: DEFAULT_BINARY, threads: undefined, checkpoint: undefined, resume: undefined}, booleans: ['progress']});
   if (!flags.weapon) fail('Missing --weapon <id>', usage);
+  // The catalog's name, so reports never name a weapon from memory (2026-12-07: 18010000001 was called M7; it is M4A1).
+  const {name} = loadWeapon(flags.data, flags.weapon);
+  console.log(`${name} (${flags.weapon}) ${flags.mode}`);
   const out = await solveAccelerated({weapon: flags.weapon, mode: flags.mode,
     weights: flags.weights ? JSON.parse(flags.weights) : undefined, request: flags.request ? JSON.parse(flags.request) : {},
     seconds: Number(flags.seconds), model: flags.model, data: flags.data, runtime: flags.runtime, binary: flags.binary,

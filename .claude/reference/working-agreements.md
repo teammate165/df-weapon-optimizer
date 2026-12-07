@@ -2,8 +2,9 @@
 
 - **Exactness first.** Solver speed work is judged by time to close a certified proof, with identical certificates, native replay and the oracle passing. Time to find a better build doesn't count. Label every result *certified* or *Best found*.
 - **Fixes are global.** Cover both search methods (Coordinate passes, Exact ordinary) and preflight, for all major and detailed stat limits. Add no per-weapon special cases.
-- **Defaults:** Detonation, Compound Bow excluded, 32 partitions, 6 workers per case, 4 cases at once, hardware acceleration (WebGPU) on, Coordinate passes as the Workshop default. Keep worker counts unchanged when diagnosing speed.
+- **Defaults:** Coordinate passes is the Workshop default. Sweep defaults (modes, workers, cases at once) live in the `arsenal-sweep` skill. Keep worker and thread counts unchanged when diagnosing speed.
 - **When something regresses, first ask what changed since the last fast run** (`git diff` the solver files), after checking that run's certificate still holds (the `diagnose-slow-solve` skill). Check local fixtures before blaming missing data.
+- **The Accelerated solver is the source of truth for certification** (user, 2026-12-07). Check solver updates against the oracle's brute-force fixtures and earlier Accelerated certificates, never Node (Exact ordinary) proofs or old Node sweeps. Verification should be fast: `node tools/verify_accelerated.mjs --data <export>/data` runs every check in parallel in about 2 min and gates each benchmark certificate against the standing baseline (`.scratch/accelerated/bench-baseline.json`); add `--accept` to make a passing run the new baseline.
 - **Test solver changes on the regression set** in `docs/optimization/solver_performance.md`, not full sweeps; run a sweep only when asked.
 - **Finish what was asked.** "Push to live" or "push" means complete the release (see skills). Dirty unrelated files are reported, not a reason to stop.
 - **Previews must actually load** in a browser before you share the link.
