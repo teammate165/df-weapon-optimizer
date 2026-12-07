@@ -2,6 +2,8 @@
 
 Question: should the live site run the Accelerated (Rust) solver compiled to WebAssembly instead of the Node Exact ordinary solver, as [ADR 0002](../adr/0002-accelerated-solver-rust-native-and-wasm.md) planned?
 
+Shipped as phase 1 of the [live WebAssembly solver design](../superpowers/specs/2026-12-07-live-wasm-solver-design.md) (2026-12-08).
+
 **Verdict: yes.** On one thread, WebAssembly runs 1.1–1.5× slower than native, and it is still 5× to 90× faster than the live Node solver on 3 workers, with identical certificates. QJB 201, which Node does not certify in 15 minutes, certifies in 95 s.
 
 ## Method

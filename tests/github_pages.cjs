@@ -4,7 +4,10 @@ const {requireSite}=require('./site_check.cjs');
 // Simulate an obsolete cached dependency at its former, unversioned URL.
 await p.route('**/optimizer_presets.mjs',r=>r.fulfill({contentType:'text/javascript',body:'export const presets={};'}));
 const url=process.env.STATIC_SITE_URL||'http://127.0.0.1:8770/github-pages-site/';
-try{await requireSite(url);await p.goto(url,{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>document.body.getAttribute('aria-busy')==='false'&&document.querySelector('.slot-tile'));await p.click('#optimizer-tab');await p.selectOption('#optimizer-search-method','coordinate_passes');assert.equal(await p.locator('#optimizer-search-method option[value="anytime"]').count(),0);assert.equal(await p.locator('#optimizer-search-method option[value="accelerated"]').count(),0);
+try{await requireSite(url);
+// The Accelerated solver as WebAssembly: served as application/wasm, under 2.5 MB (stripped build).
+{const wasm=await fetch(new URL('accelerated.wasm',url));assert.equal(wasm.status,200,'accelerated.wasm is not in the export');assert.equal(wasm.headers.get('content-type'),'application/wasm');const size=(await wasm.arrayBuffer()).byteLength;assert(size<2.5*1024*1024,`accelerated.wasm is ${size} bytes`);}
+await p.goto(url,{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>document.body.getAttribute('aria-busy')==='false'&&document.querySelector('.slot-tile'));await p.click('#optimizer-tab');await p.selectOption('#optimizer-search-method','coordinate_passes');assert.equal(await p.locator('#optimizer-search-method option[value="anytime"]').count(),0);assert.equal(await p.locator('#optimizer-search-method option[value="accelerated"]').count(),0);
 // Results fold the settings groups; reopen Goal as a user would.
 const openGoal=async()=>{for(const id of ['goal-group','search-group'])if(!await p.$eval('#'+id,g=>g.open))await p.click(`#${id}>summary`);};
 for(const preset of ['recoil','agility']){await openGoal();if(preset==='agility')await p.selectOption('#optimizer-preset',preset);await p.selectOption('#optimizer-passes','6');await p.click('#generate');await p.waitForFunction(()=>!document.querySelector('#generate').disabled,null,{timeout:180000});assert((await p.locator('[data-apply]').count())>0,await p.locator('#results').innerText());

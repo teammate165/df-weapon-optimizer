@@ -17,6 +17,12 @@ The static export runs the same builder model and the Workshop search methods in
 module Web Workers: Coordinate passes (default) and staged Exact ordinary (see
 [catalog exact ordinary search](#catalog-exact-ordinary-preview)). The
 Anytime search was retired on 2026-12-06 ([archived guide](../archive/anytime_optimizer.md)); Coordinate passes runs in one Worker.
+Since 2026-12-08, **Lowest Recoil** with **Exact ordinary** runs the Accelerated (Rust) solver compiled to WebAssembly on one
+thread, with every returned build re-checked by the JavaScript calculator; **Stop search** keeps the best builds found as
+Best found. If `accelerated.wasm` fails to load or the request is one it does not model, the search runs on the Node solver
+below, and the result names the engine (`solver.engine`, `engine_reason`). `?engine=node` forces the Node solver.
+The build compiles the module with Cargo: install Rust and run `rustup target add wasm32-wasip1` once
+([design](../superpowers/specs/2026-12-07-live-wasm-solver-design.md)).
 Python/Node.js and SQLite are needed only to regenerate the export,
 not by visitors. Data is loaded per weapon; all 69 weapons and three modes remain
 available. Repository-relative paths support project Pages URLs.

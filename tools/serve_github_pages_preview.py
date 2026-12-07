@@ -11,6 +11,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
         '.mjs': 'application/javascript',
+        '.wasm': 'application/wasm',
     }
 
 

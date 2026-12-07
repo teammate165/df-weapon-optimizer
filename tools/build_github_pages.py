@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -61,6 +62,23 @@ def export_optimization_modules(destination):
         (target / f'{name}.mjs').write_text(source, 'utf-8')
 
 
+def build_accelerated_wasm(destination):
+    """Lowest Recoil Exact on the site runs the Accelerated (Rust) solver as WebAssembly (builder/accelerated-wasm.mjs):
+    a stripped wasm32-wasip1 release build of solver/, copied to accelerated.wasm. A missing toolchain fails the build."""
+    cargo = shutil.which('cargo')
+    hint = 'Install Rust (https://rustup.rs), then run: rustup target add wasm32-wasip1'
+    if not cargo:
+        sys.exit(f'The Pages export needs cargo to build accelerated.wasm. {hint}')
+    env = {**os.environ, 'CARGO_PROFILE_RELEASE_DEBUG': 'false', 'CARGO_PROFILE_RELEASE_STRIP': 'true'}
+    run = subprocess.run([cargo, 'build', '--release', '--target', 'wasm32-wasip1', '--bin', 'accelerated',
+                          '--manifest-path', str(ROOT / 'solver/Cargo.toml')], cwd=ROOT, env=env, capture_output=True,
+                         text=True, encoding='utf-8', errors='replace')
+    if run.returncode:
+        tail = '\n'.join(run.stderr.strip().splitlines()[-8:])
+        sys.exit(f'Building accelerated.wasm failed:\n{tail}\n{hint}')
+    shutil.copyfile(ROOT / 'solver/target/wasm32-wasip1/release/accelerated.wasm', destination / 'accelerated.wasm')
+
+
 def build(destination, public=False):
     # Retired research pages and modules now live under builder/archive and
     # tools/archive and are never exported. Remove stale copies left by older
@@ -114,7 +132,8 @@ def build(destination, public=False):
     style += '\n.default-slot-icon,.slot-tile.active .default-slot-icon{background-color:transparent;opacity:.8}\n'
     css.write_text(style, 'utf-8')
     (destination / 'assets/slot-icons.js').write_text(icons.replace('"dfttk-slot-icons.webp"', json.dumps(atlas)), 'utf-8')
-    modules = ['screening_rank', 'builder_model', 'gun_stability', 'kick_score', 'recoil_span', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'exhaustive_attachment_gate', 'mount_search', 'scoring_bounds', 'branch_score_bounds', 'branch_native_ranges', 'shared_stats', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'stat_targets', 'stat_directions', 'horizontal_speed']
+    modules = ['screening_rank', 'builder_model', 'gun_stability', 'kick_score', 'recoil_span', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'exhaustive_attachment_gate', 'mount_search', 'scoring_bounds', 'branch_score_bounds', 'branch_native_ranges', 'shared_stats', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'stat_targets', 'stat_directions', 'horizontal_speed',
+               'accelerated_core', 'accelerated_model']
     (destination / 'model').mkdir(exist_ok=True)
     for name in modules:
         target = destination / f'model/{name}.mjs'
@@ -134,6 +153,7 @@ def build(destination, public=False):
         source = source.replace('../docs/optimization/', '../optimization/')
         source = source.replace('../builder/detailed-stats.mjs', '../detailed-stats.mjs')
         (destination / f'model/{name}.mjs').write_text(source, 'utf-8')
+    build_accelerated_wasm(destination)
     (destination / 'runtime').mkdir(exist_ok=True)
     for name in ('curves', 'kernel', 'attributes', 'laser_effects'):
         shutil.copyfile(REFERENCE / f'{name}.mjs', destination / f'runtime/{name}.mjs')

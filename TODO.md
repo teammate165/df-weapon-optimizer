@@ -8,7 +8,7 @@ A source-model match and a client measurement establish different things. Native
 ## Now
 
 - [ ] **Lowest Recoil kick score** (merged): [generator](docs/optimization/recoil_generator.md#kick-score-2026-12-07). Done when live.
-- [ ] **Live site: run the Accelerated solver as WebAssembly** ([spike](docs/optimization/accelerated_wasm_spike.md): 5–90× faster than Node). Done when shipped with JS replay.
+- [ ] **Retire Node Exact ordinary (phase 2)** once the WebAssembly solver runs live ([design](docs/superpowers/specs/2026-12-07-live-wasm-solver-design.md)).
 - [ ] **Highest Agility: kick score for recoil** (shelved). [Proposal](docs/optimization/recoil_generator.md#kick-score-2026-12-07)
 - [ ] **Calibrate kick in game for the 9 weapons without a firing-kick profile** (Desert Eagle min vs max).
 - [ ] **Accelerated: M4A1 camera-only takes 7.4 s.** Nodes straddling the curve clamp stay open ([stall report](docs/sweeps/accelerated_profile_stalls.md#2026-12-07-stall-at-a-pattern-weight-of-exactly-0-fixed)). Idea: split the range at the plateau and pin the plateau part. Done when under 1 s with identical certificates (`tools/verify_accelerated.mjs`).
