@@ -1,4 +1,7 @@
-export const defaultRecoilWeights=Object.freeze({pattern:0.4,camera:0.2,kick:0.4});
+// Lowest Recoil scores kick only by default (kick in units squared against the felt level; 2026-12-07).
+export const defaultRecoilWeights=Object.freeze({pattern:0,camera:0,kick:1});
+// Highest Agility's recoil component keeps the earlier Lowest Recoil weights and multiplier kick.
+export const legacyRecoilWeights=Object.freeze({pattern:0.4,camera:0.2,kick:0.4});
 export const defaultAgilityWeights=Object.freeze({handling:0.5,accuracy:0.3,recoil:0.2});
 
 // Allocate whole slider points while preserving the requested total.

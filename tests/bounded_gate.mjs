@@ -23,7 +23,7 @@ for(const [id,budget,presetName,floors] of [['18020000002',80,'recoil',false],['
  if(id==='18020000002'&&budget===80&&!floors){
   assert(optimized.diagnostics.scoring.pruned>500);assert(optimized.diagnostics.scoring.group_cache_hits>500);
   for(const maxGroupEntries of [0,1]){
-   const screeningBound=createRecoilScreeningBound({pack,request,mode,curves,kernel,calculate,raw:preset.raw,score:preset.score,objectives:preset.objectives,chartPattern:true,maxGroupEntries,maxGroupKeyChars:4096});
+   const screeningBound=createRecoilScreeningBound({pack,request,mode,curves,kernel,calculate,raw:preset.raw,score:preset.score,objectives:preset.objectives,chartPattern:true,kickOf:s=>preset.otherComponents(s).kick,maxGroupEntries,maxGroupKeyChars:4096});
    const limited=exhaustiveAttachmentGate(input,modules,{...preset,screeningBound});assert.deepEqual(limited.candidates,baseline.candidates);assert.equal(limited.diagnostics.scoring.pruned,optimized.diagnostics.scoring.pruned);assert(limited.diagnostics.scoring.group_entries_peak<=maxGroupEntries);assert(limited.diagnostics.scoring.group_key_chars_peak<=4096);assert(limited.diagnostics.scoring.group_cache_saturated);
   }
  }

@@ -58,7 +58,11 @@ class GeneratorTests(unittest.TestCase):
             distance = max(abs(p['x']) for p in points)
             self.assertAlmostEqual(c['horizontal_distance'], distance)
             self.assertAlmostEqual(c['pattern'], vertical + multiplier * distance)
-            expected_loss = 100 * sum(w * c[k] / result['baseline'][k] for k, w in result['weights'].items()) / sum(result['weights'].values())
+            # Kick is absolute (squared against the felt level), pattern and camera relative to stock; with kick weighted
+            # the sum is divided by its stock value, otherwise by the weight total.
+            weighted = lambda comp: sum(w * comp[k] / (1 if k == 'kick' else result['baseline'][k]) for k, w in result['weights'].items() if w)
+            normalizer = weighted(result['baseline']) if result['weights'].get('kick') else sum(result['weights'].values())
+            expected_loss = 100 * weighted(c) / normalizer
             self.assertAlmostEqual(row['loss'], expected_loss)
             self.assertTrue(all(any(m['slotPath']==f['slotPath'] and m['itemId']==f['itemId'] for m in row['mounted']) for f in fixed))
         process, repeat = self.run_request(fixed=fixed)

@@ -35,12 +35,15 @@ const pack={weapon:{references:{},timings:{sprintToFireSeconds:0.2}},handling:{
 const state=(values={})=>({numeric:{buckets:{}},references:{waistSpreadProfileId:'hip',aimingProfileId:'aim'},value:(key,fallback)=>values[key]??fallback});
 const preset=presets.agility.create({pack,kernel:{u:()=>state()},resolve:()=>({}),mode:'bd',request:{}});
 const recoilPreset=presets.recoil.create({pack,kernel:{u:()=>state()},resolve:()=>({}),mode:'bd',request:{}});
+// Default weights score kick only; stock still scores 100.
 assert.deepEqual(recoilPreset.objectives(recoilPreset.raw({},{})),[100,100]);
 const faster=recoilPreset.raw({}, {}, state({GAiming_ADSTime:0.15,GSprintToFireTime:0.1}));
 assert.deepEqual(recoilPreset.objectives(faster),[100,50]);
 assert(better(candidate(recoilPreset.objectives(faster),1000),candidate([100,100],0)));
-const worseRecoil=recoilPreset.raw({}, {}, state({GRecoil_H:1.01,GAiming_ADSTime:0.001,GSprintToFireTime:0.001}));
-assert(!better(candidate(recoilPreset.objectives(worseRecoil),0),candidate([100,100],1000)));
+const patternPreset=presets.recoil.create({pack,kernel:{u:()=>state()},resolve:()=>({}),mode:'bd',request:{weights:{pattern:1,camera:0,kick:0}}});
+assert.deepEqual(patternPreset.objectives(patternPreset.raw({},{})),[100,100]);
+const worseRecoil=patternPreset.raw({}, {}, state({GRecoil_H:1.01,GAiming_ADSTime:0.001,GSprintToFireTime:0.001}));
+assert(!better(candidate(patternPreset.objectives(worseRecoil),0),candidate([100,100],1000)));
 const base=preset.raw({},{});
 assert.equal(base.accuracy,2);
 assert.deepEqual(preset.objectives(base),[100]);
