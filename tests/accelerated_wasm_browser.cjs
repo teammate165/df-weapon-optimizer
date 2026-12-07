@@ -29,7 +29,7 @@ async function run() {
   const expected = await native(AKM);
   const browser = await chromium.launch({channel: 'chrome'});
   try {
-    const open = async ({wasm404 = false, query = ''} = {}) => {
+    const open = async ({wasm404 = false, wasmDelayMs = 0, query = ''} = {}) => {
       const page = await browser.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
@@ -43,7 +43,11 @@ async function run() {
           }
         };
       });
-      if (wasm404) await page.route('**/accelerated.wasm', route => route.fulfill({status: 404, body: 'missing'}));
+      if (wasm404 || wasmDelayMs) await page.route('**/accelerated.wasm', async route => {
+        await new Promise(resolve => setTimeout(resolve, wasmDelayMs));
+        if (wasm404) await route.fulfill({status: 404, body: 'missing'});
+        else await route.continue();
+      });
       await requireSite(url);
       await page.goto(url + query, {waitUntil: 'domcontentloaded'});
       return {page, errors};
@@ -100,6 +104,49 @@ async function run() {
       assert(qjb.latency < 1000, `stop took ${qjb.latency} ms`);
       assert.deepEqual(errors, []);
       console.log(`stop returns best found: M4A1 ${m4.rows.length} rows in ${m4.latency.toFixed(0)} ms; QJB 201 ${qjb.rows.map(r => r.status).join(',')} in ${qjb.latency.toFixed(0)} ms`);
+      await page.close();
+    }
+    // stop while the module still loads: the stop is kept and ends the run once it starts (QJB 201 would run ~2 min).
+    {
+      const {page} = await open({wasmDelayMs: 2000});
+      const out = await solve(page, base(QJB201), {stopAfterMs: 200});
+      assert.equal(out.solver.engine, 'wasm');
+      assert.equal(out.solver.interrupted, true);
+      assert(out.latency < 4000, `stop took ${out.latency} ms`);
+      console.log(`stop during load: QJB 201 ended ${out.latency.toFixed(0)} ms after the stop`);
+      await page.close();
+    }
+    // a stop is never turned into a Node search, even when the module then fails to load
+    {
+      const {page} = await open({wasm404: true, wasmDelayMs: 1500});
+      const outcome = await page.evaluate(async request => {
+        const {createStaticClient} = await import(new URL('./static-client.js', location.href).href);
+        const client = createStaticClient({workerCount: 4});
+        const runId = crypto.randomUUID();
+        setTimeout(() => client.stop(runId), 200);
+        try {
+          const result = await client('optimize', {...request, run_id: runId});
+          return {engine: result.solver.engine};
+        } catch (error) {
+          return {error: error.name};
+        } finally {
+          client('dispose');
+        }
+      }, base(SG552));
+      assert.deepEqual(outcome, {error: 'AbortError'});
+      assert(!(await page.evaluate(() => window.postedActions)).includes('exact-ordinary-plan'));
+      console.log('stop then load failure: cancelled, no Node search');
+      await page.close();
+    }
+    // a fallback gets only the time left: 404 after 3 s with a 6 s limit ends within the limit (plus slack)
+    {
+      const {page} = await open({wasm404: true, wasmDelayMs: 3000});
+      const t = Date.now();
+      const out = await solve(page, {...base(SG552), time_limit_seconds: 6});
+      const wall = (Date.now() - t) / 1e3;
+      assert.equal(out.solver.engine, 'node');
+      assert(wall < 6 + 3, `fallback ran ${wall} s against a 6 s limit`);
+      console.log(`fallback within the limit: ${wall.toFixed(1)} s of 6 s`);
       await page.close();
     }
     // fallback on load failure

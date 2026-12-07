@@ -59,12 +59,13 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   finally{optimizing=false;}
  };
  // WebAssembly runs in the primary worker (which caches the compiled module) and stops through its run id.
- const optimizeWasm=async({run_id:runId,...request},{onProgress})=>{
+ // `run.stopped` records a stop, so a failure after it is never turned into a Node search.
+ const optimizeWasm=async({run_id:runId=crypto.randomUUID(),...request},{onProgress},run)=>{
   if(optimizing)throw Error('A search is already running.');
   optimizing=true;
   const worker=main();
-  if(runId!==undefined)stops.set(runId,()=>worker.postMessage({action:'accelerated-stop'}));
-  try{return await send(worker,'accelerated-solve',request,{onProgress});}
+  stops.set(runId,()=>{run.stopped=true;worker.postMessage({action:'accelerated-stop',runId});});
+  try{return await send(worker,'accelerated-solve',request,{onProgress,runId});}
   finally{stops.delete(runId);optimizing=false;}
  };
  const optimizeOrdinary=async(request,{signal,onProgress})=>{
@@ -294,14 +295,23 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   try{
    if(exact){
     let reason=wasmRoute(request,{engine});
+    const {run_id:_,...ordinary}=request;
     if(reason===null){
-     try{return await optimizeWasm(request,{onProgress});}
+     const run={stopped:false},started=Date.now();
+     try{return await optimizeWasm(request,{onProgress},run);}
      catch(error){
       if(signal?.aborted||error.name==='AbortError')throw error;
+      if(run.stopped)throw abortError();
       reason=error.message;
      }
+     // The fallback gets only the time left of the request's limit (0: none).
+     const limit=request.time_limit_seconds??30;
+     if(limit>0){
+      const left=limit-(Date.now()-started)/1000;
+      if(left<1)throw Error(`${reason} (no search time left for the Node solver)`);
+      ordinary.time_limit_seconds=Math.floor(left);
+     }
     }
-    const {run_id:_,...ordinary}=request;
     const result=await optimizeOrdinary(ordinary,{signal,onProgress});
     result.solver.engine='node';
     if(reason)result.solver.engine_reason=reason;
