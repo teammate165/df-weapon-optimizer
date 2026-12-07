@@ -88,9 +88,10 @@ const standing = join(REPO, '.scratch/accelerated/bench-baseline.json');
 const baseline = flags.baseline ? resolve(flags.baseline) : existsSync(standing) ? standing : undefined;
 if ((baseline || flags.accept) && results.every(r => r.code === 0)) {
   results.push(await run('bench-certificates', node, ['tools/bench_accelerated.mjs', '--runs', '1',
-    ...(baseline ? ['--baseline', baseline] : []), '--out', join(out, 'bench.json'), '--no-wait']));
-  const missing = baseline ? JSON.parse(readFileSync(join(out, 'bench.json'), 'utf8')).cases
-    .filter(c => c.baseline?.status === 'missing').map(c => c.name) : [];
+    '--data', data, ...(baseline ? ['--baseline', baseline] : []), '--out', join(out, 'bench.json'), '--no-wait']));
+  // A failed benchmark may write no summary: its FAIL row and log say why.
+  const summary = existsSync(join(out, 'bench.json')) ? JSON.parse(readFileSync(join(out, 'bench.json'), 'utf8')) : undefined;
+  const missing = baseline && summary ? summary.cases.filter(c => c.baseline?.status === 'missing').map(c => c.name) : [];
   if (missing.length) console.log(`not in the baseline (rerun with --accept to add): ${missing.join(', ')}`);
 }
 if (flags.accept && results.every(r => r.code === 0)) {
