@@ -88,6 +88,7 @@ In-game testing (AKM, APX Hybrid Sight, lowest-kick vs highest-kick builds) foun
 - **Default weights:** kick 1, pattern 0, camera 0. Pattern and camera stay settable.
 - **Pattern caps:** the 20-shot horizontal and vertical limits stay opt-in.
 - **Highest Agility** keeps the earlier recoil term: 40/20/40, with kick = `hypot(GGunkickRandom, GGunkickSpring)` divided by stock.
+  - *Proposal, shelved 2026-12-07:* `recoil = 100 × kick / kick₀`, kick only. Relative, so stock stays 100 and 50/30/20 keep their meaning; absolute kick (about 42 at AKM stock) would swamp handling and accuracy. A variant `max(kick, 2)` stops credit below the felt level. Needs the Node branch-bound kick gate extended to Agility, the Accelerated scorer if it scores Agility, and the pinned Agility test values re-captured.
 
 Results certified under the earlier objective are stale for Lowest Recoil. Validation: `node tests/kick_score.mjs <export>/data`, `node tests/kick_preset.mjs <export>/data`.
 
