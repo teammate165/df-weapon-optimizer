@@ -129,6 +129,26 @@ All eight cases are certified, with replays and Node references identical and m6
 
 Evidence (local): `.scratch/solver-rebuild/build-evidence/gaps/` in the main checkout. It holds the load batches `an94-a1/` and `an94-a2/` (runs, typeperf, task snapshots), the pinned-tuning traces `trace/`, the A/B `ab/`, the affinity runs `gapb/`, the bench summaries `bench-old.json`, `bench-new.json` and `bench-fixed.json`, the oracle log, and the harness scripts (`repeat2.py`, `load.mjs`, `pins.mjs`, `gapb.py`, `sampler.py`, `topology.py`, `corespeed.py`).
 
+## Joint kick bound (2026-12-07)
+
+The node kick bound now also takes a joint bound in which each option holds its effect on all six kick inputs at once ([proof](pruning_proofs.md#accelerated-joint-kick-bound-2026-12-07)). Root bound, kick only (loss units): QJB 201 0.08 → 0.61 (optimum 3.35), M4A1 1.12 → 5.18 (11.42), AKM 3.50 → 10.67 (17.02). The decision order still reads the plain bound.
+
+| Case | control | treatment | Max nodes |
+|---|---:|---:|---:|
+| QJB 201 kick only, 1 thread | 83.5 s | 57.8 s (×0.69) | 6.57M → 4.21M |
+| QJB 201 kick only, 24 threads | 8.03 s | 7.02 s (search ×0.86) | 4.81M → 4.21M |
+| QJB 201 50/50, 24 threads | 10.09 s | 9.06 s (search ×0.89) | 5.64M → 5.02M |
+| M4A1 kick only, 24 threads | 1.45 s | 1.39 s (search ×0.95) | 53.0k → 36.1k |
+| M4A1 50/50, 24 threads | 1.67 s | 1.67 s (search ×0.96) | 50.3k → 32.9k |
+| AKM kick only, 24 threads | 1.01 s | 0.99 s (search ×0.87) | 6.6k → 6.7k |
+
+All times are medians of 5 runs, with control and treatment run back to back. The machine slowed about 40% during the session, so absolute times are not comparable with earlier sections. Certificates are identical. In `diff_accelerated`, 31 cases are identical and 1 is new: QJB 201 default certifies where the control timed out.
+
+**Still open:**
+- **QJB 201's remaining gap is decision order.** Slot 72's default barrel and slot 2's barrels are exclusive through the slot 5 magazine (`equip_27`), but the relaxation counts both subtrees. Deciding slot 5 first cut QJB 201 kick-only Max from 6.57M nodes to 76k at 1 thread (probe only).
+- **An order computed from the joint bound is mixed:** M4A1 Max improves 12× and QJB 201 50/50 gets worse.
+- Both belong to the next experiment.
+
 ## Commands
 
 ```sh

@@ -1344,6 +1344,90 @@ The Lowest Recoil kick term is `kick = h·h + v·v` with `h = gH·(a_h·R + b_h�
 - **Oracle:** every Accelerated fixture matches brute force at 40/20/40, 50/0/50, kick only and camera only.
 - **Benchmark:** all 13 cases certify; pattern-only and camera-only certificates are identical to the previous baseline, the others change with the objective. Search time ×0.03–×0.74 against the previous baseline, except M4A1 kick only ×1.52 (1.1 s), M1014 trigger ×1.11 and ASh-12 Warfare ×1.34.
 
+### Accelerated joint kick bound (2026-12-07)
+
+`kick_lower` reads six independent input ranges, so each low end can come from a different item, or from the
+opposite end of a calibration range. The joint bound gives each option one number that holds its effect on every
+input at once. Code: `boxeval.rs` (`JointKick`, `Evaluator::make_joint`), `bound.rs` (`Contrib::joint`, `joint_of`,
+`Bounder::setup_joint`). The node bound is `max(kick_lower, joint)`.
+
+**Scope.** The bound is set up only when all of the following hold. Otherwise `joint` is `None` and only `kick_lower` runs.
+- Kick is weighted.
+- `ref > 0` and the four kick coefficients are finite and at least 0.
+- Every mapping onto a kick input is DeltaThenScale.
+- No mount node writes a kick input by Set or Add, including its tuning hull. Mult_A and Mult_C are allowed.
+- No velocity tuning writes a kick input.
+- Each base value (the weapon's start plus addend) has a positive low end.
+- Each reachable Mult_A sum satisfies `1 + s > 0`.
+
+`ACCEL_NO_JOINT=1` turns the bound off for A/B runs.
+
+**Form of a build's inputs.** In scope, each input is `x_t = B_t · (1 + s_t) · Π f · Π c_k(T_k)`:
+- `B_t` is the weapon's start plus addend.
+- `s_t` is the Mult_A sum of the weapon and the mounted items.
+- `f` ranges over the Mult_C factors of the weapon and the items, each positive (`Prod` requires `lo > 0`).
+- `c_k(T_k)` is the curve value of mapped main `k` at its integer total `T_k`, which is the weapon's offset plus the items' integer adds.
+
+**Inequalities (real arithmetic).**
+1. **Weighted AM-GM.** For p, q > 0 and w in [0, 1], `ln(p + q) ≥ w ln p + (1−w) ln q + H(w)`, where `H(w) = −w ln w − (1−w) ln(1−w)`. A term with weight 0 is dropped.
+   - Apply it to `kick = h² + v²` with weight `w`.
+   - Apply it to `a_h R + b_h S` with weight `u_h`, and to `a_v R + b_v S` with weight `u_v`.
+   - Result: `ln kick ≥ C + Σ_t α_t ln x_t`, with every `α_t ≥ 0`.
+   - `C` collects the entropies, the coefficient logs and `−ln ref`.
+   - An axis whose coefficients are both 0 gets weight 0, and `u` is 0 or 1 when one coefficient is 0.
+2. **Concave chord.** `ln(1 + s)` is concave, so it lies above its chord on `[s0, s1]`: `ln(1 + s) ≥ ln(1 + s0) + κ (s − s0)`, with `κ ≥ 0`.
+   - `[s0, s1]` encloses every reachable Mult_A sum, widened by a relative 1e-12. It is computed with budget and legality relaxed: per slot, empty or any item with its subtree.
+   - The chord is linear in the items' Mult_A terms.
+3. **Lagrangian split of a curve term.** For any λ_k: `φ_k(T) = Σ_i λ_k c_i + (φ_k(T) − λ_k T)` when `T = Σ_i c_i`. Here `φ_k(T) = Σ_t α_t ln c_k,t(T)`.
+   - The second part is at least its minimum over the box's range of `T`.
+   - `T` lies in that range because the box's main ranges are interval sums of the parts' ranges.
+
+**Result.** For every build in a box, `ln kick` is at least the following sum:
+- `C`, plus `Σ_t α_t (ln B_t + intercepts)`;
+- plus the sum over the build's parts of `joint(part)`;
+- plus, for each mapped main, `min_T ψ_k(T)` over the box's main range.
+
+Here `joint(part) = Σ_t α_t (ln f_lo + κ_t · s_lo) + Σ_k λ_k · c_k` at the minimizing end.
+- `joint_of` reads the low ends, which is valid because each coefficient is at least 0. For λ it reads the end of the main range that minimizes `λ·c`.
+- For one item or one tuning position, the value is exact up to rounding. For a hull of parts it stays a lower bound.
+
+**Composition.** `Contrib::plus` adds joint sums, because a build's term is the sum over its parts. `Contrib::hull` takes the minimum, because one of the parts is present.
+- `Contrib::zero` is 0, for an empty slot.
+- A node's joint is its fixed part plus, per tuning control, the minimum over grid positions. Controls are independent, so this is exact for separable terms.
+- The summary tables, budget levels, decided hulls and pinned overrides (`with_controls`) use only `plus` and `hull`. So every box's `joint` is at most the term of each completion it encloses, under the same relaxation as the other fields.
+- Any parameter set (w, u, λ) is valid. The bound takes the maximum over at most `NJ = 8` sets (5 in use):
+  - `u` and `w` come from a stock point (the weapon's own values).
+  - λ is 0, or the secant slope of `φ_k` over each quarter of the main's reachable range.
+
+**Rounding and edge cases.** The inequalities hold in real arithmetic. The scorer's float kick differs from the real kick of the same factors by a small relative error:
+- The fold's products and sums carry `(1 + u)^n` error with n under about 100 factors.
+- The kick formula adds about 10 operations.
+- The bound's own logs and sums are accurate to about `1e-13` absolute.
+
+`JointKick::lower` therefore returns `exp(L − 1e-9) · (1 − 1e-9)`, a relative margin of about `2e-9`, many orders above these errors.
+
+Other edge cases:
+- A curve value that is not positive, a non-finite sum or a NaN gives `−∞`, and the bound returns 0.
+- A main range outside the curve table returns 0. The plain bound already returns `−∞` loss there.
+- Kick is nonnegative, so a result of 0 never cuts.
+
+**Checklist.**
+1. **Inputs read.** These are the six kick inputs' Mult_C and Mult_A writes and the kick-mapped mains, all carried by `Contrib`. Everything else is fixed by the weapon (`B_t`) or out of scope (Set, Add, velocity).
+2. **Zero weights.** At kick weight 0 the bound is not set up. Pattern and camera terms are unchanged, and limits are unaffected because the joint bound is used only in the kick component.
+3. **Cache keys.** No new cache. Pinned loss is exact and not bounded.
+4. **Representative.** Not used.
+5. **Ties.** The value is shrunk, so it never equals a member's loss and cannot create a false tie. Ties are found on pinned nodes as before.
+6. **Rounding.** See above.
+7. **Scope.** See above. The decision order still reads the plain bound (`main.rs`), so order changes are not part of this rule.
+
+**Evidence.**
+- `--check-bound 2000` on QJB 201, M4A1 and AKM (Detonation, kick only) found 0 violations.
+- `--check-bound 2000` on QJB 201 at pattern 0.5 / kick 0.5 also found 0 violations.
+- The check fails when the bound is inflated ×1.5.
+- `verify_accelerated` passes, and `diff_accelerated` against the control shows no `different` or `lost` cases.
+- `diff_accelerated` found 31 identical cases and 1 new (QJB 201 default newly certifies).
+- Measurements: [CPU speed](accelerated_cpu_speed.md#joint-kick-bound-2026-12-07).
+
 ### Node Exact ordinary: the same kick score (2026-12-07)
 
 - **Shared bound:** `kickScoreLower` (`tools/kick_score.mjs`) evaluates the kick score at the lower ends of the six input ranges, in the scorer's operation order. With every lower end and coefficient nonnegative, the score and each rounded operation are nondecreasing, so this is at most the score of every member. With any negative or non-finite input it returns 0, which cuts nothing.

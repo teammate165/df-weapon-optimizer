@@ -31,6 +31,10 @@ pub const GKK_V: usize = 11;
 /// the velocity-tuning layer of a target (`fold.rs` `State::value`).
 pub const CORE: usize = 12;
 pub const SCORED: usize = CORE + 8;
+/// The kick score's six inputs, in `JointKick::alpha` order.
+pub const KICK6: [usize; 6] = [KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V];
+/// Most parameter sets of the joint kick bound (`JointKick`).
+pub const NJ: usize = 8;
 
 /// Enclosures of one target's fold fields: the possible `initial` writes (and whether one always happens),
 /// the addend sum, the Mult_A sum and the Mult_C product.
@@ -99,6 +103,8 @@ pub struct BoxIn {
     pub rms: RmsBox,
     /// See `Sched::profile`.
     pub profile: Option<usize>,
+    /// Joint kick sums (`JointKick`): per parameter set, a lower bound of the build's log-linear kick term.
+    pub joint: [f64; NJ],
 }
 
 struct Mapping {
@@ -136,6 +142,8 @@ pub struct Evaluator {
     floor_mains: Vec<(usize, f64, f64)>,
     /// Targets the limited stats read.
     limit_reads: Vec<u32>,
+    /// The joint kick bound's parameters, when it applies (`Bounder::new` sets them).
+    pub joint: Option<JointKick>,
 }
 
 /// A value set of a JavaScript expression over a box: finite or infinite numbers inside `iv` (None: no number),
@@ -466,6 +474,7 @@ impl Evaluator {
             rms_limits,
             floor_mains,
             limit_reads,
+            joint: None,
         })
     }
 
@@ -621,7 +630,11 @@ impl Evaluator {
             _ => f64::NEG_INFINITY,
         };
         let kick = if self.weight("kick") > 0.0 {
-            kick_lower(&p.model.kick_score, value(KICK_RANDOM), value(KICK_SPRING), [value(GK_H), value(GKK_H), value(GK_V), value(GKK_V)])
+            let plain = kick_lower(&p.model.kick_score, value(KICK_RANDOM), value(KICK_SPRING), [value(GK_H), value(GKK_H), value(GK_V), value(GKK_V)]);
+            match &self.joint {
+                Some(j) => plain.max(j.lower(b)),
+                None => plain,
+            }
         } else {
             0.0
         };
@@ -759,6 +772,249 @@ pub fn kick_lower(k: &crate::model::KickScore, random: Iv, spring: Iv, [gk_h, gk
     let v = axis(gk_v, gkk_v, &k.v);
     let lo = h.mul(h).add(v.mul(v)).lo;
     if lo.is_nan() { 0.0 } else { lo.max(0.0) }
+}
+
+/// The joint kick bound (`pruning_proofs.md#accelerated-joint-kick-bound-2026-12-07`). It applies when no mount writes the six
+/// kick inputs by Set or Add and every main-attribute mapping onto them is DeltaThenScale, so each input is the
+/// weapon's start times (1 + a Mult_A sum) times a product of positive factors: per item, and one curve value per
+/// mapped main total. Weighted AM-GM turns ln(kick) into a lower bound linear in the logs of those factors (weights
+/// `alpha`); ln(1 + s) is concave, so its chord over the reachable sums (slope `kappa`) is linear below it; and a
+/// Lagrange multiplier `lambda` per mapped main splits the curve term over the items that move the main. Every item then adds
+/// one number per parameter set (`Contrib::joint`, hull = min, plus = sum, so slots, tables and budgets compose as
+/// for the other fields) instead of a per-input best, which couples each option's effects on all inputs.
+#[derive(Clone, Debug)]
+pub struct JointKick {
+    /// Parameter sets in use (at most `NJ`).
+    pub n: usize,
+    /// Per parameter set: the weight of ln(input) per `KICK6` input (all at least 0).
+    pub alpha: [[f64; 6]; NJ],
+    /// Per parameter set, per entry of `mains`: the multiplier of that main's integer total.
+    pub lambda: [[f64; 6]; NJ],
+    /// Per kick input: the chord slope of ln(1 + s) over its reachable Mult_A sums (0 when the range is a point).
+    pub kappa: [f64; 6],
+    /// Per parameter set: the AM-GM constants, the weighted logs of the base values and the chords' intercepts.
+    constant: [f64; NJ],
+    /// The relevant mains (`Evaluator::mains` index) mapped onto a kick input.
+    pub mains: Vec<usize>,
+    /// `psi[j * mains.len() + m][T - off]`: the weighted log curve term of main `m` at offset T, minus lambda·T.
+    psi: Vec<Vec<f64>>,
+    off: i64,
+}
+
+/// −x ln x − (1−x) ln(1−x), 0 at the ends.
+fn entropy(x: f64) -> f64 {
+    if x <= 0.0 || x >= 1.0 {
+        0.0
+    } else {
+        -x * x.ln() - (1.0 - x) * (1.0 - x).ln()
+    }
+}
+
+/// w·ln c, 0 when w is 0 (the term is absent).
+fn wlog(w: f64, c: f64) -> f64 {
+    if w == 0.0 {
+        0.0
+    } else {
+        w * c.ln()
+    }
+}
+
+impl JointKick {
+    /// Lower bound of the kick over a box: per parameter set, the constant, the box's joint sum and each mapped
+    /// main's least curve term over the box's main range; the best set, exponentiated and shrunk for rounding.
+    pub fn lower(&self, b: &BoxIn) -> f64 {
+        let nm = self.mains.len();
+        let mut idx = [(0usize, 0usize); 6];
+        for (m, &k) in self.mains.iter().enumerate() {
+            let (lo, hi) = b.mains[k];
+            let (a, z) = (lo - self.off, hi - self.off);
+            if a < 0 || z < a || z as usize >= self.psi[m].len() {
+                return 0.0;
+            }
+            idx[m] = (a as usize, z as usize);
+        }
+        let mut best = f64::NEG_INFINITY;
+        for j in 0..self.n {
+            let mut l = self.constant[j] + b.joint[j];
+            for (m, &(a, z)) in idx[..nm].iter().enumerate() {
+                l += self.psi[j * nm + m][a..=z].iter().fold(f64::INFINITY, |x, &y| x.min(y));
+            }
+            if l > best {
+                best = l;
+            }
+        }
+        if !best.is_finite() {
+            return 0.0;
+        }
+        let r = (best - 1e-9).exp() * (1.0 - 1e-9);
+        if r.is_finite() && r >= 0.0 { r } else { 0.0 }
+    }
+}
+
+impl Evaluator {
+    /// Sets the joint kick bound's parameters (`JointKick`), or none when it does not apply. `weapon`: the weapon's own
+    /// box (its mains are its offsets); `ranges`: per relevant main, the offsets a build may reach (to pick the
+    /// multipliers). The caller has checked that no mount writes a kick input other than by Mult_C.
+    /// `sums`: per `KICK6` input, the Mult_A sums a build may reach (the weapon's own included).
+    pub fn setup_joint(&mut self, k: &crate::model::KickScore, weapon: &BoxIn, ranges: &[(i64, i64)], sums: &[(f64, f64); 6]) {
+        self.joint = self.make_joint(k, weapon, ranges, sums);
+    }
+
+    fn make_joint(&self, k: &crate::model::KickScore, weapon: &BoxIn, ranges: &[(i64, i64)], sums: &[(f64, f64); 6]) -> Option<JointKick> {
+        if !(self.weight("kick") > 0.0) {
+            return None;
+        }
+        let r = k.reference;
+        let (a, bb, c, d) = (k.h.random, k.h.spring, k.v.random, k.v.spring);
+        if !(r > 0.0 && r.is_finite()) || [a, bb, c, d].iter().any(|x| !(x.is_finite() && *x >= 0.0)) {
+            return None;
+        }
+        let maps: Vec<&Mapping> = self.mappings.iter().filter(|m| KICK6.contains(&m.target)).collect();
+        if maps.iter().any(|m| m.kind != MappingType::DeltaThenScale) {
+            return None;
+        }
+        let mut mains: Vec<usize> = Vec::new();
+        for m in &maps {
+            if !mains.contains(&m.main) {
+                mains.push(m.main);
+            }
+        }
+        if mains.len() > 6 {
+            return None;
+        }
+        let off = self.main_range.0;
+        let len = (self.main_range.1 - self.main_range.0 + 1) as usize;
+        // Base values (the weapon's start and addend: no mount writes them), the Mult_A chords and a stock point to
+        // pick weights.
+        let mut base = [0.0; 6];
+        let mut stock = [0.0; 6];
+        let mut kappa = [0.0; 6];
+        let mut intercept = [0.0; 6];
+        for (i, &t) in KICK6.iter().enumerate() {
+            let tb = &weapon.targets[t];
+            let start = match (tb.initial, tb.forced) {
+                (Some(v), true) => v,
+                (Some(v), false) => v.hull(self.fallbacks[t]),
+                (None, _) => self.fallbacks[t],
+            };
+            let v = start.add(tb.addend);
+            let (s0, s1) = sums[i];
+            if !(v.lo > 0.0 && v.hi.is_finite() && 1.0 + s0 > 0.0 && s1.is_finite() && s0 <= s1) {
+                return None;
+            }
+            base[i] = v.lo;
+            // ln(1 + s) ≥ ln(1 + s0) + kappa·(s − s0) on [s0, s1] (concave: above its chord).
+            if s1 - s0 > 1e-12 {
+                kappa[i] = ((1.0 + s1).ln() - (1.0 + s0).ln()) / (s1 - s0);
+            }
+            intercept[i] = (1.0 + s0).ln() - kappa[i] * s0;
+            stock[i] = v.lo * (1.0 + tb.mult_a.lo).max(1e-300) * tb.mult_c.lo;
+        }
+        for m in &maps {
+            let i = KICK6.iter().position(|&t| t == m.target).unwrap();
+            let at = weapon.mains[m.main].0 - off;
+            if at < 0 || at as usize >= len {
+                return None;
+            }
+            stock[i] *= m.table[at as usize];
+        }
+        if stock.iter().any(|x| !(*x > 0.0 && x.is_finite())) {
+            return None;
+        }
+        let split = |p: f64, q: f64| if p + q > 0.0 { p / (p + q) } else { 0.0 };
+        let (ph, qh, pv, qv) = (a * stock[0], bb * stock[1], c * stock[0], d * stock[1]);
+        let (uh, uv) = (split(ph, qh), split(pv, qv));
+        let h0 = stock[2] * stock[3] / r * (ph + qh);
+        let v0 = stock[4] * stock[5] / r * (pv + qv);
+        if !(h0 + v0 > 0.0) {
+            return None;
+        }
+        let w0 = if v0 == 0.0 { 1.0 } else if h0 == 0.0 { 0.0 } else { split(h0 * h0, v0 * v0) };
+        // One axis weight, at the stock point: w0 ± 0.15 changed no node count on QJB 201, M4A1 or AKM and cost a
+        // larger `Contrib` (note 15).
+        let ws = [w0];
+        let axis = |u: f64, p: f64, q: f64| -r.ln() + wlog(u, p) + wlog(1.0 - u, q) + entropy(u);
+        let (ch, cv) = (axis(uh, a, bb), axis(uv, c, d));
+        // ln of each map's curve value per offset (−∞ where it is not positive: no bound there).
+        let ln_tables: Vec<Vec<f64>> = maps.iter().map(|m| m.table.iter().map(|&x| if x > 0.0 && x.is_finite() { x.ln() } else { f64::NEG_INFINITY }).collect()).collect();
+        let nm = mains.len();
+        let mut jk = JointKick { n: 0, alpha: [[0.0; 6]; NJ], lambda: [[0.0; 6]; NJ], kappa, constant: [0.0; NJ], mains: mains.clone(), psi: Vec::new(), off };
+        for &w in &ws {
+            let alpha = [
+                2.0 * (w * uh + (1.0 - w) * uv),
+                2.0 * (w * (1.0 - uh) + (1.0 - w) * (1.0 - uv)),
+                2.0 * w,
+                2.0 * w,
+                2.0 * (1.0 - w),
+                2.0 * (1.0 - w),
+            ];
+            let mut constant = entropy(w);
+            if w > 0.0 {
+                constant += 2.0 * w * ch;
+            }
+            if w < 1.0 {
+                constant += 2.0 * (1.0 - w) * cv;
+            }
+            for i in 0..6 {
+                if alpha[i] != 0.0 {
+                    constant += alpha[i] * (base[i].ln() + intercept[i]);
+                }
+            }
+            // φ_m(T): the weighted log curve term of each mapped main.
+            let phi: Vec<Vec<f64>> = mains
+                .iter()
+                .map(|&k| {
+                    (0..len)
+                        .map(|i| {
+                            maps.iter().zip(&ln_tables).filter(|(m, _)| m.main == k).fold(0.0, |s, (m, lt)| {
+                                let al = alpha[KICK6.iter().position(|&t| t == m.target).unwrap()];
+                                if al == 0.0 { s } else { s + al * lt[i] }
+                            })
+                        })
+                        .collect()
+                })
+                .collect();
+            // Multipliers: 0, and the secant slopes of φ over four quarters of each main's reachable range.
+            for q in 0..5 {
+                if jk.n == NJ {
+                    break;
+                }
+                let mut lambda = [0.0; 6];
+                for (m, &k) in mains.iter().enumerate() {
+                    if q == 0 {
+                        continue;
+                    }
+                    let (lo, hi) = ((ranges[k].0 - off).max(0), (ranges[k].1 - off).min(len as i64 - 1));
+                    if hi <= lo {
+                        continue;
+                    }
+                    let x0 = lo + (hi - lo) * (q - 1) / 4;
+                    let x1 = lo + (hi - lo) * q / 4;
+                    if x1 > x0 {
+                        let s = (phi[m][x1 as usize] - phi[m][x0 as usize]) / (x1 - x0) as f64;
+                        if s.is_finite() {
+                            lambda[m] = s;
+                        }
+                    }
+                }
+                if q > 0 && (0..nm).all(|m| lambda[m] == 0.0) {
+                    continue;
+                }
+                let j = jk.n;
+                jk.alpha[j] = alpha;
+                jk.lambda[j] = lambda;
+                jk.constant[j] = constant;
+                for m in 0..nm {
+                    jk.psi.push(phi[m].iter().enumerate().map(|(i, &f)| f - lambda[m] * (off + i as i64) as f64).collect());
+                }
+                jk.n += 1;
+            }
+        }
+        if !jk.constant[..jk.n].iter().all(|x| x.is_finite()) {
+            return None;
+        }
+        Some(jk)
+    }
 }
 
 /// A lower bound of V8's `hypot(x, y)` over |x| ≥ a ≥ 0, |y| ≥ b ≥ 0. The exact hypot is monotone; the float
