@@ -42,3 +42,18 @@ Runs were back to back on an idle machine (24 logical CPUs). Scripts: [run.mjs](
 4. **Replay:** keep the JavaScript replay of every returned row (`accelerated_solve.mjs`), so a disagreement downgrades the row to Best found, as it does locally.
 5. **Constraints:** the Accelerated solver refuses some requests (Lowest Recoil only, a fixed set of request keys). Highest Agility and any refused request stay on the Node solver.
 6. **Release:** build steps for `build_github_pages.py` (the module plus `accelerated_model.mjs`), and browser tests on the export.
+
+## Shipped (phase 1, 2026-12-08)
+
+Lowest Recoil Exact in Chrome on a local `--public` export, Detonation, kick only, one run at a time, through `createStaticClient` with 4 workers ([live-timings.cjs](wasm-spike/live-timings.cjs)). WebAssembly runs one thread; Node Exact ordinary was capped at 300 s.
+
+| Weapon | WebAssembly | Node (`engine=node`) | WebAssembly certificate |
+|---|---:|---:|---|
+| MP5 (`18020000001`) | 0.86 s | 15.8 s | identical to native |
+| CI-19 (`18010000038`) | 1.28 s | not certified in 300 s | identical to native |
+| SG552 (`18010000017`) | 1.29 s | 18.6 s | identical to native |
+| AKM (`18010000006`) | 1.57 s | 46.4 s | identical to native |
+| M4A1 (`18010000001`) | 3.48 s | not certified in 300 s | identical to native |
+| QJB 201 (`18040000004`) | 111 s | not certified in 300 s | identical to native |
+
+Where Node certified, its rows equal native as well. The times include the model build and the JavaScript replay of every row.
