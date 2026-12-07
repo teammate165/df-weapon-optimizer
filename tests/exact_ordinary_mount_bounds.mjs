@@ -21,14 +21,16 @@ const curves = {...nativeCurves, n(control) {
 }};
 const modules = {curves, kernel, calculate};
 
-function runFixture(weaponId, allowed, mode) {
+// `legacy`: the multiplier kick of Highest Agility's recoil term (legacyRecoil), the only kick the finite-kick
+// bound applies to; otherwise the Lowest Recoil kick score (tools/kick_score.mjs).
+function runFixture(weaponId, allowed, mode, legacy = false) {
   const pack = read(`weapons/${weaponId}.json`);
   for (const [id, row] of Object.entries(pack.display.objects)) {
     if (!allowed.includes(id)) row.playerSelectable = false;
   }
   const resolve = config => curves.o(pack, config, mode);
   const request = {mode, budget: mode === 'sol' ? 5e6 : shop.weapons[weaponId].gunsmithLimit};
-  const scorer = presets.recoil.create({pack, mode, request, resolve, ...modules});
+  const scorer = presets.recoil.create({pack, mode, request, resolve, legacyRecoil: legacy, ...modules});
   const compiled = compileMounts({pack, shop, prices, request}, kernel);
   const groups = createChoiceGroups({pack, mode, shop, prices, ...modules, preset: scorer});
   groups.constrain(compiled, {preserveIdentities: true});
@@ -117,26 +119,29 @@ function runFixture(weaponId, allowed, mode) {
   return report;
 }
 
-const results = [
-  ...runFixture('18010000038', ['13030000189', '13040000110', '13140000042', '13110000099'], 'bd'),
-  ...runFixture('18010000038', ['13030000189', '13040000110', '13140000042'], 'sol'),
-  ...runFixture('18010000001', ['13030000109', '13020000173', '13130000169'], 'bd'),
-  ...runFixture('18010000001', ['13020000349', '13040000114', '13290000001'], 'bd'),
-  ...runFixture('18010000038', ['13020000514', '13130000169', '13390000002', '13390000003',
-    '13110000099'], 'bd'),
-  ...runFixture('18050000031', ['13020000512', '13040000106'], 'bd'),
-  ...runFixture('18010000038', ['13030000189', '13040000110', '13140000042'], 'mp'),
+const fixtures = [
+  ['18010000038', ['13030000189', '13040000110', '13140000042', '13110000099'], 'bd'],
+  ['18010000038', ['13030000189', '13040000110', '13140000042'], 'sol'],
+  ['18010000001', ['13030000109', '13020000173', '13130000169'], 'bd'],
+  ['18010000001', ['13020000349', '13040000114', '13290000001'], 'bd'],
+  ['18010000038', ['13020000514', '13130000169', '13390000002', '13390000003',
+    '13110000099'], 'bd'],
+  ['18050000031', ['13020000512', '13040000106'], 'bd'],
+  ['18010000038', ['13030000189', '13040000110', '13140000042'], 'mp'],
 ];
+const results = fixtures.flatMap(([weaponId, allowed, mode]) => [false, true].flatMap(legacy =>
+  runFixture(weaponId, allowed, mode, legacy).map(row => ({...row, legacy}))));
 assert(results.some(row => row.cuts > 0));
 console.log(JSON.stringify(results, null, 2));
 assert(results.some(row => row.cuts > 0 && row.hits > 0));
 assert(results.some(row => row.price_cuts > 0));
 assert(results.some(row => row.phase_cuts > 0 && row.price_bound?.discrete_norms > 0));
-assert(results.some(row => row.combined && row.price_bound?.finite_kick_bounds > 0));
-assert(results.some(row => row.combined && row.price_bound?.optional_kick_bounds > 0));
-assert(results.some(row => row.weaponId === '18050000031' && row.combined &&
+assert(results.some(row => !row.legacy && row.cuts > 0 && row.hits > 0), 'the kick score bound cuts');
+assert(results.some(row => row.legacy && row.combined && row.price_bound?.finite_kick_bounds > 0));
+assert(results.some(row => row.legacy && row.combined && row.price_bound?.optional_kick_bounds > 0));
+assert(results.some(row => row.legacy && row.weaponId === '18050000031' && row.combined &&
   row.price_bound?.finite_kick_bounds > 0));
-assert(results.some(row => row.combined && row.price_bound?.two_optional_kick_bounds > 0));
+assert(results.some(row => row.legacy && row.combined && row.price_bound?.two_optional_kick_bounds > 0));
 
 // The expensive first choice leaves 4,096 distinct suffix prices, beyond the table cap.
 const priceChoices = [4096, ...Array.from({length: 12}, (_, i) => 2 ** i)].map((cost, i) => ({

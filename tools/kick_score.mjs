@@ -57,3 +57,23 @@ export function kickScore(c, value) {
   const v = gV * (c.v.random * random + c.v.spring * spring);
   return h * h + v * v;
 }
+
+/**
+ * A lower bound of the kick score over a box. `range(target, fallback)` gives the [lo, hi] a target can take
+ * ([fallback, fallback] when nothing writes it). With every lower end and coefficient nonnegative the score is
+ * nondecreasing in each input, and so is each rounded operation (round to nearest is monotone), so the score at the
+ * lower ends, in the same operation order, is at most the score of every member. Otherwise 0, which cuts nothing.
+ */
+export function kickScoreLower(c, range) {
+  const lows = new Map();
+  const low = (target, fallback) => {
+    const value = range(target, fallback)[0];
+    lows.set(target, value);
+    return value;
+  };
+  const score = kickScore(c, low);
+  const coefficients = [c.reference, c.h.random, c.h.spring, c.v.random, c.v.spring];
+  if (!(c.reference > 0) || coefficients.some(value => !(value >= 0) || !Number.isFinite(value)) ||
+    [...lows.values()].some(value => !(value >= 0) || !Number.isFinite(value)) || !Number.isFinite(score)) return 0;
+  return score;
+}

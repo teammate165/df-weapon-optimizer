@@ -1,5 +1,6 @@
 import {sourceChartCoefficients} from './timed_recoil.mjs';
-import {nativeTimingTargets,branchScoreTargets as targets,branchChartTargets,branchRecoilTargets,branchShakeKickTargets,branchKickTargets,branchFireTargetPattern as fireTarget} from './stat_targets.mjs';
+import {kickScoreLower} from './kick_score.mjs';
+import {kickScoreTargets,nativeTimingTargets,branchScoreTargets as targets,branchChartTargets,branchRecoilTargets,branchShakeKickTargets,branchKickTargets,branchFireTargetPattern as fireTarget} from './stat_targets.mjs';
 import {createFiniteKickMinimum,finiteProductValues,fixedKickFactors,foldedAddGroups,foldedProductGroups,nativeCurveRange} from './branch_native_ranges.mjs';
 import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs';
 
@@ -272,7 +273,9 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
   if(nativeContexts&&(!nativeChartIntervals||!pack.weapon.fireControl.sdkTiming||request.ammoItemId))
    throw Error('Unsupported native timing contract');
   if(base.operations.some(op=>op.scope==='TacticalEffective'))throw Error('Conditional weapon operations');
-  const scoreTargets=statFeasibility?.targets??(patternOnly?branchChartTargets:plan.kind==='recoil'?branchRecoilTargets:targets),wanted=new Set(scoreTargets),items=new Map(),paths=new Map(),profiles=new Set([baseRefs.adsRecoilProfileId]),spreads=new Set([baseRefs.waistSpreadProfileId]);
+  // The kick score (tools/kick_score.mjs) also reads the four axis scales; the legacy kick only the two kick scales.
+  const kickCoefficients=!statFeasibility&&!patternOnly&&plan.kind==='recoil'?preset.kickCoefficients??null:null;
+  const scoreTargets=statFeasibility?.targets??(patternOnly?branchChartTargets:plan.kind==='recoil'?(kickCoefficients?[...branchRecoilTargets,...kickScoreTargets.filter(t=>!branchRecoilTargets.includes(t))]:branchRecoilTargets):targets),wanted=new Set(scoreTargets),items=new Map(),paths=new Map(),profiles=new Set([baseRefs.adsRecoilProfileId]),spreads=new Set([baseRefs.waistSpreadProfileId]);
   const handlingFloor=request.minimum_stats?.handling;
   const conditionHandling=jointHandling&&nativeStatIntervals&&calibrationRanges&&!statFeasibility&&!patternOnly&&Number.isFinite(handlingFloor);
   if(conditionHandling)wanted.add(handlingMain);
@@ -324,7 +327,7 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
   const hasKickAlias=fixedKickBase&&['defaults','weaponOverrides'].some(group=>
    Object.values(pack.attributeRules?.[group]??{}).some(rule=>
     rule?.directRuleTargets?.some(target=>kickAxes.includes(target))));
-  const finiteKick=fixedKickBase&&fixedKickBase.length===0&&c.policy==='strongest_per_stat_v1'&&
+  const finiteKick=!kickCoefficients&&fixedKickBase&&fixedKickBase.length===0&&c.policy==='strongest_per_stat_v1'&&
    kickMappings.length===2&&kickMap.id===pairedKickMap.id&&kickMap.curve===pairedKickMap.curve&&
    kickMap.reference===pairedKickMap.reference&&kickMap.map.mappingType==='DeltaMappingThenScale'&&
    pairedKickMap.map.mappingType==='DeltaMappingThenScale'&&
@@ -1129,11 +1132,15 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
     if(patternOnly)lower=pattern;
     else{
      camera=mappedNorm('GRecoil_HShake','GRecoil_VShake');
-     kick=Math.max(mappedNorm('GGunkickRandom','GGunkickSpring'),fixedKickLower()??0);
+     kick=kickCoefficients
+      // The native state folds each input onto the scorer's fallback (state.value(target, fallback)).
+      ?kickScoreLower(kickCoefficients,(t,fallbackValue)=>value(t,point(fallbackValue)))
+      :Math.max(mappedNorm('GGunkickRandom','GGunkickSpring'),fixedKickLower()??0);
      if(portableScore)lower=preset.score({pattern,camera,kick});
      else{
       const recoilPlan=plan.kind==='agility'?plan.recoil:plan;
-      const recoil=100*Object.entries(recoilPlan.weights).reduce((sum,[k,w])=>sum+(w===0?0:w*({pattern,camera,kick})[k]/recoilPlan.baseline[k]),0)/Object.values(recoilPlan.weights).reduce((a,b)=>a+b,0);
+      // The preset's normalization (optimizer_presets.mjs): absolute terms are not divided by the stock baseline.
+      const recoil=100*Object.entries(recoilPlan.weights).reduce((sum,[k,w])=>sum+(w===0?0:w*({pattern,camera,kick})[k]/(recoilPlan.absolute?.includes(k)?1:recoilPlan.baseline[k])),0)/(recoilPlan.normalizer??Object.values(recoilPlan.weights).reduce((a,b)=>a+b,0));
       lower=plan.kind==='agility'?preset.score({recoil,accuracy:values.GSpread_Hip[0],ads_seconds:values.GAiming_ADSTime[0],sprint_to_fire_seconds:values.GSprintToFireTime[0]}):recoil;
       lower-=1e-7*Math.max(1,Math.abs(lower));
      }

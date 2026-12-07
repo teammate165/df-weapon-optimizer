@@ -251,8 +251,10 @@ const staged = await runExactOrdinaryNodePool({
     pattern_reduction_percent:5},
 }, modules, runtime, {workers:4, staged:true});
 assert.deepEqual(staged.results.map(({label, cost, proof}) => [label, cost, proof]),
-  [['Max', 260, 'Proven optimal'], ['Balanced', 200, 'Proven optimal'], ['Min', 160, 'Proven optimal']]);
-assert.deepEqual(staged.solver.proven, {maximum:true, minimum:true, balanced:true});
+  // Kick score (2026-12-07): Max and Min reach the same loss, so there is no separate Balanced row; matches the
+  // serial solve with and without pruning.
+  [['Max', 220, 'Proven optimal'], ['Min', 160, 'Proven optimal']]);
+assert.deepEqual(staged.solver.proven, {maximum:true, minimum:true, balanced:false}); // no Balanced row to prove
 
 const ranks = result => result.results.map(({label, proof, cost, loss, handling}) => [label, proof, cost, loss, handling]);
 assert.deepEqual(ranks(merged), ranks(serial));

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {KICK_FELT_LEVEL, kickCoefficients, kickScore} from '../tools/kick_score.mjs';
+import {KICK_FELT_LEVEL, kickCoefficients, kickScore, kickScoreLower} from '../tools/kick_score.mjs';
 import {kickScoreTargets} from '../tools/stat_targets.mjs';
 import {detailedStatValues} from '../tools/detailed_stat_values.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
@@ -97,6 +97,29 @@ for (const id of ['18060000011', '18070000004']) {
     for (const target of kickScoreTargets) {
       assert(kickScore(coefficients, at({[target]: values[target] * 1.1})) >= base, `monotone in ${target}`);
     }
+  }
+}
+// Box lower bound (Node Exact ordinary bounds): equal to the score on points, at most the score of every member of a
+// box, and 0 (no cut) when a lower end is negative or not finite.
+{
+  const {state} = stateOf(akm);
+  for (const coefficients of [kickCoefficients(akm, state), kickCoefficients(load('18060000011'), stateOf(load('18060000011')).state)]) {
+    let seed = 11;
+    const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    for (let trial = 0; trial < 2000; trial++) {
+      const box = Object.fromEntries(kickScoreTargets.map(target => {
+        const a = 0.05 + 2 * random(), b = 0.05 + 2 * random();
+        return [target, trial % 4 === 0 ? [a, a] : [Math.min(a, b), Math.max(a, b)]];
+      }));
+      const lower = kickScoreLower(coefficients, (target, fallback) => box[target] ?? [fallback, fallback]);
+      const point = Object.fromEntries(kickScoreTargets.map(target => [target, box[target][0] + random() * (box[target][1] - box[target][0])]));
+      const score = kickScore(coefficients, (target, fallback) => point[target] ?? fallback);
+      assert(lower <= score, `lower ${lower} above member ${score}`);
+      if (trial % 4 === 0) assert.equal(lower, score, 'exact on points');
+    }
+    const negative = kickScoreLower(coefficients, target => target === 'GGunkickH' ? [-0.1, 1] : [1, 1]);
+    assert.equal(negative, 0, 'negative lower end gives no cut');
+    assert.equal(kickScoreLower(coefficients, () => [NaN, 1]), 0, 'NaN gives no cut');
   }
 }
 console.log('kick_score: ok');

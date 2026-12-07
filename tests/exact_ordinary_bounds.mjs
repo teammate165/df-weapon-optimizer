@@ -148,7 +148,7 @@ for (const [weapon, model, selected, cases] of [
     assert(result.solver.pruning.bounded_layouts > 0);
     assert.equal(result.solver.pruning.fallback_layouts, 0);
     if (model.includes('-trigger-')) {
-      assert.deepEqual(result.weights, {pattern: 0.4, camera: 0.2, kick: 0.4});
+      assert.deepEqual(result.weights, {pattern: 0, camera: 0, kick: 1});
       assert(result.results.every(row => row.handling > 0 && row.components.horizontal_speed === undefined));
     }
   }
@@ -184,15 +184,13 @@ assert(reports.some(row => row.mountCuts > 0));
   assert(bound?.kick);
   const [barrel, stock] = controls.filter(({index}) => bound.kick.indices.has(index));
   assert.equal(barrel.positions.length * stock.positions.length, 10201);
-  const kickScales = ci19.handling.weaponBehaviorProfiles?.[ci19.weapon.references.weaponBehaviorProfileId]?.kickScales;
   const prefixMinima = barrel.positions.map(barrelValue => {
     let minimum = Infinity;
     for (const stockValue of stock.positions) {
       const tunes = {[barrel.path]: {[barrel.id]: barrelValue}, [stock.path]: {[stock.id]: stockValue}};
       const state = kernel.u(ci19, build, {mode, tacticalEffective: true, tunes});
-      const random = state.value('GGunkickRandom', kickScales?.randomKickScale ?? 1);
-      const spring = state.value('GGunkickSpring', kickScales?.springKickScale ?? 1);
-      minimum = Math.min(minimum, Math.hypot(random, spring));
+      // The scorer's kick (the kick score; the tree must reproduce it exactly).
+      minimum = Math.min(minimum, scorer.otherComponents(state).kick);
     }
     return minimum;
   });

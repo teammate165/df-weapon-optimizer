@@ -44,8 +44,11 @@ export const presets = {
   },
   recoil: {
     label:'Lowest Recoil',
-    description:'Automatic fire scores the 20-point ADS Recoil Pattern, Camera Stability and Gun Stability, then breaks recoil ties by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
-    create({pack,request:r,kernel,resolve,mode,calculate,curves,legacyRecoil=false,recoilNorm=null}) {
+    description:'Scores kick by default: horizontal and vertical kick in units, squared against a felt level of 0.2 (relative to stock on weapons without firing-kick data). Weights can add the 20-point ADS Recoil Pattern and Camera Stability; recoil ties break by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
+    // legacyRecoil: Highest Agility's recoil term (legacy pattern, 40/20/40, multiplier kick). legacyKick: the same
+    // weights and multiplier kick with the chart pattern, for the M4 research fixtures (docs/optimization/m4-*).
+    create({pack,request:r,kernel,resolve,mode,calculate,curves,legacyRecoil=false,legacyKick=false,recoilNorm=null}) {
+      const oldKick=legacyRecoil||legacyKick;
       const norm = recoilNorm?.evaluate ?? Math.hypot;
       const normVersion = recoilNorm?.version ?? 'native-math-hypot';
       const stock=resolve([]);
@@ -56,7 +59,7 @@ export const presets = {
         ?createTriggerPattern(pack,kernel.u(pack,stock,{mode,tacticalEffective:true,tunes:{}}),
           fireControl,calculate,kernel,norm):null;
       // Highest Agility (legacyRecoil) keeps the earlier weights and the multiplier kick term.
-      const weights = r.weights ?? (legacyRecoil?legacyRecoilWeights:defaultRecoilWeights);
+      const weights = r.weights ?? (oldKick?legacyRecoilWeights:defaultRecoilWeights);
       const total = validateWeights(weights,defaultRecoilWeights);
       const weighted = Object.entries(weights).filter(([, weight]) => weight !== 0);
       // Freeze protocol eligibility per weapon/run; never reward a candidate for
@@ -69,8 +72,8 @@ export const presets = {
       const patternModel=triggerPattern?.kind??(chartPattern?'ads-chart-speed-tier-v2':'legacy-multiplier-v1');
       // Kick: squared against the felt level in units, or relative to stock without a firing-kick profile
       // (tools/kick_score.mjs). It is never divided by the stock baseline in `score`.
-      const kickModel=legacyRecoil?'legacy-v1':pack.firingKickProfile?.randomKick?'felt-v1':'relative-v1';
-      const kickParams=legacyRecoil?null:kickCoefficients(pack,kernel.u(pack,stock,{tacticalEffective:true,mode,tunes:{}}));
+      const kickModel=oldKick?'legacy-v1':pack.firingKickProfile?.randomKick?'felt-v1':'relative-v1';
+      const kickParams=oldKick?null:kickCoefficients(pack,kernel.u(pack,stock,{tacticalEffective:true,mode,tunes:{}}));
       const otherComponents = s => {
         const behavior=pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
         const aiming=pack.handling.aimingProfiles[s.references.aimingProfileId];
@@ -115,7 +118,7 @@ export const presets = {
         return {...diagnostics,pattern,...otherComponents(s)};
       };
       const baseline=raw(stock,{});
-      const absolute=key=>key==='kick'&&!legacyRecoil;
+      const absolute=key=>key==='kick'&&!oldKick;
       for(const [key] of weighted)if(!absolute(key)&&baseline[key]===0)throw Error('Cannot normalize zero baseline');
       const terms=weighted.map(([key,weight])=>[key,weight,absolute(key)?1:baseline[key]]);
       const weightedSum=components=>{
@@ -131,7 +134,7 @@ export const presets = {
       const score=components=>100*weightedSum(components)/normalizer;
       const objectives=c=>[score(c),handlingLoss(c,baseline)];
       const screeningBound=recoilNorm?undefined:createRecoilScreeningBound({pack,request:r,kernel,curves,calculate,raw,score,objectives,chartPattern,kickOf:s=>otherComponents(s).kick});
-      return {raw,score,baseline,weights,norm,normVersion,triggerPattern,screeningBound,otherComponents,kickCoefficients:kickParams,stateReuse:{raw},branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline},calibrationPriorities:[['GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunkickRandom','GGunkickSpring'],['GAiming_ADSTime','GSprintToFireTime']],objectives,
+      return {raw,score,baseline,weights,norm,normVersion,triggerPattern,screeningBound,otherComponents,kickCoefficients:kickParams,stateReuse:{raw},branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline,absolute:terms.filter(([key])=>absolute(key)).map(([key])=>key),normalizer},calibrationPriorities:[['GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunkickRandom','GGunkickSpring'],['GAiming_ADSTime','GSprintToFireTime']],objectives,
         objectiveNames:['ads_recoil','handling'],allowTargets:true,
         limitations:triggerPattern?[triggerPattern.kind.endsWith('-chart-v1')
           ?'The pattern uses native post-shot displacements for one trigger pull, with no horizontal-speed tier or between-trigger recovery.'

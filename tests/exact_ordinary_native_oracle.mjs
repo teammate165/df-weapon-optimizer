@@ -414,6 +414,9 @@ const fixtures = [
         '13320000010', '13320000015', '13320000020'])],
     restrictSockets: true,
     verifyPatchPackages: true,
+    // Without kick: the squared kick score's mount bound prunes these layouts before their patch block is decided,
+    // so with kick weighted (even at 40/20/40) layer 1 and the forecast never fire (2026-12-07).
+    weights: { pattern: 0.5, camera: 0.5, kick: 0 },
   },
   {
     // An Accuracy floor (44 without patches) makes Accuracy `higher`: two 015 (+4 each) are needed, so 015 must not be dropped.
@@ -682,7 +685,7 @@ async function verifyFixture(fixture) {
     }
     fixture.removedBest = { config: ordinaryConfigKey(best.config), tunes: ordinaryTunesKey(best.tunes) };
   }
-  const request = { mode, budget, time_limit_seconds: 0, fixed, minimum_stats, stat_limits,
+  const request = { mode, budget, time_limit_seconds: 0, fixed, minimum_stats, stat_limits, ...(fixture.weights && { weights: fixture.weights }),
     pattern_reduction_percent: cap, ...(stat_limits && {search_method: 'exact_ordinary_staged'}) };
   const model = native(pack, request, fixture.portableLegacyNorm);
   if (fixture.deriveAdsLimits || fixture.deriveLimit) {

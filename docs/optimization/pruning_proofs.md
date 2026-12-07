@@ -1343,3 +1343,16 @@ The Lowest Recoil kick term is `kick = h·h + v·v` with `h = gH·(a_h·R + b_h�
 - **Sampled soundness:** `--check-bound 3000` on AKM, M4A1, AN-94, AWM and Desert Eagle (Detonation) at kick-only and at pattern 0.5 / kick 0.5: 0 violations.
 - **Oracle:** every Accelerated fixture matches brute force at 40/20/40, 50/0/50, kick only and camera only.
 - **Benchmark:** all 13 cases certify; pattern-only and camera-only certificates are identical to the previous baseline, the others change with the objective. Search time ×0.03–×0.74 against the previous baseline, except M4A1 kick only ×1.52 (1.1 s), M1014 trigger ×1.11 and ASh-12 Warfare ×1.34.
+
+### Node Exact ordinary: the same kick score (2026-12-07)
+
+- **Shared bound:** `kickScoreLower` (`tools/kick_score.mjs`) evaluates the kick score at the lower ends of the six input ranges, in the scorer's operation order. With every lower end and coefficient nonnegative, the score and each rounded operation are nondecreasing, so this is at most the score of every member. With any negative or non-finite input it returns 0, which cuts nothing.
+- **Branch and mount bound:** `tools/branch_score_bounds.mjs` adds the four axis scales to the recoil score targets when the preset scores kick. It folds each of the six inputs onto the scorer's own fallback, as `state.value(target, fallback)` does, and passes the ranges to `kickScoreLower`. The finite-kick and discrete-norm kick paths apply only to the legacy kick of Highest Agility. The non-portable recoil sum uses the preset's normalization: absolute terms are not divided by the stock baseline, and the sum is divided by `solverPlan.normalizer`.
+- **Layout bound:** in `tools/exact_ordinary_bounds.mjs`, `kickTree` scores the kick at R and S from the tuning program, and at the fixed layout's four axis scales. The axis scales join every kick-tree cache key. If a tuning writes an axis scale, the tree declines and the kick floor is 0.
+- **Equivalence:** Node merges only items whose operations write main-attribute targets alone, or whose full operation lists are identical, so axis-only parts never merge.
+- **Evidence:**
+  - `tests/kick_score.mjs` checks 4,000 boxes on a felt-form and a relative-form weapon.
+  - The CI-19 kick tree equals the scorer on all 10,201 tuples (`tests/exact_ordinary_bounds.mjs`).
+  - Mount-bound fixtures run under both kick models (`tests/exact_ordinary_mount_bounds.mjs`).
+  - The native oracle passes, and fails when the bound is inflated ×1.5.
+  - AKM and M4A1 Detonation certificates are identical to Accelerated: Node 117 s and 206 s with 3 workers.

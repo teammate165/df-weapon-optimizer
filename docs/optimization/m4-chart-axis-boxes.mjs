@@ -16,7 +16,8 @@ const mode = 'bd', budget = 200;
 const resolve = config => curves.o(pack, config, mode);
 const modules = {kernel, curves, calculate};
 export const createChartPreset = recoilNorm =>
-  presets.recoil.create({pack, mode, resolve, request: {mode}, ...modules, recoilNorm});
+  // These studies were written for the 40/20/40 objective with the multiplier kick (before 2026-12-07).
+  presets.recoil.create({pack, mode, resolve, request: {mode}, ...modules, recoilNorm, legacyKick: true});
 const preset = createChartPreset();
 assert.equal(preset.baseline.pattern_model, 'ads-chart-speed-tier-v2');
 const baseline = preset.score(preset.baseline);
