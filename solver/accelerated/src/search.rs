@@ -349,6 +349,10 @@ pub struct Options {
     pub stop: Arc<AtomicBool>,
     /// Continue a saved search instead of starting at the root (`--resume`).
     pub resume: Option<Saved>,
+    /// Seconds between hook lines (`--hook-ms`; 0: none): worker 0 prints `{"hook":<progress line>,"results":[rows]}`
+    /// with the current Max, Min and Balanced picks, so a host that cannot interrupt the search (WebAssembly in a
+    /// browser worker) can stop it and still return the best rows found. Read-only: the search is unchanged.
+    pub hook_every: f64,
     /// Test hook (`--stop-after <phase>:<nodes>`): set the stop flag once this phase (0 Max, 1 Min, 2 Balanced)
     /// has bounded this many nodes, so tests interrupt each phase at a reproducible point. Phase 3 (`tune:<n>`):
     /// once a worker's tunings have evaluated n bounds, so the stop lands inside a tuning.
@@ -784,6 +788,12 @@ struct Worker<'a> {
     to_defer: Vec<Node>,
     /// Pinned tunings that ran over budget.
     deferrals: u64,
+    /// Hook lines (`Options::hook_every`): the search start, prior elapsed time, the last line's time and state.
+    hook_started: Instant,
+    hook_prior_ms: u64,
+    hook_last: Instant,
+    hook_prev: (Stage, u64, f64),
+    hook_calls: u64,
 }
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -1185,6 +1195,16 @@ impl<'a> Worker<'a> {
             self.stopped = true;
             return true;
         }
+        // Every 64th call reads the clock (`nodes` advances by several per call, so it is no reliable tick).
+        self.hook_calls = self.hook_calls.wrapping_add(1);
+        if self.id == 0 && self.opts.hook_every > 0.0 && self.hook_calls % 64 == 0
+            && self.hook_last.elapsed().as_secs_f64() >= self.opts.hook_every
+        {
+            self.hook_last = Instant::now();
+            let elapsed = self.hook_prior_ms as f64 / 1e3 + self.hook_started.elapsed().as_secs_f64();
+            let line = hook_line(&locked(self.shared), self.pool, elapsed, &mut self.hook_prev);
+            println!("{line}");
+        }
         false
     }
 
@@ -1374,6 +1394,63 @@ fn num(v: Option<f64>) -> String {
     }
 }
 
+/// The final picks from the archive (best row per price), as `categories` selects them: Max, then Min (cheapest row
+/// scoring at least 0.6 of Max) and Balanced (largest endpoint-line merit between them). An interrupted Max still
+/// yields Min and Balanced picks from its incumbent (Best found).
+fn picks(g: &Shared) -> (Option<Row>, Option<Row>, Option<Row>) {
+    let max = g.max.clone();
+    let (mut min, mut balanced) = (None, None);
+    if let Some(mx) = &max {
+        if mx.score() > 0.0 {
+            let t = 0.6 * mx.score();
+            min = g.archive.values().find(|r| r.score() >= t).cloned();
+            if let Some(mn) = &min {
+                if mn.config_key == mx.config_key && mn.tunes_key == mx.tunes_key {
+                    min = None;
+                } else if mx.score() > mn.score() {
+                    let slope = (mx.score() - mn.score()) / (mx.cost - mn.cost);
+                    let merit = |r: &Row| r.score() - mn.score() - slope * (r.cost - mn.cost);
+                    for r in g.archive.values() {
+                        if r.cost <= mn.cost || r.cost >= mx.cost || r.score() <= mn.score() {
+                            continue;
+                        }
+                        let better = match &balanced {
+                            None => true,
+                            Some(b) => merit(r) > merit(b) || (merit(r) == merit(b) && compare_rows(r, b) == Ordering::Less),
+                        };
+                        if better {
+                            balanced = Some(r.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (max, min, balanced)
+}
+
+/// One hook line: the progress line and the current picks as result rows (all Best found).
+fn hook_line(g: &Shared, pool: &Pool, elapsed: f64, prev: &mut (Stage, u64, f64)) -> String {
+    let progress = progress_line(g, pool, elapsed, false, prev);
+    let (max, min, balanced) = picks(g);
+    let rows: Vec<serde_json::Value> = [("Max", max), ("Min", min), ("Balanced", balanced)].into_iter()
+        .filter_map(|(label, row)| row.map(|r| {
+            let mut j = row_json(&r);
+            j["label"] = serde_json::json!(label);
+            j["status"] = serde_json::json!("best_found");
+            j
+        }))
+        .collect();
+    format!("{{\"hook\":{progress},\"results\":{}}}", serde_json::Value::Array(rows))
+}
+
+/// A result row's JSON (`accelerated solve` output and hook lines).
+pub fn row_json(row: &Row) -> serde_json::Value {
+    serde_json::json!({"loss": row.loss, "handling": row.handling, "cost": row.cost, "score": row.score(),
+        "config": row.config.iter().map(|(s, i)| serde_json::json!({"slotPath": s, "itemId": i})).collect::<Vec<_>>(),
+        "tunes": row.tunes})
+}
+
 /// One compact progress line (spec §8, about 200 bytes), keys in this order:
 /// `t` seconds since the search started (resumed runs continue the count), `ph` max | min | bal,
 /// `inc` the phase's incumbent and `lb` (Max loss, Min price) or `ub` (Balanced merit) its bound over the open
@@ -1553,6 +1630,11 @@ impl<'a> Search<'a> {
                 to_park: Vec::new(),
                 to_defer: Vec::new(),
                 deferrals: 0,
+                hook_started: started,
+                hook_prior_ms: prior_ms,
+                hook_last: started,
+                hook_prev: (Stage::Done, 0, 0.0),
+                hook_calls: 0,
             })
             .collect();
         let mut proven = [false; 3];
@@ -1705,34 +1787,7 @@ impl<'a> Search<'a> {
             let g = locked(&shared);
             // The final picks, from the archive (best row per price), as `categories` selects them. An interrupted
             // Max still yields Min and Balanced picks from its incumbent (Best found).
-            let max = g.max.clone();
-            let (mut min, mut balanced) = (None, None);
-            if let Some(mx) = &max {
-                if mx.score() > 0.0 {
-                    let t = 0.6 * mx.score();
-                    min = g.archive.values().find(|r| r.score() >= t).cloned();
-                    if let Some(mn) = &min {
-                        if mn.config_key == mx.config_key && mn.tunes_key == mx.tunes_key {
-                            min = None;
-                        } else if mx.score() > mn.score() {
-                            let slope = (mx.score() - mn.score()) / (mx.cost - mn.cost);
-                            let merit = |r: &Row| r.score() - mn.score() - slope * (r.cost - mn.cost);
-                            for r in g.archive.values() {
-                                if r.cost <= mn.cost || r.cost >= mx.cost || r.score() <= mn.score() {
-                                    continue;
-                                }
-                                let better = match &balanced {
-                                    None => true,
-                                    Some(b) => merit(r) > merit(b) || (merit(r) == merit(b) && compare_rows(r, b) == Ordering::Less),
-                                };
-                                if better {
-                                    balanced = Some(r.clone());
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            let (max, min, balanced) = picks(&g);
             if proven[0] {
                 max_lower = max.as_ref().map_or(f64::INFINITY, |m| m.loss);
             }

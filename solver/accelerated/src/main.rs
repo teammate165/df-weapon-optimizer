@@ -157,9 +157,7 @@ fn constrained_values(p: &Prepared, limits: &Limits, config: &[(String, String)]
 
 fn row_json(p: &Prepared, row: &accelerated::tune::Row) -> Value {
     let _ = p;
-    json!({"loss": row.loss, "handling": row.handling, "cost": row.cost, "score": row.score(),
-        "config": row.config.iter().map(|(s, i)| json!({"slotPath": s, "itemId": i})).collect::<Vec<_>>(),
-        "tunes": row.tunes})
+    accelerated::search::row_json(row)
 }
 
 /// Ctrl+C / Ctrl+Break (Windows console): the first one sets the stop flag, so the search ends with its best
@@ -197,6 +195,12 @@ fn stop_on_ctrl_c(stop: Arc<AtomicBool>) {
 /// `{"cmd":"pause"}` (both end the search with Best found results; with `--checkpoint` the open state is saved,
 /// so a pause is a stop that can be resumed). End of input changes nothing.
 fn read_commands(stop: Arc<AtomicBool>) {
+    // WASI preview 1 has no threads: the browser runner stops a search by terminating its worker, and returns the
+    // last `--hook-ms` line's rows.
+    if cfg!(target_os = "wasi") {
+        let _ = stop;
+        return;
+    }
     std::thread::spawn(move || {
         for line in io::stdin().lines() {
             let Ok(line) = line else { break };
@@ -508,7 +512,13 @@ fn solve(args: &[String]) -> Result<i32, String> {
     };
     let frontier_cap = cap("--frontier-cap", 1 << 20)?;
     let park_cap = cap("--park-cap", 1 << 21)?;
-    let opts = Options { threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, block_end, symmetry, packages,
+    // `--hook-ms N`: hook lines with the current picks every N ms (`Options::hook_every`), for hosts that stop the
+    // search from outside (the browser runner).
+    let hook_every = match flag(args, "--hook-ms") {
+        Some(v) => v.parse::<f64>().map_err(|_| "--hook-ms needs milliseconds")? / 1e3,
+        None => 0.0,
+    };
+    let opts = Options { threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, hook_every, block_end, symmetry, packages,
         max_only: priceless, frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
         tune_budget: flag(args, "--tune-budget").map_or(Ok(8_000), |v| v.parse::<u64>().map_err(|_| "--tune-budget needs a count"))? };
     let mut out = Search::new(&prepared, &bounder, &legality, opts).run()?;
