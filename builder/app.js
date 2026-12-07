@@ -459,6 +459,7 @@ function updateSearchNote(){
  $('optimizer-search-note').textContent=coordinatePasses()
   ?'Coordinate passes: very fast search.'
   :acceleratedSearch()?'Accelerated (local): exhaustive search by the Rust solver on this computer. Stop keeps the best builds found so far.'
+  :api.capabilities?.exactStop?'Exact ordinary: exhaustive search. Lowest Recoil runs the Rust solver in this browser; Stop keeps the best builds found so far.'
   :'Exact ordinary: slow but exhaustive search.';
 }
 // One-line summaries shown when a settings group is folded.
@@ -523,7 +524,8 @@ $('generate').onclick=async()=>{
  };
  const run=createGenerateRun((payload,options)=>api('optimize',payload,options));
  // Accelerated (local) stops through the server, which answers with every phase's best build so far.
- if(accelerated){const runId=crypto.randomUUID();run.runId=runId;run.stop=()=>api.stop(runId);$('cancel-generate').textContent='Stop search';}
+ // The live site's exact search (WebAssembly) stops the same way.
+ if(accelerated||(!coordinate&&api.capabilities?.exactStop)){const runId=crypto.randomUUID();run.runId=runId;run.stop=()=>api.stop(runId);$('cancel-generate').textContent='Stop search';}
  state.searchController=run;
  const feedback=(message,error=false)=>{$('results').innerHTML=`<p class="search-feedback ${error?'error':''}" role="status">${esc(message)}</p>`;};
  // Progress card: headline, a bar, then the detailed counters. Exact ordinary has a
@@ -545,7 +547,7 @@ $('generate').onclick=async()=>{
    ...(coordinate?{search_method:'coordinate_passes',passes:Number($('optimizer-passes').value)}:{
     search_method:accelerated?'accelerated':'exact_ordinary_staged',
     time_limit_seconds:timeLimit,
-    ...(accelerated?{run_id:run.runId}:{}),
+    ...(run.runId?{run_id:run.runId}:{}),
     ...(!$('hardware-acceleration-option').hidden?
       {hardware_acceleration:$('hardware-acceleration').checked}:{}),
    }),
@@ -623,7 +625,7 @@ function renderResults(){
  const stat=(key,label)=>`<section class="solution-panel solution-preview-stat" data-stat="${key}" aria-label="${label}"><div class="solution-cell-title"><span>${label}</span></div><strong>${fmt(row.stats[key])}</strong></section>`;
  const gap=row.proof==='Best found'&&Number.isFinite(row.gap)?` (gap ${({Max:`${fmt(row.gap,4)} loss`,Min:`${fmt(row.gap,0)} price`})[row.label]??`${fmt(row.gap,4)} merit`})`:'';
  const context=`<p class="solution-context">${esc(name(run.weapon_id))} &middot; ${esc(run.mode.toUpperCase())} &middot; ${esc(solutionName(row))}${row.proof?' &middot; '+esc(row.proof+gap):''}</p>`;
- const solver=run.solver?.name==='accelerated'?`<p class="helper" id="accelerated-result">Accelerated (local) &middot; ${esc((run.solver.stats?.nodes??0).toLocaleString())} nodes &middot; model ${esc(run.solver.stamp?.data_hash??'')} &middot; ${esc(Object.entries(run.solver.labels??{}).map(([label,status])=>`${label} ${status==='certified'?'certified':'Best found'}`).join(', '))}</p>`:'';
+ const solver=run.solver?.name==='accelerated'?`<p class="helper" id="accelerated-result">${run.solver.engine==='wasm'?'Accelerated (WebAssembly)':'Accelerated (local)'} &middot; ${esc((run.solver.stats?.nodes??0).toLocaleString())} nodes &middot; model ${esc(run.solver.stamp?.data_hash??'')} &middot; ${esc(Object.entries(run.solver.labels??{}).map(([label,status])=>`${label} ${status==='certified'?'certified':'Best found'}`).join(', '))}</p>`:'';
  const cap=run.pattern_constraint;
  const pattern=cap?`<p class="helper" id="pattern-constraint-result">${cap.pattern_model==='legacy-multiplier-v1'?'Pattern proxy':'Pattern loss'} ${row.status==='best_found'?`${fmt(row.components.pattern)} / `:''}cap ${fmt(cap.maximum)} &middot; reference ${fmt(cap.reference)}</p>`:'';
  $('results').innerHTML=context+solver+picker+pattern+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>Cost</span><strong>${row.cost===null?'Unpriced':fmt(row.cost,0)}</strong></section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`);

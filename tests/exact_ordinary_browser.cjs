@@ -66,7 +66,8 @@ async function run() {
     const idle = () => page.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false');
     // Results fold the settings groups; reopen them as a user would.
     const openSettings = async () => { for (const summary of await page.$$('.opt-group:not([open])>summary')) await summary.click(); };
-    await requireSite(url);await page.goto(url,{waitUntil:'domcontentloaded'});
+    // engine=node: this test covers Node Exact ordinary (Lowest Recoil Exact otherwise runs as WebAssembly).
+    await requireSite(url);await page.goto(url+'?engine=node',{waitUntil:'domcontentloaded'});
     await idle();
     assert.deepEqual(await page.locator('#optimizer-search-method option').evaluateAll(rows => rows.map(row => row.value)),
       ['exact_ordinary_staged', 'coordinate_passes']);

@@ -6,13 +6,23 @@ export function searchWorkerCount({hardwareConcurrency=globalThis.navigator?.har
  const cores=Number.isFinite(hardwareConcurrency)?Math.max(1,Math.floor(hardwareConcurrency)):2;
  return Math.max(1,Math.min(Number.isFinite(deviceMemory)&&deviceMemory<=4?2:8,cores-1));
 }
+// Lowest Recoil Exact runs the Accelerated solver as WebAssembly (static-worker.js accelerated-solve) unless this
+// names a reason not to; the search then runs on Node Exact ordinary and the result says why (solver.engine_reason).
+export function wasmRoute(request,{engine}={}){
+ if(engine==='node')return 'engine=node forces Node Exact ordinary';
+ if(typeof WebAssembly!=='object')return 'WebAssembly is unavailable in this browser';
+ if((request.preset??'recoil')!=='recoil')return 'Only Lowest Recoil runs on WebAssembly';
+ if(request.search_method!=='exact_ordinary_staged')return 'Only the exact search runs on WebAssembly';
+ return null;
+}
 export function createStaticClient({workerCount=searchWorkerCount(),
+ engine=new URLSearchParams(globalThis.location?.search).get('engine'),
  exactOrdinary=true,
  exactOrdinaryJobs=Number(new URLSearchParams(globalThis.location?.search).get('exact-jobs'))||32,
  exactOrdinaryTailDelayMs=3000,
  shareExactIncumbents=true,
  gpuStarts=new URLSearchParams(globalThis.location?.search).get('webgpu')==='1'}={}) {
- const count=Math.max(1,Math.min(8,Math.floor(workerCount)||1)),pending=new Map(),workers=new Set();
+ const count=Math.max(1,Math.min(8,Math.floor(workerCount)||1)),pending=new Map(),workers=new Set(),stops=new Map();
  let serial=0,primary,optimizing=false;
  const abortError=()=>new DOMException('Search cancelled.','AbortError');
  const retire=(worker,error)=>{
@@ -47,6 +57,15 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   optimizing=true;
   try{return await send(main(),'optimize',request,{onProgress});}
   finally{optimizing=false;}
+ };
+ // WebAssembly runs in the primary worker (which caches the compiled module) and stops through its run id.
+ const optimizeWasm=async({run_id:runId,...request},{onProgress})=>{
+  if(optimizing)throw Error('A search is already running.');
+  optimizing=true;
+  const worker=main();
+  if(runId!==undefined)stops.set(runId,()=>worker.postMessage({action:'accelerated-stop'}));
+  try{return await send(worker,'accelerated-solve',request,{onProgress});}
+  finally{stops.delete(runId);optimizing=false;}
  };
  const optimizeOrdinary=async(request,{signal,onProgress})=>{
   if(optimizing)throw Error('A search is already running.');
@@ -272,10 +291,32 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   if(action==='dispose'){abort();return;}
   const exact=action==='optimize'&&exactOrdinary&&['exact_ordinary','exact_ordinary_staged'].includes(request.search_method);
   signal?.throwIfAborted();signal?.addEventListener('abort',abort,{once:true});
-  try{return exact?await optimizeOrdinary(request,{signal,onProgress}):
-   action==='optimize'?await optimize(request,{signal,onProgress}):await send(main(),action,request,{onProgress});}
-  finally{signal?.removeEventListener('abort',abort);}
+  try{
+   if(exact){
+    let reason=wasmRoute(request,{engine});
+    if(reason===null){
+     try{return await optimizeWasm(request,{onProgress});}
+     catch(error){
+      if(signal?.aborted||error.name==='AbortError')throw error;
+      reason=error.message;
+     }
+    }
+    const {run_id:_,...ordinary}=request;
+    const result=await optimizeOrdinary(ordinary,{signal,onProgress});
+    result.solver.engine='node';
+    if(reason)result.solver.engine_reason=reason;
+    return result;
+   }
+   return action==='optimize'?await optimize(request,{signal,onProgress}):await send(main(),action,request,{onProgress});
+  }finally{signal?.removeEventListener('abort',abort);}
  };
- client.capabilities={hardwareAcceleration:gpuStarts};
+ // Stop: a WebAssembly run ends with its best rows as Best found; a Node run has no graceful stop and is cancelled.
+ client.stop=async runId=>{
+  const stop=stops.get(runId);
+  if(stop){stop();return true;}
+  abort();
+  return false;
+ };
+ client.capabilities={hardwareAcceleration:gpuStarts,exactStop:engine!=='node'};
  return client;
 }

@@ -40,4 +40,19 @@ assert.deepEqual(prepared.patternConstraint, {reference: 21.25425, maximum: 19.1
 assert.throws(() => prepareSolve({pack, mode: 'bd', weights, modules, request: {search_method_unknown: 1}}),
   /does not model request keys: search_method_unknown/);
 assert.throws(() => prepareSolve({pack, mode: 'bd', weights, modules, request: {preset: 'agility'}}), /Lowest Recoil/);
+// Rows from a stopped run (hook lines) carry no native detailedValues or stats: with nativeValues false the replay still
+// checks limits and floors natively but does not compare against values the solver never sent.
+{
+  const {replayRow} = await import('../tools/accelerated_core.mjs');
+  const {shop, prices} = loadWeapon(data, '18010000038');
+  const build = modules.curves.o(pack, [], 'bd');
+  const row = {config: build.config.map(({slotPath, itemId}) => ({slotPath, itemId})), tunes: {}};
+  const args = {pack, mode: 'bd', weights, modules, shop, prices, limits: {adsTime: 1e9}, minimums: {handling: 0}};
+  const first = replayRow({row, ...args, nativeValues: false});
+  Object.assign(row, {loss: first.js.loss, handling: first.js.handling, cost: first.js.cost});
+  assert.deepEqual(replayRow({row, ...args, nativeValues: false}).problems, []);
+  assert.match(replayRow({row, ...args}).problems.join('; '), /adsTime js=/);
+  assert.match(replayRow({row, ...args, limits: {adsTime: 1}, nativeValues: false}).problems.join('; '), /violates stat limits/);
+  console.log('stopped rows: limits checked natively without native values');
+}
 console.log('accelerated_core: ok');

@@ -12,9 +12,47 @@ async function loadJSON(path) {
 let catalog;
 const packs=new Map();
 let ordinaryCoordinator;
+// Lowest Recoil Exact as WebAssembly (accelerated-wasm.mjs): the module compiles once per worker; a failed load stays
+// failed, so later searches fall back to Node at once. `acceleratedStop` stops the running solve.
+let acceleratedModule,acceleratedStop;
+async function acceleratedSolve(input){
+  const {request,pack,shop,prices,provenance,onProgress}=input;
+  const [wasm,core,{buildAcceleratedModel},{defaultRecoilWeights},{ignoredStatLimits}]=await Promise.all([
+    import('./accelerated-wasm.mjs'),import('./model/accelerated_core.mjs'),import('./model/accelerated_model.mjs'),
+    import('./optimizer_weights.mjs'),import('./model/detailed_stat_values.mjs')]);
+  acceleratedModule??=wasm.compileAcceleratedWasm(new URL('./accelerated.wasm',import.meta.url))
+    .catch(error=>{throw Error(`WebAssembly did not load: ${error.message}`);});
+  const module=await acceleratedModule;
+  const {mode}=request;
+  const {weights,constraints,budget}=core.workshopConstraints(request,defaultRecoilWeights);
+  const {solverRequest,patternConstraint,limits,minimums}=core.prepareSolve({pack,mode,weights,request:constraints,modules});
+  // The stamp keys checkpoints only; the export's data version stands in for the Node runtime hash.
+  const dataVersion=provenance?.data_version??null;
+  const model=buildAcceleratedModel({pack,shop,prices,mode,modules,request:constraints,stamp:{runtimeHash:dataVersion,dataVersion}});
+  const controller=new AbortController();
+  acceleratedStop=controller;
+  let out;
+  try{
+    out=await wasm.solveAcceleratedWasm({module,model,solverRequest,seconds:request.time_limit_seconds??30,hookMs:250,
+      signal:controller.signal,onProgress:line=>onProgress(core.workshopProgress(line.hook))});
+  }finally{if(acceleratedStop===controller)acceleratedStop=undefined;}
+  if(out.stopped)out.ignored_stat_limits=ignoredStatLimits(pack,limits);
+  core.checkResult(out,{pack,mode,weights,modules,shop,prices,limits,minimums,patternConstraint});
+  if(out.exit===1){
+    const bad=out.results.find(row=>row.replay!=='identical');
+    throw Error(`WebAssembly result failed native replay: ${bad?.label} ${JSON.stringify(bad?.replay)}`);
+  }
+  const result=core.workshopResult(out,{request,pack,modules,weights,budget});
+  result.search_method=request.search_method;
+  result.solver.engine='wasm';
+  return result;
+}
 // Serial execution bounds memory and preserves the local backend's arithmetic.
 let queue=Promise.resolve();
-self.onmessage=({data})=>{queue=queue.then(async()=>{
+self.onmessage=({data})=>{
+  // Outside the queue: the solve it stops is holding the queue.
+  if(data.action==='accelerated-stop'){acceleratedStop?.abort();return;}
+  queue=queue.then(async()=>{
   const {id,action,request}=data;
   try {
     catalog??=await loadJSON('./data/catalog.json');
@@ -25,7 +63,7 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
     if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json`));
     const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-start','exact-ordinary-advance','exact-ordinary-gpu-starts','exact-ordinary-tail-plan','exact-ordinary-tail-merge'].includes(action);
     if(ordinarySearch&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
-    const searching=action==='optimize';
+    const searching=action==='optimize'||action==='accelerated-solve';
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const input={action,request,pack:packs.get(request.weapon_id),shop:catalog.shop,prices:catalog.prices,provenance:catalog.provenance,onProgress:progress=>self.postMessage({id,progress})};
     let result;
@@ -69,7 +107,8 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
           }
         }
       }
-    }else result=await executeModel(input,modules);
+    }else if(action==='accelerated-solve')result=await acceleratedSolve(input);
+    else result=await executeModel(input,modules);
     self.postMessage({id,result});
   }catch(error){self.postMessage({id,error:error.message});}
 });};

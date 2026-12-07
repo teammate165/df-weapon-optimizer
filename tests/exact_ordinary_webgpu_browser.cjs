@@ -31,7 +31,7 @@ async function optimize(browser, {gpu, failGpuWorker = false, combo = false}) {
     await page.goto(harness);
     return await page.evaluate(async ({clientUrl, combo}) => {
       const {createStaticClient} = await import(clientUrl);
-      const client = createStaticClient({workerCount: 2, exactOrdinaryJobs: combo ? 3 : undefined});
+      const client = createStaticClient({workerCount: 2, exactOrdinaryJobs: combo ? 3 : undefined, engine: 'node'});
       try {
         const progress = [];
         const result = await client('optimize', {weapon_id: combo ? '18010000001' : '18010000038', mode: 'bd',

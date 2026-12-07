@@ -30,8 +30,11 @@ export function prepareSolve({pack, mode, weights, request = {}, modules}) {
   return {weights, settings, solverRequest, patternConstraint, limits, minimums};
 }
 
-/** Replay one result row natively: the JS score of its build and tuning, compared bit for bit. */
-export function replayRow({row, pack, mode, weights, modules, shop, prices, limits = {}, minimums = {}, patternMax = null}) {
+/** Replay one result row natively: the JS score of its build and tuning, compared bit for bit. With nativeValues
+ * false (rows of a stopped run, which carry no solver-reported limit or floor values) limits and floors are still
+ * checked natively, but not compared with values the solver never sent. */
+export function replayRow({row, pack, mode, weights, modules, shop, prices, limits = {}, minimums = {}, patternMax = null,
+  nativeValues = true}) {
   const {kernel, curves, calculate} = modules;
   const resolve = config => curves.o(pack, config, mode);
   const scorer = presets.recoil.create({pack, request: {mode, weights}, kernel, curves, calculate, mode, resolve});
@@ -58,7 +61,7 @@ export function replayRow({row, pack, mode, weights, modules, shop, prices, limi
   const detailed = createDetailedStatEvaluator(pack, mode, limits, modules)?.(build, row.tunes ?? {});
   if (detailed) {
     if (detailed.detailedViolation !== 0) problems.push(`violates stat limits natively: ${JSON.stringify(detailed.detailedValues)}`);
-    for (const [id, value] of Object.entries(detailed.detailedValues)) {
+    for (const [id, value] of Object.entries(nativeValues ? detailed.detailedValues : {})) {
       if (!Object.is(value, row.detailedValues?.[id])) problems.push(`${id} js=${value} rust=${row.detailedValues?.[id]}`);
     }
   }
@@ -67,7 +70,7 @@ export function replayRow({row, pack, mode, weights, modules, shop, prices, limi
     const state = kernel.u(pack, build, {mode, tacticalEffective: true, tunes: row.tunes ?? {}});
     const stats = Object.fromEntries(Object.entries(statIds).map(([key, id]) => [key, state.numeric.mainAttr[id]]));
     if (!(shortfall(stats, minimums) <= 1e-8)) problems.push(`misses stat floors natively: ${JSON.stringify(stats)}`);
-    for (const key of Object.keys(minimums)) {
+    for (const key of Object.keys(nativeValues ? minimums : {})) {
       if (!Object.is(stats[key], row.stats?.[key])) problems.push(`${key} js=${stats[key]} rust=${row.stats?.[key]}`);
     }
     if (patternMax !== null) {
@@ -85,7 +88,7 @@ export function checkResult(out, {pack, mode, weights, modules, shop, prices, li
   let mismatch = false;
   for (const result of out.results) {
     const replay = replayRow({row: result, pack, mode, weights, modules, shop, prices, limits, minimums,
-      patternMax: patternConstraint?.maximum ?? null});
+      patternMax: patternConstraint?.maximum ?? null, nativeValues: !out.stopped});
     result.replay = replay.identical ? 'identical' : replay.problems;
     if (!replay.identical) {
       mismatch = true;
