@@ -7,7 +7,9 @@ A source-model match and a client measurement establish different things. Native
 
 ## Now
 
-- [ ] **Lowest Recoil default weights: pattern / kick 50/50, camera 0** (user decision 2026-12-05; was 40/20/40). Project-wide: `builder/optimizer_weights.mjs`, Node and browser solvers, docs; camera stays a settable weight. Done when tests pass and the docs state the new default; live only on "push to live". Stored starts and earlier certificates were computed under 40/20/40.
+- [ ] **Lowest Recoil kick score** (branch `lowest-recoil-kick`, 2026-12-07; replaces the 50/50 item): kick only, `(H/0.2)² + (V/0.2)²`, Gun Stability hidden. [Generator](docs/optimization/recoil_generator.md#kick-score-2026-12-07). Done when reviewed, merged, and live on "push to live"; earlier Lowest Recoil certificates are stale.
+- [ ] **Highest Agility: move its recoil part to the kick score** (keeps 40/20/40 with the old kick for now).
+- [ ] **Calibrate kick units for the 9 weapons without a firing-kick profile** in game (Desert Eagle min vs max); they use kick relative to stock.
 - [ ] **Accelerated: M4A1 camera-only takes 7.4 s.** Nodes whose stability range straddles the curve clamp stay open ([stall report](docs/sweeps/accelerated_profile_stalls.md#2026-12-07-stall-at-a-pattern-weight-of-exactly-0-fixed)). Idea: split the range at the plateau and pin the plateau part. Done when under 1 s with identical certificates (`tools/verify_accelerated.mjs`).
 - [ ] **Node Exact ordinary: port the Accelerated ADS profile hull and trigger-pattern bound** (AKM Detonation 29 min, AS Val over 30 min; [proofs](docs/optimization/pruning_proofs.md#accelerated-solver-the-boxs-ads-recoil-profile-2026-12-06)). Done when measured on AKM and a trigger weapon.
 - [ ] **Remove per-weapon special cases from the exact bounds** (found 2026-12-05; breaks "fixes are global"). Six weapon-id branches, listed in `KNOWN_WEAPON_CASES` in `tools/check_syntax.py` (the hook rejects new ones). Done when each condition is derived from pack data, the list is empty, and certificates on the affected weapons are identical.
@@ -61,9 +63,7 @@ A source-model match and a client measurement establish different things. Native
 
 ## Done
 
-- [x] Widened Gun Stability RMS verified in the builder and live site (2026-12-04). [Evidence](docs/archive/project_todo_history.md#2026-12-05-moved-from-todo)
 - [x] Draggable DFTTK mannequin with DFTTK distance ratio. [Scale](docs/recoil/mannequin_scale.md)
-- [x] Horizontal and vertical Gun Stability RMS limits and display in model units. [Source and validation](docs/recoil/absolute_kick_and_sway_sources.md#builder-display)
 - [x] Exact ordinary detailed-stat limits, AWM stat feasibility fix and empty-riser support, published. [Release log](docs/archive/pages_release_log.md)
 - [x] Detonation unlimited sweep certified 68/68 planned weapons (2026-11-30). [Sweep status](docs/sweeps/README.md)
 - [x] Builder Generate lifecycle, attachment exclusions, result retention, Coordinate stop rule and M250 Monolith overlay. [Details](docs/archive/project_todo_history.md#2026-12-02-trim)

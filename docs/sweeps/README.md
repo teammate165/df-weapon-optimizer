@@ -2,6 +2,8 @@
 
 Catalog sweeps run the staged Exact ordinary solver per weapon and mode and replay every certified witness through the native evaluator. This page holds the current status; [sweep history](history.md) records earlier sweeps, slow-case profiles and worker experiments. Raw manifests and logs live in ignored `.scratch/` directories as local evidence.
 
+**Stale objective (2026-12-07):** Lowest Recoil now scores the [kick score](../optimization/recoil_generator.md#kick-score-2026-12-07) by default. Every Lowest Recoil certificate below, and in [sweep history](history.md), was made under the earlier 40/20/40 objective. They still record solver behaviour and timing, but not current answers. The Accelerated benchmark baseline was re-accepted on 2026-12-07.
+
 ## Index
 
 | Document | Scope |

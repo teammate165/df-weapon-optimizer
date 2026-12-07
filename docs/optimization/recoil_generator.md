@@ -44,7 +44,7 @@ Validation: `python -m unittest discover -s tests -p test_recoil_generator.py`.
 
 Lowest Recoil uses the shared lexicographic comparator ([Highest Agility](agility_optimizer.md) uses a single 50/30/20 weighted loss):
 
-1. Minimize the ADS-only pattern/camera/kick proxy (**40/20/40** by default).
+1. Minimize the ADS-only pattern/camera/kick loss (**kick only** by default since 2026-12-07; see [Kick score](#kick-score-2026-12-07)).
 2. Among equal recoil results (within `1e-12` relative tolerance), minimize `50 * (ADS_seconds / default_ADS_seconds + sprint_to_fire_seconds / default_sprint_to_fire_seconds)`.
 3. Among equal objective vectors, prefer lower cost.
 
@@ -72,13 +72,28 @@ Apply the multiplier to the whole H term, not just excess over a threshold. Tier
 
 Implementation: [`tools/horizontal_speed.mjs`](../../tools/horizontal_speed.mjs), [`tools/optimizer_presets.mjs`](../../tools/optimizer_presets.mjs). Validation: `node tests/horizontal_speed.mjs`.
 
-## ADS recoil weights (2026-11-16)
+## Kick score (2026-12-07)
 
-Default Recoil Pattern, Camera Stability, and Gun Stability weights are **40/20/40**:
+In-game testing (AKM, APX Hybrid Sight, lowest-kick vs highest-kick builds) found that kick is what players feel as recoil. Two builds with the same kick feel the same at different fire rates. The pattern stops mattering once it is small. Gun Stability RMS gives slower fire credit for kick settling between shots, so it does not measure felt kick. The objective is now the [kick score](../../tools/kick_score.mjs). [Design](../superpowers/specs/2026-12-07-lowest-recoil-kick-design.md).
 
-`loss = 100 * (0.4 * pattern/default_pattern + 0.2 * camera/default_camera + 0.4 * kick/default_kick)`
+`kick = (H / L)² + (V / L)²`, `L = 0.2`
 
-This shared default also applies to Highest Agility's 20% recoil component. Explicit request `weights` overrides remain supported (and un-capped weights preserve their ratios).
+- **H and V:** each axis's random plus spring kick, in model units (the registry's unit kicks).
+- **L:** the felt level. About 0.4 is far too noticeable, mid-0.2 to low-0.3 is tolerable, and 0.2 is desirable.
+- **Weapons without a firing-kick profile** (9) use a relative form: each axis is divided by its stock value, so stock scores 2.
+
+`loss = 100 × S(build) / S(stock)`, with `S = w_kick·kick + w_pattern·pattern/pattern₀ + w_camera·camera/camera₀`.
+
+- **Absolute kick:** kick is not divided by stock, so L keeps its meaning. Stock still scores 100.
+- **Default weights:** kick 1, pattern 0, camera 0. Pattern and camera stay settable.
+- **Pattern caps:** the 20-shot horizontal and vertical limits stay opt-in.
+- **Highest Agility** keeps the earlier recoil term: 40/20/40, with kick = `hypot(GGunkickRandom, GGunkickSpring)` divided by stock.
+
+Results certified under the earlier objective are stale for Lowest Recoil. Validation: `node tests/kick_score.mjs <export>/data`, `node tests/kick_preset.mjs <export>/data`.
+
+## ADS recoil weights (2026-11-16, superseded 2026-12-07)
+
+Lowest Recoil and Highest Agility both used Recoil Pattern / Camera Stability / Gun Stability weights 40/20/40: `loss = 100 * (0.4 * pattern/default_pattern + 0.2 * camera/default_camera + 0.4 * kick/default_kick)`. Highest Agility's recoil component still does.
 
 ## Coordinate passes
 

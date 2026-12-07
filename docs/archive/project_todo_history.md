@@ -816,3 +816,10 @@ The scratch SVD branch certificate checked that every potentially loss-relevant 
 - [x] **Compact proof logs and a digest command for log-reading skills.** Done 2026-12-05: `tools/proof_digest.mjs` (≤10 lines from a progress file, `--out` json, sweep case log or dir + id, UI trace); `--progress` and sweep-log progress lines use short keys (`tools/proof_progress_line.mjs`, ~8 KB → ~140 B); the three log skills run it first.
 - [x] **Research: query Global/Garena item prices.** Done 2026-12-05: no public Global or Garena price source exists; English trackers show China-server prices, and DFTTK and the Orzice quotes are China data too. Recommendation: automate nothing; label current prices as China data; collect Global/Garena prices from in-game screenshots via the overlay path. Open decision: the Operations updater scrapes Orzice pages without published terms; Orzice offers a licensed data API. [Findings](docs/research/global_garena_item_prices.md)
 - [x] **Research: generate and parse weapon import codes via the game's servers.** Done 2026-12-05: no ToS-compliant automated route on Global or Garena. A code is a server-side pointer (timestamp plus a likely account field), so no offline encoder or full decoder can exist; the site's internal routes are signed and undocumented, and EULA §7 bans automation and traffic emulation (ACE bans up to 10 years). Compliant routes: manual in-game sharing with the code stored as provenance, or resolving codes listed in the official static exports (attachments only). [Findings](docs/research/weapon_import_codes_server.md)
+
+## 2026-12-07 moved from TODO
+
+Gun Stability is hidden from the builder since the kick score (2026-12-07); these entries are kept for the record.
+
+- [x] Widened Gun Stability RMS verified in the builder and live site (2026-12-04). [Evidence](docs/archive/project_todo_history.md#2026-12-05-moved-from-todo)
+- [x] Horizontal and vertical Gun Stability RMS limits and display in model units. [Source and validation](docs/recoil/absolute_kick_and_sway_sources.md#builder-display)
