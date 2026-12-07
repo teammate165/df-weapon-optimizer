@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import {generate} from '../tools/optimizer_engine.mjs';
-import {Shortlist,shortlistLimits} from '../tools/anytime_optimizer.mjs';
-import {executeModel} from '../tools/builder_model.mjs';
-import {presets} from '../tools/optimizer_presets.mjs';
-import * as curves from '../.scratch/calibration-check/curves.mjs';
-import * as kernel from '../.scratch/calibration-check/kernel.mjs';
-import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
+import {generate} from '../../tools/optimizer_engine.mjs';
+import {Shortlist,shortlistLimits} from '../../tools/archive/anytime_optimizer.mjs';
+import {executeModel} from '../../tools/builder_model.mjs';
+import {presets} from '../../tools/optimizer_presets.mjs';
+import * as curves from '../../.scratch/calibration-check/curves.mjs';
+import * as kernel from '../../.scratch/calibration-check/kernel.mjs';
+import {t as calculate} from '../../.scratch/calibration-check/attributes.mjs';
 const catalog=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/catalog.json')),modules={curves,kernel,calculate},reports=[];
 {
  const pool=new Shortlist(8,(a,b)=>a.score-b.score,2);

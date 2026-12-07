@@ -63,10 +63,9 @@ class GeneratorTests(unittest.TestCase):
             self.assertTrue(all(any(m['slotPath']==f['slotPath'] and m['itemId']==f['itemId'] for m in row['mounted']) for f in fixed))
         process, repeat = self.run_request(fixed=fixed)
         self.assertEqual(process.returncode, 0, process.stderr)
-        # Wall-time-limited anytime runs may terminate at different incumbents;
-        # elapsed times/bounds are not deterministic output fields.
-        self.assertEqual(result['solver']['name'],'Anytime')
-        self.assertEqual(repeat['solver']['name'],'Anytime')
+        # Elapsed times are not deterministic output fields.
+        self.assertEqual(result['solver']['name'],'Coordinate passes')
+        self.assertEqual(repeat['solver']['name'],'Coordinate passes')
         self.assertEqual(result['minimum_stats'],repeat['minimum_stats'])
         self.assertEqual([r['label'] for r in result['results']],[r['label'] for r in repeat['results']])
         self.assertEqual(repeat['results'][0]['status'],'best_found')
@@ -122,8 +121,10 @@ class GeneratorTests(unittest.TestCase):
         rows = result['results']
         self.assertEqual([r['label'] for r in rows], ['Max', 'Balanced', 'Min'])
         self.assertEqual(len({json.dumps([r['config'], r['tunes']], sort_keys=True) for r in rows}), 3)
-        self.assertGreater(rows[0]['score'], rows[1]['score'])
-        self.assertGreater(rows[1]['score'], rows[2]['score'])
+        # Max is best by the preset's objective order (recoil, then Handling): an equal recoil score is allowed
+        # when Max wins the Handling tie-break (tools/optimizer_policy.mjs compareObjectives).
+        for row in rows[1:]:
+            self.assertLessEqual(rows[0]['objectives'], row['objectives'])
         self.assertGreater(rows[0]['cost'], rows[1]['cost'])
         self.assertGreater(rows[1]['cost'], rows[2]['cost'])
         self.assertTrue(all(r['category_note'] is None for r in rows))

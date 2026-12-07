@@ -15,7 +15,7 @@
 //                     (tools/stat_directions.mjs; tests/stat_directions.mjs checks the declarations).
 //   lossAligned       the value only grows with Lowest Recoil's loss inputs, so a position that is better or equal
 //                     for the loss is better or equal for this limit (Exact ordinary keeps its score reductions).
-//   solver            solvers that support a limit on it: 'exact' (Exact ordinary, Anytime, Coordinate passes)
+//   solver            solvers that support a limit on it: 'exact' (Exact ordinary, Coordinate passes)
 //                     and 'accelerated' (the Accelerated solver interprets `value` from the exported model).
 //
 // Expressions are arrays, interpreted with JavaScript's semantics (`evaluateDetailedStat` below; the Rust port in
@@ -24,18 +24,47 @@
 //                                 (an undefined fallback takes the kernel default, `baseTargets[target] || 0`).
 //   ['read', source, ...keys]     pack data through the build's references (`detailedStatSources`); undefined
 //                                 when missing (optional chaining).
-//   ['num', c]  ['or', a, b] (a || b)  ['add', a, b]  ['mul', a, b]  ['div', a, b]  ['fround', a]  ['floor', a]
+//   ['num', c]  ['or', a, b] (a || b)  ['coalesce', a, b] (a ?? b)  ['add', a, b]  ['mul', a, b]  ['div', a, b]  ['fround', a]  ['floor', a]
 //   ['ratioToBase', a]            a / (a on the stock build without tactical effects), or 1 when that is 0
 //                                 (the calculator's normalization of `current` by `base`).
 //   ['overrideProduct', field]    the product of (1 + baseStatModifiers[field]) over the applied special-fire
 //                                 overrides, in the kernel's order.
 //   ['gunStability', axis]        Gun Stability RMS (`tools/gun_stability.mjs`), 'horizontal' or 'vertical'.
+//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs`), `scale`
+//                                 being that axis' recoil value; the chart's profile and fire modes come from the
+//                                 build state. The builder's "20-shot ... recoil" rows show this value.
 //
 // Browser-safe and dependency-free: the static site ships it as /detailed-stats.mjs.
 
 const value = (target, fallback) => ['value', target, fallback];
 const read = (source, ...keys) => ['read', source, ...keys];
 const num = c => ['num', c];
+const sub = (a, b) => ['add', a, ['mul', num(-1), b]];
+const coalesce = (a, b) => ['coalesce', a, b];
+
+// Weapon kick sizes, in the firing-kick simulator's model units (tools/gun_stability.mjs `kickRms`, and
+// docs/recoil/absolute_kick_and_sway_sources.md): a source range or amplitude of the weapon's firing-kick profile,
+// times the resolved kick intensity, the gun-kick axis scale and the profile's axis scales. Random kick is the
+// width of the random yaw (horizontal) or pitch (vertical) range; spring kick is the mean spring amplitude per
+// shot (range midpoint times kicks per fire) of the left/right (horizontal) or up (vertical) spring.
+const kickProfile = (...keys) => read('firingKick', ...keys);
+const axisScale = key => coalesce(kickProfile('axisScales', key), num(1));
+const gunKickReference = ['or', read('behavior', 'kickScales', 'gunKickScale'), num(1)];
+const gunKickScale = axis => ['div', ['mul', value('GGunKick' + axis, gunKickReference), value('GGunkick' + axis, num(1))],
+  gunKickReference];
+const randomIntensity = value('GGunkickRandom', ['or', read('behavior', 'kickScales', 'randomKickScale'), num(1)]);
+const springIntensity = value('GGunkickSpring', ['or', read('behavior', 'kickScales', 'springKickScale'), num(1)]);
+const randomKick = (range, axis, scale) => ['mul', sub(kickProfile('randomKick', range, 'max'), kickProfile('randomKick', range, 'min')),
+  ['mul', ['mul', randomIntensity, gunKickScale(axis)], axisScale(scale)]];
+const springKick = (spring, axis, scales) => {
+  const at = (...keys) => coalesce(kickProfile('springKicks', spring, ...keys), num(0));
+  const amplitude = ['mul', ['div', ['add', at('absRange', 'min'), at('absRange', 'max')], num(2)],
+    coalesce(kickProfile('springKicks', spring, 'kicksPerFire'), num(1))];
+  return ['mul', amplitude, scales.reduce((product, key) => ['mul', product, axisScale(key)],
+    ['mul', springIntensity, gunKickScale(axis)])];
+};
+const kickStat = (label, path, kick) => ({label, unit: 'units', direction: 'max', path: ['recoil', path], value: kick,
+  requires: ['firingKickProfile'], feeds: {control: 'higher'}});
 
 export const detailedStats = {
   adsTime: {label: 'ADS time', unit: 'ms', direction: 'max', path: ['handling', 'adsTimeMs'],
@@ -49,16 +78,16 @@ export const detailedStats = {
     value: ['div', ['mul', value('GBullet_Velocity', read('bullet', 'initialSpeedCmPerSecond')),
       ['overrideProduct', 'muzzleVelocity']], num(100)],
     feeds: {range: 'higher'}},
-  horizontal: {label: 'Horizontal recoil', unit: '×', direction: 'max', path: ['recoil', 'autoHorizontal'],
-    value: ['ratioToBase', value('GRecoil_H', num(1))], feeds: {control: 'higher'}, lossAligned: true},
-  vertical: {label: 'Vertical recoil', unit: '×', direction: 'max', path: ['recoil', 'autoVertical'],
-    value: ['ratioToBase', value('GRecoil_V', num(1))], feeds: {control: 'higher'}, lossAligned: true},
-  randomKick: {label: 'Random weapon kick', unit: '×', direction: 'max', path: ['recoil', 'randomKick'],
-    value: value('GGunkickRandom', ['or', read('behavior', 'kickScales', 'randomKickScale'), num(1)]),
-    feeds: {control: 'higher'}, lossAligned: true},
-  springKick: {label: 'Spring weapon kick', unit: '×', direction: 'max', path: ['recoil', 'springKick'],
-    value: value('GGunkickSpring', ['or', read('behavior', 'kickScales', 'springKickScale'), num(1)]),
-    feeds: {control: 'higher'}, lossAligned: true},
+  horizontal: {label: '20-shot horizontal recoil', unit: 'units', direction: 'max', path: ['recoil', 'adsHorizontalSpan'],
+    value: ['recoilSpan', 'x', value('GRecoil_H', num(1))], feeds: {control: 'higher'}},
+  vertical: {label: '20-shot vertical recoil', unit: 'units', direction: 'max', path: ['recoil', 'adsVerticalSpan'],
+    value: ['recoilSpan', 'y', value('GRecoil_V', num(1))], feeds: {control: 'higher'}},
+  randomKickHorizontal: kickStat('Horizontal random kick', 'randomKickHorizontal', randomKick('yaw', 'H', 'randomYaw')),
+  randomKickVertical: kickStat('Vertical random kick', 'randomKickVertical', randomKick('pitch', 'V', 'randomPitch')),
+  springKickHorizontal: kickStat('Horizontal spring kick', 'springKickHorizontal',
+    springKick('leftRight', 'H', ['springLeftRight', 'springHorizontal'])),
+  springKickVertical: kickStat('Vertical spring kick', 'springKickVertical',
+    springKick('up', 'V', ['springUp', 'springVertical'])),
   gunStabilityHorizontalRms: {label: 'Horizontal Gun Stability', unit: 'units', direction: 'max',
     path: ['recoil', 'gunStabilityHorizontalRms'], value: ['gunStability', 'horizontal'], requires: ['firingKickProfile'],
     feeds: {control: 'higher'}},
@@ -92,6 +121,10 @@ export const detailedStatSources = {
     referenceTargets: {bd: 'BulletFlyingId', sol: 'BulletFlyingId', mp: 'BulletFlyingId_Breakthrough'}},
   behavior: {weaponReference: 'weaponBehaviorProfileId', table: ['handling', 'weaponBehaviorProfiles']},
   weapon: {object: ['weapon']},
+  firingKick: {object: ['firingKickProfile']},
+  // The ADS recoil profile (`recoilSpan` reads it from the state; mount bounds follow its replacements).
+  adsRecoil: {reference: 'adsRecoilProfileId', table: ['handling', 'recoilProfiles'],
+    referenceTargets: {bd: 'AimingId.RecoilId', sol: 'AimingId.RecoilId', mp: 'AimingId.RecoilId'}},
 };
 
 const dig = (object, keys) => keys.reduce((at, key) => at?.[key], object);
@@ -106,18 +139,19 @@ export function detailedStatSourceObject(pack, source, references) {
   return table?.[id];
 }
 
-/** Every target an expression reads with `value`, and whether it has a Gun Stability term. */
+/** Every target an expression reads with `value`, and whether it has a Gun Stability or 20-shot span term. */
 export function detailedStatInputs(expression) {
   const targets = new Set();
-  let gunStability = false;
+  let gunStability = false, recoilSpan = false;
   const walk = e => {
     if (!Array.isArray(e)) return;
     if (e[0] === 'value') targets.add(e[1]);
     if (e[0] === 'gunStability') gunStability = true;
+    if (e[0] === 'recoilSpan') recoilSpan = true;
     if (e[0] !== 'read' && e[0] !== 'num') e.slice(1).forEach(walk);
   };
   walk(expression);
-  return {targets: [...targets], gunStability};
+  return {targets: [...targets], gunStability, recoilSpan};
 }
 
 /**
@@ -134,6 +168,7 @@ export function evaluateDetailedStat(pack, expression, context) {
       case 'read': return dig(detailedStatSourceObject(pack, e[1], state.references), e.slice(2));
       case 'num': return e[1];
       case 'or': return run(e[1], state) || run(e[2], state);
+      case 'coalesce': return run(e[1], state) ?? run(e[2], state);
       case 'add': return run(e[1], state) + run(e[2], state);
       case 'mul': return run(e[1], state) * run(e[2], state);
       case 'div': return run(e[1], state) / run(e[2], state);
@@ -147,6 +182,7 @@ export function evaluateDetailedStat(pack, expression, context) {
         return context.overrides().reduce((product, {override}) =>
           product * (1 + (Number(override.baseStatModifiers?.[e[1]]) || 0)), 1);
       case 'gunStability': return context.gunStability(e[1]);
+      case 'recoilSpan': return context.recoilSpan(state, e[1], run(e[2], state));
       default: throw Error('Unknown detailed-stat expression ' + e[0]);
     }
   };

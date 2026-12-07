@@ -20,8 +20,8 @@ export function policy(request) {
     throw Error('stat_limits requires known detailed stats and finite nonnegative values');
   }
   if(Object.keys(detailedLimits).length && request.search_method!==undefined &&
-    !['anytime','coordinate_passes','exact_ordinary','exact_ordinary_staged'].includes(request.search_method)){
-    throw Error('Detailed stat limits require Exact ordinary, Anytime or Coordinate passes');
+    !['coordinate_passes','exact_ordinary','exact_ordinary_staged'].includes(request.search_method)){
+    throw Error('Detailed stat limits require Exact ordinary or Coordinate passes');
   }
   const automatic=request.effectiveness_targets===undefined;
   const targets=request.effectiveness_targets??[50,60,70,80,90];

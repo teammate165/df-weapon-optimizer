@@ -1,5 +1,5 @@
-const {chromium}=require('../.scratch/browser-qa/node_modules/playwright');
-const {requireSite}=require('./site_check.cjs');
+const {chromium}=require('../../.scratch/browser-qa/node_modules/playwright');
+const {requireSite}=require('../site_check.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 (async()=>{
  const local=process.env.ANYTIME_LOCAL==='1',url=process.env.ANYTIME_SITE_URL||process.env.STATIC_SITE_URL||'http://127.0.0.1:8770/github-pages-site/';

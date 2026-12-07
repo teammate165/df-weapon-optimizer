@@ -2,7 +2,7 @@
 
 Use the maintained documents below for current behavior. Research findings describe pinned source snapshots; they do not establish Global/Garena-client verification. [TODO](../TODO.md) owns open requirements and progress; it is not a runtime specification. Terms are defined in the [glossary](../GLOSSARY.md).
 
-Production Generate offers two Workshop search methods: **Coordinate passes** (default) and staged **Exact ordinary**; **Anytime** remains the programmatic fallback. The SCIP solver was retired on 2026-11-16, but `tools/scip_mount_model.mjs` is still the live mount compiler.
+Production Generate offers two Workshop search methods: **Coordinate passes** (default, and the engine for requests that name no method) and staged **Exact ordinary**. **Anytime** was retired on 2026-12-06 ([archived guide](archive/anytime_optimizer.md)). The SCIP solver was retired on 2026-11-16, but `tools/scip_mount_model.mjs` is still the live mount compiler.
 
 Documents marked *generated* are written by a script; refresh them through that script rather than editing by hand.
 
@@ -29,7 +29,6 @@ Documents marked *generated* are written by a script; refresh them through that 
 - [Equivalent attachment groups](optimization/equivalent_attachment_groups.md): equivalent sights, lasers, magwells and patches
 - [Recoil generator](optimization/recoil_generator.md): Lowest Recoil objective, speed tiers, 40/20/40 weights, Coordinate passes and request format
 - [Highest Agility](optimization/agility_optimizer.md)
-- [Anytime optimizer](optimization/anytime_optimizer.md): bounded top-K search and parallel browser workers (fallback)
 
 ## Exact ordinary sweeps
 
@@ -51,6 +50,7 @@ Documents marked *generated* are written by a script; refresh them through that 
 - [Catalog sync and prices](mechanics/catalog_sync_and_prices.md): database synchronization, Operations price refresh and Garena data-fetching assessment
 - [Special effects and lasers](mechanics/special_effects_and_lasers.md): laser stacking policy and special-effect coverage gaps
 - [DFTTK builder capabilities](mechanics/dfttk_builder_capabilities.md) and [main-stat effects](mechanics/dfttk_stat_effects_source.md)
+- [Minor stat relationships](mechanics/minor_stat_relationships.md): which detailed stats move together, trade off, or are fixed copies, measured over every single change and random builds on all weapons
 - [Weapon stat response curves](mechanics/weapon_stat_response_curves.md) and the [interactive curves page](../data/stat_curves/index.html)
 - [Upstream repository map](delta_gun_tierlist_repo_map.md)
 

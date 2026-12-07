@@ -25,7 +25,7 @@ NODE = [
     'deterministic-recoil-norm', 'exact_ordinary_workers', 'exhaustive_attachment_gate',
     'exhaustive_screening_study', 'full-ordinary-search-pruning', 'generate_run', 'integer_addend_fold',
     'native_chart_intervals',
-    'optimizer_constraints', 'optimizer_selection', 'parallel_search', 'part_comparisons', 'proof_digest', 'saved_builds',
+    'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'saved_builds',
     'scoring_bounds', 'screening_ranking_workers', 'shared_gate', 'shared_stats', 'subtree_counting',
 ]
 NODE_WITH_ARGS = {'calibration_reference': [RUNTIME]}
@@ -47,7 +47,6 @@ PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'tes
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
 KNOWN_FAILING = {
-    'test_recoil_generator': ('custom-targets case returns `not_found`', 'Legacy offline generator'),
 }
 
 
@@ -65,7 +64,7 @@ def main():
     if not local_inputs.report():
         sys.exit('Set up the missing inputs first: python tools/local_inputs.py')
 
-    jobs = [(name, ['node', f'tests/{name}.mjs']) for name in NODE + ['anytime_optimizer']]
+    jobs = [(name, ['node', f'tests/{name}.mjs']) for name in NODE]
     jobs += [(name, ['node', f'tests/{name}.mjs', *extra]) for name, extra in NODE_WITH_ARGS.items()]
     jobs += [(name, ['node', *flags, f'tests/{name}.mjs']) for name, flags in NODE_FLAGS.items()]
     if ACCELERATED_EXP_BINARY.exists():

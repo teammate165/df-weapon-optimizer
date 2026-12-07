@@ -1,9 +1,8 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {generatePasses} from '../tools/pass_optimizer.mjs';
-import {generateAnytime,mergeAnytimeResults} from '../tools/anytime_optimizer.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
@@ -25,21 +24,7 @@ const request = {
 };
 const base = {pack,shop,prices};
 const coordinate = await generatePasses({...base, request:{...request, search_method:'coordinate_passes', passes:1}},modules);
-const input = {...base, request:{...request, search_method:'anytime', time_limit_seconds:0}, collect_candidates:true};
-const anytime = await generateAnytime(input,modules);
-const [pool] = anytime.search_candidates;
-const [valid] = pool.rows;
-assert(valid,'Expected a feasible worker candidate');
-const invalidRows = [
-  {...valid,key:'invalid-cap',components:{...valid.components,pattern:anytime.pattern_constraint.maximum+1}},
-  {...valid,key:'invalid-stat',stats:{...valid.stats,control:19}},
-  {...valid,key:'invalid-detail',detailedViolation:0.1},
-];
-const invalid = {...anytime,search_candidates:[{...pool,rows:invalidRows}]};
-assert(!mergeAnytimeResults([invalid],input,modules).results.some(row=>row.status==='best_found'));
-const merged = mergeAnytimeResults([invalid,anytime],input,modules);
-
-for (const result of [coordinate,anytime,merged]) {
+for (const result of [coordinate]) {
   const rows = result.results.filter(row=>row.status==='best_found');
   assert(rows.length,'Expected at least one published build');
   for (const row of rows) {
@@ -48,4 +33,4 @@ for (const result of [coordinate,anytime,merged]) {
     assert(row.detailedValues.adsTime<=1000);
   }
 }
-console.log('Combined constraints passed in both searches and worker merge');
+console.log('Combined constraints passed in Coordinate passes');

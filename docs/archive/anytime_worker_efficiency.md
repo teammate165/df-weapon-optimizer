@@ -1,6 +1,6 @@
 # Anytime Web Worker efficiency
 
-Archived 2026-12-02: superseded by Coordinate passes and Exact ordinary as Workshop search methods; Anytime is the fallback ([Anytime optimizer](../optimization/anytime_optimizer.md)).
+Archived 2026-12-02: superseded by Coordinate passes and Exact ordinary as Workshop search methods; Anytime is the fallback ([Anytime optimizer](anytime_optimizer.md)).
 
 Timed browser Anytime now reuses validated mounted builds during calibration, coordinates a bounded set of calibration starts, and resumes partitioned ordinary traversal during feedback. Each worker owns one root-choice partition. The single-worker path uses the same tuning reuse and resumable traversal. [Optimizer](../../tools/anytime_optimizer.mjs) · [Worker coordinator](../../builder/static-client.js)
 

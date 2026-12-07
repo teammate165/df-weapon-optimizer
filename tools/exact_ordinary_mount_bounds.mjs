@@ -1,6 +1,7 @@
 import {createBranchScoreBound} from './branch_score_bounds.mjs';
 import {isAsh12AimOffset} from './exact_ordinary_bounds.mjs';
 import {shortfall, statIds} from './optimizer_policy.mjs';
+import {recoilSpanRange} from './recoil_span.mjs';
 import {detailedStats, detailedStatInputs, detailedStatSourceObject, detailedStatSources, evaluateDetailedStat}
   from '../builder/detailed-stats.mjs';
 // mountOtherTargets differs from exact_ordinary_bounds' ordinaryOtherTargets
@@ -85,6 +86,7 @@ function statFeasibilityFor(pack, request, modules, errors) {
     // Reference keys a mount can replace, and the operation target that replaces each in this mode.
     const references = Object.fromEntries(Object.values(detailedStatSources).filter(source => source.referenceTargets?.[mode])
       .map(source => [source.reference, source.referenceTargets[mode]]));
+    let stockModes;
     const hull = values => {
       if (!values.every(Number.isFinite)) throw Error('Unsupported stat profile');
       return [Math.min(...values), Math.max(...values)];
@@ -144,6 +146,20 @@ function statFeasibilityFor(pack, request, modules, errors) {
             return {range: api => {
               const values = varying.range(api).map(x => first ? op(x, c) : op(c, x));
               return [Math.min(...values), Math.max(...values)];
+            }};
+          }
+          case 'recoilSpan': {
+            // Every ADS profile the box can reach and every fire-mode variant (tools/recoil_span.mjs bounds).
+            const scale = node(e[2]), axis = e[1];
+            if (!scale.range || chart.kernel?.n !== kernel.n) throw Error('Unsupported recoil span');
+            stockModes ??= kernel.n(pack, kernel.u(pack, curves.o(pack, []), {mode, tacticalEffective: false, tunes: {}}).appliedParts, 1)
+              .supportedModes;
+            const replaced = references.adsRecoilProfileId;
+            return {range: api => {
+              const ids = [api.baseRefs.adsRecoilProfileId, ...api.references(replaced)];
+              const range = recoilSpanRange(pack, ids, axis, api.widen(scale.range(api)), stockModes, null, chart.trajectory);
+              if (!range) throw Error('Unsupported recoil span range');
+              return range;
             }};
           }
           case 'ratioToBase': {

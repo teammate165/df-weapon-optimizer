@@ -1,6 +1,6 @@
 # Experimental recoil generator
 
-Current interactive search: [Anytime bounded top-K search](anytime_optimizer.md), **Coordinate passes** (described below), and **Exact ordinary** ([problem definition](problem_definition.md), [category rules](category_rules.md)). Production Generate no longer uses the historical top-5% gate or `generateSCIP` ([SCIP reference](../archive/scip_reference.md)). Legacy `passes` requests map to the configured search behavior.
+Current interactive search: **Coordinate passes** (described below; also the engine for requests that name no method) and **Exact ordinary** ([problem definition](problem_definition.md), [category rules](category_rules.md)). Production Generate no longer uses the historical top-5% gate or `generateSCIP` ([SCIP reference](../archive/scip_reference.md)). Legacy `passes` requests map to the configured search behavior.
 
 Run from the repository root with Python 3 and Node.js:
 
@@ -101,4 +101,4 @@ Builder API requests use `search_method: "coordinate_passes"` and integer `passe
 
 Archived 2026-12-02: superseded by staged Exact ordinary certificates; the SCIP solver was retired 2026-11-16 and the PySCIPOpt backlog item is closed. Kept for reference only.
 
-For global provable MINLP verification in Python (open backlog in [TODO](../../TODO.md)): **SCIP / PySCIPOpt** seeded with Coordinate/Anytime feasible builds is the recommended MINLP candidate over direct integer CP-SAT for nonlinear floating-point stacking/curves, provided every selection, mounting dependency, legal calibration grid, curve lookup, and objective is encoded faithfully and replayed against the source calculator.
+For global provable MINLP verification in Python (open backlog in [TODO](../../TODO.md)): **SCIP / PySCIPOpt** seeded with Coordinate passes feasible builds is the recommended MINLP candidate over direct integer CP-SAT for nonlinear floating-point stacking/curves, provided every selection, mounting dependency, legal calibration grid, curve lookup, and objective is encoded faithfully and replayed against the source calculator.

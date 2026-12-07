@@ -34,7 +34,7 @@ Finish browser runtime splitting. The retro is done: its fixes are the "Worktree
 1. Review the partial patch, then finish or redo it on a branch or worktree from `d96f8ab`. Spec and rules: `.scratch/parallel-base4/common.md` (local), plus the design above.
 2. Acceptance:
    - A browser test that forces splits gives certificates equal to an unsplit run.
-   - `tests/github_pages.cjs`, `exact_ordinary_browser.cjs --staged`, `exact_ordinary_webgpu_browser.cjs` and `anytime_browser.cjs` pass on a fresh `--public` export.
+   - `tests/github_pages.cjs`, `exact_ordinary_browser.cjs --staged`, `exact_ordinary_webgpu_browser.cjs` and `anytime_browser.cjs` (archived 2026-12-06) pass on a fresh `--public` export.
    - Browser proofs on CI-19 `18010000038`, QJB 201 `18040000004`, MP5 `18020000001` and M4A1 `18010000001` (old `d96f8ab` export vs new, run one after another) match the Node reference certificates.
 3. Stop condition: if the timer hand-off makes any browser proof slower beyond noise, report the numbers and do not merge.
 4. Do not deploy without the user's "push to live".

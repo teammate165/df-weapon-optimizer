@@ -182,7 +182,7 @@ When the tree is exhausted, the remaining layouts get their tactical moves. Layo
 | QJB 201 | 60 s | 21.198 → 14.234 | – → 14.234 | 30.378 → 30.378 |
 | MP5 `18020000001` | 20 s / 60 s | 56.952 → 46.576 | – → 47.633 | 62.762 → 62.762 |
 
-New is equal or better in every cell. Mean change (new − old): Max −4.46, Balanced −5.39, Min −1.30. Without stored starts, CI-19 at 5 s now finds Max 26.54 with three panels (the old code returned no improvement). `tests/anytime_optimizer.mjs` checks this case. Evidence: `.scratch/port-audit/quality.jsonl` (harness `.scratch/port-audit/anyq.mjs`).
+New is equal or better in every cell. Mean change (new − old): Max −4.46, Balanced −5.39, Min −1.30. Without stored starts, CI-19 at 5 s now finds Max 26.54 with three panels (the old code returned no improvement). `tests/archive/anytime_optimizer.mjs` checked this case (archived with Anytime on 2026-12-06). Evidence: `.scratch/port-audit/quality.jsonl` (harness `.scratch/port-audit/anyq.mjs`).
 
 ## Correctness bug found by the AN-94 matched proof (2026-12-03)
 

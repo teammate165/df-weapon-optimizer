@@ -31,8 +31,11 @@ export const statDefinitions = [
   define('recoil.fireWeaponStability', 'Gun Stability', '×', -1),
   define('recoil.gunKickHorizontal', 'Horizontal kick', '×', -1),
   define('recoil.gunKickVertical', 'Vertical kick', '×', -1),
-  define('recoil.randomKick', 'Random weapon kick', '×', -1),
-  define('recoil.springKick', 'Spring weapon kick', '×', -1),
+  // Weapon kick sizes in model units (builder/detailed-stats.mjs; the detailed-stat limits use the same values).
+  define('recoil.randomKickHorizontal', 'Horizontal random kick', 'units', -1),
+  define('recoil.randomKickVertical', 'Vertical random kick', 'units', -1),
+  define('recoil.springKickHorizontal', 'Horizontal spring kick', 'units', -1),
+  define('recoil.springKickVertical', 'Vertical spring kick', 'units', -1),
   define('handling.adsTimeMs', 'ADS time', 'ms', -1),
   define('handling.sprintToFireMs', 'Sprint to fire', 'ms', -1),
   define('handling.adsMoveSpeed', 'ADS move speed', 'm/s', 1),

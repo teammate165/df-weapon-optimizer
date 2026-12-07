@@ -1,10 +1,12 @@
 # Anytime top-K optimizer and parallel browser search
 
-2026-11-16 (published 2026-11-17 as release `cb0a6cf829d3634f`, followed by parallel Web Workers release `e8255213a43243ff` and worker coordination release `7715870c62e6d4d6`). This is the bounded heuristic search implemented in [`tools/anytime_optimizer.mjs`](../../tools/anytime_optimizer.mjs), replacing the historical exhaustive top-5% gate for interactive Anytime searches.
+Retired 2026-12-06: the engine, its static-site parallel workers and its tests moved to `tools/archive/` and `tests/archive/`; requests without a search method now run Coordinate passes.
+
+2026-11-16 (published 2026-11-17 as release `cb0a6cf829d3634f`, followed by parallel Web Workers release `e8255213a43243ff` and worker coordination release `7715870c62e6d4d6`). This is the bounded heuristic search implemented in [`tools/anytime_optimizer.mjs`](../../tools/archive/anytime_optimizer.mjs), replacing the historical exhaustive top-5% gate for interactive Anytime searches.
 
 `tools/optimizer_engine.mjs` delegates to `anytime_optimizer.mjs` in both the local Node backend and the static module Worker. There is no whole-domain counting pass. The 5/30/120-second UI setting covers attachment search, patch/laser search and calibration together as a computational budget; initial loading and final response rendering add overhead.
 
-Follow-up: [equivalent attachment groups](equivalent_attachment_groups.md) collapse interchangeable sights, lasers, and magwells and search patch counts by effect type.
+Follow-up: [equivalent attachment groups](../optimization/equivalent_attachment_groups.md) collapse interchangeable sights, lasers, and magwells and search patch counts by effect type.
 
 ## Search and retention
 

@@ -67,7 +67,8 @@ pub fn value(p: &Prepared, state: &State, e: &StatExpr, gun: &Gun) -> Result<Js,
             | StatExpr::Div { args }
             | StatExpr::Fround { args }
             | StatExpr::Floor { args }
-            | StatExpr::RatioToBase { args, .. } => value(p, state, args.get(i).ok_or("stat expression lacks an argument")?, gun),
+            | StatExpr::RatioToBase { args, .. }
+            | StatExpr::RecoilSpan { args, .. } => value(p, state, args.get(i).ok_or("stat expression lacks an argument")?, gun),
             _ => unreachable!(),
         }
     };
@@ -109,7 +110,51 @@ pub fn value(p: &Prepared, state: &State, e: &StatExpr, gun: &Gun) -> Result<Js,
             Some((h, v)) => Js::Num(if axis == "horizontal" { h } else { v }),
             None => Js::Undef,
         },
+        StatExpr::RecoilSpan { axis, stock_single_only, .. } => recoil_span(p, state, axis == "x", *stock_single_only, arg(0)?.num())?,
     })
+}
+
+/// `tools/recoil_span.mjs` `recoilSpan`: the span on one axis of the build's 20-shot ADS chart, `scale` being that
+/// axis' recoil value. A stock Single-only weapon made automatic is replotted (`convertedRecoilPlan`).
+fn recoil_span(p: &Prepared, state: &State, horizontal: bool, stock_single_only: bool, scale: f64) -> Result<Js, String> {
+    const SHOTS: usize = 20;
+    let m = &p.model;
+    let Some(profile) = state.references.get("adsRecoilProfileId").and_then(|id| m.recoil_profiles.get(id)) else {
+        return Ok(Js::Undef);
+    };
+    let modes = crate::fire::fire_control(m, &state.applied, 1.0, None)?.supported_modes;
+    let single = modes.len() == 1 && modes[0] == "Single";
+    let len = |phase: &Option<crate::model::Phase>, h: bool| {
+        phase.as_ref().and_then(|q| if h { q.horizontal.as_ref() } else { q.vertical.as_ref() }).map_or(0, Vec::len)
+    };
+    let has_opening = len(&profile.continuous, true) > 0 || len(&profile.continuous, false) > 0;
+    let use_single_opening = !has_opening && len(&profile.single, true).max(len(&profile.single, false)) > 1;
+    let (h_loop, v_loop) = (len(&profile.r#loop, true), len(&profile.r#loop, false));
+    let split_loop = h_loop > 0 && v_loop > 0 && h_loop != v_loop;
+    let converted = stock_single_only && modes.iter().any(|mode| mode == "Auto") && (use_single_opening || split_loop);
+    let (h, v) = if horizontal { (scale, 1.0) } else { (1.0, scale) };
+    let mut points = crate::chart::trajectory(profile, h, v, if converted { use_single_opening } else { single }, SHOTS);
+    if converted && split_loop {
+        // The native chart uses the vertical loop length for both axes: x comes from a profile without it.
+        let mut horizontal_profile = profile.clone();
+        if let Some(repeat) = horizontal_profile.r#loop.as_mut() {
+            repeat.vertical = Some(Vec::new());
+        }
+        let xs = crate::chart::trajectory(&horizontal_profile, h, v, use_single_opening, SHOTS);
+        for (point, x) in points.iter_mut().zip(xs) {
+            point.0 = x.0;
+        }
+    }
+    if points.len() != SHOTS || points.iter().any(|q| !q.0.is_finite() || !q.1.is_finite()) {
+        return Ok(Js::Undef);
+    }
+    let (mut hi, mut lo) = (0.0, 0.0);
+    for q in &points {
+        let x = if horizontal { q.0 } else { q.1 };
+        hi = jsmath::max(hi, x);
+        lo = jsmath::min(lo, x);
+    }
+    Ok(Js::Num(hi - lo))
 }
 
 /// Does the expression read Gun Stability?
@@ -123,7 +168,8 @@ pub fn reads_gun_stability(e: &StatExpr) -> bool {
         | StatExpr::Div { args }
         | StatExpr::Fround { args }
         | StatExpr::Floor { args }
-        | StatExpr::RatioToBase { args, .. } => args.iter().any(reads_gun_stability),
+        | StatExpr::RatioToBase { args, .. }
+        | StatExpr::RecoilSpan { args, .. } => args.iter().any(reads_gun_stability),
         _ => false,
     }
 }
@@ -143,7 +189,8 @@ pub fn value_targets(e: &StatExpr, out: &mut Vec<u32>) {
         | StatExpr::Div { args }
         | StatExpr::Fround { args }
         | StatExpr::Floor { args }
-        | StatExpr::RatioToBase { args, .. } => args.iter().for_each(|a| value_targets(a, out)),
+        | StatExpr::RatioToBase { args, .. }
+        | StatExpr::RecoilSpan { args, .. } => args.iter().for_each(|a| value_targets(a, out)),
         _ => {}
     }
 }

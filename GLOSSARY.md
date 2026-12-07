@@ -28,7 +28,7 @@ A planned local-only rebuild of Exact ordinary for this machine's CPU cores and 
 
 ### Anytime
 
-The bounded top-K heuristic search (`tools/anytime_optimizer.mjs::generateAnytime`). The Workshop no longer runs it from Generate; it remains the programmatic fallback in `tools/optimizer_engine.mjs` and is used by research scripts.
+Retired 2026-12-06. The bounded top-K heuristic search, archived in `tools/archive/anytime_optimizer.mjs`. Requests without a search method, including `tools/generate_builds.py`, now run Coordinate passes; old saved builds that name `anytime` load as Coordinate passes. [Archived guide](docs/archive/anytime_optimizer.md)
 
 ## Results and proofs
 

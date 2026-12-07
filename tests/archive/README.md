@@ -13,7 +13,7 @@ a site build that still contained the retired research pages.
 - `multistart_browser.cjs`, `top5_engine.mjs`: compatibility shims for old validation commands. See `docs/archive/multistart_optimizer.md`, `docs/archive/top5_attachment_search.md`.
 - `milp_finite_table.mjs`: finite-table MILP encoding. See `docs/archive/milp_browser_trial.md`.
 - `scip_engine.mjs`, `scip_model.mjs`: SCIP optimizer and linear-model checks. See `docs/archive/scip_reference.md`.
-- `scip_browser.cjs`: compatibility shim that runs the live `tests/anytime_browser.cjs`. See `docs/archive/scip_reference.md`.
+- `scip_browser.cjs`: compatibility shim that runs `anytime_browser.cjs`. See `docs/archive/scip_reference.md`.
 - `dominance_reduction.mjs`: dominance reduction profile. See `docs/archive/m4a1_dominance_prototype.md`.
 - `merged_screening_components.mjs`: merged ranked screening heap vs full-sort oracle. See `docs/archive/m4a1_merged_ranked_screening.md`.
 - `exhaustive_population_policy.mjs`: merged-screening population policy check (writes `data/optimizer_validation/exhaustive_population_policy_20261118`). No dedicated doc.
@@ -21,4 +21,5 @@ a site build that still contained the retired research pages.
 - `bipod_grip_policy.mjs`: bipod/grip policy check on the exact DAG. See `docs/optimization/category_rules.md`.
 - `exhaustive_screening_browser.cjs`: screening study page validation. See `docs/archive/m4a1_exhaustive_screening_feasibility.md`.
 - `exact_beta_pool.mjs`, `exact_beta_browser.cjs`: exact-beta merge rules and browser path (archived with `builder/archive/exact-beta-*.js` on 2026-12-02).
+- `anytime_optimizer.mjs`, `parallel_search.mjs`, `anytime_browser.cjs`, `parallel_search_browser.cjs`, `exhaustive_local_browser.cjs`: Anytime engine and its parallel browser workers, archived 2026-12-06 with `tools/archive/anytime_optimizer.mjs`. See `docs/archive/anytime_optimizer.md`.
 - `solver_diagnostics_browser.cjs`: solver diagnostics page smoke test. See `docs/archive/m4a1_solver_efficiency_20261117.md`.

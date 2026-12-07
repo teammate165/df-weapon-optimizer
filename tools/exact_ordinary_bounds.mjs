@@ -4,6 +4,7 @@ import {timedRecoil} from './timed_recoil.mjs';
 import {gunStabilityTiming, verticalRmsLowerBound} from './gun_stability.mjs';
 import {shortfall, statIds} from './optimizer_policy.mjs';
 import {detailedStats, detailedStatInputs, evaluateDetailedStat} from '../builder/detailed-stats.mjs';
+import {recoilSpan, recoilSpanRange} from './recoil_span.mjs';
 // Named sets from the stat-target registry; see stat_targets.mjs for where
 // they disagree with other modules' sets (fire timing, other targets).
 import {chartAxisTargets as axes, kickTargets, stabilityScaleTargets,
@@ -227,7 +228,19 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
       if (chartContract.kernel.s !== kernel.s) throw Error('Unknown native override order');
       return kernel.s(pack, fixed.appliedParts);
     },
-    gunStability: () => { throw Error('Gun Stability is bounded separately'); }};
+    gunStability: () => { throw Error('Gun Stability is bounded separately'); },
+    recoilSpan: (state, axis, scale) => recoilSpan(pack, state, axis, scale, spanModes().stock, {kernel, trajectory: spanTrajectory()})};
+  // The 20-shot recoil span (tools/recoil_span.mjs): tunes write only recoil and other known targets (checked above),
+  // so the layout's ADS profile and fire modes are fixed.
+  let spanModeCache;
+  const spanTrajectory = () => {
+    if (chartContract?.version !== 1 || chartContract.calculate !== calculate || chartContract.kernel?.n !== kernel.n) {
+      throw Error('Unknown native chart');
+    }
+    return chartContract.trajectory;
+  };
+  const spanModes = () => spanModeCache ??= {stock: kernel.n(pack, baselineState().appliedParts, 1).supportedModes,
+    build: kernel.n(pack, fixed.appliedParts, 1).supportedModes};
   const tuned = target => controls.some(({functions}) => functions.some(op => op.target === target));
   const hasTuned = e => Array.isArray(e) && e[0] !== 'num' && e[0] !== 'read' &&
     ((e[0] === 'value' && tuned(e[1])) || e.slice(1).some(hasTuned));
@@ -273,6 +286,15 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
           const inner = compile(e[1]);
           const denominator = evaluateDetailedStat(pack, e[1], {...exactContext, state: baselineState()});
           return ranges => denominator ? inner(ranges).map(x => x / denominator) : [1, 1];
+        }
+        case 'recoilSpan': {
+          const inner = compile(e[2]), axis = e[1], trajectory = spanTrajectory(), {stock, build: modes} = spanModes();
+          const profile = fixed.references?.adsRecoilProfileId;
+          return ranges => {
+            const range = recoilSpanRange(pack, [profile], axis, inner(ranges), stock, modes, trajectory);
+            if (!range) throw Error('Unsupported recoil span range');
+            return range;
+          };
         }
         default: throw Error('Unsupported tuned stat expression ' + e[0]);
       }

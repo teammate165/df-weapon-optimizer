@@ -1,5 +1,6 @@
 ﻿import {detailedStats,detailedValue,evaluateDetailedStat,unavailableDetailedStats} from '../builder/detailed-stats.mjs';
 import {addGunStability} from './gun_stability.mjs';
+import {recoilSpan} from './recoil_span.mjs';
 
 // Detailed stat ids every engine ignores as limits on this weapon: the pack lacks data the stat requires
 // (Gun Stability needs firing-kick data). Without it the limit cannot be measured on any build of the weapon, so
@@ -13,15 +14,22 @@ export function ignoredStatLimits(pack,limits={}){
 }
 
 // One stat-value context per build: the native state, the stock base state (cached per evaluator), the applied
-// overrides and Gun Stability, each computed on first use.
-function statContext(pack,mode,build,tunes,state,{kernel,curves},shared){
+// overrides, Gun Stability and the stock fire modes (20-shot recoil span), each computed on first use.
+function statContext(pack,mode,build,tunes,state,{kernel,curves,calculate},shared){
   if(!curves)throw Error('Detailed stat values need the curves module (stock build and Gun Stability)');
   const options={mode,tacticalEffective:true,tunes};
   let native,overrides,stability;
   const nativeState=()=>native??=state??kernel.u(pack,build,{...options,includeAmmo:false,ammoItemId:null});
+  const baseState=()=>shared.base??=kernel.u(pack,curves.o(pack,[]),{mode,tacticalEffective:false,tunes:{},includeAmmo:false,ammoItemId:null});
   return {
     get state(){return nativeState();},
-    baseState:()=>shared.base??=kernel.u(pack,curves.o(pack,[]),{mode,tacticalEffective:false,tunes:{},includeAmmo:false,ammoItemId:null}),
+    baseState,
+    recoilSpan:(spanState,axis,scale)=>{
+      const trajectory=calculate?.screeningChartContract?.trajectory;
+      if(typeof trajectory!=='function')throw Error('The 20-shot recoil span needs the calculator chart contract');
+      shared.stockModes??=kernel.n(pack,baseState().appliedParts,1).supportedModes;
+      return recoilSpan(pack,spanState,axis,scale,shared.stockModes,{kernel,trajectory});
+    },
     overrides:()=>overrides??=kernel.s(pack,nativeState().appliedParts),
     gunStability:axis=>{
       if(!stability){
@@ -53,7 +61,7 @@ export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel,c
   if(!entries.length)return null;
   const shared={stabilityCache:new Map()};
   return (build,tunes,state)=>{
-    const context=statContext(pack,mode,build,tunes,state,{kernel,curves},shared);
+    const context=statContext(pack,mode,build,tunes,state,{kernel,curves,calculate},shared);
     const detailedValues={};
     let detailedViolation=0;
     for(const [id,limit] of entries){
@@ -68,11 +76,11 @@ export function createDetailedStatEvaluator(pack,mode,limits,{calculate,kernel,c
 }
 
 // The builder's stat display: fill every registered stat the calculator's attribute result does not carry
-// (weapon kick; Gun Stability is added by `addGunStability`), from the registry's computation.
-export function addDetailedValues(current,pack,build,options,{kernel,curves}){
+// (weapon kick sizes, the 20-shot recoil span; Gun Stability is added by `addGunStability`), from the registry.
+export function addDetailedValues(current,pack,build,options,{kernel,curves,calculate}){
   const ids=Object.keys(detailedStats).filter(id=>detailedValue(current,id)===undefined&&detailedStats[id].value[0]!=='gunStability');
   if(!ids.length)return;
-  const values=detailedStatValues(pack,options.mode,build,options.tunes??{},{kernel,curves},undefined,ids);
+  const values=detailedStatValues(pack,options.mode,build,options.tunes??{},{kernel,curves,calculate},undefined,ids);
   for(const id of ids){
     const [group,key]=detailedStats[id].path;
     (current[group]??={})[key]=values[id];

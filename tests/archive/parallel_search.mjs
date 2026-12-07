@@ -1,6 +1,6 @@
 ﻿import fs from 'node:fs';import assert from 'node:assert/strict';
-import {generateAnytime,mergeAnytimeResults} from '../tools/anytime_optimizer.mjs';import {executeModel} from '../tools/builder_model.mjs';import {compareObjectives} from '../tools/optimizer_policy.mjs';
-import * as curves from '../.scratch/calibration-check/curves.mjs';import * as kernel from '../.scratch/calibration-check/kernel.mjs';import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
+import {generateAnytime,mergeAnytimeResults} from '../../tools/archive/anytime_optimizer.mjs';import {executeModel} from '../../tools/builder_model.mjs';import {compareObjectives} from '../../tools/optimizer_policy.mjs';
+import * as curves from '../../.scratch/calibration-check/curves.mjs';import * as kernel from '../../.scratch/calibration-check/kernel.mjs';import {t as calculate} from '../../.scratch/calibration-check/attributes.mjs';
 const cat=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/catalog.json')),pack=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/weapons/18010000001.json')),modules={curves,kernel,calculate},reports=[];
 for(const request of [{mode:'bd',preset:'recoil',fixed:[{slotPath:'11',itemId:'13110000091'}]},{mode:'bd',preset:'recoil',effectiveness_targets:[70,90]},{mode:'bd',preset:'agility'},{mode:'mp',preset:'recoil'},{mode:'bd',preset:'agility',minimum_stats:{control:1000}},{mode:'sol',preset:'recoil',budgets:[10000,100000,1000000]}]){
  const input={pack,shop:cat.shop,prices:cat.prices,request:{...request,time_limit_seconds:1},collect_candidates:true};const outputs=[];

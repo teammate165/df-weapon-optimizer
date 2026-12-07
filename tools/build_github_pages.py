@@ -114,7 +114,7 @@ def build(destination, public=False):
     style += '\n.default-slot-icon,.slot-tile.active .default-slot-icon{background-color:transparent;opacity:.8}\n'
     css.write_text(style, 'utf-8')
     (destination / 'assets/slot-icons.js').write_text(icons.replace('"dfttk-slot-icons.webp"', json.dumps(atlas)), 'utf-8')
-    modules = ['screening_rank', 'builder_model', 'gun_stability', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'anytime_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'exhaustive_attachment_gate', 'mount_search', 'scoring_bounds', 'branch_score_bounds', 'branch_native_ranges', 'shared_stats', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'stat_targets', 'stat_directions', 'horizontal_speed']
+    modules = ['screening_rank', 'builder_model', 'gun_stability', 'recoil_span', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'exhaustive_attachment_gate', 'mount_search', 'scoring_bounds', 'branch_score_bounds', 'branch_native_ranges', 'shared_stats', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'stat_targets', 'stat_directions', 'horizontal_speed']
     (destination / 'model').mkdir(exist_ok=True)
     for name in modules:
         target = destination / f'model/{name}.mjs'

@@ -12,6 +12,7 @@ import {addDetailedValues, createDetailedStatEvaluator, detailedStatValues, igno
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
+import {convertedRecoilPlan, convertedRecoilPoints, pointSpan} from '../tools/recoil_span.mjs';
 
 const args = process.argv.slice(2);
 const data = args.find(a => !a.startsWith('--'));
@@ -21,7 +22,8 @@ const count = Number(flag('--count', 40)), seed = Number(flag('--seed', 1));
 const modules = {curves, kernel, calculate};
 
 // Registry shape.
-const kinds = new Set(['value', 'read', 'num', 'or', 'add', 'mul', 'div', 'fround', 'floor', 'ratioToBase', 'overrideProduct', 'gunStability']);
+const kinds = new Set(['value', 'read', 'num', 'or', 'coalesce', 'add', 'mul', 'div', 'fround', 'floor', 'ratioToBase', 'overrideProduct',
+  'gunStability', 'recoilSpan']);
 for (const [id, stat] of Object.entries(detailedStats)) {
   for (const key of ['label', 'unit']) assert.equal(typeof stat[key], 'string', `${id}.${key}`);
   assert(['max', 'min'].includes(stat.direction), `${id}.direction`);
@@ -31,6 +33,7 @@ for (const [id, stat] of Object.entries(detailedStats)) {
     assert(Array.isArray(e) && kinds.has(e[0]), `${id}: bad expression ${JSON.stringify(e)}`);
     if (e[0] === 'read') assert(detailedStatSources[e[1]], `${id}: unknown source ${e[1]}`);
     else if (e[0] === 'value') walk(e[2]);
+    else if (e[0] === 'recoilSpan') { assert(['x', 'y'].includes(e[1]), `${id}: recoilSpan axis`); walk(e[2]); }
     else if (!['num', 'overrideProduct', 'gunStability'].includes(e[0])) e.slice(1).forEach(walk);
   };
   walk(stat.value);
@@ -81,10 +84,12 @@ for (const file of readdirSync(join(data, 'weapons')).filter(f => f.endsWith('.j
             : (random() - 0.5) * 2 * (Math.abs(Number(control.range?.maxValue)) || 10) * 1.3;
         }
       }
-      let current;
+      let current, stockModes;
       try {
-        current = calculate(pack, {mode, tacticalEffective: true, tunes, resolvedLoadout: build, preservePrecision: true,
-          trajectoryShotCount: 2}).current;
+        const result = calculate(pack, {mode, tacticalEffective: true, tunes, resolvedLoadout: build, preservePrecision: true,
+          trajectoryShotCount: 20});
+        current = result.current;
+        stockModes = result.base.weaponStats.supportedFireModes;
       } catch {
         continue; // the calculator cannot evaluate this build (missing profile); no value to compare
       }
@@ -103,6 +108,17 @@ for (const file of readdirSync(join(data, 'weapons')).filter(f => f.endsWith('.j
       }
       for (const id of plain) {
         const expected = detailedValue(current, id);
+        if (detailedStats[id].value[0] === 'recoilSpan') {
+          // The builder's 20-shot span from the calculator's own ADS chart (replotted as the builder does).
+          const axis = detailedStats[id].value[1], profile = pack.handling.recoilProfiles[current.references.adsRecoilProfileId];
+          const plan = convertedRecoilPlan(profile, stockModes, current.weaponStats.supportedFireModes);
+          const points = plan ? convertedRecoilPoints(calculate.screeningChartContract.trajectory, profile, plan,
+            current.raw.aimContinueHorizontalRecoilScale, current.raw.aimContinueVerticalRecoilScale, 20) : current.recoil.adsTrajectory;
+          assert(Object.is(pointSpan(points, axis), withState[id]),
+            `${pack.weaponId} ${mode} ${id}: chart span ${pointSpan(points, axis)} registry ${withState[id]}`);
+          values++;
+          continue;
+        }
         if (expected === undefined) {
           // Not on the attribute result (weapon kick): the builder fills it from the registry.
           const filled = structuredClone(current);

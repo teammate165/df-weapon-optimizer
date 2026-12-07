@@ -156,7 +156,7 @@ For the CPW conflict: hypothesis — Coordinate passes, which uses `curves.o`, m
 - Tail-helper failures are swallowed (`node_pool:144`, `static-client.js:264–265`).
 - In the anytime optimizer, a failed starts load is swallowed (`anytime_optimizer.mjs:81`).
 
-**Dispatch:** *Fixed 2026-12-03: `generate()` now uses an explicit table (`coordinate_passes`, `anytime`; missing = `anytime`) and throws on unknown or exact methods.* Before, `optimizer_engine.mjs:7` sent any `search_method` other than `coordinate_passes` to `generateAnytime`, including a missing or misspelled one. Its comment about SCIP is stale.
+**Dispatch:** *Fixed 2026-12-03: `generate()` now uses an explicit table and throws on unknown or exact methods. Since 2026-12-06 the table holds only `coordinate_passes` (also the default); Anytime is archived.* Before, `optimizer_engine.mjs:7` sent any `search_method` other than `coordinate_passes` to `generateAnytime`, including a missing or misspelled one. Its comment about SCIP is stale.
 
 **Nondeterminism:**
 - `mergeShards` (`exact_ordinary.mjs:211`) merges shards in arrival order (`node_pool:221`), and `stronger` keeps the first row on a full (loss, handling, cost) tie. The reported certified build can therefore differ between runs when equal-score builds exist. `categories()` inherits the same order. **Fixed 2026-12-03:** one shared `compareOrdinaryRows`, shards sorted by partition, and certified witnesses taken from the proving phase ([exact ties](pruning_proofs.md#exact-ties)).
@@ -196,6 +196,6 @@ For the CPW conflict: hypothesis — Coordinate passes, which uses `curves.o`, m
 - **State view for scorers**: `{value(target, base), reference(name), main(id)}`. Each scorer and each limit declares `reads: Set<target>`, so bounds and fast paths decide coverage from those declarations instead of from regexes.
 - **Bound**: `{name, prepare(ctx) → ready|declined(reason), evaluate(branch) → {lower?, infeasible?}|DECLINE, stats: {calls, cache_hits, cuts, declines, errors, ms?}}`. A runner owns try/catch and counting, so no bound swallows its own errors.
 - **Incumbents**: `{phase, publishWitness(row), cutoff()}`, with typed slots.
-- **Engine registry**: `{coordinate_passes, exact_ordinary, exact_ordinary_staged, anytime}`; an unknown method throws.
+- **Engine registry**: `{coordinate_passes, exact_ordinary, exact_ordinary_staged}` (Anytime archived 2026-12-06); an unknown method throws.
 
 Unverified, all marked above: the CPW divergence in Coordinate passes, the `SuppportFireModes` spelling, how often tied builds actually make certificates differ, the `Atomics.wait` overrun, and the locale-order risk.

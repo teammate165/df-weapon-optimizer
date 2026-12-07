@@ -730,6 +730,14 @@ Three shard-level reductions have no section above:
   Min. A tie is impossible because the prices differ.
   [Cover fixtures](../../tests/exact_ordinary_native_oracle.mjs).
 
+## 20-shot recoil span
+
+The Horizontal and Vertical recoil limits (`horizontal`, `vertical` in `builder/detailed-stats.mjs`) read the span of the first 20 points of the build's ADS chart on one axis, `max(0, r_k) - min(0, r_k)`, where `r_k` is the calculator's point `k` rounded to 5 decimals (`tools/recoil_span.mjs`). Point `k` is the running float sum `p_k(s) = sum_{i<=k} c_i * s / 10` of per-shot terms; `s` (GRecoil_H for x, GRecoil_V for y) scales only its own axis, and the profile, the opening (Single-only, automatic, or the converted replot) and the coefficients `c_i` do not depend on `s`.
+
+Claim: for `s` in `[lo, hi]` with `lo >= 0`, `recoilSpanVariantRange` encloses the span. The exact sum `P_k(s) = s * A_k` is linear, so it lies between `P_k(lo)` and `P_k(hi)`. Twenty float additions put the computed `p_k(s)` within `20 * 2^-53` times the sum of term magnitudes of the exact value; that sum is at most its value at `hi`, and the code allows `1e-12` times the summed magnitudes at both ends (more than 1,000 times larger), once for `p_k(lo)`/`p_k(hi)` and once for `p_k(s)`. So `p_k(s)` lies in `[min(p_k(lo), p_k(hi)) - e, max(...) + e]`. The calculator's rounding (`Math.round((x + 2^-52) * 1e5) / 1e5`) is monotone and moves a point by at most `0.5e-5 + 2^-52`, covered by the added `1e-5`. The span is monotone in each enclosed point's upper and lower ends, which gives the returned `[low, high]`. A negative or non-finite scale, or a missing profile, declines the bound (the limit is then checked on each candidate).
+
+Preflight (`tools/exact_ordinary_bounds.mjs`): tunes write only recoil and other known targets (a layout with any other tuning target declines all stat checks), so the layout's ADS profile and fire modes are those of its fixed state, and only the scale varies, as an ordered-axis interval. Mount bounds (`tools/exact_ordinary_mount_bounds.mjs`): the box can reach the base ADS profile and every `AimingId.RecoilId` replacement an active item in it offers, and an unknown fire-mode set; the bound is the hull over those profiles of the Single-only, automatic and converted variants, with the widened scale range. Both are supersets of the reachable values, so a cut never removes a build that meets the limit. The Accelerated solver evaluates the span exactly per build (`stats.rs` `recoil_span`, bit for bit with JS) and gives it no box bound (a full interval never cuts).
+
 ## Accelerated solver: pinned loss, tie sets and the affine chart bound
 
 The Accelerated solver (`solver/accelerated`, milestone 2) bounds a search node

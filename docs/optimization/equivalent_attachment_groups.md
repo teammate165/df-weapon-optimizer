@@ -56,7 +56,7 @@ Checks compare all 51,840 M4A1 tactical layouts with grouped source states and c
 
 ```powershell
 node tests/choice_groups.mjs
-node tests/anytime_optimizer.mjs
+node tests/archive/anytime_optimizer.mjs  # archived 2026-12-06 with Anytime
 node tests/special_effects.mjs
 python tools/build_github_pages.py
 node tests/archive/scip_browser.cjs

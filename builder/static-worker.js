@@ -2,7 +2,6 @@ import {executeModel} from './model/builder_model.mjs';
 import * as curves from './runtime/curves.mjs';
 import * as kernel from './runtime/kernel.mjs';
 import {t as calculate} from './runtime/attributes.mjs';
-import {mergeAnytimeResults} from './model/anytime_optimizer.mjs';
 import {sharedExactIncumbents} from './model/exact_ordinary_incumbents.mjs';
 const modules={curves,kernel,calculate};
 async function loadJSON(path) {
@@ -27,20 +26,11 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
     if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json`));
     const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-start','exact-ordinary-advance','exact-ordinary-gpu-starts','exact-ordinary-tail-plan','exact-ordinary-tail-merge'].includes(action);
     if(ordinarySearch&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
-    const searching=['optimize','prepare-search','merge-search'].includes(action);
+    const searching=action==='optimize';
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const ordinaryStarts=ordinarySearch&&request.search_method==='exact_ordinary_staged'&&request.mode==='bd';
     if((searching||ordinaryStarts)&&!starts.has(request.weapon_id)){try{starts.set(request.weapon_id,await loadJSON(`./data/solver-starts/${request.weapon_id}.json`));}catch{starts.set(request.weapon_id,{starts:[]});}}
-    if(action==='prepare-search'){self.postMessage({id,result:{ready:true}});return;}
-    const input={action,request,pack:packs.get(request.weapon_id),solver_starts:starts.get(request.weapon_id),shop:catalog.shop,prices:catalog.prices,provenance:catalog.provenance,onProgress:progress=>self.postMessage({id,progress}),search_variant:data.search?.variant,search_deadline:data.search?.deadline,collect_candidates:data.search?.collect,search_worker_index:data.search?.index,search_worker_count:data.search?.count};
-    const port=data.calibrationPort;
-    if(port)input.exchange_calibration=message=>new Promise(resolve=>{
-      const key=message.budgetIndex+':'+message.round;
-      const finish=result=>{clearTimeout(timer);port.onmessage=null;resolve(result);};
-      const timer=setTimeout(()=>finish(null),message.waitMs);
-      port.onmessage=({data})=>{if(data.key===key)finish(data.result);};
-      port.postMessage(message);
-    });
+    const input={action,request,pack:packs.get(request.weapon_id),solver_starts:starts.get(request.weapon_id),shop:catalog.shop,prices:catalog.prices,provenance:catalog.provenance,onProgress:progress=>self.postMessage({id,progress})};
     let result;
     if(ordinarySearch){
       input.portableLegacyNorm=true;
@@ -82,8 +72,7 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
           }
         }
       }
-    }else result=action==='merge-search'?mergeAnytimeResults(data.outputs,input,modules):await executeModel(input,modules);
+    }else result=await executeModel(input,modules);
     self.postMessage({id,result});
   }catch(error){self.postMessage({id,error:error.message});}
-  finally{data.calibrationPort?.close();}
 });};

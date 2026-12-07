@@ -19,7 +19,8 @@ import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDet
 // Schema 3 (milestone 3): the firing-kick profile and its scale fallbacks (Gun Stability RMS, `tools/gun_stability.mjs`).
 // Schema 4: every registered detailed stat's computation (`detailed_stats`, from builder/detailed-stats.mjs), the
 // main-attribute bases (stat floors) and the overrides' base-stat modifiers.
-export const ACCELERATED_MODEL_SCHEMA = 4;
+// Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs`).
+export const ACCELERATED_MODEL_SCHEMA = 5;
 
 export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
@@ -323,7 +324,8 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
   };
   // Detailed stats (builder/detailed-stats.mjs), each with its computation compiled for Rust (solver/accelerated/src/
   // stats.rs): parts that read no build state are evaluated here with the registry's own interpreter; pack data read
-  // through a reference becomes a table by profile id; `ratioToBase` carries its stock-build denominator.
+  // through a reference becomes a table by profile id; `ratioToBase` carries its stock-build denominator;
+  // `recoilSpan` carries whether the stock build fires Single only (the replot of a converted weapon).
   const unavailable = new Set(unavailableDetailedStats(pack));
   const baseState = kernel.u(pack, curves.o(pack, []), {mode, tacticalEffective: false, tunes: {}, includeAmmo: false,
     ammoItemId: null});
@@ -332,7 +334,7 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
     throw Error(`Detailed stat ${where}: non-numeric pack value ${JSON.stringify(value)}`);
   };
   const compileStat = (id, e) => {
-    const dynamic = x => Array.isArray(x) && (['value', 'overrideProduct', 'gunStability', 'ratioToBase'].includes(x[0]) ||
+    const dynamic = x => Array.isArray(x) && (['value', 'overrideProduct', 'gunStability', 'ratioToBase', 'recoilSpan'].includes(x[0]) ||
       (x[0] === 'read' && Boolean(detailedStatSources[x[1]].reference)) || (x[0] !== 'read' && x[0] !== 'num' && x.slice(1).some(dynamic)));
     if (!dynamic(e)) {
       return {op: 'const', value: numberOrUndefined(evaluateDetailedStat(pack, e, {state: {references: {}, value: () => NaN}}), id)};
@@ -351,6 +353,11 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
         base: numberOrUndefined(evaluateDetailedStat(pack, e[1], {state: baseState}), id)};
       case 'overrideProduct': return {op: 'override_product', field: e[1]};
       case 'gunStability': return {op: 'gun_stability', axis: e[1]};
+      case 'recoilSpan': {
+        const stockModes = kernel.n(pack, baseState.appliedParts, 1).supportedModes;
+        return {op: 'recoil_span', axis: e[1], stock_single_only: stockModes.length === 1 && stockModes[0] === 'Single',
+          args: [compileStat(id, e[2])]};
+      }
       default: throw Error(`Detailed stat ${id}: unknown expression ${e[0]}`);
     }
   };

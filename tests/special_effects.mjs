@@ -97,7 +97,7 @@ for(const mode of ['sol','mp','bd'])for(const mount of [
  const row=evaluated.comparisons.find(row=>row.itemId===mount.itemId);
  assert.equal(row.tactical.included,false);
  // evaluate adds detailed recoil stats (tools/builder_model.mjs) on top of the calculator result; compare the rest.
- const {adsHorizontalSpan,adsVerticalSpan,gunStabilityHorizontalRms,gunStabilityVerticalRms,randomKick,springKick,...recoil}=evaluated.stats.current.recoil;
+ const {adsHorizontalSpan,adsVerticalSpan,gunStabilityHorizontalRms,gunStabilityVerticalRms,randomKickHorizontal,randomKickVertical,springKickHorizontal,springKickVertical,...recoil}=evaluated.stats.current.recoil;
  assert.deepEqual({...evaluated.stats.current,recoil},calculate(pack,{mode,resolvedLoadout:build,tacticalEffective:false,tunes:evaluated.tunes,preservePrecision:true,trajectoryShotCount:20}).current);
 }
 console.log('Bipods default OFF: both optimizer presets and totals exclude deployed bonuses in all modes');

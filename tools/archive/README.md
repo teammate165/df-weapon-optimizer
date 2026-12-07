@@ -41,6 +41,8 @@ Merged / exhaustive screening and reductions:
 - `count_m4_grouped_configurations.mjs`: exact weighted M4A1 grouped configuration count. See `docs/optimization/equivalent_attachment_groups.md`.
 - `benchmark_solver_browser.cjs`, `plot_solver_study.py`: browser worker-count benchmark and plots. See `docs/archive/m4a1_solver_efficiency_20261117.md`.
 
+- `anytime_optimizer.mjs`: Anytime bounded top-K search, retired 2026-12-06 (requests without a method run Coordinate passes). Imports resolve to the live `tools/` modules. See `docs/archive/anytime_optimizer.md`.
+
 Misc:
 - `audit_horizontal_origin.mjs`, `base_horizontal_spans.mjs`: compatibility entry points that just re-run `tools/horizontal_recoil_reports.mjs`. No dedicated doc.
 - `match_wiki_names.py`: one-off seeding of missing translation names from a wiki. No archive doc (writes `docs/translation/firearms_wiki_matching.md`).

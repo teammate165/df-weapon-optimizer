@@ -414,6 +414,8 @@ impl Evaluator {
                     BExpr::Const(if neutral { JIv::point(Some(1.0)) } else { JIv::full() })
                 }
                 StatExpr::GunStability { .. } => BExpr::Const(JIv::full()),
+                // The 20-shot span is not bounded over a box: such a limit never cuts and is checked on each build.
+                StatExpr::RecoilSpan { .. } => BExpr::Const(JIv::full()),
             }
         }
         let stat_bounds = limits.stats.iter().filter(|s| !s.gun_stability)

@@ -16,7 +16,7 @@ authentication; global work-account configuration is preserved.
 The static export runs the same builder model and the Workshop search methods in
 module Web Workers: Coordinate passes (default) and staged Exact ordinary (see
 [catalog exact ordinary search](#catalog-exact-ordinary-preview)). The
-[Anytime search](../optimization/anytime_optimizer.md) remains the programmatic fallback.
+Anytime search was retired on 2026-12-06 ([archived guide](../archive/anytime_optimizer.md)); Coordinate passes runs in one Worker.
 Python/Node.js and SQLite are needed only to regenerate the export,
 not by visitors. Data is loaded per weapon; all 69 weapons and three modes remain
 available. Repository-relative paths support project Pages URLs.
@@ -90,7 +90,7 @@ preserved. If CLI accounts change, first run
 | 2026-11-16 | `4ff8cb158b5ce7d6` (`38b7f21`) | Shared top-5% attachment gate (superseded; see [archive](../archive/top5_attachment_search.md)) | [Run 43749585072](https://github.com/teammate165/df-weapon-optimizer/actions/runs/43749585072) |
 | 2026-11-16 | `6be8e9ba4f046b71` (`e81d22f`) | Multi-start attachment refinement (superseded; see [archive](../archive/multistart_optimizer.md)) | [Run 43824320832](https://github.com/teammate165/df-weapon-optimizer/actions/runs/43824320832) |
 | 2026-11-16 | `c6355afe3934f145` (`47fb9df`) | Full-weapon linear SCIP WASM optimizer (now [reference](../archive/scip_reference.md)) | [Run 43848538456](https://github.com/teammate165/df-weapon-optimizer/actions/runs/43848538456) |
-| 2026-11-17 | `cb0a6cf829d3634f` (`abaeee6`) | Anytime bounded top-K optimizer & 1/4/6/10 speed tiers ([Anytime guide](../optimization/anytime_optimizer.md)) | [Run 43928951241](https://github.com/teammate165/df-weapon-optimizer/actions/runs/43928951241) |
+| 2026-11-17 | `cb0a6cf829d3634f` (`abaeee6`) | Anytime bounded top-K optimizer & 1/4/6/10 speed tiers ([Anytime guide](../archive/anytime_optimizer.md)) | [Run 43928951241](https://github.com/teammate165/df-weapon-optimizer/actions/runs/43928951241) |
 | 2026-11-17 | `0a828ed25f230959` (`8ea7734`) | Equivalent sights, lasers, magwells & patch counts ([grouping](../optimization/equivalent_attachment_groups.md)) | [Run 43940285040](https://github.com/teammate165/df-weapon-optimizer/actions/runs/43940285040) |
 | 2026-11-19 | `fee7ceeff9061201` (`8c97e17`) | Scoped `?exact-beta=1` M4A1 Detonation beta (proven Min 160 / Balanced 440 / Max 760 in 84.47 s) | [Run 44467568097](https://github.com/teammate165/df-weapon-optimizer/actions/runs/44467568097) |
 

@@ -2,7 +2,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 4;
+pub const SCHEMA: u32 = 5;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -142,7 +142,7 @@ pub struct BaseTargets {
     pub by_reference: HashMap<String, ProfileTargets>,
 }
 
-#[derive(Deserialize, Debug, Default)]
+#[derive(Deserialize, Debug, Default, Clone)]
 pub struct Phase {
     pub horizontal: Option<Vec<Option<f64>>>,
     pub vertical: Option<Vec<Option<f64>>>,
@@ -150,7 +150,7 @@ pub struct Phase {
     pub vertical_scale: Option<f64>,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Clone)]
 pub struct RecoilProfile {
     pub continuous: Option<Phase>,
     pub single: Option<Phase>,
@@ -361,6 +361,9 @@ pub enum StatExpr {
     /// Product of (1 + modifier) over the applied special-fire overrides, in kernel order.
     OverrideProduct { field: String },
     GunStability { axis: String },
+    /// The 20-shot ADS chart's span on axis "x" or "y" (`tools/recoil_span.mjs`); `args[0]` is that axis' recoil
+    /// value. `stock_single_only`: the stock build fires Single only (a converted weapon is replotted).
+    RecoilSpan { axis: String, stock_single_only: bool, args: Vec<StatExpr> },
 }
 
 impl Model {

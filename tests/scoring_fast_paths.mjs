@@ -16,7 +16,7 @@ const data=process.argv[2];
 assert(data,'Pass the public export data directory');
 const load=name=>JSON.parse(readFileSync(join(data,name),'utf8'));
 const modules={curves,kernel,calculate};
-const projectedLimits={adsTime:450,randomKick:1,springKick:1};
+const projectedLimits={adsTime:450,randomKickVertical:0.5,springKickVertical:0.6};
 const mixedLimits={...projectedLimits,velocity:450,gunStabilityHorizontalRms:1,gunStabilityVerticalRms:1};
 const stockCatalog=load('catalog.json');
 const coverage={stock:0,mounted:0,tuned:0,charts:0,reusedBlocks:0,nativeFallbacks:0};
@@ -64,7 +64,7 @@ for(const {id} of stockCatalog.weapons){
           assert.equal(prepared.value(target,1),state.value(target,1),context+' '+target);
         }
         const native=calculate(pack,{...options,resolvedLoadout:build,preservePrecision:true,trajectoryShotCount:2}).current;
-        addDetailedValues(native,pack,build,options,{kernel,curves});
+        addDetailedValues(native,pack,build,options,{kernel,curves,calculate});
         addGunStability(pack,native,state,{curves,kernel});
         for(const [limits,evaluate] of [[projectedLimits,allProjected],[mixedLimits,mixed],[mixedLimits,fallback]]){
           // RMS limits are ignored on weapons without firing-kick data (tools/detailed_stat_values.mjs).

@@ -18,6 +18,7 @@ node tests/<name>.mjs [args]                         # one Node test (args per t
 python -m unittest discover -s tests -p test_<name>.py   # one Python test
 
 python tools/run_sweep.py new|run|status|skip ...    # certified all-weapon sweeps (see arsenal-sweep skill)
+python tools/stat_relationships.py collect|analyze   # minor-stat relationship study (docs/mechanics/minor_stat_relationships.md), ~2 min
 ```
 
 Proof dev tools (Node only, not shipped; usage in each file's header; workflow in `docs/optimization/solver_performance.md`):
