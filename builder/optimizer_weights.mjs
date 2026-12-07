@@ -2,6 +2,13 @@
 export const defaultRecoilWeights=Object.freeze({pattern:0,camera:0,kick:1});
 // Highest Agility's recoil component keeps the earlier Lowest Recoil weights and multiplier kick.
 export const legacyRecoilWeights=Object.freeze({pattern:0.4,camera:0.2,kick:0.4});
+// Lowest Recoil's kick term is absolute (units squared against a felt level), so its weight is not a share of the
+// score: until kick nears the felt level it outweighs pattern and camera at any weight split.
+export function recoilWeightNote(weights) {
+  return weights?.kick > 0
+    ? 'Kick counts in units squared against a felt level of 0.2, not a share: until kick nears that level it outweighs Recoil Pattern and Camera Stability whatever their weights.'
+    : '';
+}
 export const defaultAgilityWeights=Object.freeze({handling:0.5,accuracy:0.3,recoil:0.2});
 
 // Allocate whole slider points while preserving the requested total.

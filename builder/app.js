@@ -9,7 +9,7 @@ import {majorStatGroups,recoilSpanMetrics,detailRows,statLabel} from './stat-def
 import {createStatResponseView} from './stat-response-view.js';
 import {createRecoilChart} from './recoil-chart.js';
 import {createWeaponImage} from './weapon-layers.js';
-import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs';
+import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints,recoilWeightNote} from './optimizer_weights.mjs';
 import {detailedStats} from './detailed-stats.mjs';
 import {createDetailedLimits,formatDetailed} from './detailed-limits.js';
 import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js';
@@ -650,7 +650,7 @@ function showAccuracyInfo(button,objective){
  const template=presetTemplates[objective.preset],weights=objective[template.field];
  const total=Object.values(weights).reduce((sum,value)=>sum+value,0);
  const mix=total>0?Object.entries(template.labels).map(([key,label])=>`${label} ${fmt(100*weights[key]/total)}%`).join(' / '):'Set at least one weight above zero.';
- scoreInfo.show(button,`<strong>Preset scoring</strong><p>${mix}</p><p>Relative score measures weighted improvement over the default build. Higher is better. ${objective.preset==='agility'?'Handling averages normalized ADS and sprint-to-fire times. Hip-fire accuracy uses idle spread.':'Handling breaks equal-recoil ties.'}</p>`);
+ scoreInfo.show(button,`<strong>Preset scoring</strong><p>${mix}</p>${objective.preset==='recoil'&&recoilWeightNote(weights)?`<p>${esc(recoilWeightNote(weights))}</p>`:''}<p>Relative score measures weighted improvement over the default build. Higher is better. ${objective.preset==='agility'?'Handling averages normalized ADS and sprint-to-fire times. Hip-fire accuracy uses idle spread.':'Handling breaks equal-recoil ties.'}</p>`);
 }
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.optimizer-score-info'))hideAccuracyInfo();});
 window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('scroll',hideAccuracyInfo,true);

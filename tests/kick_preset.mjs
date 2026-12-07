@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {presets} from '../tools/optimizer_presets.mjs';
-import {defaultRecoilWeights, legacyRecoilWeights} from '../builder/optimizer_weights.mjs';
+import {defaultRecoilWeights, legacyRecoilWeights, recoilWeightNote} from '../builder/optimizer_weights.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
@@ -81,4 +81,8 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   near(min.recoil, 54.55498712255569, 1e-12, 'agility min recoil');
   near(agility.score(min), 70.72619633272645, 1e-12, 'agility min score');
 }
+// The weight tooltip must not present kick as a plain share: with kick weighted it explains the felt level.
+assert.match(recoilWeightNote({pattern: 0, camera: 0.5, kick: 0.5}), /felt level of 0\.2/);
+assert.match(recoilWeightNote({pattern: 0, camera: 0.5, kick: 0.5}), /not a share/);
+assert.equal(recoilWeightNote({pattern: 1, camera: 0, kick: 0}), '');
 console.log('kick_preset: ok');
