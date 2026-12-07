@@ -21,7 +21,8 @@ pub const H_SHAKE: usize = 4;
 pub const V_SHAKE: usize = 5;
 pub const ADS: usize = 6;
 pub const SPRINT: usize = 7;
-/// Gun Stability scale targets (read only under RMS limits): `GGunKickH`, `GGunkickH`, `GGunKickV`, `GGunkickV`.
+/// Gun-kick axis scale targets (`GGunKickH`, `GGunkickH`, `GGunKickV`, `GGunkickV`): read by the kick score and by
+/// Gun Stability RMS limits.
 pub const GK_H: usize = 8;
 pub const GKK_H: usize = 9;
 pub const GK_V: usize = 10;
@@ -482,7 +483,7 @@ impl Evaluator {
             v.extend([H, V]);
         }
         if self.weight("kick") > 0.0 {
-            v.extend([KICK_RANDOM, KICK_SPRING]);
+            v.extend([KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V]);
         }
         if self.camera() {
             v.extend([H_SHAKE, V_SHAKE]);
@@ -619,7 +620,11 @@ impl Evaluator {
             "trigger" => hypot_lower(h.min_abs(), v.min_abs()),
             _ => f64::NEG_INFINITY,
         };
-        let kick = hypot_lower(value(KICK_RANDOM).min_abs(), value(KICK_SPRING).min_abs());
+        let kick = if self.weight("kick") > 0.0 {
+            kick_lower(&p.model.kick_score, value(KICK_RANDOM), value(KICK_SPRING), [value(GK_H), value(GKK_H), value(GK_V), value(GKK_V)])
+        } else {
+            0.0
+        };
         let camera = if self.camera() { hypot_lower(value(H_SHAKE).min_abs(), value(V_SHAKE).min_abs()) } else { 0.0 };
         let lower = Components {
             pattern,
@@ -737,6 +742,23 @@ impl Evaluator {
         }
         if best == f64::INFINITY { f64::NEG_INFINITY } else { best }
     }
+}
+
+/// Lower bound of `scorer::kick_score` over target boxes (`pruning_proofs.md#accelerated-squared-felt-level-kick`).
+/// `Iv` operations enclose the float result of each operation (rounding is monotone), so evaluating the scorer's
+/// operations in its order over the boxes encloses the float kick; kick = h·h + v·v is at least 0.
+pub fn kick_lower(k: &crate::model::KickScore, random: Iv, spring: Iv, [gk_h, gkk_h, gk_v, gkk_v]: [Iv; 4]) -> f64 {
+    if !(k.reference > 0.0) || !k.reference.is_finite() {
+        return 0.0;
+    }
+    let axis = |gk: Iv, gkk: Iv, c: &crate::model::KickPair| {
+        let g = gk.mul(gkk).div_pos(k.reference);
+        g.mul(Iv::point(c.random).mul(random).add(Iv::point(c.spring).mul(spring)))
+    };
+    let h = axis(gk_h, gkk_h, &k.h);
+    let v = axis(gk_v, gkk_v, &k.v);
+    let lo = h.mul(h).add(v.mul(v)).lo;
+    if lo.is_nan() { 0.0 } else { lo.max(0.0) }
 }
 
 /// A lower bound of V8's `hypot(x, y)` over |x| ≥ a ≥ 0, |y| ≥ b ≥ 0. The exact hypot is monotone; the float
@@ -992,4 +1014,51 @@ fn speed_lower(times: &[f64], xs: &[Iv]) -> Option<f64> {
         speed = speed.max(value);
     }
     Some(down(speed.max(0.0)))
+}
+
+#[cfg(test)]
+mod kick_tests {
+    use super::*;
+    use crate::model::{KickPair, KickScore};
+
+    fn exact(k: &KickScore, x: [f64; 6]) -> f64 {
+        // `scorer::kick_score`'s operations, in its order.
+        let gh = (x[2] * x[3]) / k.reference;
+        let gv = (x[4] * x[5]) / k.reference;
+        let h = gh * (k.h.random * x[0] + k.h.spring * x[1]);
+        let v = gv * (k.v.random * x[0] + k.v.spring * x[1]);
+        h * h + v * v
+    }
+
+    fn lower(k: &KickScore, b: [Iv; 6]) -> f64 {
+        kick_lower(k, b[0], b[1], [b[2], b[3], b[4], b[5]])
+    }
+
+    #[test]
+    fn kick_lower_is_exact_on_points_and_sound_on_boxes() {
+        let mut seed = 12345u64;
+        let mut rnd = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for trial in 0..20000 {
+            let sign = if trial % 7 == 0 { -1.0 } else { 1.0 };
+            let k = KickScore {
+                form: "felt".into(),
+                reference: 0.5 + rnd(),
+                fallbacks: KickPair { random: 1.0, spring: 1.0 },
+                h: KickPair { random: 4.0 * rnd(), spring: sign * rnd() },
+                v: KickPair { random: 2.0 * rnd(), spring: 3.0 * rnd() },
+            };
+            let mut b = [Iv::point(0.0); 6];
+            for slot in b.iter_mut() {
+                let (x, y) = (2.0 * rnd() - 0.2, 2.0 * rnd() - 0.2);
+                *slot = Iv::new(x.min(y), x.max(y));
+            }
+            let point: [f64; 6] = std::array::from_fn(|i| b[i].lo + (b[i].hi - b[i].lo) * rnd());
+            let value = exact(&k, point);
+            assert_eq!(lower(&k, point.map(Iv::point)).to_bits(), value.max(0.0).to_bits(), "point bound is exact");
+            assert!(lower(&k, b) <= value, "box bound {} above a member's kick {value}", lower(&k, b));
+        }
+    }
 }

@@ -29,7 +29,10 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildAcceleratedModel } from '../tools/accelerated_model.mjs';
 import { exactOrdinaryResult, solveAccelerated } from '../tools/accelerated_solve.mjs';
-import { defaultRecoilWeights } from '../builder/optimizer_weights.mjs';
+import { defaultRecoilWeights, legacyRecoilWeights } from '../builder/optimizer_weights.mjs';
+// Mixed weights (pattern, camera and kick all scored): the earlier default, kept as the oracle's mixed case since the
+// default became kick only (2026-12-07).
+const mixedWeights = legacyRecoilWeights;
 
 const [data, ...options] = process.argv.slice(2);
 if (!data) throw Error('Pass a local Pages export data directory, optionally with --catalog or --full-budget-catalog');
@@ -508,7 +511,7 @@ function verifyAccelerated(fixture, pack, request, sockets) {
   const checked = [];
   const certificates = [];
   // Known failure: a pattern weight of exactly 0 stalled the Accelerated pinned tunings forever (2026-12-07).
-  for (const weights of [defaultRecoilWeights, { pattern: 0.5, camera: 0, kick: 0.5 }, { pattern: 0, camera: 0, kick: 1 },
+  for (const weights of [mixedWeights, { pattern: 0.5, camera: 0, kick: 0.5 }, { pattern: 0, camera: 0, kick: 1 },
     { pattern: 0, camera: 1, kick: 0 }]) {
     const scorer = native(pack, { ...request, weights }, fixture.portableLegacyNorm);
     const rows = [];
@@ -629,32 +632,39 @@ async function verifyFixture(fixture) {
     }
   }
   if (fixture.removeBest) {
-    // A constraint just past the unconstrained optimum's value (at the default weights) removes that build: the
+    // A constraint just past the unconstrained optimum's value (at the probe weights) removes that build: the
     // nearest value another eligible build reaches, so the constrained problem stays feasible. `removeBest` is a
     // detailed stat id, `floor:<main stat>` or `pattern` (the pattern cap).
     const [kind, key] = fixture.removeBest.includes(':') ? fixture.removeBest.split(':') : [fixture.removeBest === 'pattern' ? 'pattern' : 'stat', fixture.removeBest];
     const higher = kind === 'floor' || (kind === 'stat' && detailedStats[key].direction === 'min');
-    const probe = native(pack, { mode, budget, fixed, ...(kind === 'stat' ? { stat_limits: { [key]: higher ? 0 : 1e300 } } : {}) }, false);
+    // The probe optimizes one term alone and must not already sit at the constrained quantity's extreme. Since the
+    // default became kick only (2026-12-07) a single weight set cannot serve every quantity, so the first of these
+    // whose optimum is not extreme is used.
     const measure = exact => kind === 'stat' ? exact.detailedValues[key] : kind === 'floor' ? exact.stats[key] : exact.components.pattern;
-    let best;
-    const values = [];
-    for (const config of selections(sockets)) {
-      const build = probe.resolve(config);
-      if (equipmentKey(config) !== equipmentKey(build.config)) continue;
-      if (fixed.some(lock => !build.mounted.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId))) continue;
-      const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(tuneId => {
-        const control = curves.c(pack, row, tuneId);
-        return control && control.enabled !== false ? [{ path: row.slotPath, id: tuneId, control }] : [];
-      }));
-      for (const tunes of tuneGrid(controls)) {
-        const exact = probe.score(config, tunes);
-        if (!exact.eligible) continue;
-        if (!best || compare(exact, best) < 0) best = { ...exact, config, tunes };
-        values.push(measure(exact));
+    let probe, at, best, past = [];
+    for (const weights of [{ pattern: 1, camera: 0, kick: 0 }, { pattern: 0, camera: 0, kick: 1 }, { pattern: 0, camera: 1, kick: 0 }]) {
+      probe = native(pack, { mode, budget, fixed, weights, ...(kind === 'stat' ? { stat_limits: { [key]: higher ? 0 : 1e300 } } : {}) }, false);
+      best = undefined;
+      const values = [];
+      for (const config of selections(sockets)) {
+        const build = probe.resolve(config);
+        if (equipmentKey(config) !== equipmentKey(build.config)) continue;
+        if (fixed.some(lock => !build.mounted.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId))) continue;
+        const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(tuneId => {
+          const control = curves.c(pack, row, tuneId);
+          return control && control.enabled !== false ? [{ path: row.slotPath, id: tuneId, control }] : [];
+        }));
+        for (const tunes of tuneGrid(controls)) {
+          const exact = probe.score(config, tunes);
+          if (!exact.eligible) continue;
+          if (!best || compare(exact, best) < 0) best = { ...exact, config, tunes };
+          values.push(measure(exact));
+        }
       }
+      at = measure(best);
+      past = values.filter(v => higher ? v > at : v < at);
+      if (past.length) break;
     }
-    const at = measure(best);
-    const past = values.filter(v => higher ? v > at : v < at);
     if (process.env.PROBE_REMOVE_BEST) {
       console.log(`PROBE ${fixture.removeBest} ${JSON.stringify(sockets)} ${past.length ? 'ok' : 'extreme'}`);
       return { id, probe: true };

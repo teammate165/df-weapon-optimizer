@@ -1328,3 +1328,18 @@ Found on M4A1 Detonation at zero-weight objectives ([stall report](../sweeps/acc
 - **M4A1 Detonation:** at `{0, 0, 1}` it certifies in 0.1 s, matching JS Exact ordinary exactly. At `{1, 0, 0}`, 0.2 s. At `{0, 1, 0}`, 10.6 s (75 M → 6.8 M nodes); it never finished before.
 - **Differential check:** 6 weapons × 5 zero-weight combinations against the pre-fix binary. All 17 cases the old binary finished within 60 s give identical certificates, and the 13 it never finished now certify in 10 ms to 10.6 s.
 - **Suite:** the oracle now brute-forces every fixture at kick-only and camera-only weights too, and passes. All 8 benchmark certificates are identical, with node counts within run-to-run spread.
+
+## Accelerated solver: squared felt-level kick (2026-12-07)
+
+The Lowest Recoil kick term is `kick = h·h + v·v` with `h = gH·(a_h·R + b_h·S)`, `gH = (GGunKickH·GGunkickH)/ref`, and likewise `v` ([design](../superpowers/specs/2026-12-07-lowest-recoil-kick-design.md), `tools/kick_score.mjs`). Code: `scorer.rs` (`kick_score`, `objectives`), `boxeval.rs` (`kick_lower`, `core_loss_targets`).
+
+**The bound.** `kick_lower` evaluates the scorer's operations, in the scorer's order, with `Iv` arithmetic over the boxes of the six inputs, and returns the enclosure's lower end, clamped at 0. Each `Iv` operation encloses the float result of that operation for every operand in its boxes: float `+`, `×` and division by a fixed positive divisor are monotone in each operand for a fixed sign, and `mul` takes the extremes of the four endpoint products. So the enclosure contains the float kick of every build in the box. The float kick is a sum of two float squares, so it is never below 0. No sign assumption on the coefficients or inputs is needed: a box crossing 0 only widens the enclosure. A NaN enclosure returns 0.
+- **Targets:** with the kick weighted, the four axis-scale targets join the loss targets, so pinning, summary tables and influence see the parts that change only one axis.
+- **Loss:** `objectives` adds kick unnormalized and, when kick is weighted, divides the sum by its stock value, a constant per model. The loss stays monotone in each component, so the bound composes as before.
+- **Equivalent items:** `symmetry.rs` already requires the same compiled operations on every target, so parts that differ only in `GGunkickH` or `GGunkickV` are never merged.
+
+**Evidence.**
+- **Unit test:** `boxeval::kick_tests` checks 20,000 random coefficient sets and boxes (including negative coefficients and boxes crossing 0): the bound equals the scorer on points and never exceeds a member's kick. It fails when the bound returns the enclosure's upper end.
+- **Sampled soundness:** `--check-bound 3000` on AKM, M4A1, AN-94, AWM and Desert Eagle (Detonation) at kick-only and at pattern 0.5 / kick 0.5: 0 violations.
+- **Oracle:** every Accelerated fixture matches brute force at 40/20/40, 50/0/50, kick only and camera only.
+- **Benchmark:** all 13 cases certify; pattern-only and camera-only certificates are identical to the previous baseline, the others change with the objective. Search time ×0.03–×0.74 against the previous baseline, except M4A1 kick only ×1.52 (1.1 s), M1014 trigger ×1.11 and ASh-12 Warfare ×1.34.
