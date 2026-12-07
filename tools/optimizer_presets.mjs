@@ -131,7 +131,7 @@ export const presets = {
       const score=components=>100*weightedSum(components)/normalizer;
       const objectives=c=>[score(c),handlingLoss(c,baseline)];
       const screeningBound=recoilNorm?undefined:createRecoilScreeningBound({pack,request:r,kernel,curves,calculate,raw,score,objectives,chartPattern,kickOf:s=>otherComponents(s).kick});
-      return {raw,score,baseline,weights,norm,normVersion,triggerPattern,screeningBound,otherComponents,stateReuse:{raw},branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline},calibrationPriorities:[['GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunkickRandom','GGunkickSpring'],['GAiming_ADSTime','GSprintToFireTime']],objectives,
+      return {raw,score,baseline,weights,norm,normVersion,triggerPattern,screeningBound,otherComponents,kickCoefficients:kickParams,stateReuse:{raw},branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline},calibrationPriorities:[['GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunkickRandom','GGunkickSpring'],['GAiming_ADSTime','GSprintToFireTime']],objectives,
         objectiveNames:['ads_recoil','handling'],allowTargets:true,
         limitations:triggerPattern?[triggerPattern.kind.endsWith('-chart-v1')
           ?'The pattern uses native post-shot displacements for one trigger pull, with no horizontal-speed tier or between-trigger recovery.'

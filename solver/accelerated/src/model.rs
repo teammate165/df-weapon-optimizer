@@ -2,7 +2,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 5;
+pub const SCHEMA: u32 = 6;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -279,6 +279,23 @@ pub struct RmsFallbacks {
     pub reference: f64,
 }
 
+/// `tools/kick_score.mjs` `kickCoefficients`: kick = H*H + V*V, H = gH*(h.random*R + h.spring*S).
+#[derive(Deserialize, Debug)]
+pub struct KickScore {
+    pub form: String,
+    pub reference: f64,
+    pub fallbacks: KickPair,
+    pub h: KickPair,
+    pub v: KickPair,
+}
+
+/// A random/spring pair of the kick score.
+#[derive(Deserialize, Debug)]
+pub struct KickPair {
+    pub random: f64,
+    pub spring: f64,
+}
+
 #[derive(Deserialize, Debug)]
 pub struct Model {
     pub schema: u32,
@@ -300,6 +317,8 @@ pub struct Model {
     pub fire_control: FireControl,
     pub pattern: Pattern,
     pub baseline: HashMap<String, serde_json::Value>,
+    /// Lowest Recoil kick coefficients (`tools/kick_score.mjs`).
+    pub kick_score: KickScore,
     pub mounts: Mounts,
     /// The pack's raw `firingKickProfile` (Gun Stability RMS); None when the pack has none.
     pub firing_kick: Option<serde_json::Value>,

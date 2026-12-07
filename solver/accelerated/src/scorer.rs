@@ -271,17 +271,28 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
     Ok(Components {
         pattern,
         camera: jsmath::hypot(state.value(p.t.h_shake, Some(1.0)), state.value(p.t.v_shake, Some(1.0))),
-        kick: jsmath::hypot(
-            state.value(p.t.kick_random, Some(m.fallbacks.kick_random)),
-            state.value(p.t.kick_spring, Some(m.fallbacks.kick_spring)),
-        ),
+        kick: kick_score(p, &|id, fallback| state.value(id, Some(fallback))),
         ads_seconds: state.value(p.t.ads_time, Some(ads_fallback)),
         sprint_to_fire_seconds: state.value(p.t.sprint_to_fire, Some(m.fallbacks.sprint_to_fire)),
         horizontal_speed,
     })
 }
 
-/// `score` and `handlingLoss`: the weighted loss (lower is better) and the handling tiebreak.
+/// `tools/kick_score.mjs` `kickScore`, in its operation order (bit for bit with V8; no FMA).
+pub fn kick_score(p: &Prepared, value: &dyn Fn(u32, f64) -> f64) -> f64 {
+    let k = &p.model.kick_score;
+    let random = value(p.t.kick_random, k.fallbacks.random);
+    let spring = value(p.t.kick_spring, k.fallbacks.spring);
+    let gh = (value(p.t.gun_kick_h, k.reference) * value(p.t.gunkick_h, 1.0)) / k.reference;
+    let gv = (value(p.t.gun_kick_v, k.reference) * value(p.t.gunkick_v, 1.0)) / k.reference;
+    let h = gh * (k.h.random * random + k.h.spring * spring);
+    let v = gv * (k.v.random * random + k.v.spring * spring);
+    h * h + v * v
+}
+
+/// `score` and `handlingLoss`: the weighted loss (lower is better) and the handling tiebreak. Kick enters the sum
+/// absolute; when it is weighted the sum is divided by its stock value (stock scores 100), otherwise by the weight
+/// total (`tools/optimizer_presets.mjs` `score`).
 pub fn objectives(c: &Components, baseline: &Components, weights: &[(String, f64)]) -> Result<(f64, f64), String> {
     let mut keys: Vec<&str> = weights.iter().map(|(k, _)| k.as_str()).collect();
     keys.sort();
@@ -292,18 +303,27 @@ pub fn objectives(c: &Components, baseline: &Components, weights: &[(String, f64
     if !total.is_finite() || total <= 0.0 {
         return Err("Weights must have a finite, positive total".into());
     }
-    let mut sum = 0.0;
-    for (key, weight) in weights {
-        if *weight == 0.0 {
-            continue;
+    let weighted_sum = |comp: &Components| -> Result<f64, String> {
+        let mut sum = 0.0;
+        for (key, weight) in weights {
+            if *weight == 0.0 {
+                continue;
+            }
+            let base = if key == "kick" { 1.0 } else { baseline.get(key)? };
+            if base == 0.0 {
+                return Err("Cannot normalize zero baseline".into());
+            }
+            sum += weight * comp.get(key)? / base;
         }
-        let base = baseline.get(key)?;
-        if base == 0.0 {
-            return Err("Cannot normalize zero baseline".into());
-        }
-        sum += weight * c.get(key)? / base;
+        Ok(sum)
+    };
+    let sum = weighted_sum(c)?;
+    let kick_weighted = weights.iter().any(|(k, w)| k == "kick" && *w != 0.0);
+    let normalizer = if kick_weighted { weighted_sum(baseline)? } else { total };
+    if !(normalizer > 0.0) || !normalizer.is_finite() {
+        return Err("Cannot normalize zero baseline".into());
     }
-    let loss = 100.0 * sum / total;
+    let loss = 100.0 * sum / normalizer;
     let ratio = |value: f64, base: f64| if base > 0.0 { value / base } else { value };
     let handling = 50.0 * (ratio(c.ads_seconds, baseline.ads_seconds) + ratio(c.sprint_to_fire_seconds, baseline.sprint_to_fire_seconds));
     Ok((loss, handling))

@@ -20,7 +20,8 @@ import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDet
 // Schema 4: every registered detailed stat's computation (`detailed_stats`, from builder/detailed-stats.mjs), the
 // main-attribute bases (stat floors) and the overrides' base-stat modifiers.
 // Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs`).
-export const ACCELERATED_MODEL_SCHEMA = 5;
+// Schema 6: `kick_score`, the Lowest Recoil kick coefficients (`tools/kick_score.mjs`); kick is absolute in the loss.
+export const ACCELERATED_MODEL_SCHEMA = 6;
 
 export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
@@ -316,6 +317,8 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
     fallbacks: {kick_random: behavior?.kickScales?.randomKickScale ?? 1, kick_spring: behavior?.kickScales?.springKickScale ?? 1,
       sprint_to_fire: weapon.timings.sprintToFireSeconds},
     fire_control: fireControl, pattern, baseline: scorer.baseline, mounts,
+    // Lowest Recoil kick (`tools/kick_score.mjs` `kickScore`): Rust repeats its operation order bit for bit.
+    kick_score: scorer.kickCoefficients,
     // Gun Stability RMS (`tools/gun_stability.mjs`): the raw firing-kick profile (null: RMS limits are ignored, as
     // `ignoredStatIds` does) and the scale fallbacks `addGunStability` reads (note `||`, not `??`).
     firing_kick: pack.firingKickProfile ?? null,

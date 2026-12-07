@@ -29,7 +29,7 @@ if (!existsSync(flags.binary)) {
 }
 const count = Number(flags.count), mode = flags.mode;
 const WEIGHTS = [{pattern: 0.4, camera: 0.2, kick: 0.4}, {pattern: 0.5, camera: 0, kick: 0.5}, {pattern: 0.2, camera: 0.5, kick: 0.3},
-  {pattern: 1, camera: 0, kick: 0}];
+  {pattern: 1, camera: 0, kick: 0}, {pattern: 0, camera: 0, kick: 1}];
 
 function mulberry32(seed) {
   let a = seed >>> 0;
