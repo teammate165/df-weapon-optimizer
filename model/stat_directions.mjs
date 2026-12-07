@@ -19,6 +19,8 @@
 //
 // Browser-safe: no Node APIs. Shipped in the static site's model/ directory.
 
+import {detailedStats} from '../detailed-stats.mjs?v=49a4e1ba19ef1cbc';
+
 export const HIGHER = 'higher', LOWER = 'lower', IGNORE = 'ignore', ANY = 'any';
 
 // Main attribute ids. statIds in optimizer_policy.mjs covers the four the
@@ -67,23 +69,11 @@ export const objectiveStatDirections = Object.freeze({
 export const patternStatDirections = Object.freeze({range: IGNORE, control: HIGHER, accuracy: IGNORE,
   handling: IGNORE, stability: IGNORE});
 
-// Detailed stat limits (builder/detailed-stats.mjs ids). Each lists the main
-// stats that feed it and whether a higher stat helps the limit, whatever its
-// own direction (max or min); unlisted main stats leave it unchanged. A
-// detailed stat missing here is `any` for every main stat.
-export const detailedStatFeeds = freeze({
-  adsTime: {handling: HIGHER},
-  adsSpeed: {handling: HIGHER},
-  velocity: {range: HIGHER},
-  horizontal: {control: HIGHER},
-  vertical: {control: HIGHER},
-  randomKick: {control: HIGHER},
-  springKick: {control: HIGHER},
-  gunStabilityHorizontalRms: {control: HIGHER},
-  gunStabilityVerticalRms: {control: HIGHER},
-  breath: {stability: HIGHER},
-  movementSway: {stability: HIGHER},
-});
+// Detailed stat limits: each entry of the detailed-stat registry (its `feeds`) lists the main stats that feed
+// it and whether a higher stat helps the limit, whatever its own direction (max or min); unlisted main stats leave
+// it unchanged. A detailed stat without `feeds` is `any` for every main stat.
+export const detailedStatFeeds = freeze(Object.fromEntries(Object.entries(detailedStats)
+  .filter(([, stat]) => stat.feeds).map(([id, stat]) => [id, stat.feeds])));
 
 // A minimum_stats floor on a main stat reads that stat only.
 export const floorStatDirections = key => Object.freeze(Object.fromEntries(mainStatKeys.map(stat =>

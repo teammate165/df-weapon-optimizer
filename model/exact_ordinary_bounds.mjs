@@ -1,32 +1,32 @@
-import {createOrderedAxisIntervals} from '../optimization/ordered-axis-intervals.mjs?v=caf98cfb2d5d8337';
-import {createNativeChartInterval} from './branch_score_bounds.mjs?v=caf98cfb2d5d8337';
-import {timedRecoil} from './timed_recoil.mjs?v=caf98cfb2d5d8337';
-import {gunStabilityTiming, verticalRmsLowerBound} from './gun_stability.mjs?v=caf98cfb2d5d8337';
-import {shortfall, statIds} from './optimizer_policy.mjs?v=caf98cfb2d5d8337';
+import {createOrderedAxisIntervals} from '../optimization/ordered-axis-intervals.mjs?v=49a4e1ba19ef1cbc';
+import {createNativeChartInterval} from './branch_score_bounds.mjs?v=49a4e1ba19ef1cbc';
+import {timedRecoil} from './timed_recoil.mjs?v=49a4e1ba19ef1cbc';
+import {gunStabilityTiming, verticalRmsLowerBound} from './gun_stability.mjs?v=49a4e1ba19ef1cbc';
+import {shortfall, statIds} from './optimizer_policy.mjs?v=49a4e1ba19ef1cbc';
+import {detailedStats, detailedStatInputs, evaluateDetailedStat} from '../detailed-stats.mjs?v=49a4e1ba19ef1cbc';
+import {recoilSpan, recoilSpanRange} from './recoil_span.mjs?v=49a4e1ba19ef1cbc';
 // Named sets from the stat-target registry; see stat_targets.mjs for where
 // they disagree with other modules' sets (fire timing, other targets).
 import {chartAxisTargets as axes, kickTargets, stabilityScaleTargets,
   ordinaryFireTimingTargets as fireTimingTargets, opticTargets, ordinaryInertTargets as inertTargets,
-  ordinaryOtherTargets as otherTargets} from './stat_targets.mjs?v=caf98cfb2d5d8337';
+  ordinaryOtherTargets as otherTargets, gunStabilityInputTargets, velocityTuneTarget, tuneModifierByTarget, reducibleLimitTargets} from './stat_targets.mjs?v=49a4e1ba19ef1cbc';
 
+// The handling tie-break's ADS target.
 const adsTarget = 'GAiming_ADSTime';
-const adsSpeedTarget = 'GMovement_ADSSpeed';
+
 const numberKey = value => Object.is(value, -0) ? '-0' : String(value);
 // A caught exception only weakens pruning. Count it in the solver's pruning
 // stats (created lazily, so normal output is unchanged) to make it visible.
 const countError = (errors, key) => { if (errors) errors[key] = (errors[key] ?? 0) + 1; };
-// Only these detailed-stat inputs can occur in the objective-invariant or
-// handling-only controls eligible for position reduction.
-const reducibleStatInputs = {
-  adsTime: adsTarget, adsSpeed: adsSpeedTarget, velocity: 'GBullet_Velocity',
-  breath: 'GBreathScale', movementSway: 'AimMoveGunSway',
-  gunStabilityVerticalRms: stabilityScaleTargets,
-};
-
+// A limited stat's inputs (registry `value` targets, and Gun Stability's scale targets) are constrained: position
+// reductions that keep only score-equivalent or score-dominating positions could drop the positions that meet the
+// limit. A loss-aligned stat (it only grows with the loss inputs) keeps those reductions.
 export function ordinaryConstrainedTuneTargets(limits) {
   return new Set(Object.keys(limits).flatMap(id => {
-    const targets = reducibleStatInputs[id];
-    return targets === undefined ? [] : Array.isArray(targets) ? targets : [targets];
+    const stat = detailedStats[id];
+    if (!stat || stat.lossAligned) return [];
+    const {targets} = detailedStatInputs(stat.value);
+    return stat.value[0] === 'gunStability' ? [...targets, ...gunStabilityInputTargets[stat.value[1]]] : targets;
   }));
 }
 
@@ -218,22 +218,110 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
       countError(errors, 'stat_check_setup_errors');
     }
   };
-  const aiming = pack.handling.aimingProfiles[fixed.references.aimingProfileId];
-  add('adsTime', [[adsTarget, aiming?.adsOnTimeSeconds]],
-    range => range.map(value => Math.floor(Math.fround(value) * 1000)));
-  const movement = pack.handling.movementProfiles[fixed.references.movementProfileId];
-  const walk = movement && fixed.value('GMovement_WalkSpeed', movement.walkSpeedCmPerSecond) / 100;
-  add('adsSpeed', [[adsSpeedTarget, movement?.adsMovementModifier, {tuneModifier: 'Addend'}]],
-    range => range.map(value => walk * (1 + value)), 'min');
+  // Detailed-stat limits from the registry's computations (builder/detailed-stats.mjs). A tuned `value` input is
+  // an ordered-axis interval over its writers; everything else is evaluated exactly on the layout's fixed state;
+  // the expression is enclosed by applying its operations at the inputs' endpoints (corners), as the native
+  // computation is monotone in each input over a sign-stable range and NaN declines the check.
   const behavior = pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
-  add('movementSway', [['AimMoveGunSway', behavior?.movementScales?.cameraScale || 1]], range => range);
-  add('breath', [['GBreathScale', 1]], range => range.map(value =>
-    fixed.value('WeaponAppearanceTable.HoldBreathId.StandBreathFactor', pack.weapon.sway.baseBreathRangeDegrees * value)));
+  const exactContext = {state: fixed, baseState: baselineState,
+    overrides: () => {
+      if (chartContract.kernel.s !== kernel.s) throw Error('Unknown native override order');
+      return kernel.s(pack, fixed.appliedParts);
+    },
+    gunStability: () => { throw Error('Gun Stability is bounded separately'); },
+    recoilSpan: (state, axis, scale) => recoilSpan(pack, state, axis, scale, spanModes().stock, {kernel, trajectory: spanTrajectory()})};
+  // The 20-shot recoil span (tools/recoil_span.mjs): tunes write only recoil and other known targets (checked above),
+  // so the layout's ADS profile and fire modes are fixed.
+  let spanModeCache;
+  const spanTrajectory = () => {
+    if (chartContract?.version !== 1 || chartContract.calculate !== calculate || chartContract.kernel?.n !== kernel.n) {
+      throw Error('Unknown native chart');
+    }
+    return chartContract.trajectory;
+  };
+  const spanModes = () => spanModeCache ??= {stock: kernel.n(pack, baselineState().appliedParts, 1).supportedModes,
+    build: kernel.n(pack, fixed.appliedParts, 1).supportedModes};
+  const tuned = target => controls.some(({functions}) => functions.some(op => op.target === target));
+  const hasTuned = e => Array.isArray(e) && e[0] !== 'num' && e[0] !== 'read' &&
+    ((e[0] === 'value' && tuned(e[1])) || e.slice(1).some(hasTuned));
+  const span = values => [Math.min(...values), Math.max(...values)];
+  const binary = {add: (x, y) => x + y, mul: (x, y) => x * y, div: (x, y) => x / y};
+  const compileStat = (expression, inputs) => {
+    const compile = e => {
+      if (!hasTuned(e)) {
+        if (e[0] === 'gunStability') throw Error('Gun Stability is bounded separately');
+        const value = evaluateDetailedStat(pack, e, exactContext);
+        const point = [value, value];
+        return () => point;
+      }
+      switch (e[0]) {
+        case 'value': {
+          if (tuned(e[1])) {
+            if (hasTuned(e[2])) throw Error('Tuned fallback of a tuned stat input');
+            let base = evaluateDetailedStat(pack, e[2], exactContext);
+            const options = {};
+            if (e[1] === velocityTuneTarget) {
+              base = fixed.value(e[1], base);
+              options.tuneAfterBase = true;
+            }
+            if (tuneModifierByTarget[e[1]]) options.tuneModifier = tuneModifierByTarget[e[1]];
+            const k = inputs.push([e[1], base, options]) - 1;
+            return ranges => ranges[k];
+          }
+          const fallback = compile(e[2]);
+          return ranges => span(fallback(ranges).map(x => fixed.value(e[1], x)));
+        }
+        case 'fround': case 'floor': {
+          const f = e[0] === 'fround' ? Math.fround : Math.floor, inner = compile(e[1]);
+          return ranges => inner(ranges).map(f);
+        }
+        case 'add': case 'mul': case 'div': {
+          const op = binary[e[0]], left = compile(e[1]), right = compile(e[2]);
+          return ranges => {
+            const [a, b] = left(ranges), [c, d] = right(ranges);
+            return span([op(a, c), op(a, d), op(b, c), op(b, d)]);
+          };
+        }
+        case 'ratioToBase': {
+          const inner = compile(e[1]);
+          const denominator = evaluateDetailedStat(pack, e[1], {...exactContext, state: baselineState()});
+          return ranges => denominator ? inner(ranges).map(x => x / denominator) : [1, 1];
+        }
+        case 'recoilSpan': {
+          const inner = compile(e[2]), axis = e[1], trajectory = spanTrajectory(), {stock, build: modes} = spanModes();
+          const profile = fixed.references?.adsRecoilProfileId;
+          return ranges => {
+            const range = recoilSpanRange(pack, [profile], axis, inner(ranges), stock, modes, trajectory);
+            if (!range) throw Error('Unsupported recoil span range');
+            return range;
+          };
+        }
+        default: throw Error('Unsupported tuned stat expression ' + e[0]);
+      }
+    };
+    return compile(expression);
+  };
+  let verticalRmsLimit;
+  for (const [id, limit] of Object.entries(limits)) {
+    const stat = detailedStats[id];
+    if (!stat) continue;
+    if (stat.value[0] === 'gunStability') {
+      if (stat.value[1] === 'vertical') verticalRmsLimit = Math.min(verticalRmsLimit ?? Infinity, limit);
+      continue;
+    }
+    let inputs, project;
+    try {
+      inputs = [];
+      project = compileStat(stat.value, inputs);
+    } catch {
+      countError(errors, 'stat_check_setup_errors');
+      continue;
+    }
+    add(id, inputs, (...ranges) => project(ranges), stat.direction);
+  }
   const random = [kickTargets[0], behavior?.kickScales?.randomKickScale || 1];
   const spring = [kickTargets[1], behavior?.kickScales?.springKickScale || 1];
-  add('randomKick', [random], range => range);
-  add('springKick', [spring], range => range);
-  if (limits.gunStabilityVerticalRms !== undefined && pack.firingKickProfile &&
+  if (verticalRmsLimit !== undefined && pack.firingKickProfile &&
       !controls.some(({functions}) => functions.some(({target}) => fireTimingTargets.has(target)))) {
     try {
       const timing = gunStabilityTiming(pack, fixed, kernel, curves);
@@ -279,7 +367,7 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
           previousRmsInputs[1] = springRange;
           previousRmsInputs[2] = kickRange;
           previousRmsInputs[3] = modifierRange;
-          previousRmsFeasibility = lower !== null && lower > limits.gunStabilityVerticalRms ? -1 : 0;
+          previousRmsFeasibility = lower !== null && lower > verticalRmsLimit ? -1 : 0;
           return previousRmsFeasibility;
         }, 'rms_check_errors');
       }
@@ -287,21 +375,6 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
       // Unsupported native tuning operations leave RMS feasibility to the leaf evaluator.
       countError(errors, 'rms_check_setup_errors');
     }
-  }
-  if (limits.horizontal !== undefined || limits.vertical !== undefined) {
-    const base = baselineState();
-    const ratio = (value, denominator) => denominator ? value / denominator : 1;
-    add('horizontal', [[axes[0], 1]], range => range.map(value => ratio(value, base.value(axes[0], 1))));
-    add('vertical', [[axes[1], 1]], range => range.map(value => ratio(value, base.value(axes[1], 1))));
-  }
-  if (limits.velocity !== undefined && chartContract.kernel.s === kernel.s) {
-    const bullet = pack.combat?.bulletProfiles?.[fixed.references.bulletProfileId];
-    const base = bullet && fixed.value('GBullet_Velocity', bullet.initialSpeedCmPerSecond);
-    // The native kernel applies velocity calibration after fixed mappings.
-    const multiplier = kernel.s(pack, fixed.appliedParts).reduce((value, {override}) =>
-      value * (1 + (Number(override.baseStatModifiers?.muzzleVelocity) || 0)), 1);
-    add('velocity', [['GBullet_Velocity', base, {tuneAfterBase: true}]],
-      range => range.map(value => value * multiplier / 100), 'min');
   }
   // A contained range can reuse its parent's proof of feasibility.
   const classify = () => {
@@ -445,10 +518,60 @@ function controlIntervals({pack, build, mode, controls, fixed, kernel, tableCach
   return {writers, box, intervals};
 }
 
+// How a detailed-stat expression moves with value(target) on this layout, every other input held: +1 (never
+// down), -1 (never up) or 0 (unknown, or the target is not read). Structural: monotone operations keep the sign,
+// a static factor or divisor contributes its sign, anything else is unknown.
+function statMonotonicity(pack, expression, target, context) {
+  const reads = e => Array.isArray(e) && e[0] !== 'num' && e[0] !== 'read' &&
+    ((e[0] === 'value' && e[1] === target) || e.slice(1).some(reads));
+  const constant = e => evaluateDetailedStat(pack, e, context);
+  const sign = c => Number.isNaN(c) ? 0 : c >= 0 ? 1 : -1;
+  const walk = e => {
+    switch (e[0]) {
+      case 'value': return e[1] === target && !reads(e[2]) ? 1 : 0;
+      case 'fround': case 'floor': return walk(e[1]);
+      case 'add': return reads(e[1]) && reads(e[2]) ? 0 : walk(reads(e[1]) ? e[1] : e[2]);
+      case 'mul': {
+        if (reads(e[1]) && reads(e[2])) return 0;
+        const [varying, fixed] = reads(e[1]) ? [e[1], e[2]] : [e[2], e[1]];
+        return sign(constant(fixed)) * walk(varying);
+      }
+      case 'div': {
+        if (reads(e[2])) return 0;
+        const d = constant(e[2]);
+        return Number.isNaN(d) || d === 0 ? 0 : (d > 0 ? 1 : -1) * walk(e[1]);
+      }
+      case 'ratioToBase': {
+        const d = constant(e[1]) === undefined ? NaN : evaluateDetailedStat(pack, e[1], {...context, state: context.baseState()});
+        return !d ? 0 : (d > 0 ? 1 : -1) * walk(e[1]);
+      }
+      default: return 0;
+    }
+  };
+  return reads(expression) ? walk(expression) : 0;
+}
+
+// The fallback a stat expression gives value(target), evaluated exactly (undefined if it reads it otherwise).
+function targetFallback(pack, expression, target, context) {
+  let found;
+  const walk = e => {
+    if (!Array.isArray(e) || e[0] === 'num' || e[0] === 'read') return;
+    if (e[0] === 'value' && e[1] === target) found ??= e[2];
+    e.slice(1).forEach(walk);
+  };
+  walk(expression);
+  return found === undefined ? undefined : evaluateDetailedStat(pack, found, context);
+}
+
+// A control whose only constrained effect is one reducible limit input keeps its best feasible extreme position
+// for every limit that reads the input (they must agree, and agree with the handling tie-break).
 export function reduceOrdinaryStatControls({pack, build, mode, controls, modules, limits, constrainedTargets, tableCache,
-  errors, fixedState}) {
-  if (limits.adsTime === undefined && limits.adsSpeed === undefined) return 0;
-  const {kernel, calculate} = modules;
+  errors, fixedState, baselineState}) {
+  const limited = Object.keys(limits).map(id => detailedStats[id]).filter(stat => stat && stat.value[0] !== 'gunStability');
+  const readers = Object.keys(reducibleLimitTargets).map(target => [target, limited.filter(stat =>
+    detailedStatInputs(stat.value).targets.includes(target))]).filter(([, stats]) => stats.length);
+  if (!readers.length) return 0;
+  const {kernel, calculate, curves} = modules;
   const native = kernel.u?.screeningStateContract;
   const chart = calculate?.screeningChartContract;
   if (native?.version !== 1 || native.evaluate !== kernel.u || chart?.version !== 1 ||
@@ -458,18 +581,17 @@ export function reduceOrdinaryStatControls({pack, build, mode, controls, modules
     positions.length > 1 && functions.some(effect => effect.target === target) &&
     functions.every(effect => effect.target === target ||
       (inertTargets.has(effect.target) && !constrainedTargets.has(effect.target)))));
-  const ads = limits.adsTime === undefined ? new Set() : candidates(adsTarget);
-  const speed = limits.adsSpeed === undefined ? new Set() : candidates(adsSpeedTarget);
-  if (!ads.size && !speed.size) return 0;
   const fixed = fixedStateOf(kernel, pack, build, mode, fixedState);
-  const reference = pack.handling.aimingProfiles[fixed.references.aimingProfileId];
-  const movement = pack.handling.movementProfiles[fixed.references.movementProfileId];
+  let base;
+  const context = {state: fixed,
+    baseState: () => base ??= baselineState?.() ?? kernel.u(pack, curves.o(pack, []), {mode, tacticalEffective: false, tunes: {}}),
+    overrides: () => kernel.s(pack, fixed.appliedParts), gunStability: () => NaN};
   let reduced = 0;
-  const reduce = (selected, target, base, maximum, tuneModifier) => {
-    if (!selected.size || !Number.isFinite(base)) return;
+  const reduce = (selected, target, fallback, maximum, tuneModifier) => {
+    if (!selected.size || !Number.isFinite(fallback)) return;
     try {
       const {writers, box, intervals} = controlIntervals({pack, build, mode, controls, fixed, kernel, tableCache,
-        targets: [target], fallback: () => base, tuneModifier, verifyDeclaredTargets: true});
+        targets: [target], fallback: () => fallback, tuneModifier, verifyDeclaredTargets: true});
       const positions = intervals.extremePositions(box, 0, maximum);
       if (!positions) return;
       writers.forEach((control, index) => {
@@ -482,12 +604,24 @@ export function reduceOrdinaryStatControls({pack, build, mode, controls, modules
       countError(errors, 'stat_reduction_errors');
     }
   };
-  // Lower ADS time also improves the Handling tie-break. A speed-only
-  // control leaves Handling unchanged, so keep its highest feasible speed.
-  reduce(ads, adsTarget, reference?.adsOnTimeSeconds, false, 'Mult_A');
-  const walk = movement && fixed.value('GMovement_WalkSpeed', movement.walkSpeedCmPerSecond);
-  if (Number.isFinite(walk) && walk >= 0) {
-    reduce(speed, adsSpeedTarget, movement.adsMovementModifier, true, 'Addend');
+  for (const [target, stats] of readers) {
+    let preference, fallback;
+    try {
+      const wants = stats.map(stat => {
+        const direction = statMonotonicity(pack, stat.value, target, context);
+        return direction === 0 ? null : (stat.direction === 'max') === (direction > 0) ? 'min' : 'max';
+      });
+      preference = wants.every(want => want && want === wants[0]) ? wants[0] : null;
+      const fallbacks = stats.map(stat => targetFallback(pack, stat.value, target, context));
+      fallback = fallbacks.every(value => Object.is(value, fallbacks[0])) ? fallbacks[0] : NaN;
+    } catch {
+      countError(errors, 'stat_reduction_errors');
+      continue;
+    }
+    // Lower ADS time also improves the Handling tie-break; an inert input (ADS speed) leaves the objectives unchanged.
+    const handling = reducibleLimitTargets[target].handling;
+    if (!preference || (handling && handling !== preference)) continue;
+    reduce(candidates(target), target, fallback, preference === 'max', tuneModifierByTarget[target] ?? 'Mult_A');
   }
   return reduced;
 }

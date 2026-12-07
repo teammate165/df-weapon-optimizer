@@ -32,6 +32,22 @@ export const kickTargets = Object.freeze(['GGunkickRandom', 'GGunkickSpring']);
 // Inputs of the gun-stability vertical RMS limit. Both spellings of the
 // vertical kick target are listed. exact_ordinary_bounds.mjs.
 export const stabilityScaleTargets = Object.freeze([...kickTargets, 'GGunKickV', 'GGunkickV']);
+// Inputs of each Gun Stability RMS axis (detailed-stat registry `['gunStability', axis]`): the kick scales and
+// that axis's gun-kick targets, both spellings.
+export const gunStabilityInputTargets = Object.freeze({
+  horizontal: Object.freeze([...kickTargets, 'GGunKickH', 'GGunkickH']), vertical: stabilityScaleTargets});
+
+// Kernel facts about single targets that detailed-stat bounds need (kernel.mjs):
+// - tuning functions on the velocity target fold into separate velocity buckets, applied after the numeric value
+//   (`value(t) = A(velocity, t, A(numeric, t, fallback))`), with fround values;
+// - tuning on GMovement_ADSSpeed adds (Addend); other tuned stat targets use Mult_A.
+export const velocityTuneTarget = 'GBullet_Velocity';
+export const tuneModifierByTarget = Object.freeze({GMovement_ADSSpeed: 'Addend'});
+// Tuned detailed-stat inputs whose controls Exact ordinary may cut to the limit's best extreme position
+// (`reduceOrdinaryStatControls`): the recoil loss never reads them; `handling` is the handling tie-break's
+// preference for the target (lower ADS time is better), which the cut must agree with.
+export const reducibleLimitTargets = Object.freeze({GAiming_ADSTime: Object.freeze({handling: 'min'}),
+  GMovement_ADSSpeed: Object.freeze({})});
 
 // Firing-schedule targets, native calculator view. timed_recoil.mjs (also
 // re-exported there) and branch_score_bounds.mjs. No GMagCapacity.

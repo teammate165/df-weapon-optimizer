@@ -1,6 +1,6 @@
 // Presets own objective semantics; the search owns mounting, tuning and costs.
-import {detailedStats} from '../detailed-stats.mjs?v=caf98cfb2d5d8337';
-import {presets} from './optimizer_presets.mjs?v=caf98cfb2d5d8337';
+import {detailedStats} from '../detailed-stats.mjs?v=49a4e1ba19ef1cbc';
+import {presets} from './optimizer_presets.mjs?v=49a4e1ba19ef1cbc';
 export const statIds = {control:'3', handling:'5', stability:'6', accuracy:'4'};
 export function policy(request) {
   const forbidden = request.forbidden_item_ids ?? [];
@@ -20,8 +20,8 @@ export function policy(request) {
     throw Error('stat_limits requires known detailed stats and finite nonnegative values');
   }
   if(Object.keys(detailedLimits).length && request.search_method!==undefined &&
-    !['anytime','coordinate_passes','exact_ordinary','exact_ordinary_staged'].includes(request.search_method)){
-    throw Error('Detailed stat limits require Exact ordinary, Anytime or Coordinate passes');
+    !['coordinate_passes','exact_ordinary','exact_ordinary_staged'].includes(request.search_method)){
+    throw Error('Detailed stat limits require Exact ordinary or Coordinate passes');
   }
   const automatic=request.effectiveness_targets===undefined;
   const targets=request.effectiveness_targets??[50,60,70,80,90];

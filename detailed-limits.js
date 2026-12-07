@@ -1,4 +1,4 @@
-import {detailedStats,detailedValue} from './detailed-stats.mjs?v=caf98cfb2d5d8337';
+import {detailedStats,detailedStatRequirements,detailedValue} from './detailed-stats.mjs?v=49a4e1ba19ef1cbc';
 
 export function createDetailedLimits(root,onChange){
   const add=root.querySelector('#add-limit');
@@ -7,9 +7,10 @@ export function createDetailedLimits(root,onChange){
   const rows=root.querySelector('#limit-rows');
   const fields=new Map();
   let current;
-  // Limits the solver ignores on this weapon (Gun Stability without firing-kick data).
+  // Limits the solver ignores on this weapon: the pack lacks data the stat requires (registry `requires`).
   let ignored=new Set();
-  const ignoredReason='Not available: this weapon has no firing-kick data';
+  const missing=id=>detailedStats[id].requires.map(key=>detailedStatRequirements[key]??key).join(' and ');
+  const ignoredReason=id=>'Not available: this weapon has no '+missing(id);
 
   function closePicker(){
     menu.hidden=true;
@@ -20,9 +21,9 @@ export function createDetailedLimits(root,onChange){
     picker.replaceChildren(new Option('Select a stat...', ''));
     for(const [id,stat] of Object.entries(detailedStats)){
       if(fields.has(id))continue;
-      const option=new Option(ignored.has(id)?stat.label+' (no firing-kick data)':stat.label,id);
+      const option=new Option(ignored.has(id)?stat.label+' (no '+missing(id)+')':stat.label,id);
       option.disabled=ignored.has(id);
-      if(option.disabled)option.title=ignoredReason;
+      if(option.disabled)option.title=ignoredReason(id);
       picker.add(option);
     }
     add.disabled=![...picker.options].some(option=>option.value&&!option.disabled);
@@ -33,7 +34,7 @@ export function createDetailedLimits(root,onChange){
     if(ignoredIds){ignored=new Set(ignoredIds);refreshPicker();}
     for(const [id,{label,reference}] of fields){
       const value=detailedValue(current,id);
-      const text=ignored.has(id)?ignoredReason+'; this limit is ignored':Number.isFinite(value)?'Current build '+formatDetailed(id,value):'Current build value unavailable';
+      const text=ignored.has(id)?ignoredReason(id)+'; this limit is ignored':Number.isFinite(value)?'Current build '+formatDetailed(id,value):'Current build value unavailable';
       label.title=text;
       reference.textContent=text;
     }

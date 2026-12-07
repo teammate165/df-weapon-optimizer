@@ -1,28 +1,23 @@
-import {addKickDetails,ignoredStatIds} from './detailed_stat_values.mjs?v=caf98cfb2d5d8337';
-import {generate} from './optimizer_engine.mjs?v=caf98cfb2d5d8337';
-import {statResponse} from './builder_stat_response.mjs?v=caf98cfb2d5d8337';
-import {statIds} from './optimizer_policy.mjs?v=caf98cfb2d5d8337';
-import {presets} from './optimizer_presets.mjs?v=caf98cfb2d5d8337';
-import {addGunStability} from './gun_stability.mjs?v=caf98cfb2d5d8337';
+import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=49a4e1ba19ef1cbc';
+import {generate} from './optimizer_engine.mjs?v=49a4e1ba19ef1cbc';
+import {statResponse} from './builder_stat_response.mjs?v=49a4e1ba19ef1cbc';
+import {statIds} from './optimizer_policy.mjs?v=49a4e1ba19ef1cbc';
+import {presets} from './optimizer_presets.mjs?v=49a4e1ba19ef1cbc';
+import {addGunStability} from './gun_stability.mjs?v=49a4e1ba19ef1cbc';
+import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs?v=49a4e1ba19ef1cbc';
 
-const recoilSpanShots = 20;
-
+// The displayed 20-shot span and the replot of a converted Single-only weapon share tools/recoil_span.mjs with
+// the Horizontal/Vertical recoil limits, so the shown value is the limited value.
 function addRecoilSpans(recoil) {
-  const points = recoil.adsTrajectory?.slice(0, recoilSpanShots);
-  if (points?.length !== recoilSpanShots || points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return;
-  const span = axis => {
-    const values = points.map(point => point[axis]);
-    return Math.max(0, ...values) - Math.min(0, ...values);
-  };
-  recoil.adsHorizontalSpan = span('x');
-  recoil.adsVerticalSpan = span('y');
+  const points = recoil.adsTrajectory;
+  const x = pointSpan(points, 'x'), y = pointSpan(points, 'y');
+  if (x === undefined || y === undefined) return;
+  recoil.adsHorizontalSpan = x;
+  recoil.adsVerticalSpan = y;
 }
 
 function plotConvertedRecoil(pack, stats, chart, getValue) {
   const {base, current} = stats;
-  const stockModes = base.weaponStats.supportedFireModes;
-  if (!chart || stockModes.length !== 1 || stockModes[0] !== 'Single' ||
-      !current.weaponStats.supportedFireModes.includes('Auto')) return;
   const {recoil, references} = current;
   let value;
   for (const [key, profileId] of [
@@ -30,28 +25,11 @@ function plotConvertedRecoil(pack, stats, chart, getValue) {
     ['adsTrajectory', references.adsRecoilProfileId],
   ]) {
     const profile = pack.handling.recoilProfiles[profileId];
-    if (!profile) continue;
-    const {continuousFire, singleShot, loop} = profile;
-    const hasOpening = continuousFire?.horizontalValues?.length || continuousFire?.verticalValues?.length;
-    const useSingleOpening = !hasOpening &&
-      Math.max(singleShot?.horizontalValues?.length ?? 0, singleShot?.verticalValues?.length ?? 0) > 1;
-    const horizontalLoop = loop?.horizontalValues?.length ?? 0;
-    const verticalLoop = loop?.verticalValues?.length ?? 0;
-    const splitLoop = horizontalLoop && verticalLoop && horizontalLoop !== verticalLoop;
-    if (!useSingleOpening && !splitLoop) continue;
-
-    const count = recoil[key].length;
+    const plan = convertedRecoilPlan(profile, base.weaponStats.supportedFireModes, current.weaponStats.supportedFireModes);
+    if (!chart || !plan) continue;
     value ??= getValue();
-    const horizontal = value('GRecoil_H', 1);
-    const vertical = value('GRecoil_V', 1);
-    const points = chart.trajectory(profile, horizontal, vertical, useSingleOpening, count);
-    if (splitLoop) {
-      // The native chart uses the vertical loop length for both axes.
-      const horizontalProfile = {...profile, loop: {...loop, verticalValues: []}};
-      const horizontalPoints = chart.trajectory(horizontalProfile, horizontal, vertical, useSingleOpening, count);
-      for (const [index, point] of points.entries()) point.x = horizontalPoints[index].x;
-    }
-    recoil[key] = points;
+    recoil[key] = convertedRecoilPoints(chart.trajectory, profile, plan, value('GRecoil_H', 1), value('GRecoil_V', 1),
+      recoil[key].length);
   }
 }
 
@@ -77,7 +55,9 @@ export async function executeModel(input,modules) {
   const stats=calculate(pack,{tacticalEffective:true,mode:r.mode,resolvedLoadout:build,tunes,preservePrecision:true,trajectoryShotCount:Math.max(shotCount,recoilSpanShots)});
   const equippedState=kernel.u(pack,build,{tacticalEffective:true,mode:r.mode,tunes});
   const {numeric,value}=equippedState;
-  addKickDetails(stats.current,pack,build,{mode:r.mode,tacticalEffective:true,tunes},kernel);
+  addDetailedValues(stats.current,pack,build,{mode:r.mode,tacticalEffective:true,tunes},{kernel,curves,calculate});
+  // The stock column of registry-only rows (weapon kick sizes).
+  addDetailedValues(stats.base,pack,curves.o(pack,[],r.mode),{mode:r.mode,tunes:{}},{kernel,curves,calculate});
   plotConvertedRecoil(pack, stats, calculate.screeningChartContract, ()=>value);
   if(pack.firingKickProfile){
     const defaultBuild=curves.o(pack,[],r.mode);

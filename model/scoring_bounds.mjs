@@ -1,5 +1,5 @@
-import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=caf98cfb2d5d8337';
-import {shortfall} from './optimizer_policy.mjs?v=caf98cfb2d5d8337';
+import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=49a4e1ba19ef1cbc';
+import {shortfall} from './optimizer_policy.mjs?v=49a4e1ba19ef1cbc';
 
 // A conservative cutoff test. Equal/near-equal primary scores always receive
 // full scoring so Handling, cost and deterministic signature ties are preserved.
