@@ -19,63 +19,16 @@ import {spawn} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve as resolvePath} from 'node:path';
 import {exportModel} from './export_accelerated_model.mjs';
-import {presets} from './optimizer_presets.mjs';
-import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs';
+import {checkResult, exactOrdinaryResult, prepareSolve, replayRow} from './accelerated_core.mjs';
+
+// Moved to the host-neutral core (2026-12-08); re-exported for existing callers.
+export {exactOrdinaryResult, replayRow};
 import {acceleratedScratch, fail, loadRuntime, loadWeapon, parseFlags, REPO} from './proof_cli.mjs';
 
 const usage = 'node tools/accelerated_solve.mjs --weapon <id> [--mode bd] [--weights <json>] [--request <json>] [--seconds 0] ' +
   '[--threads N] [--checkpoint <file>] [--resume <file>] [--out <json>] [--model <json>] [--data <dir>] [--runtime <dir>] ' +
   '[--binary <exe>] [--progress]';
 export const DEFAULT_BINARY = join(REPO, 'solver/target/release', process.platform === 'win32' ? 'accelerated.exe' : 'accelerated');
-
-/** Replay one result row natively: the JS score of its build and tuning, compared bit for bit. */
-export function replayRow({row, pack, mode, weights, modules, shop, prices, limits = {}, minimums = {}, patternMax = null}) {
-  const {kernel, curves, calculate} = modules;
-  const resolve = config => curves.o(pack, config, mode);
-  const scorer = presets.recoil.create({pack, request: {mode, weights}, kernel, curves, calculate, mode, resolve});
-  const build = resolve(row.config.map(({slotPath, itemId}) => ({slotPath, itemId})));
-  const problems = [];
-  const key = rows => JSON.stringify(rows.map(r => [r.slotPath, r.itemId]).sort());
-  if (key(build.config) !== key(row.config)) problems.push(`config resolves to ${key(build.config)}`);
-  let loss, handling;
-  try {
-    [loss, handling] = scorer.objectives(scorer.raw(build, row.tunes ?? {}));
-  } catch (error) {
-    problems.push(`JS cannot score it: ${error.message ?? error}`);
-  }
-  // Warfare is unpriced: its cost is null, as in builder_model and the Coordinate cross-check.
-  const costs = mode === 'bd' ? shop.partCosts : prices;
-  const cost = mode === 'mp' ? null
-    : build.mounted.filter(r => r.source === 'equipped').reduce((total, r) => total + costs[r.itemId], 0);
-  if (!problems.length) {
-    if (!Object.is(loss, row.loss)) problems.push(`loss js=${loss} rust=${row.loss}`);
-    if (!Object.is(handling, row.handling)) problems.push(`handling js=${handling} rust=${row.handling}`);
-  }
-  if (!Object.is(cost, row.cost)) problems.push(`cost js=${cost} rust=${row.cost}`);
-  // Stat limits: the witness must meet them natively, with the same values the solver reported.
-  const detailed = createDetailedStatEvaluator(pack, mode, limits, modules)?.(build, row.tunes ?? {});
-  if (detailed) {
-    if (detailed.detailedViolation !== 0) problems.push(`violates stat limits natively: ${JSON.stringify(detailed.detailedValues)}`);
-    for (const [id, value] of Object.entries(detailed.detailedValues)) {
-      if (!Object.is(value, row.detailedValues?.[id])) problems.push(`${id} js=${value} rust=${row.detailedValues?.[id]}`);
-    }
-  }
-  // Floors and the pattern cap, as Exact ordinary's eligibility reads them.
-  if (Object.keys(minimums).length || patternMax !== null) {
-    const state = kernel.u(pack, build, {mode, tacticalEffective: true, tunes: row.tunes ?? {}});
-    const stats = Object.fromEntries(Object.entries(statIds).map(([key, id]) => [key, state.numeric.mainAttr[id]]));
-    if (!(shortfall(stats, minimums) <= 1e-8)) problems.push(`misses stat floors natively: ${JSON.stringify(stats)}`);
-    for (const key of Object.keys(minimums)) {
-      if (!Object.is(stats[key], row.stats?.[key])) problems.push(`${key} js=${stats[key]} rust=${row.stats?.[key]}`);
-    }
-    if (patternMax !== null) {
-      const pattern = scorer.raw(build, row.tunes ?? {}).pattern;
-      if (!(pattern <= patternMax)) problems.push(`pattern ${pattern} exceeds the cap ${patternMax} natively`);
-    }
-  }
-  return {identical: problems.length === 0, problems, js: {loss, handling, cost, detailed: detailed?.detailedValues}};
-}
 
 /** Run `accelerated solve --stdin`: progress lines go to onProgress as they arrive, the last line is the result.
  * With stopOnSigint, the first SIGINT asks the solver to stop (it answers with Best found results), a second kills it. */
@@ -134,15 +87,6 @@ export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern:
   seconds = 0, model: modelFile, data, runtime, binary = DEFAULT_BINARY, progress = false, extraArgs = [], threads,
   checkpoint, resume, onProgress, progressSeconds = 2, stopOnSigint = false, inline, signal}) {
   if (!existsSync(binary)) throw new Error(`No solver binary at ${binary}; run: cargo build --release --manifest-path solver/Cargo.toml`);
-  // The request keys the Accelerated solver models: Lowest Recoil with every constraint Exact ordinary accepts
-  // (user ruling 2026-12-05). Anything else would change the question.
-  const supported = new Set(['fixed', 'forbidden_item_ids', 'stat_limits', 'minimum_stats', 'pattern_reduction_percent', 'config',
-    'tunes', 'locked_slots', 'weights', 'budget', 'preset']);
-  const unsupported = Object.keys(request).filter(key => !supported.has(key));
-  if (unsupported.length) throw new Error(`The Accelerated solver does not model request keys: ${unsupported.join(', ')}`);
-  // Exact ordinary's validation of the constraints (unknown stats, negative values, the pattern cap's preset).
-  const settings = policy(request);
-  if (settings.preset !== 'recoil') throw new Error('The Accelerated solver solves Lowest Recoil');
   const started = performance.now();
   let pack, shop, prices, modules;
   if (modelFile) {
@@ -157,15 +101,7 @@ export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern:
     writeFileSync(modelFile, JSON.stringify(exported.model));
   }
   const exportMs = performance.now() - started;
-  const limits = request.stat_limits ?? {};
-  const minimums = request.minimum_stats ?? {};
-  // The pattern cap: `pattern_reduction_percent` below the pattern of the request's own build, as Exact ordinary
-  // computes it (`createPatternConstraint`).
-  const resolve = config => modules.curves.o(pack, config, mode);
-  const patternConstraint = createPatternConstraint(presets.recoil.create({pack, request: {...request, mode, weights},
-    ...modules, mode, resolve}), resolve, request, settings.patternReduction);
-  const solverRequest = {weights, stat_limits: limits, minimum_stats: Object.entries(minimums),
-    ...(patternConstraint ? {pattern_max: patternConstraint.maximum} : {})};
+  const {solverRequest, patternConstraint, limits, minimums} = prepareSolve({pack, mode, weights, request, modules});
   const args = ['solve', '--stdin', '--seconds', String(seconds), ...extraArgs];
   if (threads) args.push('--threads', String(threads));
   if (checkpoint) args.push('--checkpoint', checkpoint);
@@ -176,51 +112,10 @@ export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern:
     onProgress: onProgress ?? (progress ? row => console.error(JSON.stringify(row)) : undefined),
     onLog: progress ? chunk => process.stderr.write(chunk) : undefined, stopOnSigint, signal});
   out.solve_wall_ms = Math.round(performance.now() - solveStarted);
-  let mismatch = false;
-  for (const result of out.results) {
-    const replay = replayRow({row: result, pack, mode, weights, modules, shop, prices, limits, minimums,
-      patternMax: patternConstraint?.maximum ?? null});
-    result.replay = replay.identical ? 'identical' : replay.problems;
-    if (!replay.identical) {
-      mismatch = true;
-      result.status = 'best_found';
-    }
-  }
-  out.replay_ok = !mismatch;
-  const ignored = ignoredStatLimits(pack, limits);
-  if (JSON.stringify(ignored) !== JSON.stringify(out.ignored_stat_limits ?? [])) {
-    throw new Error(`ignored stat limits differ: js ${JSON.stringify(ignored)} rust ${JSON.stringify(out.ignored_stat_limits)}`);
-  }
-  if (patternConstraint) out.pattern_constraint = patternConstraint;
+  checkResult(out, {pack, mode, weights, modules, shop, prices, limits, minimums, patternConstraint});
   out.export_ms = Math.round(exportMs);
   out.model_file = modelFile;
-  const certified = out.results.length > 0 && out.results.every(r => r.status === 'certified') && out.search_complete !== false;
-  out.exit = mismatch ? 1 : certified ? 0 : 2;
   return out;
-}
-
-const PHASE_LABELS = {maximum: 'Max', minimum: 'Min', balanced: 'Balanced'};
-
-/** Today's Exact ordinary output shape for an Accelerated solve (spec §8), as prove_weapon --out and the sweep oracle
- * write it: rows carry `proof` ('Proven optimal' / 'Best found') as compare_proofs and sweep reports read it, plus
- * `certified`; `solver` holds `exhausted`, `proven` and the phases that ran (with each open phase's bound and gap),
- * and the Accelerated additions (`name: 'accelerated'`, the model stamp, labels, node and frontier statistics). */
-export function exactOrdinaryResult(out, {weights}) {
-  const phases = out.phases.filter(phase => phase.proven || phase.nodes > 0).map(phase => ({phase: phase.phase,
-    label: PHASE_LABELS[phase.phase], elapsed_ms: phase.ms, nodes: phase.nodes, layouts: phase.layouts,
-    parked: phase.parked, exhausted: phase.proven, bound: phase.bound, gap: phase.gap}));
-  const labels = Object.fromEntries(out.results.map(row => [row.label, row.status]));
-  return {weapon_id: out.weapon_id, mode: out.mode, preset: 'recoil', weights,
-    ...(out.pattern_constraint ? {pattern_constraint: out.pattern_constraint} : {}),
-    // Rows in the Node solver's order (Max, Balanced, Min).
-    results: ['Max', 'Balanced', 'Min'].flatMap(label => out.results.filter(row => row.label === label))
-      .map(({status, replay, ...row}) => ({...row, status: 'best_found', certified: status === 'certified',
-        proof: status === 'certified' ? 'Proven optimal' : 'Best found', replay})),
-    solver: {name: 'accelerated', exhausted: out.exit === 0, proven: out.proven, labels, phases,
-      interrupted: out.interrupted, resumed: out.resumed, checkpoint: out.checkpoint, frontier: out.frontier,
-      max_lower_bound: out.max_lower_bound, replay_ok: out.replay_ok, stamp: out.stamp, model_file: out.model_file,
-      export_ms: out.export_ms, solve_wall_ms: out.solve_wall_ms, ignored_stat_limits: out.ignored_stat_limits,
-      stats: out.stats}};
 }
 
 if (process.argv[1]?.replace(/\\/g, '/').endsWith('tools/accelerated_solve.mjs')) {

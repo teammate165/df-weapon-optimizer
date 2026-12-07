@@ -32,10 +32,13 @@ NODE_WITH_ARGS = {'calibration_reference': [RUNTIME]}
 NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
 NODE_DATA = ['exact_ordinary_bounds', 'exact_ordinary_stat_checks', 'exact_ordinary_choice_groups', 'exact_ordinary_mount_bounds',
              'scoring_fast_paths', 'exact_ordinary_native_oracle', 'exact_ordinary_awp_handling',
-             'detailed_stat_limit_order', 'detailed_stat_registry', 'coordinate_cross_check', 'stat_directions']
+             'detailed_stat_limit_order', 'detailed_stat_registry', 'coordinate_cross_check', 'stat_directions',
+             'accelerated_core']
 # Accelerated solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
 ACCELERATED = 'accelerated_scoring'
 ACCELERATED_INTERFACE = 'accelerated_interface'
+# Progress hook lines (--hook-ms) leave the search unchanged; the overhead timing is a manual run.
+ACCELERATED_SESSION = 'accelerated_session'
 ACCELERATED_BINARY = ROOT / 'solver/target/release' / ('accelerated.exe' if sys.platform == 'win32' else 'accelerated')
 # Accelerated solver's port of V8 Math.exp vs Node, bit for bit: needs the exp_check binary from the same build.
 ACCELERATED_EXP = 'accelerated_exp'
@@ -76,6 +79,7 @@ def main():
         if ACCELERATED_BINARY.exists():
             jobs.append((ACCELERATED, ['node', f'tests/{ACCELERATED}.mjs', '--data', args.data]))
             jobs.append((ACCELERATED_INTERFACE, ['node', f'tests/{ACCELERATED_INTERFACE}.mjs', '--data', args.data]))
+            jobs.append((ACCELERATED_SESSION, ['node', f'tests/{ACCELERATED_SESSION}.mjs', '--data', args.data, '--skip-overhead']))
         else:
             print(f'(skipped {ACCELERATED}: build the solver with cargo build --release in solver/)')
     jobs += [(name, [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', f'{name}.py'])
