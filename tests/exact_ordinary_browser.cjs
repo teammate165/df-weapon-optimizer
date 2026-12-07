@@ -80,7 +80,8 @@ async function run() {
     await page.locator('#optimizer-search-method').selectOption('exact_ordinary_staged');
     if (staged) {
       assert(await page.locator('#hardware-acceleration').isVisible());
-      assert(await page.locator('#hardware-acceleration').isChecked());
+      // Off by default since 2026-12-07: it only ranks pattern starts and default weights are kick only.
+      assert(!(await page.locator('#hardware-acceleration').isChecked()));
       for (const width of [1440, 390]) {
         await page.setViewportSize({width, height: 900});
         const dimensions = await page.locator('#hardware-acceleration-option').evaluate(label => {
@@ -103,7 +104,6 @@ async function run() {
       assert(await page.locator('#optimizer-search-method option[value="exact_ordinary_staged"]').isDisabled());
       await page.locator('#optimizer-preset').selectOption('recoil');
       await page.locator('#optimizer-search-method').selectOption('exact_ordinary_staged');
-      await page.locator('#hardware-acceleration').uncheck();
     }
     await page.locator('#budget-0').fill('0');
     await page.locator('#solver-time-limit').selectOption('5');
@@ -184,7 +184,8 @@ async function run() {
         const client = createStaticClient({exactOrdinary: true, workerCount: 4});
         const queued = createStaticClient({exactOrdinary: true, workerCount: 1, exactOrdinaryJobs: 8, gpuStarts: false});
         const assisted = createStaticClient({exactOrdinary: true, workerCount: 4, exactOrdinaryJobs: 4, exactOrdinaryTailDelayMs: 10, gpuStarts: false});
-        const request = {weapon_id: '18010000001', mode: 'bd', preset: 'recoil',
+        // Mixed weights so Max and Min differ and all three phases run (kick-only defaults give one loss).
+        const request = {weapon_id: '18010000001', mode: 'bd', preset: 'recoil', weights: {pattern: 0.4, camera: 0.2, kick: 0.4},
           search_method: 'exact_ordinary_staged', time_limit_seconds: 30,
           fixed: [{slotPath: '2/6', itemId: '13130000224'}], minimum_stats: {control: 20},
           pattern_reduction_percent: 5, stat_limits: {adsTime: 1000}};
@@ -209,7 +210,9 @@ async function run() {
           const tailJobs = rescued.solver.phases.flatMap(phase => phase.partitions
             .filter(partition => partition.mount_pruning?.tail_jobs)
             .map(partition => [phase.phase, partition.mount_pruning.tail_jobs]));
-          if (tailJobs.map(([phase]) => phase).join(',') !== 'maximum,minimum,balanced' ||
+          // Every phase that ran gets helpers; kick-only weights can give Max and Min one loss, so no Balanced phase.
+          if (tailJobs.map(([phase]) => phase).join(',') !== rescued.solver.phases.map(phase => phase.phase).join(',') ||
+              rescued.solver.phases.length < 2 ||
               signature(rescued) !== signature(complete)) {
             throw Error(tailJobs.length ? 'Idle helpers changed a staged certificate' : 'No tail-helper jobs ran (the fixture needs a partition without a secondary path)');
           }

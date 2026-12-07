@@ -6,7 +6,7 @@ const url = process.env.STATIC_SITE_URL ?? 'http://127.0.0.1:8796/';
 async function optimize(browser, {gpu, failGpuWorker = false, combo = false}) {
   const page = await browser.newPage();
   try {
-    const harness = new URL('__webgpu_test__?exact-ordinary=staged' + (gpu ? '' : '&webgpu=0'), url).href;
+    const harness = new URL('__webgpu_test__?exact-ordinary=staged' + (gpu ? '&webgpu=1' : ''), url).href;
     if (failGpuWorker) await page.addInitScript(() => {
       const NativeWorker = window.Worker;
       window.Worker = class extends NativeWorker {
@@ -35,7 +35,7 @@ async function optimize(browser, {gpu, failGpuWorker = false, combo = false}) {
       try {
         const progress = [];
         const result = await client('optimize', {weapon_id: combo ? '18010000001' : '18010000038', mode: 'bd',
-          preset: 'recoil', budget: combo ? 800 : 20, time_limit_seconds: combo ? 10 : 0,
+          preset: 'recoil', weights: {pattern: 0.4, camera: 0.2, kick: 0.4}, budget: combo ? 800 : 20, time_limit_seconds: combo ? 10 : 0,
           search_method: 'exact_ordinary_staged'}, {onProgress: row => progress.push(row)});
         return {...result, progress};
       } finally {

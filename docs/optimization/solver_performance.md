@@ -89,7 +89,7 @@ Whole-weapon matched proof (staged Max → Min → Balanced, 4 workers, 32 parti
 
 ## Hardware acceleration (WebGPU)
 
-The live site may use the GPU. Today it is used narrowly: `tools/ordinary_gpu_rank.mjs` scores at most 4,096 sampled recoil charts once at startup (`f32`) to choose starting builds per partition. Proof work runs on the CPU.
+**Off by default since 2026-12-07** (`webgpu=1` or the checkbox turns it on): it ranks by pattern only, and default Lowest Recoil weights are kick only, so it ranked nothing. The live site may use the GPU. Today it is used narrowly: `tools/ordinary_gpu_rank.mjs` scores at most 4,096 sampled recoil charts once at startup (`f32`) to choose starting builds per partition. Proof work runs on the CPU.
 
 Constraints that decide where a GPU can help:
 
@@ -133,7 +133,7 @@ Browser check (Chrome, Playwright, current export): `tests/exact_ordinary_browse
 
 Tail helpers work in the browser. The earlier failure was a stale fixture: with the 32-job default, the `18010000001` fixture plans 4 partitions that all have a secondary path, so `planExactOrdinaryTail` has nothing to split and the stall hook never fires. The fixture now pins `exactOrdinaryJobs: 4`. A full browser SG552 Detonation solve (4 workers, 32 jobs, WebGPU on) certified all three phases in 807 s, with helpers closing partition 7 in each phase. The browser helps as soon as any worker is idle and can split helpers again. Since 2026-12-04 the Node pool splits running work instead of using helpers ([tail splitting](#tail-splitting-2026-12-04)).
 
-Measurement pitfall found on the way: `tools/exact_ordinary_node_pool.mjs` loads `data/solver_starts/<id>.json` relative to the code root. A copy of `tools/` without `data/` silently runs without stored starts (3,091 builds scored in Max instead of 28), which looks like a behavior change.
+Measurement pitfall found on the way (moot since stored starts were removed on 2026-12-07): `tools/exact_ordinary_node_pool.mjs` loaded `data/solver_starts/<id>.json` relative to the code root. A copy of `tools/` without `data/` silently runs without stored starts (3,091 builds scored in Max instead of 28), which looks like a behavior change.
 
 ## Whole-weapon check (audit port, 2026-12-03)
 

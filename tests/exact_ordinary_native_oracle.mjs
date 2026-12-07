@@ -1033,24 +1033,6 @@ async function verifyFixture(fixture) {
     for (const [name, reverse, result] of runs) {
       assert.deepEqual(certificate(result), reference, `${name} (reverse ${reverse}) reported another tied build`);
     }
-    // A stored start reorders Max tuning, so Max may keep another position of a
-    // score-invariant control than later phases do. Certified rows still come from
-    // their own phase, and configurations do not depend on tuning reductions.
-    const max = direct.results.find(row => row.label === 'Max');
-    const tunes = structuredClone(max.tunes);
-    for (const row of model.resolve(max.config).mounted) {
-      for (const id of pack.parts[row.itemId]?.tuneIds ?? []) {
-        const control = curves.c(pack, row, id);
-        if (control && control.enabled !== false) (tunes[row.slotPath] ??= {})[id] = positions(control)[0];
-      }
-    }
-    const solver_starts = { weapon_id: id, starts: [{ preset: 'recoil', source_mode: mode, config: max.config, tunes }] };
-    const started = await staged({ ...input, solver_starts });
-    const first = certificate(started[0][2]);
-    assert.deepEqual(first.map(row => row.config), reference.map(row => row.config));
-    for (const [name, reverse, result] of started) {
-      assert.deepEqual(certificate(result), first, `${name} (reverse ${reverse}, stored start) reported another tied build`);
-    }
   }
   return { id, mode, layouts, evaluations, eligible: rows.length, categories: [...expected.keys()] };
 }

@@ -11,7 +11,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
  exactOrdinaryJobs=Number(new URLSearchParams(globalThis.location?.search).get('exact-jobs'))||32,
  exactOrdinaryTailDelayMs=3000,
  shareExactIncumbents=true,
- gpuStarts=new URLSearchParams(globalThis.location?.search).get('webgpu')!=='0'}={}) {
+ gpuStarts=new URLSearchParams(globalThis.location?.search).get('webgpu')==='1'}={}) {
  const count=Math.max(1,Math.min(8,Math.floor(workerCount)||1)),pending=new Map(),workers=new Set();
  let serial=0,primary,optimizing=false;
  const abortError=()=>new DOMException('Search cancelled.','AbortError');

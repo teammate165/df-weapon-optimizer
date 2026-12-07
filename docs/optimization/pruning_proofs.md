@@ -693,17 +693,17 @@ The argument:
    the certificate and fails the run.
 
 So a certified build, including its tuning, depends only on the request,
-the catalog and the stored starts. Worker count, partition count, shard
-arrival order and incumbent timing do not change it. A stored start can
-change the reported position of a score-invariant control in Max. *Best
-found* results carry no such guarantee.
+and the catalog. Worker count, partition count, shard arrival order and
+incumbent timing do not change it. (Stored starts were removed on
+2026-12-07: solvers never seed known answers.) *Best found* results carry
+no such guarantee.
 
 This change cuts nothing new and makes no cut weaker. It only selects among
 exactly tied witnesses. The oracle's tie fixture adds a twin of a stock with
 the same operations and price, in a partitioned slot. It solves directly,
 with reversed partition shards, and staged with 1, 4 and 8 requested jobs,
-each in both shard orders with a shared incumbent and seeded starts, then
-again with a stored start. Every run must report the same builds and tunes,
+each in both shard orders with a shared incumbent and seeded starts.
+Every run must report the same builds and tunes,
 with the exhaustive smallest tied configuration.
 [Tie regression](../../tests/exact_ordinary_native_oracle.mjs).
 

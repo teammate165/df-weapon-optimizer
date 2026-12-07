@@ -19,7 +19,7 @@ Static preview build: `python tools/build_github_pages.py --public --output .scr
 - **Pick the preview that matches the question.** UI or solver change to judge by eye → static export preview (it is what ships). Backend/API behaviour → local builder.
 - **Free the port first.** `Get-NetTCPConnection -LocalPort <port> -State Listen` → stop that PID. Reuse the documented ports. A new port per preview leaves orphan servers.
 - **Never serve an export with `python -m http.server`.** On Windows it sends `.mjs` as `text/plain` and the page hangs at "Loading weapon model…". Use `serve_github_pages_preview.py`.
-- **Default URL options:** Exact ordinary uses 32 partitions and hardware acceleration on. Link no `exact-jobs=`/`webgpu=0` override unless asked.
+- **Default URL options:** Exact ordinary uses 32 partitions and hardware acceleration off. Link no `exact-jobs=`/`webgpu=1` override unless asked.
 - **Accelerated (local):** the builder's Accelerated method runs `solver/target/release/accelerated.exe`. After any `solver/` change, run `cargo build --release` inside `solver/` before the next Generate. `$env:DF_ACCELERATED_THREADS='8'` before starting the server caps its threads.
 - **Restarts:** a running solve never picks up edited code. A new Generate does. `builder_server.py` only needs a restart after editing `builder_server.py` itself or the catalog/overlay code it loads at import.
 - **Stopping "background terminals":** stop the servers and solver processes you started (`Stop-Process -Id <pid>`). Confirm each port no longer listens. Leave a running sweep alone unless it is named.

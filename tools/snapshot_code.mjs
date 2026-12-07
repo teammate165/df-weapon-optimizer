@@ -6,7 +6,7 @@
 //   node tools/snapshot_code.mjs <dest> --clean       # remove a snapshot made by this tool
 //
 // Copies the same folders as tools/run_sweep.py's sweep snapshot (SNAPSHOT_DIRS, read from that file so the two
-// agree; archive/ and __pycache__ skipped) plus data/*.json and data/solver_starts/. The Node WebGPU module
+// agree; archive/ and __pycache__ skipped) plus data/*.json. The Node WebGPU module
 // .scratch/node-gpu-benchmark is linked, not copied, as a Windows junction (a symlink elsewhere) at
 // <dest>/.scratch/node-gpu-benchmark; without it --gpu start ranking falls back to CPU, so a warning is printed.
 // The calibration runtime is not copied: prove_weapon.mjs reads it from this checkout (--runtime).
@@ -90,9 +90,8 @@ function create() {
     mkdirSync(join(dest, 'data'), {recursive: true});
     for (const file of readdirSync(join(REPO, 'data')).filter(name => name.endsWith('.json')))
       cpSync(join(REPO, 'data', file), join(dest, 'data', file));
-    if (existsSync(join(REPO, 'data/solver_starts'))) cpSync(join(REPO, 'data/solver_starts'), join(dest, 'data/solver_starts'), {recursive: true});
     const dirty = git(['status', '--porcelain', '--', ...dirs, 'data']).trim() ? ', with uncommitted edits' : '';
-    label = `working tree of ${git(['rev-parse', '--short', 'HEAD']).trim()}${dirty} (${dirs.join(', ')}, data/*.json, data/solver_starts)`;
+    label = `working tree of ${git(['rev-parse', '--short', 'HEAD']).trim()}${dirty} (${dirs.join(', ')}, data/*.json)`;
   }
   const module = join(REPO, GPU);
   if (existsSync(join(module, 'node_modules/webgpu'))) {

@@ -1,4 +1,3 @@
-import {readFile} from 'node:fs/promises';
 import {availableParallelism, constants, getPriority, setPriority} from 'node:os';
 import {Worker} from 'node:worker_threads';
 import {combineExactOrdinaryShards, combineExactOrdinarySplit, planExactOrdinaryPartitions,
@@ -38,14 +37,6 @@ export async function runExactOrdinaryNodePool(input, modules, runtime, {
 } = {}) {
   const start = Date.now();
   const processPriority = applyProofPriority();
-  if (staged && !input.solver_starts && input.request.mode === 'bd') {
-    try {
-      input = {...input, solver_starts: JSON.parse(await readFile(
-        new URL('../data/solver_starts/' + input.pack.weaponId + '.json', import.meta.url), 'utf8'))};
-    } catch {
-      // The stock search can still proceed if the start catalog is unavailable.
-    }
-  }
   const limit = input.request.time_limit_seconds ?? 30;
   const deadlineEpochMs = limit === 0 ? Infinity : start + limit * 1000;
   const partitions = planExactOrdinaryPartitions(input, modules, {workers, jobs, staged});

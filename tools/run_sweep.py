@@ -138,8 +138,6 @@ def cmd_new(args):
     (source / 'data').mkdir()
     for path in (ROOT / 'data').glob('*.json'):  # fixtures the oracle and solver read (kick profiles, spans)
         shutil.copy2(path, source / 'data' / path.name)
-    if (ROOT / 'data/solver_starts').is_dir():
-        shutil.copytree(ROOT / 'data/solver_starts', source / 'data/solver_starts')
 
     if args.data:
         data = Path(args.data).resolve()

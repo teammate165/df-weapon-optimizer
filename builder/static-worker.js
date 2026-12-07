@@ -11,7 +11,6 @@ async function loadJSON(path) {
 }
 let catalog;
 const packs=new Map();
-const starts=new Map();
 let ordinaryCoordinator;
 // Serial execution bounds memory and preserves the local backend's arithmetic.
 let queue=Promise.resolve();
@@ -28,9 +27,7 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
     if(ordinarySearch&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const searching=action==='optimize';
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
-    const ordinaryStarts=ordinarySearch&&request.search_method==='exact_ordinary_staged'&&request.mode==='bd';
-    if((searching||ordinaryStarts)&&!starts.has(request.weapon_id)){try{starts.set(request.weapon_id,await loadJSON(`./data/solver-starts/${request.weapon_id}.json`));}catch{starts.set(request.weapon_id,{starts:[]});}}
-    const input={action,request,pack:packs.get(request.weapon_id),solver_starts:starts.get(request.weapon_id),shop:catalog.shop,prices:catalog.prices,provenance:catalog.provenance,onProgress:progress=>self.postMessage({id,progress})};
+    const input={action,request,pack:packs.get(request.weapon_id),shop:catalog.shop,prices:catalog.prices,provenance:catalog.provenance,onProgress:progress=>self.postMessage({id,progress})};
     let result;
     if(ordinarySearch){
       input.portableLegacyNorm=true;

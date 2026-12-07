@@ -176,7 +176,7 @@ export function sampleOrdinaryGpuStarts(input, modules, partitions, rowsPerParti
   if (!scorer.solverPlan.chartPattern || !scorer.weights.pattern) return {candidates};
   const checkpoint = () => { if (expired()) throw stopped; };
   const stopped = Symbol('GPU sample complete');
-  const controlsFor = createOrdinaryControls(pack, maximumOrderingRequest(input), curves);
+  const controlsFor = createOrdinaryControls(pack, input.request, curves);
   const iterators = partitions.map(partition => {
     // Partition constraints are local to each sampler's mount model.
     const model = Object.assign(Object.create(Object.getPrototypeOf(compiled.model)), compiled.model,
@@ -371,34 +371,9 @@ export function combineExactOrdinarySplit(input, modules, root, shards, phase) {
         split_jobs: shards.length}}};
 }
 
-function useStoredOrdinaryStarts(input) {
-  const {pack, request, solver_starts: starts} = input;
-  return request.mode === 'bd' &&
-    starts?.weapon_id === pack.weaponId &&
-    (Array.isArray(starts.ordinary_starts) || Array.isArray(starts.starts)) &&
-    !request.config?.length && !request.fixed?.length && !request.ammoItemId &&
-    request.pattern_reduction_percent === undefined && !Object.keys(request.minimum_stats ?? {}).length;
-}
-
-function storedRecoilStarts(input) {
-  const {request, solver_starts: catalog} = input;
-  if (!useStoredOrdinaryStarts(input) || !Array.isArray(catalog.starts)) return [];
-  return catalog.starts.filter(row => row?.preset === 'recoil' && row.source_mode === request.mode &&
-    Array.isArray(row.config) && row.tunes && typeof row.tunes === 'object');
-}
-
-function maximumOrderingRequest(input) {
-  const {request} = input;
-  const start = storedRecoilStarts(input)
-    .reduce((best, row) => (!best || row.config.length > best.config.length) ? row : best, null);
-  return start ? {...request, config: start.config, tunes: start.tunes} : request;
-}
-
 function replayOrdinaryStarts(input, modules, compiled, restrictions, scorer, patternConstraint) {
-  const {pack, request, shop, prices, solver_starts, ordinary_starts = []} = input;
-  const curated = useStoredOrdinaryStarts(input) && Array.isArray(solver_starts.ordinary_starts)
-    ? solver_starts.ordinary_starts : storedRecoilStarts(input);
-  const starts = [...curated, ...ordinary_starts];
+  // Starts come only from the caller (prove_weapon --start-report); no stored catalog is read.
+  const {pack, request, shop, prices, ordinary_starts: starts = []} = input;
   if (!starts.length) return [];
   const {curves, kernel} = modules;
   const {mode, fixed = []} = request;
@@ -645,8 +620,7 @@ export function solveExactOrdinary(input, modules, {
     : performance.now() + (deadlineEpochMs - Date.now());
   const timeout = Symbol('exact ordinary deadline');
   const tableCache = new Map();
-  const orderingRequest = phase?.kind === 'maximum' ? maximumOrderingRequest(input) : request;
-  const controlsFor = createOrdinaryControls(pack, orderingRequest, curves);
+  const controlsFor = createOrdinaryControls(pack, request, curves);
   const pruning = {bounded_layouts: 0, fallback_layouts: 0, pattern_cuts: 0, loss_cuts: 0,
     stat_limit_cuts: 0,
     stat_restricted_score_controls: 0,
@@ -709,7 +683,7 @@ export function solveExactOrdinary(input, modules, {
       root_lower_loss: maximumPhase ? mountBound?.rootLowerLoss() ?? 0 : undefined,
       scored_per_second: evaluated * 1000 / (now - start)});
   };
-  const referenceConfig = new Map((orderingRequest.config ?? []).map(row => [row.slotPath, row.itemId]));
+  const referenceConfig = new Map((request.config ?? []).map(row => [row.slotPath, row.itemId]));
   const seed = new Map();
   for (const player of compiled.players.values()) {
     if (typeof player.value !== 'string') continue;

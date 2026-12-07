@@ -324,19 +324,13 @@ const canceled = runExactOrdinaryNodePool({...input, signal: controller.signal},
 controller.abort();
 await assert.rejects(canceled, {name: 'AbortError'});
 
-const starts = JSON.parse(readFileSync(new URL('../data/solver_starts/18010000038.json', import.meta.url), 'utf8'));
-const stocked = {...input, solver_starts: starts, request: {...input.request, budget: 2000}};
 const advance = (candidate, reports = []) => advanceExactOrdinaryPhases(
   planExactOrdinaryPartitions(candidate, modules, {staged: true}), reports, candidate, modules,
 );
-assert.equal(advance(stocked).phase.incumbent.cost, 940);
-const withoutProof = advance(stocked, [[]]).result;
-assert.equal(withoutProof.solver.exhausted, false);
-assert(withoutProof.results.every(row => row.proof === 'Best found'));
-assert.equal(advance({...stocked, request: {...stocked.request, minimum_stats: {handling: 60}}}).phase.incumbent, undefined);
-const invalid = structuredClone(starts.ordinary_starts[0]);
-invalid.tunes[Object.keys(invalid.tunes)[0]]['invalid calibration control'] = 1;
-assert.equal(advance({...stocked, solver_starts: {...starts, ordinary_starts: [invalid]}}).phase.incumbent, undefined);
+// A caller start whose calibration names an unknown control is dropped, not offered.
+const mountedRow = serial.results.find(row => row.config.length);
+const invalid = {...structuredClone(mountedRow), tunes: {[mountedRow.config[0].slotPath]: {'invalid calibration control': 1}}};
+assert.equal(advance({...input, ordinary_starts: [invalid]}).phase.incumbent, undefined);
 const replayed = {...input, ordinary_starts: serial.results.map(row => ({...row, loss: -1}))};
 assert.equal(advance(replayed).phase.incumbent.loss, serial.results[0].loss);
 assert.equal(advance({...replayed, request: {...replayed.request, budget: 0}}).phase.incumbent, undefined);

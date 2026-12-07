@@ -38,7 +38,7 @@ Weapon JSON is approximately 62 MB in total, loaded one weapon at a time.
 
 ## Hardware acceleration testing
 
-Select **Exact ordinary** directly in the Workshop search-method menu while using **Lowest Recoil**. **Hardware acceleration** is checked by default beside **Total search budget**. Uncheck it for a CPU control. The `webgpu=0` URL option also starts with the checkbox off. Both Workshop search methods accept detailed-stat limits. **Highest Agility** uses Coordinate passes. Anytime remains available to research scripts through the programmatic solver.
+Select **Exact ordinary** directly in the Workshop search-method menu while using **Lowest Recoil**. **Hardware acceleration** sits beside **Total search budget** and is off by default (2026-12-07): it only ranks starting builds by recoil pattern, and the default Lowest Recoil weights are kick only. Check it, or open the page with `webgpu=1`, to test it. Both Workshop search methods accept detailed-stat limits. **Highest Agility** uses Coordinate passes. Anytime remains available to research scripts through the programmatic solver.
 
 The browser requests a hardware adapter through WebGPU in a dedicated worker. The shader uses standard compute features and accepts any compatible adapter the browser exposes, including AMD, Intel, NVIDIA and Apple hardware where supported. Browser, driver and OS support determine availability. CPU workers re-score the shortlist and produce the proof, and take over if hardware acceleration is unavailable. The search note reports the outcome. HTTPS Pages and localhost previews qualify as secure contexts.
 

@@ -146,9 +146,6 @@ def build(destination, public=False):
     for weapon in data['weapons']:
         dump(data_dir / 'weapons' / f"{weapon['id']}.json", pack(weapon['id']))
     export_optimization_modules(destination)
-    (data_dir / 'solver-starts').mkdir(parents=True, exist_ok=True)
-    for source in (ROOT / 'data/solver_starts').glob('*.json'):
-        shutil.copyfile(source, data_dir / 'solver-starts' / source.name)
     (destination / '.nojekyll').touch()
     (destination / 'README.md').write_text('''# Delta Weapon Workshop
 
