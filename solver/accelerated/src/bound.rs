@@ -10,7 +10,7 @@
 //! - A search node's bound walks the mount tree under the current assignment: decided slots contribute their
 //!   possible mounted items (a hull when activation is still open), undecided slots contribute their table at
 //!   the remaining budget. The composed box is evaluated once (`boxeval`).
-use crate::boxeval::{BoxIn, Evaluator, RmsBox, Sched, TargetBox, Timing, SCORED};
+use crate::boxeval::{BoxIn, Evaluator, JointKick, RmsBox, Sched, TargetBox, Timing, KICK6, NJ, SCORED};
 use crate::fold::{self, Tunes};
 use crate::interval::{Iv, Prod, Sum};
 use crate::legal::{Atom, Legality, Session, UNDECIDED};
@@ -30,6 +30,9 @@ pub struct Contrib {
     pub initial: [Option<Iv>; SCORED],
     pub forced: [bool; SCORED],
     pub mains: [(i64, i64); MAX_MAINS],
+    /// Joint kick sums (`boxeval::JointKick`): per parameter set, a lower bound of this part's term (plus: sum,
+    /// hull: min; 0 for nothing mounted).
+    pub joint: [f64; NJ],
 }
 
 impl Contrib {
@@ -41,6 +44,7 @@ impl Contrib {
             initial: [None; SCORED],
             forced: [false; SCORED],
             mains: [(0, 0); MAX_MAINS],
+            joint: [0.0; NJ],
         }
     }
 
@@ -57,6 +61,9 @@ impl Contrib {
         for k in 0..MAX_MAINS {
             r.mains[k] = (self.mains[k].0 + o.mains[k].0, self.mains[k].1 + o.mains[k].1);
         }
+        for j in 0..NJ {
+            r.joint[j] = self.joint[j] + o.joint[j];
+        }
         r
     }
 
@@ -72,6 +79,9 @@ impl Contrib {
         }
         for k in 0..MAX_MAINS {
             r.mains[k] = (self.mains[k].0.min(o.mains[k].0), self.mains[k].1.max(o.mains[k].1));
+        }
+        for j in 0..NJ {
+            r.joint[j] = self.joint[j].min(o.joint[j]);
         }
         r
     }
@@ -100,8 +110,40 @@ impl Contrib {
                 mult_c: self.mult_c[i].widen(),
             };
         }
-        BoxIn { targets, mains: self.mains[..mains].to_vec(), timing: sched.chart, rms: sched.rms, profile: sched.profile }
+        BoxIn { targets, mains: self.mains[..mains].to_vec(), timing: sched.chart, rms: sched.rms, profile: sched.profile, joint: self.joint }
     }
+}
+
+/// The joint kick sums of a part read from its fields: per parameter set, alpha · (ln(Mult_C product low end) +
+/// kappa · Mult_A sum low end) over the kick inputs plus lambda times the main offset end that minimizes it. A lower bound for any part (hulls
+/// included); exact up to rounding for one item's fixed operations or one tuning position.
+fn joint_of(j: &JointKick, c: &Contrib) -> [f64; NJ] {
+    let mut out = [0.0; NJ];
+    for q in 0..j.n {
+        let mut s = 0.0;
+        for (i, &t) in KICK6.iter().enumerate() {
+            let a = j.alpha[q][i];
+            if a == 0.0 {
+                continue;
+            }
+            let p = &c.mult_c[t];
+            if p.n != 0 {
+                s += if p.lo > 0.0 && p.lo.is_finite() { a * p.lo.ln() } else { f64::NEG_INFINITY };
+            }
+            // Mult_A: the chord slope (at least 0) times the sum's low end.
+            let ma = &c.mult_a[t];
+            if ma.n != 0 && j.kappa[i] != 0.0 {
+                s += a * j.kappa[i] * ma.lo;
+            }
+        }
+        for (m, &k) in j.mains.iter().enumerate() {
+            let l = j.lambda[q][m];
+            let (lo, hi) = c.mains[k];
+            s += if l >= 0.0 { l * lo as f64 } else { l * hi as f64 };
+        }
+        out[q] = s;
+    }
+    out
 }
 
 fn hull_opt(a: Option<Iv>, b: Option<Iv>) -> Option<Iv> {
@@ -680,6 +722,7 @@ impl Bounder {
             node_main_only: Vec::new(),
             table_main_only: Vec::new(),
         };
+        b.setup_joint(p);
         // Summary tables, bottom-up with memoization over groups.
         let mut group_tables: Vec<Option<Table>> = vec![None; mounts.groups.len()];
         let mut slot_tables: Vec<Vec<Option<Table>>> = mounts.groups.iter().map(|g| vec![None; g.slots.len()]).collect();
@@ -797,6 +840,88 @@ impl Bounder {
             .map(|row| row.into_iter().map(|t| t.unwrap_or_else(|| Table::zero(levels.count))).collect())
             .collect();
         Ok(b)
+    }
+
+    /// Joint kick bound (`boxeval::JointKick`): applies when no mount writes a kick input other than by Mult_C (no
+    /// Set, Add, Mult_A or velocity-layer write, tuning included); sets every node's and the weapon's joint sums.
+    fn setup_joint(&mut self, p: &Prepared) {
+        if std::env::var_os("ACCEL_NO_JOINT").is_some() {
+            return;
+        }
+        let ids: Vec<u32> = KICK6.iter().map(|&t| self.eval.target_ids[t]).collect();
+        let velocity = p.model.controls.values().flatten().flat_map(|c| c.functions.iter())
+            .any(|f| f.velocity && f.writes.iter().any(|w| ids.contains(w)));
+        let multiplicative = self.nodes.iter().all(|n| {
+            KICK6.iter().all(|&t| n.contrib.add[t].n == 0 && n.contrib.initial[t].is_none())
+        });
+        if velocity || !multiplicative {
+            return;
+        }
+        // Reachable main offsets and Mult_A sums (budget and legality relaxed): per group, the sum over slots of
+        // empty or any item with its subtree.
+        let mains = self.relevant_mains;
+        fn reach(b: &Bounder, g: usize, f: &dyn Fn(&Contrib) -> (f64, f64), depth: usize, memo: &mut HashMap<usize, (f64, f64)>) -> (f64, f64) {
+            if let Some(&r) = memo.get(&g) {
+                return r;
+            }
+            let mut acc = (0.0, 0.0);
+            if depth <= 16 {
+                for (_, list) in &b.slots[g] {
+                    let (mut lo, mut hi) = (0.0f64, 0.0f64);
+                    for &n in list {
+                        let c = b.nodes[n].child.map_or((0.0, 0.0), |c| reach(b, c, f, depth + 1, memo));
+                        let m = f(&b.nodes[n].contrib);
+                        lo = lo.min(m.0 + c.0);
+                        hi = hi.max(m.1 + c.1);
+                    }
+                    acc = (acc.0 + lo, acc.1 + hi);
+                }
+            }
+            memo.insert(g, acc);
+            acc
+        }
+        let whole = |f: &dyn Fn(&Contrib) -> (f64, f64)| {
+            let r = reach(self, self.root, f, 0, &mut HashMap::new());
+            let w = f(&self.weapon);
+            (w.0 + r.0, w.1 + r.1)
+        };
+        let ranges: Vec<(i64, i64)> = (0..mains)
+            .map(|k| {
+                let r = whole(&|c: &Contrib| (c.mains[k].0 as f64, c.mains[k].1 as f64));
+                (r.0 as i64, r.1 as i64)
+            })
+            .collect();
+        // Mult_A sums, widened by a relative 1e-12 of their magnitude for the float sums (`pruning_proofs.md`).
+        let mut sums = [(0.0, 0.0); 6];
+        for (i, &t) in KICK6.iter().enumerate() {
+            let r = whole(&|c: &Contrib| if c.mult_a[t].n == 0 { (0.0, 0.0) } else { (c.mult_a[t].lo, c.mult_a[t].hi) });
+            let pad = 1e-12 * (1.0 + r.0.abs().max(r.1.abs()));
+            sums[i] = (r.0 - pad, r.1 + pad);
+        }
+        let weapon_box = Contrib::zero().to_box(&self.weapon, Sched::unknown(), mains);
+        self.eval.setup_joint(&p.model.kick_score, &weapon_box, &ranges, &sums);
+        let Some(j) = self.eval.joint.clone() else { return };
+        self.weapon.joint = joint_of(&j, &self.weapon);
+        for n in &mut self.nodes {
+            n.fixed.joint = joint_of(&j, &n.fixed);
+            let mut total = n.fixed.joint;
+            for control in &mut n.controls {
+                for point in &mut control.points {
+                    point.joint = joint_of(&j, point);
+                }
+                let mut h = [f64::INFINITY; NJ];
+                for point in &control.points {
+                    for q in 0..NJ {
+                        h[q] = h[q].min(point.joint[q]);
+                    }
+                }
+                control.hull.joint = h;
+                for q in 0..NJ {
+                    total[q] += h[q];
+                }
+            }
+            n.contrib.joint = total;
+        }
     }
 
     /// Diagnostics: the root bound with the whole root table (budget split within it) and as the sum of its

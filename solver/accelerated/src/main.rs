@@ -304,6 +304,9 @@ fn solve(args: &[String]) -> Result<i32, String> {
             Some(v) => v.split(',').map(String::from).collect(),
             None => prepared.model.mounts.groups.iter().filter(|g| g.path.is_empty()).flat_map(|g| g.slots.iter()).filter(|s| s.socket_id == 2).map(|s| s.path.clone()).collect(),
         };
+        // Influence reads the plain bound (no joint kick bound): a joint-aware order took M4A1 kick-only Max from 45k to
+        // 3.7k nodes but QJB 201 50/50 from 7.5M to 9.6M (1 thread, 2026-12-07); the order is its own experiment.
+        bounder.eval.joint = None;
         let influence: Vec<f64> = (0..n).map(|g| bounder.slot_influence(&prepared, g)).collect();
         // At equal influence, groups that can change the loss go first: a node pins (exact loss, so loss ties fall to
         // the Handling tiebreak) only once every such group is decided. M4A1 camera-only, 2026-12-07.
@@ -367,6 +370,13 @@ fn solve(args: &[String]) -> Result<i32, String> {
     if args.iter().any(|a| a == "--diag") {
         let (split, full) = bounder.root_diagnostics(&prepared);
         eprintln!("root loss bound: budget split within the root table {split}, slot tables at full budget {full}");
+        if let Some(j) = &bounder.eval.joint {
+            let t = bounder.root_table.as_ref().unwrap();
+            let bx = t.cells[bounder.levels.count - 1].to_box(&bounder.weapon, accelerated::boxeval::Sched::unknown(), bounder.relevant_mains);
+            eprintln!("joint kick: {} parameter sets, mains {:?}, box mains {:?}, root joint kick lower {}", j.n, j.mains, bx.mains, j.lower(&bx));
+        } else {
+            eprintln!("joint kick: off");
+        }
     }
     bounder.per_slot_only = args.iter().any(|a| a == "--per-slot-bound");
     if args.iter().any(|a| a == "--exp-args") {
