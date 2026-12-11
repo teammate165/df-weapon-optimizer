@@ -88,8 +88,8 @@ The length curve at +10 emits `+0.09` for velocity before float32 conversion; th
 ## Validation and reproduction
 
 ```powershell
-uv run --no-project tools/document_calibration.py
-uv run --no-project tools/verify_calibration_reference.py
+python tools/document_calibration.py
+python tools/verify_calibration_reference.py
 ```
 
 The first command validates cached source hashes and regenerates the complete inventory and its SQLite tables. The second downloads the identified deployed source assets, records SHA-256 hashes, removes the unrelated React UI prefix from the resolver, and executes its unchanged calculation functions under Node.js. No game or browser is involved.

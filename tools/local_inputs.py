@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 INPUTS = [
     ('delta_force_weapons.sqlite', 'download the SQLite dataset linked in .claude/reference/research.md to the repo root'),
     ('.scratch/calibration-check', 'python tools/verify_calibration_reference.py'),
-    ('data/stat_curves/responses.json', 'uv run --no-project --with matplotlib tools/generate_stat_curves.py'),
+    ('data/stat_curves/responses.json', 'python tools/generate_stat_curves.py (needs matplotlib)'),
 ]
 # Built from this checkout's own code, never copied.
 EXPORT = ('.scratch/github-pages-site/data/catalog.json', 'python tools/build_github_pages.py')

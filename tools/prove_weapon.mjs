@@ -9,7 +9,7 @@
 // --runtime  calibration runtime (default .scratch/calibration-check of this checkout)
 // --gpu      WebGPU ordinary start ranking (the sweep default; needs .scratch/node-gpu-benchmark under the code root)
 // --start-report  oracle/sweep report whose certified witnesses become ordinary starts, as run_sweep.py does
-// --seconds  time limit, 0 = until certified
+// --seconds  time limit, 0 = until certified; Node accepts at most 1000
 // --progress append one compact JSON progress line (tools/proof_progress_line.mjs keys, about 200 bytes) at most
 //            every --progress-seconds (default 20 s), with the process CPU time so far (cpu, ms, all threads) for
 //            core-use estimates; detailed counters are only in --out. Summarize with tools/proof_digest.mjs

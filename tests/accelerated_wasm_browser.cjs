@@ -43,7 +43,7 @@ async function run() {
           }
         };
       });
-      if (wasm404 || wasmDelayMs) await page.route('**/accelerated.wasm', async route => {
+      if (wasm404 || wasmDelayMs) await page.route('**/accelerated.wasm*', async route => {
         await new Promise(resolve => setTimeout(resolve, wasmDelayMs));
         if (wasm404) await route.fulfill({status: 404, body: 'missing'});
         else await route.continue();

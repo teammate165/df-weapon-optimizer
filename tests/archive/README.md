@@ -12,7 +12,7 @@ a site build that still contained the retired research pages.
 - `optimizer_exploration.mjs`: multistart exploration heuristic. See `docs/archive/multistart_optimizer.md`.
 - `multistart_browser.cjs`, `top5_engine.mjs`: compatibility shims for old validation commands. See `docs/archive/multistart_optimizer.md`, `docs/archive/top5_attachment_search.md`.
 - `milp_finite_table.mjs`: finite-table MILP encoding. See `docs/archive/milp_browser_trial.md`.
-- `scip_engine.mjs`, `scip_model.mjs`: SCIP optimizer and linear-model checks. See `docs/archive/scip_reference.md`.
+- `scip_engine.mjs`: SCIP optimizer checks. `scip_model.mjs` (linear-model checks against the SCIP runtime): Removed 2026-12-12 with the vendored SCIP/HiGHS runtimes (`vendor/`); recover them from git history (`git log --diff-filter=D -- vendor`). See `docs/archive/scip_reference.md`.
 - `scip_browser.cjs`: compatibility shim that runs `anytime_browser.cjs`. See `docs/archive/scip_reference.md`.
 - `dominance_reduction.mjs`: dominance reduction profile. See `docs/archive/m4a1_dominance_prototype.md`.
 - `merged_screening_components.mjs`: merged ranked screening heap vs full-sort oracle. See `docs/archive/m4a1_merged_ranked_screening.md`.

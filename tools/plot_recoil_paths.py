@@ -1,4 +1,4 @@
-"""Export a standalone timed recoil comparison: uv run --no-project --with matplotlib tools/plot_recoil_paths.py RESULT.json --output STEM"""
+"""Export a standalone timed recoil comparison: python tools/plot_recoil_paths.py RESULT.json --output STEM (needs matplotlib)"""
 import argparse
 import json
 from pathlib import Path

@@ -2,8 +2,6 @@ import {exactMountPartitionRestrictions} from './exact_ordinary_partitions.mjs';
 
 // Cheaper equivalent rail covers dominate for Maximum and Minimum.
 const covers = ['13160000007', '13160000008', '13160000016'];
-const hostedCoverSlots = ['4/19', '4/20'];
-const m250CoverSlots = ['19', '20'];
 const unsupportedCover = 'Unsupported cover operation';
 
 function constraintSignature(model, swap = new Map()) {
@@ -65,7 +63,9 @@ export function reuseEquivalentCoverSubtrees(input, compiled, modules, restricti
       return [n.host, n.socketId, ops];
     }).sort());
 
-  const slots = pack.weaponId === '18040000003' && mode === 'bd' ? m250CoverSlots : hostedCoverSlots;
+  // Every slot offering two or more covers (docs/optimization/pruning_proofs.md, Equivalent cover).
+  const coverPaths = [...compiled.players.values()].filter(p => covers.includes(p.item)).map(p => p.path);
+  const slots = [...new Set(coverPaths)].filter(path => coverPaths.filter(other => other === path).length > 1).sort();
   const partitionPaths = new Set(exactMountPartitionRestrictions(partition).map(([path]) => path));
   for (const slot of slots) {
     if (partitionPaths.has(slot)) continue;

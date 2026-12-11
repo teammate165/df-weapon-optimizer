@@ -8,7 +8,7 @@ rewritten to `../` so the pages could still resolve against a built site if
 copied into an `archive/` subfolder of it, but several also need the retired
 SCIP/HiGHS vendor runtimes and `tools/archive/` modules.
 
-- `calibration-engine-study.html`, `calibration-engine-study.js`, `calibration-engine-worker.js`: 16-worker SCIP vs HiGHS calibration comparison page. See `docs/archive/browser_solver_engines.md`.
+- The 16-worker SCIP vs HiGHS calibration comparison page (`calibration-engine-study.*`, `calibration-engine-worker.js`): Removed 2026-12-12 with the vendored SCIP/HiGHS runtimes (`vendor/`); recover them from git history (`git log --diff-filter=D -- vendor`). See `docs/archive/browser_solver_engines.md`.
 - `exact-dag-study.html`, `exact-dag-study.js`, `exact-dag-worker.js`: eight-worker optimized exact-DAG screening study for M4A1. See `docs/archive/exact_dag_screening.md`.
 - `screening-study.html`, `screening-study.js`: exhaustive ordinary-attachment screening feasibility page. See `docs/archive/m4a1_exhaustive_screening_feasibility.md` and `docs/archive/m4a1_dominance_prototype.md`.
 - `solver-diagnostics.html`, `solver-diagnostics.js`: M4A1 worker-count and solver-efficiency diagnostics page. See `docs/archive/m4a1_solver_efficiency_20261117.md`.

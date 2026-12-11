@@ -10,7 +10,7 @@ Names are linked by shared item ID, not fuzzy text translation. The official Chi
 
 Machine-readable pairs, source links, unmatched IDs, and existing-name differences: `data/official_accessory_names.json` (written on apply). Source discovery: [official_wiki_accessory_source.md](official_wiki_accessory_matching.md#official-wiki-accessory-source).
 
-Reproduce: `uv run --no-project tools/match_official_accessories.py` (preview); add `--apply` to fill missing names. Existing names/status/notes are preserved.
+Reproduce: `python tools/match_official_accessories.py` (preview); add `--apply` to fill missing names. Existing names/status/notes are preserved.
 
 ## Examples
 

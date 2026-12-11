@@ -1,7 +1,7 @@
 """Build per-weapon/mode stat responses and publication-ready reference figures.
 
-uv run --no-project tools/verify_calibration_reference.py
-uv run --no-project --with matplotlib tools/generate_stat_curves.py
+python tools/verify_calibration_reference.py
+python tools/generate_stat_curves.py (needs matplotlib)
 """
 import csv
 import hashlib
@@ -9,7 +9,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from sync_dfttk_database import ROOT, assemble, load
+from sync_dfttk_database import ROOT, apply_local_overlays, assemble, load
 
 
 def main():
@@ -29,7 +29,7 @@ def main():
     names = load('locales/zh-CN/items.json')['items']
     weapons = []
     for wid, spec in manifest['weaponPacks'].items():
-        (packs / (wid + '.json')).write_text(json.dumps(assemble(spec)), encoding='utf-8')
+        (packs / (wid + '.json')).write_text(json.dumps(apply_local_overlays(wid, assemble(spec))), encoding='utf-8')
         weapons.append(dict(id=wid, name=names.get(wid, wid),
             english=translations.get('weapon:' + wid + ':base', {}).get('english') or wid))
     (work / 'inputs.json').write_text(json.dumps(dict(weapons=weapons,

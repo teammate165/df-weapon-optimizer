@@ -420,12 +420,11 @@ export function cutsSmallLegacyGrid(bound, cutoff, patternCap, errors) {
   }
 }
 
-// This native slider offsets bullet aim without changing the modeled recoil,
-// handling or main stats. Keep the exemption scoped to Ash-12's exact control.
-export function isAsh12AimOffset(pack, item, id, functions) {
-  return pack.weaponId === '18010000012' && item === '13020000603' &&
-    id === 'authoring:part:13020000603:tune:tune1:0' && functions?.length === 1 &&
-    functions[0].target === 'ParallelBulletAimOffsetCm' && functions[0].modifier === 'Addend';
+// A slider whose only effect offsets bullet aim changes no modeled recoil, handling, main or detailed stat
+// (nothing reads ParallelBulletAimOffsetCm), so its positions are interchangeable. Today: Ash-12's 13020000603.
+export function isAimOffsetOnly(functions) {
+  return functions?.length === 1 && functions[0].target === 'ParallelBulletAimOffsetCm' &&
+    functions[0].modifier === 'Addend';
 }
 
 export function createOrdinaryChartMemo(pruning) {
@@ -486,7 +485,7 @@ export function createOrdinaryControls(pack, request, curves) {
         cache.set(key, entries);
       }
       for (const entry of entries) {
-        const skip = skipAimOffset && isAsh12AimOffset(pack, row.itemId, entry.id, entry.functions);
+        const skip = skipAimOffset && isAimOffsetOnly(entry.functions);
         if (!seedOnly) {
           if (skip && entry.positions.length > 1) stats.aim_offset++;
           else if (trimmed.has(entry)) stats.optic_only++;
@@ -849,7 +848,9 @@ export function prepareOrdinaryBound({pack, build, mode, controls, modules, scor
         point.x !== path.points[index].x || point.y !== path.points[index].y)) return null;
       if (patternBound(...values.map(value => [value, value])) > raw.pattern) return null;
       let previousAxes, previousPath;
-      const geometryPrefix = pack.weaponId === '18040000004' && projectedCharts
+      // Shot times vary between builds when parts override the firing schedule; the trajectory geometry
+      // (profile and axis values only) is then shared across timelines. A pure memo: it changes no result.
+      const geometryPrefix = projectedCharts && Object.keys(pack.combat?.specialFire?.itemOverrides ?? {}).length
         ? 'geometry:' + fixed.references.adsRecoilProfileId : null;
       const rememberProjection = (key, value) => {
         if (!projectedCharts) return;

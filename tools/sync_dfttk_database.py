@@ -1,7 +1,7 @@
 """Import the verified dfttk cache into SQLite, with per-mode data and conflict audit.
 
-uv run --no-project tools/fetch_dfttk.py
-uv run --no-project tools/sync_dfttk_database.py [--database PATH]
+python tools/fetch_dfttk.py
+python tools/sync_dfttk_database.py [--database PATH]
 """
 import argparse
 import copy
@@ -11,6 +11,7 @@ import sqlite3
 from collections import Counter
 from contextlib import closing
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 from fetch_dfttk import CACHE, ROOT
@@ -97,6 +98,99 @@ CREATE VIEW IF NOT EXISTS weapon_library_stats AS
  json_extract(library_json,'$.breath') AS breath_sway_degrees,
  library_json,snapshot_id FROM weapon_mode_stats;
 '''
+
+
+M250_ID = '18040000003'
+MONOLITH_ID = 'local-m250-monolith-magazine'
+MONOLITH_NAME = 'HVK Monolith Magazine'
+# Rarity the DFTTK snapshot omits for player-selectable parts ('紫' = purple).
+# The Workshop colours tiles and orders part lists by it.
+RARITY_OVERRIDES = {
+    '13020000628': '紫',  # AN-94 Heavy Buffer Long Barrel
+    '13020000629': '紫',  # AN-94 Quick Release Short Barrel
+    MONOLITH_ID: '紫',
+}
+
+
+def add_m250_monolith(weapon):
+    assembly = weapon['assembly']
+    sockets = assembly['socketProviders'][M250_ID]['sockets']
+    magazine = next(socket for socket in sockets if socket['socketId'] == 5)
+    magazine['optionItemIds'].append(MONOLITH_ID)
+    # Occupying the barrel removes its nested muzzle. The magazine provides its own.
+    stock_barrel = assembly['socketProviders']['13020000478']['sockets']
+    muzzle = next(socket for socket in stock_barrel if socket['socketId'] == 6)
+    assembly['socketProviders'][MONOLITH_ID] = {'sockets': [muzzle.copy()]}
+    assembly['extraOccupancy'][MONOLITH_ID] = {'occupiedSocketIds': [2]}
+
+    weapon['parts'][MONOLITH_ID] = {'effectSetIds': dict(sol=None, mp=None, bd=None), 'tuneIds': []}
+    weapon['display']['objects'][MONOLITH_ID] = {
+        'objectType': 'part', 'categoryId': 'magazine', 'playerSelectable': True,
+    }
+    operations_stats = (8, -16, 8, 4)
+    stats_by_mode = {'sol': operations_stats, 'mp': (6, -12, 2, 4), 'bd': operations_stats}
+    weapon['effectsByItemId'][MONOLITH_ID] = {
+        mode: [
+            dict(operation='StaticAttributeModify', target=f'{prefix}.{stat_id}',
+                 modifier='Addend', value=value, scope='NONE')
+            for stat_id, value in zip((3, 4, 5, 6), stats)
+            for prefix in ('WeaponMainAttribute.MainAttrValues', 'DisplayAttrValues')
+        ]
+        for mode, stats in stats_by_mode.items()
+    }
+
+    peak_rpm = 626
+    stock_interval = weapon['weapon']['fireControl']['fireIntervalSeconds']
+    # Provisional linear RPM ramp. Native schedule entries are intervals into shots 2–10.
+    opening_rpm = [450 + (peak_rpm - 450) * step / 8 for step in range(9)]
+    weapon['combat']['specialFire']['itemOverrides'][MONOLITH_ID] = {
+        'weaponId': M250_ID,
+        'baseStatModifiers': {'fireRate': peak_rpm * stock_interval / 60 - 1},
+        'schedulePolicy': 'replace',
+        'fireScheduleRules': [{
+            'type': 'fireSchedule', 'mode': 'intervalScaleSequence',
+            'intervalScales': [peak_rpm / rpm for rpm in opening_rpm], 'sustainedIntervalScale': 1,
+        }],
+    }
+
+
+# Local overlays on an assembled upstream pack: parts missing upstream (M250 Monolith Magazine), compatibility fixes,
+# rarities and measured firing-kick profiles. Everything that models the Workshop's weapons applies them; raw upstream
+# audits (the database import, release comparison, calibration inventory) use `assemble` alone.
+@lru_cache(maxsize=1)
+def firing_kick_profiles():
+    return json.loads((ROOT / 'data/dfttk_firing_kick_profiles.json').read_text('utf-8'))['profiles']
+
+
+def apply_local_overlays(weapon_id, weapon):
+    """Mutates and returns `weapon`, a fresh `assemble` result."""
+    profiles = firing_kick_profiles()
+    if weapon_id in profiles:
+        weapon['firingKickProfile'] = profiles[weapon_id]
+    if weapon_id == M250_ID:
+        add_m250_monolith(weapon)
+    if weapon_id == '18010000052':
+        # Preserve the published AN-94 default-barrel foregrip compatibility in BD.
+        sockets = weapon['assembly']['socketProviders']['13050000424']['sockets']
+        bd_foregrips = {
+            '13140000021', '13140000023', '13140000025', '13140000026',
+            '13140000029', '13140000032', '13140000033', '13140000035',
+            '13140000037', '13140000038', '13140000040', '13140000043',
+        }
+        for index, socket in enumerate(sockets):
+            if socket['socketId'] == 8 and 'modes' not in socket:
+                sockets[index:index + 1] = [
+                    {**socket, 'modes': ['sol', 'mp']},
+                    {**socket, 'optionItemIds': [
+                        item for item in socket['optionItemIds'] if item in bd_foregrips
+                    ], 'modes': ['bd']},
+                ]
+                break
+    objects = weapon['display']['objects']
+    for item_id, rarity in RARITY_OVERRIDES.items():
+        if item_id in objects:
+            objects[item_id]['rarityId'] = rarity
+    return weapon
 
 
 def synchronize(database, artifacts_root=None):

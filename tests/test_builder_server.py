@@ -2,13 +2,53 @@
 import os
 import subprocess
 import sys
+import http.client
 import json
+import threading
 import unittest
 import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from builder_server import ROOT, execute, pack, stop_run
+from builder_server import ROOT, Handler, Server, execute, pack, stop_run
+
+
+class RequestCheckTests(unittest.TestCase):
+    """The POST checks on input from outside the process: origin, host (DNS rebinding), size and run id."""
+    @classmethod
+    def setUpClass(cls):
+        cls.server = Server(('127.0.0.1', 0), Handler)
+        cls.port = cls.server.server_address[1]
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def post(self, path, body, host=None, origin=None):
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=30)
+        headers = {'Content-Type': 'application/json', 'Host': host or f'127.0.0.1:{self.port}'}
+        if origin:
+            headers['Origin'] = origin
+        connection.request('POST', path, body=body, headers=headers)
+        response = connection.getresponse()
+        status, payload = response.status, json.loads(response.read())
+        connection.close()
+        return status, payload
+
+    def test_rejects_cross_origin_and_rebound_hosts(self):
+        stop = json.dumps({'run_id': 'no-such-run-0000'})
+        self.assertEqual(self.post('/api/stop', stop)[0], 200)
+        self.assertEqual(self.post('/api/stop', stop, host=f'localhost:{self.port}')[0], 200)
+        self.assertEqual(self.post('/api/stop', stop, origin='http://evil.example')[0], 403)
+        rebound = f'evil.example:{self.port}'
+        self.assertEqual(self.post('/api/stop', stop, host=rebound, origin='http://' + rebound)[0], 403)
+
+    def test_rejects_bad_sizes_and_run_ids(self):
+        self.assertEqual(self.post('/api/evaluate', b'x' * 100_001)[0], 400)
+        self.assertEqual(self.post('/api/stop', json.dumps({'run_id': '../x'}))[0], 400)
+        self.assertEqual(self.post('/api/nothing', '{}')[0], 404)
 
 
 class BuilderTests(unittest.TestCase):

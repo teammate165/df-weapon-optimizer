@@ -1,5 +1,5 @@
 import {createBranchScoreBound} from './branch_score_bounds.mjs';
-import {isAsh12AimOffset} from './exact_ordinary_bounds.mjs';
+import {isAimOffsetOnly} from './exact_ordinary_bounds.mjs';
 import {shortfall, statIds} from './optimizer_policy.mjs';
 import {recoilSpanRange} from './recoil_span.mjs';
 import {detailedStats, detailedStatInputs, detailedStatSourceObject, detailedStatSources, evaluateDetailedStat}
@@ -17,7 +17,7 @@ function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets
   for (const id of pack.parts[node.item]?.tuneIds ?? []) {
     const control = curves.c(pack, mounted, id);
     if (!control || control.enabled === false) continue;
-    if (isAsh12AimOffset(pack, node.item, id, control.functions)) continue;
+    if (isAimOffsetOnly(control.functions)) continue;
     const writers = new Set();
     for (const effect of control.functions ?? []) {
       if (!boundedTargets.has(effect.target) && ignoredTargets.has(effect.target)) continue;

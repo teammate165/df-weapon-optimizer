@@ -2,7 +2,7 @@
 import json
 import sqlite3
 import subprocess
-from sync_dfttk_database import ROOT, assemble, load
+from sync_dfttk_database import ROOT, apply_local_overlays, assemble, load
 
 
 def main():
@@ -14,7 +14,7 @@ def main():
     payload = ROOT / '.scratch/horizontal-recoil/all-base-packs.json'
     payload.parent.mkdir(parents=True, exist_ok=True)
     payload.write_text(json.dumps(dict(data_version=manifest['dataVersion'], weapons=[
-        dict(pack=assemble(spec), name=names.get(wid, wid))
+        dict(pack=apply_local_overlays(wid, assemble(spec)), name=names.get(wid, wid))
         for wid, spec in manifest['weaponPacks'].items()])), encoding='utf-8')
     subprocess.run(['node', str(ROOT / 'tools/horizontal_recoil_reports.mjs'), str(payload)], check=True)
     from calculate_horizontal_speed import main as speed_report

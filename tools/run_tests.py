@@ -3,13 +3,17 @@
     python tools/run_tests.py                 # fast suite (~3 min)
     python tools/run_tests.py --data <export>/data   # also data-dependent solver tests
     python tools/run_tests.py exact_ordinary  # only tests whose name contains a substring
+    python tools/run_tests.py --browser       # browser tests (*.cjs) on a fresh export (~2 min)
 
 Data-dependent tests need a current Pages export (python tools/build_github_pages.py
---public --output .scratch/<dir>); a stale export trips the oracle's fixture
-self-checks. Browser tests (*.cjs) are not run here; see tests/README.md.
+--output .scratch/<dir>); a stale export trips the oracle's fixture
+self-checks. --browser builds .scratch/browser-export, serves it and runs the browser tests
+instead (Playwright and Chrome: tests/README.md).
 The gitignored inputs are checked first (tools/local_inputs.py).
 """
 import argparse
+import os
+import socket
 import subprocess
 import sys
 import time
@@ -48,12 +52,38 @@ ACCELERATED_EXP = 'accelerated_exp'
 ACCELERATED_EXP_BINARY = ROOT / 'solver/target/release' / ('exp_check.exe' if sys.platform == 'win32' else 'exp_check')
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
-          'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_accelerated_ctrl_c']
+          'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_accelerated_ctrl_c', 'test_run_sweep']
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
 KNOWN_FAILING = {
 }
+# Browser tests against the served export; accelerated_workshop_browser starts its own local Workshop.
+BROWSER = [['github_pages'], ['builder_ui_browser'], ['exact_ordinary_browser', '--staged'],
+           ['exact_ordinary_webgpu_browser'], ['accelerated_wasm_browser'], ['preset_weights_browser'],
+           ['accelerated_workshop_browser']]
+BROWSER_EXPORT = 'browser-export'
+
+
+def browser_jobs(filter_text):
+    """Build and serve a fresh export; return (jobs, env, server) for the browser tests."""
+    subprocess.run([sys.executable, 'tools/build_github_pages.py', '--output', f'.scratch/{BROWSER_EXPORT}'],
+                   cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        port = probe.getsockname()[1]
+    server = subprocess.Popen([sys.executable, 'tools/serve_github_pages_preview.py', '--directory', '.scratch',
+                               '--port', str(port)], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(100):
+        try:
+            socket.create_connection(('127.0.0.1', port), timeout=0.2).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    env = dict(os.environ, STATIC_SITE_URL=f'http://127.0.0.1:{port}/{BROWSER_EXPORT}/',
+               ACCELERATED_DATA=f'.scratch/{BROWSER_EXPORT}/data')
+    jobs = [(name, ['node', f'tests/{name}.cjs', *extra]) for name, *extra in BROWSER if filter_text in name]
+    return jobs, env, server
 
 
 def main():
@@ -62,6 +92,7 @@ def main():
     parser.add_argument('--data', help='Pages export data dir for data-dependent solver tests')
     parser.add_argument('--timeout', type=int, default=300)
     parser.add_argument('--known', action='store_true', help='print the known failures and exit')
+    parser.add_argument('--browser', action='store_true', help='run the browser tests on a fresh export instead')
     args = parser.parse_args()
     if args.known:
         for name, (failure, notes) in KNOWN_FAILING.items():
@@ -70,6 +101,13 @@ def main():
     if not local_inputs.report():
         sys.exit('Set up the missing inputs first: python tools/local_inputs.py')
 
+    if args.browser:
+        jobs, env, server = browser_jobs(args.filter)
+        try:
+            run_jobs(jobs, max(args.timeout, 1200), env, browser=True)
+        finally:
+            server.terminate()
+        return
     jobs = [(name, ['node', f'tests/{name}.mjs']) for name in NODE]
     jobs += [(name, ['node', f'tests/{name}.mjs', *extra]) for name, extra in NODE_WITH_ARGS.items()]
     jobs += [(name, ['node', *flags, f'tests/{name}.mjs']) for name, flags in NODE_FLAGS.items()]
@@ -77,6 +115,8 @@ def main():
         jobs.append((ACCELERATED_EXP, ['node', f'tests/{ACCELERATED_EXP}.mjs', *(['--data', args.data] if args.data else [])]))
     else:
         print(f'(skipped {ACCELERATED_EXP}: build the solver with cargo build --release in solver/)')
+    if ACCELERATED_WASM_FILE.exists():
+        jobs.append(('accelerated_wasm_imports', ['node', 'tests/accelerated_wasm_imports.mjs']))
     if args.data:
         jobs += [(name, ['node', f'tests/{name}.mjs', args.data]) for name in NODE_DATA]
         if ACCELERATED_BINARY.exists():
@@ -92,13 +132,16 @@ def main():
     jobs += [(name, [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', f'{name}.py'])
              for name in PYTHON]
     jobs = [job for job in jobs if args.filter in job[0]]
+    run_jobs(jobs, args.timeout, None, browser=False, data=args.data)
 
+
+def run_jobs(jobs, timeout, env, browser, data=None):
     new_failures = []
     for name, command in jobs:
         start = time.time()
         try:
             result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
-                                    encoding='utf-8', errors='replace', timeout=args.timeout)
+                                    encoding='utf-8', errors='replace', timeout=timeout, env=env)
             ok = result.returncode == 0
             lines = (result.stderr or result.stdout).strip().splitlines()
             errors = [line for line in lines if 'Error' in line or line.startswith('FAILED')]
@@ -113,7 +156,7 @@ def main():
               flush=True)
         if not ok and not known:
             new_failures.append(name)
-    if not args.data:
+    if not data and not browser:
         print('(data-dependent solver tests skipped; pass --data <export>/data)')
     print('FAILED: ' + ', '.join(new_failures) if new_failures else 'OK')
     sys.exit(1 if new_failures else 0)

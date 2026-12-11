@@ -94,6 +94,35 @@ def process_alive(pid):
         return False
 
 
+def process_created(pid):
+    """Creation time (epoch seconds) of a live process, or None where unknown."""
+    if os.name != 'nt':
+        return None  # shortcut: POSIX hosts skip the PID-reuse check; add /proc start times if sweeps run there.
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(wintypes.HANDLE(handle), *map(ctypes.byref, times)):
+            return None
+        ticks = times[0].dwHighDateTime << 32 | times[0].dwLowDateTime  # 100 ns since 1601-01-01
+        return ticks / 1e7 - 11644473600
+    finally:
+        kernel.CloseHandle(wintypes.HANDLE(handle))
+
+
+def case_alive(entry):
+    """The case's own solver is still running: its PID is alive and was not reused by a later process."""
+    if not process_alive(entry['pid']):
+        return False
+    created = process_created(entry['pid'])
+    return created is None or 'started' not in entry or created <= entry['started'] + 2
+
+
 def kill_tree(pid):
     if os.name == 'nt':
         subprocess.run(['taskkill', '/T', '/F', '/PID', str(pid)], capture_output=True)
@@ -143,8 +172,8 @@ def cmd_new(args):
         data = Path(args.data).resolve()
     else:
         export = source / '.scratch/export'
-        print('Building public export for the sweep data (tools/build_github_pages.py --public)...', flush=True)
-        subprocess.run([sys.executable, 'tools/build_github_pages.py', '--public', '--output', str(export)],
+        print('Building public export for the sweep data (tools/build_github_pages.py)...', flush=True)
+        subprocess.run([sys.executable, 'tools/build_github_pages.py', '--output', str(export)],
                        cwd=ROOT, check=True)
         data = export / 'data'
     if not (data / 'catalog.json').exists():
@@ -201,7 +230,7 @@ def cmd_run(args):
     active = {}
     for entry in previous.get('active', []):
         key = (entry['id'], entry['mode'])
-        if key not in skipped and process_alive(entry['pid']):
+        if key not in skipped and case_alive(entry):
             active[entry['pid']] = (None, entry)
     busy = {(entry['id'], entry['mode']) for _, entry in active.values()}
     pending = [row for row in plan if (row['id'], row['mode']) not in skipped | done | busy]
@@ -248,7 +277,7 @@ def cmd_run(args):
                 del active[pid]
                 save('running')
                 continue
-            code = child.poll() if child else (None if process_alive(pid) else 0)
+            code = child.poll() if child else (None if case_alive(entry) else 0)
             if code is None:
                 continue
             del active[pid]
@@ -426,11 +455,12 @@ def cmd_skip(args):
         row = next((r for r in plan if r['id'] == args.weapon and r['mode'] == mode), None)
         if not row:
             continue
-        if entry:
+        stopped = bool(entry) and case_alive(entry)
+        if stopped:
             kill_tree(entry['pid'])
         skipped.append(dict(row, reason=args.reason, **({'report': entry['report'], 'log': entry['log']}
                                                           if entry else {})))
-        print(f"Skipped {row['weapon']} {mode}{' (stopped pid %d)' % entry['pid'] if entry else ''}")
+        print(f"Skipped {row['weapon']} {mode}{' (stopped pid %d)' % entry['pid'] if stopped else ''}")
     write_json(sweep / 'skipped.json', skipped)
 
 
@@ -444,7 +474,7 @@ def main():
     new.add_argument('--exclude', help='comma list of weapon ids to exclude')
     new.add_argument('--include-bow', action='store_true', help='include the Compound Bow (excluded by default)')
     new.add_argument('--first', help='comma list of weapon ids to run first')
-    new.add_argument('--data', help='existing export data dir (default: build a fresh --public export)')
+    new.add_argument('--data', help='existing export data dir (default: build a fresh export)')
     new.add_argument('--seconds', type=int, default=0, help='per-case time limit; 0 = no limit (default)')
     new.add_argument('--workers', type=int, default=6, help='CPU workers per case (default 6)')
     new.add_argument('--partitions', type=int, default=32, help='partitions per phase (default 32)')

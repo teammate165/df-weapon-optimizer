@@ -6,13 +6,11 @@ Implemented 2026-11-12 in [timed_recoil.mjs](../../tools/timed_recoil.mjs). Each
 
 ```powershell
 python tools/generate_builds.py data/recoil_examples/an94_detonation.request.json --output data/recoil_examples/an94_detonation.json
-uv run --no-project --with matplotlib tools/plot_recoil_paths.py data/recoil_examples/an94_detonation.json --output data/recoil_examples/an94_detonation
+python tools/plot_recoil_paths.py data/recoil_examples/an94_detonation.json --output data/recoil_examples/an94_detonation  # needs matplotlib
 python -m unittest discover -s tests -v
 ```
 
-The request adds `shot_count` (default 20, integer 2–200). JSON contains exact source chart samples, source-resolved schedules, timestamps, profile IDs, capacity, diagnostics and verification status. The [saved comparison](../../data/recoil_examples/an94_detonation.png) and [exportable SVG](../../data/recoil_examples/an94_detonation.svg) show default/cheap/mid/expensive paths over time, horizontal movement, ADS recoil shape, and opening pre-shot aim proxies. Lines join discrete shot samples; they do not establish continuous motion between shots.
-
-![AN94 Detonation timed source-model comparison](../../data/recoil_examples/an94_detonation.png)
+The request adds `shot_count` (default 20, integer 2–200). JSON contains exact source chart samples, source-resolved schedules, timestamps, profile IDs, capacity, diagnostics and verification status. The comparison the commands above write (`data/recoil_examples/an94_detonation.png` and `.svg`, not committed) shows default/cheap/mid/expensive paths over time, horizontal movement, ADS recoil shape, and opening pre-shot aim proxies. Lines join discrete shot samples; they do not establish continuous motion between shots.
 
 ## Calculation and boundaries
 

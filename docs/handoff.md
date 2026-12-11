@@ -22,7 +22,7 @@ If they say to go on with solver work instead: run the decision-order experiment
 - Joint kick bound note and evidence (local only): `.scratch/solver-rebuild/research/15-joint-kick-bound.md`, `15-evidence/`.
 - WebAssembly spike and shipped timings: [accelerated_wasm_spike.md](optimization/accelerated_wasm_spike.md); scripts in `docs/optimization/wasm-spike/`.
 - Exports used (local only): `.scratch/pages-wasm` (fresh build of `live-wasm-solver`), `.scratch/cleanup-export` (older, built at `87e3440`).
-- Build note: never hand-copy `builder/*.js` into an export. The copies lose the build's `?v=` import strings, modules load twice, and Node's mount bounds silently stop running. Rebuild with `python tools/build_github_pages.py --public --output <dir>`.
+- Build note: never hand-copy `builder/*.js` into an export. The copies lose the build's `?v=` import strings, modules load twice, and Node's mount bounds silently stop running. Rebuild with `python tools/build_github_pages.py --output <dir>`.
 
 ## Open questions / hypotheses (unverified)
 

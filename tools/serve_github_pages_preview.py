@@ -5,6 +5,11 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
+class Server(ThreadingHTTPServer):
+    # The page requests ~40 modules at once; the default queue of 5 refuses some of them.
+    request_queue_size = 128
+
+
 class PreviewHandler(SimpleHTTPRequestHandler):
     # Windows' MIME registry can classify ES modules as text/plain. Chrome
     # rejects that response for module scripts and leaves the builder loading.
@@ -25,7 +30,7 @@ def main():
     directory = args.directory.resolve()
     if not directory.is_dir():
         parser.error(f'not a directory: {directory}')
-    server = ThreadingHTTPServer(
+    server = Server(
         (args.bind, args.port), partial(PreviewHandler, directory=str(directory)))
     print(f'Serving {directory} at http://{args.bind}:{args.port}/', flush=True)
     try:

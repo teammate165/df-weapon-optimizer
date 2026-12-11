@@ -1,6 +1,6 @@
 """Run executable calibration checks against the deployed dfttk JavaScript.
 
-uv run --no-project tools/verify_calibration_reference.py
+python tools/verify_calibration_reference.py
 Requires Node.js. Downloaded code runs locally; no browser or game required.
 """
 import hashlib

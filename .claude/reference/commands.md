@@ -5,7 +5,7 @@ Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_i
 ```powershell
 python tools/builder_server.py                       # local Workshop at http://127.0.0.1:8766 (needs delta_force_weapons.sqlite + .scratch/calibration-check)
 python tools/verify_calibration_reference.py         # (re)create the calibration runtime in .scratch/calibration-check
-python tools/build_github_pages.py --public --output .scratch/<dir>   # static site export (seconds)
+python tools/build_github_pages.py --output .scratch/<dir>   # static site export (seconds)
 python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # serve an export (correct .mjs MIME)
 
 python tools/local_inputs.py                         # check gitignored inputs; in a worktree, copy them from the primary checkout
@@ -14,6 +14,7 @@ python tools/remove_worktree.py <worktree>           # remove a worktree without
 python tools/run_tests.py                            # fast Node + Python suite (--known lists known failures)
 python tools/run_tests.py --data .scratch/<dir>/data # + solver tests that need an export
 python tools/run_tests.py <substring>                # filter by test name
+python tools/run_tests.py --browser                  # browser tests (*.cjs) on a fresh export, served for you
 node tests/<name>.mjs [args]                         # one Node test (args per tests/README.md)
 python -m unittest discover -s tests -p test_<name>.py   # one Python test
 

@@ -16,7 +16,7 @@ detail belongs in .claude/reference/, reached by a pointer line.
 Two more guardrails:
 - Per-weapon special cases: maintained tools/ code may not name a weapon id (an 11-digit '18...' literal),
   because fixes are global (AGENTS.md). Builder UI art (builder/) is exempt. KNOWN_WEAPON_CASES lists the
-  existing violations by file and line text until the TODO.md item removes them; never add to it.
+  cases that mirror the pinned calculator's own weapon-id rules; never add our own.
 - TODO.md budget: at most TODO_BUDGET bytes. While it is over budget, a commit may not make it larger.
 
     python tools/check_syntax.py            # every maintained file
@@ -40,13 +40,9 @@ WORD_LIMITED = ('CLAUDE.md', 'AGENTS.md')
 WORD_LIMIT = 100
 TODO_BUDGET = 15 * 1024
 WEAPON_ID = re.compile(r'''['"]18\d{9}['"]''')
-# Existing violations, tracked by the TODO.md item "Remove per-weapon special cases from the exact bounds".
+# The one allowed case: the model mirrors a weapon-id rule inside the pinned calculator itself (curves.mjs
+# resolve drops CPW's barrel with its handguard); pack data has no field to derive it from.
 KNOWN_WEAPON_CASES = {
-    ('tools/branch_score_bounds.mjs', "['18040000003','18040000004'].includes(pack.weaponId)"),
-    ('tools/branch_score_bounds.mjs', "pack.weaponId==='18040000003'&&node.item==='local-m250-monolith-magazine'"),
-    ('tools/exact_ordinary_bounds.mjs', "pack.weaponId === '18010000012' && item === '13020000603'"),
-    ('tools/exact_ordinary_bounds.mjs', "pack.weaponId === '18040000004' && projectedCharts"),
-    ('tools/exact_ordinary_subtrees.mjs', "pack.weaponId === '18040000003' && mode === 'bd'"),
     ('tools/scip_mount_model.mjs', "(pack.baseWeaponId??pack.weaponId)==='18020000046'"),
 }
 

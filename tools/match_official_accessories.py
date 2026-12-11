@@ -1,6 +1,6 @@
 """Match official-wiki accessories by exact ID, preserving existing translations.
 
-uv run --no-project tools/match_official_accessories.py [--apply]
+python tools/match_official_accessories.py [--apply]
 The translation editor must be running. No third-party dependencies.
 """
 import hashlib
@@ -107,7 +107,7 @@ def main():
         f'{"Applied" if applied else "Preview"}: {len(added)} missing names filled provisionally; all {len(before)} existing entries preserved. {len(differences)} existing accessory names differ from the official name and were kept.', '',
         'Names are linked by shared item ID, not fuzzy text translation. The official Chinese locale is Traditional Chinese; the local original is Simplified Chinese. Official-source matching does not establish current in-game patch verification. Internal components and weapons are outside this import.', '',
         'Machine-readable pairs, source links, unmatched IDs, and existing-name differences: `data/official_accessory_names.json` (written on apply). Source discovery: [source discovery](official_wiki_accessory_matching.md#official-wiki-accessory-source).', '',
-        'Reproduce: `uv run --no-project tools/match_official_accessories.py` (preview); add `--apply` to fill missing names. Existing names/status/notes are preserved.', '',
+        'Reproduce: `python tools/match_official_accessories.py` (preview); add `--apply` to fill missing names. Existing names/status/notes are preserved.', '',
         '## Examples', '', '| Item ID | Catalog original | Official English | Official Chinese (Traditional) |', '| --- | --- | --- | --- |']
     for item_id, match in list(matches.items())[:8]:
         report.append(f'| `{item_id}` | {match["original"]} | {match["english"]} | {match["traditional_chinese"]} |')

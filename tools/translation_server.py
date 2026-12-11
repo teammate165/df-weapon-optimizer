@@ -1,4 +1,4 @@
-"""Dependency-free local translation editor. Run: uv run --no-project tools/translation_server.py"""
+"""Dependency-free local translation editor. Run: python tools/translation_server.py"""
 import json
 import sqlite3
 import shutil
@@ -122,7 +122,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != '/api/save':
             return self.reply({'error': 'Not found'}, 404)
-        if self.headers.get('Origin') != 'http://' + self.headers.get('Host', ''):
+        # A Host check also stops DNS rebinding, where a page's own domain resolves to 127.0.0.1.
+        host = self.headers.get('Host', '')
+        if host not in ('127.0.0.1:8765', 'localhost:8765') or self.headers.get('Origin') != 'http://' + host:
             return self.reply({'error': 'Origin rejected'}, 403)
         try:
             length = int(self.headers.get('Content-Length', '0'))

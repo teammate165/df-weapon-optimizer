@@ -59,9 +59,9 @@ Logs (local, gitignored): [`data/dfttk_sync_logs/20261211T173154641769Z.summary.
 ### Sync reproduction and validation
 
 ```powershell
-uv run --no-project tools/fetch_dfttk.py
-uv run --no-project tools/sync_dfttk_database.py
-uv run --no-project python -m unittest discover -s tests -v
+python tools/fetch_dfttk.py
+python tools/sync_dfttk_database.py
+python -m unittest discover -s tests -v
 ```
 
 Compatibility normalizers are vendored from upstream `AVA-2568/delta-gun-tierlist` commit `c8f3d254e914df1a3509c2be9660c854796f274b` under `tools/vendor/delta_gun_tierlist/` (MIT license).

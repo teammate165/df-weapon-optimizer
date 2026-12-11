@@ -528,7 +528,10 @@ fn solve(args: &[String]) -> Result<i32, String> {
             body["kind"] = json!("accelerated-checkpoint");
             body["version"] = json!(1);
             body["state"] = serde_json::to_value(&state).map_err(|e| e.to_string())?;
-            std::fs::write(file, serde_json::to_string(&body).map_err(|e| e.to_string())?).map_err(|e| format!("--checkpoint {file}: {e}"))?;
+            // Write then rename: a kill mid-write must not destroy a checkpoint this run resumed from.
+            let temp = format!("{file}.tmp");
+            std::fs::write(&temp, serde_json::to_string(&body).map_err(|e| e.to_string())?)
+                .and_then(|_| std::fs::rename(&temp, file)).map_err(|e| format!("--checkpoint {file}: {e}"))?;
             eprintln!("checkpoint {file}: phase {}, {} open and {} parked nodes", state.stage, state.frontier.len(), state.parked.len());
             Some(file.to_string())
         }

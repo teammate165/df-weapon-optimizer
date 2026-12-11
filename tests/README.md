@@ -1,6 +1,6 @@
 # Tests
 
-There is no package manager or CI. `tools/run_tests.py` is the runner:
+There is no package manager. CI (`.github/workflows/check.yml`) runs only the syntax check on `source`; `tools/run_tests.py` is the test runner:
 
 ```powershell
 python tools/run_tests.py                                   # fast Node + Python suite
@@ -8,7 +8,7 @@ python tools/run_tests.py --data .scratch/<export>/data     # + data-dependent s
 python tools/run_tests.py exact_ordinary                    # name filter
 ```
 
-Prerequisites: the calibration runtime in `.scratch/calibration-check/` (see [builder setup](../builder/README.md)) and, for `--data`, a **current** Pages export built with `python tools/build_github_pages.py --public --output .scratch/<dir>`. A stale export trips the oracle's fixture self-checks.
+Prerequisites: the calibration runtime in `.scratch/calibration-check/` (see [builder setup](../builder/README.md)) and, for `--data`, a **current** Pages export built with `python tools/build_github_pages.py --output .scratch/<dir>`. A stale export trips the oracle's fixture self-checks.
 
 ## What covers what
 
@@ -18,17 +18,17 @@ Prerequisites: the calibration runtime in `.scratch/calibration-check/` (see [bu
 | Bounds and pruning | `branch_screening`, `branch_native_ranges`, `integer_addend_fold` (fast-path fold equals the general fold), `native_chart_intervals`, `scoring_bounds`, `bounded_gate`, `deterministic-recoil-norm`, `v8-norm-floor` (`--jitless`) |
 | Coordinate passes | `optimizer_constraints`, `optimizer_selection`, `agility_optimizer` |
 | Shared model and stats | `shared_stats`, `shared_gate`, `choice_groups`, `exhaustive_attachment_gate`, `exhaustive_screening_study`, `screening_ranking_workers`, `scoring_fast_paths`, `detailed_stat_limit_order`, `detailed_stat_registry` (each registered stat vs the calculator), `calibration_reference` |
-| Accelerated solver (`solver/`, `tools/accelerated_model.mjs`) | `accelerated_scoring` (`--data`; random legal builds per weapon scored in JS and Rust must be bit-identical, default MP5 + CI-19 × 3,000, ~5 s; needs `cargo build --release` in `solver/`, else skipped), `accelerated_exp` (V8 `Math.exp` port vs Node bit for bit: specials, dense [-3, 0], wide and bit-pattern random, and every Gun Stability `decay` argument of the packs' default and random builds plus a fire-rate grid; ~3M inputs and a `--jitless` rerun, ~10 s; `--dense`/`--wide`/`--bits`/`--builds`/`--rpm-step` widen it; needs `exp_check` from `cargo build --release`, else skipped), `accelerated_interface` (`--data`; `solve --stdin` protocol and progress lines, the stop command, pause in Max, Min and Balanced resumed to identical certificates at 1 and all threads, refused checkpoints, the front door's Best found and `--out` schema; MP5 + CI-19, ~60 s; needs the release binary, else skipped), `cargo test --release` in `solver/` |
+| Accelerated solver (`solver/`, `tools/accelerated_model.mjs`) | `accelerated_scoring` (`--data`; random legal builds per weapon scored in JS and Rust must be bit-identical, default MP5 + CI-19 × 3,000, ~5 s; needs `cargo build --release` in `solver/`, else skipped), `accelerated_exp` (V8 `Math.exp` port vs Node bit for bit: specials, dense [-3, 0], wide and bit-pattern random, and every Gun Stability `decay` argument of the packs' default and random builds plus a fire-rate grid; ~3M inputs and a `--jitless` rerun, ~10 s; `--dense`/`--wide`/`--bits`/`--builds`/`--rpm-step` widen it; needs `exp_check` from `cargo build --release`, else skipped), `accelerated_interface` (`--data`; `solve --stdin` protocol and progress lines, the stop command, pause in Max, Min and Balanced resumed to identical certificates at 1 and all threads, refused checkpoints, the front door's Best found and `--out` schema; MP5 + CI-19, ~60 s; needs the release binary, else skipped), `cargo test --release` in `solver/`; `accelerated_wasm_imports` (fast suite, when the wasm32-wasip1 build exists: that build is no older than the `solver/` sources, and the browser shim provides every WASI call it imports) |
 | Builder UI modules | `generate_run`, `part_comparisons`, `saved_builds` |
 | Proof logs (`tools/proof_progress_line.mjs`, `tools/proof_digest.mjs`) | `proof_digest` (compact progress lines stay short; the digest prints at most 10 lines for a progress file, a sweep case with its report, and an unfinished case) |
-| Local server / data sync | `test_builder_server.py` (run after any `builder_server.py` or overlay change), `test_dfttk_sync.py`, `test_operation_prices.py`, `test_scoring_runtime.py`, `test_shared_runtime.py` |
+| Local server / data sync | `test_builder_server.py` (run after any `builder_server.py` or overlay change; also the POST origin, host and size checks), `test_run_sweep.py` (sweep runner PID reuse), `test_dfttk_sync.py`, `test_operation_prices.py`, `test_scoring_runtime.py`, `test_shared_runtime.py` |
 | Recoil analysis | `test_firing_timeline.py`, `test_recoil_generator.py`, `test_special_effects.py` (drives `special_effects.mjs`, `timed_recoil.mjs`) |
 
 Not in the runner, because they need fixtures that aren't generated by default: `horizontal_speed`, `weapon_layers` (`.scratch/horizontal-recoil/all-base-packs.json`), `laser_stacking` (`.scratch/audit-pack.json`).
 
 ## Browser tests (`*.cjs`)
 
-These need Playwright from `.scratch/browser-qa/node_modules`, installed Chrome, and an export served with `tools/serve_github_pages_preview.py`. Point them at it with `STATIC_SITE_URL`.
+These need Playwright from `.scratch/browser-qa/node_modules` and installed Chrome. `python tools/run_tests.py --browser` builds a fresh export, serves it and runs them all (a name filter works too). To run one by hand, serve an export with `tools/serve_github_pages_preview.py` and point the test at it with `STATIC_SITE_URL` (and `ACCELERATED_DATA` for `accelerated_wasm_browser`).
 
 | Test | Checks |
 |---|---|

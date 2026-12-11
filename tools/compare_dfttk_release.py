@@ -78,7 +78,7 @@ def main():
     if args.old_export:
         code = ('import runpy,sys; sys.path.insert(0,"tools"); import sync_dfttk_database as s; from pathlib import Path; '
                 f's.CACHE=Path({str(caches["old"])!r}); '
-                f'sys.argv=["build_github_pages.py","--public","--output",{str(args.old_export)!r}]; '
+                f'sys.argv=["build_github_pages.py","--output",{str(args.old_export)!r}]; '
                 'runpy.run_path("tools/build_github_pages.py",run_name="__main__")')
         subprocess.run([sys.executable, '-c', code], cwd=ROOT, check=True)
     flags = ['--stock-only'] if args.stock_only else []

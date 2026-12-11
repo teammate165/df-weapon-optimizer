@@ -21,7 +21,7 @@ python tools/run_sweep.py run .scratch/detonation-<stamp>        # run_in_backgr
 node tools/solver_monitor.mjs .scratch/detonation-<stamp> 8775   # optional live monitor
 ```
 
-`new` builds a fresh `--public` export for the data unless `--data <export>/data` is given. Use a data export that matches the current code: a stale export trips the oracle's fixture self-checks. `run` verifies those fixtures once per sweep before the first case (about a minute; each fixture's time is `fixture_ms` in the log; `fixtures.json`/`fixtures.log`; a failure stops the sweep), then each case runs with `--skip-fixtures`. `--first` front-loads known-slow weapons so stalls surface early.
+`new` builds a fresh export for the data unless `--data <export>/data` is given. Use a data export that matches the current code: a stale export trips the oracle's fixture self-checks. `run` verifies those fixtures once per sweep before the first case (about a minute; each fixture's time is `fixture_ms` in the log; `fixtures.json`/`fixtures.log`; a failure stops the sweep), then each case runs with `--skip-fixtures`. `--first` front-loads known-slow weapons so stalls surface early.
 
 ## Check progress
 

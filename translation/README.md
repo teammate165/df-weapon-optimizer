@@ -3,7 +3,7 @@
 From the project root, run:
 
 ```powershell
-uv run --no-project tools/translation_server.py
+python tools/translation_server.py
 ```
 
 Open http://127.0.0.1:8765 in your browser. Keep the terminal running while editing; Ctrl+C stops it. No packages need installing.
@@ -16,4 +16,4 @@ The server listens only on this computer. Names are blank initially; no automati
 
 Attachment rows show readable slot labels and catalog weapon compatibility. Filter by weapon and slot to locate an item. Shared items appear once by item ID, across all profiles and weapons; expand the compatibility list to see every associated weapon. These are imported socket options, not a guarantee that every complete build is legal. Weapon records that also occur in the parts table are presented only as weapons. Original IDs and source paths remain available under Item ID & source.
 
-Official wiki matching evidence and bilingual references are kept in `data/official_accessory_names.json` and `docs/translation/official_wiki_accessory_matching.md`; reference blocks and source links are omitted from desk rows. Imported names remain provisional. Reproduce matching with `uv run --no-project tools/match_official_accessories.py` (preview), or add `--apply` to fill missing names.
+Official wiki matching evidence and bilingual references are kept in `data/official_accessory_names.json` and `docs/translation/official_wiki_accessory_matching.md`; reference blocks and source links are omitted from desk rows. Imported names remain provisional. Reproduce matching with `python tools/match_official_accessories.py` (preview), or add `--apply` to fill missing names.

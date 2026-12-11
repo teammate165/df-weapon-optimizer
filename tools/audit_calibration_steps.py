@@ -30,7 +30,7 @@ def main():
         counts[str(count)] += 1
         examples.setdefault(key, {k: row[k] for k in ('item_id', 'tune_id', 'context', 'min_value', 'max_value', 'default_value', 'dimension', 'unit')})
     result = dict(source='data/calibration/controls.csv', source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
-                  data_version='20261108-an94-bd-shop.1', contexts=len(rows), enabled_contexts=len(enabled),
+                  data_version=json.loads((ROOT / 'data/calibration/inventory.json').read_text('utf-8'))['data_version'], contexts=len(rows), enabled_contexts=len(enabled),
                   scope='Declared website-source grids, not measured Global/Garena client precision',
                   effective_step_histogram=dict(sorted(steps.items())), ui_position_count_histogram=dict(sorted(counts.items(), key=lambda kv: int(kv[0]))), examples=examples)
     target = ROOT / 'data/calibration/step_audit.json'

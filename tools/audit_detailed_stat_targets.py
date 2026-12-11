@@ -2,7 +2,7 @@
 import json
 import sqlite3
 from collections import defaultdict
-from sync_dfttk_database import ROOT, assemble, load
+from sync_dfttk_database import ROOT, apply_local_overlays, assemble, load
 
 TARGETS = {
     'control': ['GRecoil_H', 'GRecoil_V', 'GRecoil_H_singleorburst', 'GRecoil_V_singleorburst',
@@ -29,7 +29,7 @@ def main():
     direct, tuning, replacements = {}, {}, {}
     interesting = {t for ts in TARGETS.values() for t in ts}
     for wid, entry in manifest['weaponPacks'].items():
-        pack = assemble(entry)
+        pack = apply_local_overlays(wid, assemble(entry))
         for item, modes in pack['effectsByItemId'].items():
             if item == wid:
                 continue

@@ -4,8 +4,9 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 
 (async()=>{
- const url=process.env.PRESET_WEIGHTS_URL??'http://127.0.0.1:8786/';
- const local=process.env.PRESET_WEIGHTS_STATIC!=='1';
+ // STATIC_SITE_URL (an export), as the other browser tests; PRESET_WEIGHTS_URL names a local Workshop instead.
+ const url=process.env.STATIC_SITE_URL??process.env.PRESET_WEIGHTS_URL??'http://127.0.0.1:8786/';
+ const local=!process.env.STATIC_SITE_URL&&process.env.PRESET_WEIGHTS_STATIC!=='1';
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try{
   const page=await browser.newPage({viewport:{width:1440,height:900},serviceWorkers:'block'});

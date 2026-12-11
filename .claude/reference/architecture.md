@@ -16,7 +16,7 @@
 
 **Data.**
 - `tools/builder_server.py` `pack(weapon_id)` / `catalog()` assemble per-weapon packs from the pinned DFTTK snapshot (`tools/sync_dfttk_database.py`, `tools/vendor/delta_gun_tierlist/`) plus SQLite prices and translations.
-- Local overlays live there too: parts missing upstream, such as the M250 Monolith Magazine, and compatibility fixes.
+- Local overlays: parts missing upstream, such as the M250 Monolith Magazine, compatibility fixes, rarities and firing-kick profiles are applied by `sync_dfttk_database.py` `apply_local_overlays` (catalog names and prices stay in `catalog()`). Scripts that model the Workshop's weapons use it; raw upstream audits call `assemble` alone.
 - The Pages export serializes the same packs to `data/weapons/<id>.json` + `data/catalog.json`, so any overlay must also hold up in the export.
 - Modes: `bd` Detonation, `sol` Operations, `mp` Warfare (unpriced, Max only).
 

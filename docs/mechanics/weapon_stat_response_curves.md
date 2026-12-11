@@ -74,8 +74,8 @@ For our sustained/spam-fire objective, use separate recoil-pattern, random/sprin
 ## Validation and reproduction
 
 ```powershell
-uv run --no-project tools/verify_calibration_reference.py
-uv run --no-project --with matplotlib tools/generate_stat_curves.py
+python tools/verify_calibration_reference.py
+python tools/generate_stat_curves.py (needs matplotlib)
 ```
 
 Node.js runs the source resolver locally. Matplotlib is supplied through UV's command environment for PNG/SVG/PDF generation; no global Python packages are installed.

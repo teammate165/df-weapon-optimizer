@@ -42,5 +42,3 @@
 *.webm binary
 *.ogg binary
 
-# Vendored upstream files stay byte-identical.
-vendor/scip-7e68f9ca/* -text

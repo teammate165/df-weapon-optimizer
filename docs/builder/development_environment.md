@@ -6,7 +6,7 @@ The `source` branch contains the builder, solver, studies and validation code. R
 
 1. Install Python 3 and Node.js. Download the synced SQLite dataset from the Library links in [research.md](../../.claude/reference/research.md) and place it at `delta_force_weapons.sqlite` in the repository root. If the Library copy predates the pinned snapshot, copy the working database from the original machine or follow [catalog sync and prices](../mechanics/catalog_sync_and_prices.md).
 2. Run `python tools/verify_calibration_reference.py` to prepare the model runtime under `.scratch/calibration-check/`.
-3. Run `python tools/builder_server.py` for the local builder (`http://127.0.0.1:8766`). For a local static preview, run `python tools/build_github_pages.py --public --output .scratch/pages-catalog-exact`, then `python tools/serve_github_pages_preview.py --directory .scratch --port 8770` and open `http://127.0.0.1:8770/pages-catalog-exact/`. The preview helper serves `.mjs` files with a browser-compatible MIME type. The build no longer bundles HiGHS or SCIP vendor runtimes; `--public` is a no-op kept for CLI compatibility.
+3. Run `python tools/builder_server.py` for the local builder (`http://127.0.0.1:8766`). For a local static preview, run `python tools/build_github_pages.py --output .scratch/pages-catalog-exact`, then `python tools/serve_github_pages_preview.py --directory .scratch --port 8770` and open `http://127.0.0.1:8770/pages-catalog-exact/`. The preview helper serves `.mjs` files with a browser-compatible MIME type.
 4. For browser checks, use the [GitHub Pages deployment and browser validation guide](github_pages.md#catalog-exact-ordinary-search).
 
 ## Optional GPU shortlist for staged Max

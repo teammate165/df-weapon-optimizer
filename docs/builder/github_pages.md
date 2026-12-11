@@ -105,7 +105,7 @@ preserved. If CLI accounts change, first run
 ## Catalog exact ordinary search
 
 Build an isolated local export with
-`python tools/build_github_pages.py --public --output .scratch/pages-catalog-exact`.
+`python tools/build_github_pages.py --output .scratch/pages-catalog-exact`.
 Open the export, select **Lowest Recoil**, then select **Exact ordinary** in
 the search-method menu. The browser and local Workshop use the staged solver.
 The earlier price-archive traversal and programmatic pattern-cap requests

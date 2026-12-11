@@ -1,6 +1,6 @@
 """Export every dfttk calibration definition/context and expose it in SQLite.
 
-uv run --no-project tools/document_calibration.py
+python tools/document_calibration.py
 """
 import csv
 import hashlib

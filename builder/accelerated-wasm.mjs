@@ -13,7 +13,7 @@
 // The WASI imports the shim implements; a module that declares any other is refused at load.
 export const WASI_IMPORTS = Object.freeze(['args_get', 'args_sizes_get', 'environ_get', 'environ_sizes_get', 'clock_time_get',
   'fd_close', 'fd_fdstat_get', 'fd_filestat_get', 'fd_prestat_get', 'fd_prestat_dir_name', 'fd_read', 'fd_write', 'path_open',
-  'poll_oneoff', 'proc_exit', 'random_get']);
+  'path_rename', 'poll_oneoff', 'proc_exit', 'random_get']);
 const ERRNO = {success: 0, badf: 8, inval: 28, notcapable: 76};
 
 /** Compile the module from a URL, a Response, an ArrayBuffer or bytes, and check its imports. */
@@ -114,6 +114,7 @@ export function runAcceleratedWasm(module, {model, solverRequest, seconds = 0, h
     fd_prestat_get: () => ERRNO.badf,
     fd_prestat_dir_name: () => ERRNO.badf,
     path_open: () => ERRNO.notcapable,
+    path_rename: () => ERRNO.notcapable,
     fd_read(fd, iovs, count, read) {
       if (fd !== 0) return ERRNO.badf;
       let total = 0;

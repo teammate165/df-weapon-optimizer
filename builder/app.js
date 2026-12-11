@@ -490,6 +490,7 @@ $('optimizer-search-method').onchange=()=>{syncSearchMethod();updateSearchNote()
 
 $('generate').onclick=async()=>{
  if(state.busy||!state.model)return;
+ if($('mode').value==='sol'&&!$('budget-0').validity.valid){status('Enter a maximum attachment budget of 0 or more.',true);$('budget-0').focus();return;}
  const coordinate=coordinatePasses(),accelerated=acceleratedSearch();
  const timeLimit=Number($('solver-time-limit').value);
  let started=Date.now(),progress,searchProgress=null;
@@ -685,7 +686,7 @@ function showSavedBuilds(build={...equippedRequest(),locked_slots:[...state.lock
 }
 function renderSavedBuilds(){
  const rows=savedBuilds.list();
- $('saved-build-list').innerHTML=rows.length?rows.map(row=>`<article class="saved-build-row"><div><strong>${esc(row.name)}</strong><small>${row.error?esc(row.error):`${esc(name(row.build.weapon_id))} / ${esc(row.build.mode.toUpperCase())}`}</small></div><div class="saved-build-actions">${row.error?'':`<button data-load-build="${row.id}">Load</button><button data-replace-build="${row.id}" title="Replace this saved build with the build shown above">Replace</button>`}<button data-delete-build="${row.id}">Delete</button></div></article>`).join(''):'<p class="helper">No saved builds yet.</p>';
+ $('saved-build-list').innerHTML=rows.length?rows.map(row=>`<article class="saved-build-row"><div><strong>${esc(row.name)}</strong><small>${row.error?esc(row.error):`${esc(name(row.build.weapon_id))} / ${esc(row.build.mode.toUpperCase())}`}</small></div><div class="saved-build-actions">${row.error?'':`<button data-load-build="${esc(row.id)}">Load</button><button data-replace-build="${esc(row.id)}" title="Replace this saved build with the build shown above">Replace</button>`}<button data-delete-build="${esc(row.id)}">Delete</button></div></article>`).join(''):'<p class="helper">No saved builds yet.</p>';
  $('saved-build-storage').textContent=`Cookie storage: ${fmt(savedBuilds.usage()/1024)} / ${fmt(savedBuilds.capacity/1024)} KB`;
  $('saved-build-list').querySelectorAll('[data-load-build]').forEach(button=>button.onclick=()=>loadSavedBuild(button.dataset.loadBuild));
  $('saved-build-list').querySelectorAll('[data-replace-build]').forEach(button=>button.onclick=()=>{
@@ -726,5 +727,5 @@ $('save-build-form').onsubmit=event=>{
 };
 $('export').onclick=()=>{const blob=new Blob([JSON.stringify({request:equippedRequest(),locked_slots:[...state.locks],model:state.model,optimization:state.results},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`delta-${$('weapon').value}-${$('mode').value}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 await prepareImageCache();
-try{setBusy(true);state.catalog=await api('catalog');state.catalog.weapons.sort((a,b)=>a.name.localeCompare(b.name));$('weapon').value='18010000001';await evaluate();}catch(error){status(error.message,true);}
+try{setBusy(true);state.catalog=await api('catalog');state.catalog.weapons.sort((a,b)=>a.name.localeCompare(b.name));$('weapon').value='18010000001';await evaluate();}catch(error){console.error(error);status('The Workshop could not load. Reload the page to try again.',true);}
 $('open-source-notes').onclick=()=>openDialog($('source-notes-dialog'));

@@ -3,7 +3,7 @@ import json
 import sqlite3
 import subprocess
 from pathlib import Path
-from sync_dfttk_database import ROOT, assemble, load
+from sync_dfttk_database import ROOT, apply_local_overlays, assemble, load
 
 
 def main():
@@ -16,7 +16,7 @@ def main():
     translations = json.loads((ROOT / 'translation/translations.json').read_text('utf-8'))
     inputs = []
     for wid, entry in manifest['weaponPacks'].items():
-        pack = assemble(entry)
+        pack = apply_local_overlays(wid, assemble(entry))
         name, category = names[wid]
         name = translations.get('weapon:' + wid + ':base', {}).get('english') or name
         inputs.append(dict(pack=pack, name=name, category=category))

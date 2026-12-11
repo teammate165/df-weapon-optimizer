@@ -12,7 +12,7 @@ description: Start, restart or stop the local builder and static-site previews. 
 | Translation desk | `python tools/translation_server.py` | http://127.0.0.1:8765/ |
 | Sweep monitor | `node tools/solver_monitor.mjs <sweep-dir> 8775` | http://127.0.0.1:8775/ |
 
-Static preview build: `python tools/build_github_pages.py --public --output .scratch/preview-<short-sha>`.
+Static preview build: `python tools/build_github_pages.py --output .scratch/preview-<short-sha>`.
 
 ## Rules
 

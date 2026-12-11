@@ -1,6 +1,6 @@
 """Offline integration checks against the downloaded, hash-verified source snapshot.
 
-Run: uv run --no-project python -m unittest discover -s tests -v
+Run: python -m unittest discover -s tests -v
 """
 import contextlib
 import io

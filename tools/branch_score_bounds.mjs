@@ -341,7 +341,9 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
   function writesTiming(operation){
    return [...c.numeric(pack,[operation]).buckets.keys()].some(target=>nativeTimingTargets.has(target));
   }
-  const specialTiming=nativeTimingOrders&&['18040000003','18040000004'].includes(pack.weaponId);
+  // Items that inherit or replace the weapon's firing schedule (special fire), e.g. M249 and M250 magazines.
+  const specialTiming=nativeTimingOrders&&Object.values(pack.combat?.specialFire?.itemOverrides??{})
+   .some(override=>['inherit','replace'].includes(override.schedulePolicy));
   const featureItems=new Set(),semantics=new Map();
   for(const node of compiled.nodes){
    if(node.active===0)continue;
@@ -371,11 +373,11 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
      kickFactors:finiteKick?fixedKickFactors(atoms):undefined};items.set(node.item,data);
     if(nativeContexts){
      const override=pack.combat?.specialFire?.itemOverrides?.[node.item];
-     const monolithRate=pack.weaponId==='18040000003'&&node.item==='local-m250-monolith-magazine'&&
-      Number.isFinite(override?.baseStatModifiers?.fireRate)&&override.baseStatModifiers.fireRate>-1&&
+     // A fire-rate-only base modifier (the M250 Monolith Magazine) feeds the native timeline below.
+     const fireRateOnly=Number.isFinite(override?.baseStatModifiers?.fireRate)&&override.baseStatModifiers.fireRate>-1&&
       Object.keys(override.baseStatModifiers).every(key=>key==='fireRate');
      if(override&&(!specialTiming||!['inherit','replace'].includes(override.schedulePolicy)||
-      Object.keys(override).some(key=>!['weaponId','schedulePolicy','requiresItemIds','fireScheduleRules'].includes(key)&&!(key==='baseStatModifiers'&&monolithRate))||
+      Object.keys(override).some(key=>!['weaponId','schedulePolicy','requiresItemIds','fireScheduleRules'].includes(key)&&!(key==='baseStatModifiers'&&fireRateOnly))||
       (override.fireScheduleRules??[]).some(rule=>rule.mode!=='intervalScaleSequence')))
       throw Error('Special-fire override requires separate coverage');
      if(operations.some(writesTiming))featureItems.add(node.item);

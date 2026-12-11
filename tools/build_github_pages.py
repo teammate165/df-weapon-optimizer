@@ -30,19 +30,17 @@ def version_browser_assets(destination):
     """Version the complete browser graph, including worker imports, as one release."""
     files = sorted(p for p in destination.rglob('*')
                    if p.is_file() and p.name != 'release.json' and '.git' not in p.relative_to(destination).parts
-                   and p.suffix in ('.html', '.css', '.js', '.mjs', '.json'))
+                   and p.suffix in ('.html', '.css', '.js', '.mjs', '.json', '.wasm'))
     digest = hashlib.sha256()
     for path in files:
         digest.update(path.relative_to(destination).as_posix().encode())
         digest.update(path.read_bytes())
     version = digest.hexdigest()[:16]
     # Include new URL(...) and dynamic weapon JSON paths, as well as imports.
-    reference = re.compile(r"([\"'`])((?:\./|\.\./)?[A-Za-z0-9_./${}-]+\.(?:m?js|css|json))(?:\?[^\"'`]*)?\1")
+    reference = re.compile(r"([\"'`])((?:\./|\.\./)?[A-Za-z0-9_./${}-]+\.(?:m?js|css|json|wasm))(?:\?[^\"'`]*)?\1")
     for path in files:
-        if path.suffix == '.json':
+        if path.suffix in ('.json', '.wasm'):
             continue
-        if 'vendor' in path.relative_to(destination).parts:
-            continue  # Preserve checksummed third-party runtime bytes verbatim.
         source = path.read_text('utf-8')
         source = reference.sub(lambda m: f'{m[1]}{m[2]}?v={version}{m[1]}', source)
         path.write_text(source, 'utf-8')
@@ -79,34 +77,10 @@ def build_accelerated_wasm(destination):
     shutil.copyfile(ROOT / 'solver/target/wasm32-wasip1/release/accelerated.wasm', destination / 'accelerated.wasm')
 
 
-def build(destination, public=False):
-    # Retired research pages and modules now live under builder/archive and
-    # tools/archive and are never exported. Remove stale copies left by older
-    # builds in a reused output directory. `public` is kept for CLI compatibility.
-    retired_entries = {
-        'calibration-engine-study.html', 'calibration-engine-study.js', 'calibration-engine-worker.js',
-        'exact-dag-study.html', 'exact-dag-study.js', 'exact-dag-worker.js',
-        'screening-study.html', 'screening-study.js',
-        'solver-diagnostics.html', 'solver-diagnostics.js',
-        'stat-limits-draft.html', 'exact-beta-client.js', 'exact-beta-pool.js', 'exact-beta-worker.js',
-        'local-client.js', 'pages-deployment.js',
-    }
-    retired_modules = {
-        'optimized_exact_dag', 'exact_recoil_scorer', 'exact_dag_storage',
-        'ranked_screening_heap', 'highs_runtime', 'calibration_engine_benchmark',
-        'dominance_reduction', 'scip_optimizer', 'scip_stat_model', 'scip_objective_model',
-        'scip_runtime', 'attachment_gate', 'optimizer_exploration', 'exhaustive_screening_study',
-    }
+def build(destination):
+    # Retired research pages and modules live under builder/archive and tools/archive and are never exported.
     destination = destination.resolve()
     destination.mkdir(parents=True, exist_ok=True)
-    for name in retired_entries:
-        (destination / name).unlink(missing_ok=True)
-    for name in retired_modules:
-        (destination / f'model/{name}.mjs').unlink(missing_ok=True)
-    for name in ('vendor/scip-7e68f9ca', 'vendor/highs-1.15.4', 'exact-beta'):
-        if (destination / name).is_dir():
-            shutil.rmtree(destination / name)
-    (destination / '.gitattributes').unlink(missing_ok=True)
     # Copy only reviewed browser source types. Never copy local binary assets.
     for source in (ROOT / 'builder').rglob('*'):
         if 'archive' in source.relative_to(ROOT / 'builder').parts:
@@ -178,7 +152,7 @@ its Tencent playerhub image URLs). Socket icons load directly from dfttk.com.
 External assets may change or become unavailable. These assets belong to their
 respective owners. This is an independent, unofficial project.
 
-Source model: dfttk snapshot `20261108-an94-bd-shop.1`. Global/Garena validation,
+Source model: dfttk snapshot `DATA_VERSION`. Global/Garena validation,
 prices and translations remain provisional.
 
 Generate offers two search methods. **Coordinate passes** (default) improves one
@@ -192,7 +166,7 @@ Generated from the `source` branch by `tools/build_github_pages.py`; do not edit
 this branch by hand. Published with GitHub Actions to GitHub Pages. Local preview
 (serves `.mjs` with the correct MIME type):
 `python tools/serve_github_pages_preview.py --directory <parent-dir> --port 8770`.
-''', 'utf-8')
+'''.replace('DATA_VERSION', data['provenance']['data_version']), 'utf-8')
     workflow = destination / '.github/workflows/pages.yml'
     workflow.parent.mkdir(parents=True, exist_ok=True)
     workflow.write_text('''name: Deploy GitHub Pages
@@ -230,7 +204,6 @@ jobs:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(__doc__)
     parser.add_argument('--output', type=Path, default=ROOT / '.scratch/github-pages-site')
-    parser.add_argument('--public', action='store_true', help='Accepted for compatibility; retired research pages and solver runtimes are no longer exported')
     parser.add_argument('--release', action='store_true',
                         help='Live release: refuse to build unless builder/, tools/ and docs/optimization/ match HEAD')
     args = parser.parse_args()
@@ -239,4 +212,4 @@ if __name__ == '__main__':
         if changes:
             sys.exit('Release builds come from a commit. Uncommitted shipped source:\n' + changes +
                      '\nBuild from a clean worktree of source (see .claude/skills/deploy-live).')
-    build(args.output, public=args.public)
+    build(args.output)

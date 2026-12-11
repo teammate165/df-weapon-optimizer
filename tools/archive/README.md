@@ -17,9 +17,9 @@ SCIP / HiGHS / MILP:
 - `highs_runtime.mjs`: HiGHS adapter for the same linear models. See `docs/archive/browser_solver_engines.md`.
 - `calibration_engine_benchmark.mjs`: fixed-fixture SCIP vs HiGHS calibration benchmark. See `docs/archive/browser_solver_engines.md`.
 - `milp_finite_table.mjs`: exact finite-domain MILP table encoding trial. See `docs/archive/milp_browser_trial.md`.
-- `fetch_scip_runtime.py`: fetch/verify the pinned SCIP distribution. See `docs/archive/scip_reference.md`.
+- `fetch_scip_runtime.py` (fetch/verify the pinned SCIP distribution): Removed 2026-12-12 with the vendored SCIP/HiGHS runtimes (`vendor/`); recover them from git history (`git log --diff-filter=D -- vendor`). See `docs/archive/scip_reference.md`.
 - `fetch_highs_runtime.py`: fetch the pinned highs-js artifact. No archive doc (mentioned in `docs/builder/development_environment.md`).
-- `report_calibration_engines.py`, `run_calibration_engine_browser.cjs`: browser runner and report for the engine comparison. See `docs/archive/browser_solver_engines.md`.
+- `report_calibration_engines.py`: report for the engine comparison; its browser runner `run_calibration_engine_browser.cjs` was removed 2026-12-12 with the vendored SCIP/HiGHS runtimes (`vendor/`); recover them from git history (`git log --diff-filter=D -- vendor`). See `docs/archive/browser_solver_engines.md`.
 
 Early heuristic search:
 - `attachment_gate.mjs`: heuristic attachment screening gate. See `docs/archive/attachment_gate_trial.md`, `docs/archive/top5_attachment_search.md`.

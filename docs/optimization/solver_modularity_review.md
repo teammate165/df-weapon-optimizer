@@ -113,14 +113,14 @@ The positional slices are now `branchChartTargets`, `branchRecoilTargets`, `bran
 |---|---|
 | `exact_ordinary.mjs:494` | Detonation slot list `['2','2/6','1','4/8','2/47','1/43','11']` |
 | `exact_ordinary.mjs:95,112,272`; `exact_ordinary_partitions.mjs:14,17` | Preferred partition paths `'3'` (bd), `'11'` (sol), `'2'` |
-| `exact_ordinary_bounds.mjs:265` | `isAsh12AimOffset` (weapon `18010000012`, item `13020000603`), also used in `mount_bounds:19` |
-| `exact_ordinary_bounds.mjs:563` | Projection cache only for `18040000004` |
-| `branch_score_bounds.mjs:299,329` | `specialTiming` for `18040000003`/`18040000004`; the Monolith item id |
-| `exact_ordinary_subtrees.mjs:4–6,67` | Cover ids, slots `4/19`/`4/20` or M250 `19`/`20` |
-| `scip_mount_model.mjs:101` | CPW conflict for `18020000046`, enforced only in the mount model |
+| `exact_ordinary_bounds.mjs:265` | **Fixed 2026-12-12:** `isAimOffsetOnly` skips any slider whose only effect is `ParallelBulletAimOffsetCm` (today Ash-12's `13020000603`) |
+| `exact_ordinary_bounds.mjs:563` | **Fixed 2026-12-12:** the geometry memo runs for every pack with special-fire overrides |
+| `branch_score_bounds.mjs:299,329` | **Fixed 2026-12-12:** `specialTiming` for any pack with `inherit`/`replace` schedule overrides; any fire-rate-only base modifier |
+| `exact_ordinary_subtrees.mjs:4–6,67` | **Fixed 2026-12-12:** cover reuse in every slot offering two or more covers (cover ids remain) |
+| `scip_mount_model.mjs:101` | CPW conflict for `18020000046`: kept, it mirrors the pinned calculator's own weapon-id rule (`curves.mjs` resolve drops the barrel); a shared-`extraOccupancy` rule is not equivalent (2026-12-12) |
 | `builder/static-worker.js:32` | **Fixed 2026-12-02:** the gate is removed. Before that, Exact stored starts loaded only for `18010000038` in the browser. Node loads them for every Detonation weapon (`node_pool:20`), from a different directory name (`solver-starts` vs `solver_starts`). |
 
-For the CPW conflict: hypothesis — Coordinate passes, which uses `curves.o`, may return the conflicting pair unless the resolver rejects it natively.
+For the CPW conflict: answered 2026-12-12 — the resolver rejects it natively, by the same weapon-id rule, so Coordinate passes never returns the pair.
 
 **Hot-path rule violations still present** (standard 2):
 - `branch_score_bounds.mjs:653`: a `JSON.stringify` key, plus a `codes` array, sort and Set, on every call that misses the activation memo.

@@ -41,7 +41,7 @@ export async function loadRuntime(directory = join(REPO, '.scratch/calibration-c
 // Catalog + one weapon pack. A wrong weapon id fails loudly with the closest-looking ids.
 export function loadWeapon(dataDir, weaponId) {
   const data = resolve(dataDir ?? join(REPO, '.scratch/score-speed-export/data'));
-  if (!existsSync(join(data, 'catalog.json'))) fail(`No catalog.json in ${data} (build one: python tools/build_github_pages.py --public --output .scratch/<dir>)`);
+  if (!existsSync(join(data, 'catalog.json'))) fail(`No catalog.json in ${data} (build one: python tools/build_github_pages.py --output .scratch/<dir>)`);
   if (!weaponId) fail('Missing --weapon <id>');
   const catalog = JSON.parse(readFileSync(join(data, 'catalog.json'), 'utf8'));
   const entry = catalog.weapons.find(row => row.id === weaponId);
