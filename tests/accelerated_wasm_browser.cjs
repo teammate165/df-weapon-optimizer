@@ -2,6 +2,8 @@
 // docs/superpowers/plans/2026-12-07-live-wasm-solver.md, Task 4), in Chrome against a static export:
 //   certifies             AKM kick only: engine wasm, every row Proven optimal, costs and losses equal to native
 //   stop returns best found  M4A1 (mixed weights) stopped after its first incumbent; QJB 201 stopped at 3 s: resolves within 1 s
+//   stop keeps proven phases  M4A1 (mixed weights) stopped in Balanced (~4 s natively): Max and Min stay Proven optimal
+//   time limit mid-search QJB 201 with a 3 s limit: ends on WebAssembly within the limit, rows Best found or unresolved
 //   fallback on load failure accelerated.wasm 404: SG 552 runs on Node (15 s limit), engine node, engine_reason names the load
 //   routing               Highest Agility and Coordinate passes never post accelerated-solve; engine=node forces Node
 //
@@ -53,7 +55,7 @@ async function run() {
       return {page, errors};
     };
     // Runs one request through createStaticClient in the page; `stopAfter` stops it by run id.
-    const solve = (page, request, {stopAfterMs, stopOnIncumbent, engine} = {}) => page.evaluate(async ({request, stopAfterMs, stopOnIncumbent, engine}) => {
+    const solve = (page, request, {stopAfterMs, stopOnIncumbent, stopOnPhase, engine} = {}) => page.evaluate(async ({request, stopAfterMs, stopOnIncumbent, stopOnPhase, engine}) => {
       const {createStaticClient} = await import(new URL('./static-client.js', location.href).href);
       const client = createStaticClient({workerCount: 4, ...(engine ? {engine} : {})});
       const runId = crypto.randomUUID();
@@ -66,6 +68,7 @@ async function run() {
       if (stopAfterMs) timer = setTimeout(stop, stopAfterMs);
       const result = await client('optimize', {...request, run_id: runId}, {onProgress: p => {
         if (stopOnIncumbent && Number.isFinite(p.incumbent)) setTimeout(stop, 50);
+        if (stopOnPhase && p.category === stopOnPhase) stop();
       }});
       clearTimeout(timer);
       const latency = stopAt === null ? null : performance.now() - stopAt;
@@ -73,7 +76,7 @@ async function run() {
       return {latency, solver: {engine: result.solver.engine, engine_reason: result.solver.engine_reason, interrupted: result.solver.interrupted,
         name: result.solver.name}, rows: result.results.map(row => ({label: row.label, cost: row.cost, loss: row.loss, proof: row.proof,
         status: row.status, gap: row.gap}))};
-    }, {request, stopAfterMs, stopOnIncumbent, engine});
+    }, {request, stopAfterMs, stopOnIncumbent, stopOnPhase, engine});
     const base = weapon => ({weapon_id: weapon, mode: 'bd', preset: 'recoil', weights: kick, search_method: 'exact_ordinary_staged',
       time_limit_seconds: 0, shot_count: 20, config: [], tunes: {}});
 
@@ -104,6 +107,32 @@ async function run() {
       assert(qjb.latency < 1000, `stop took ${qjb.latency} ms`);
       assert.deepEqual(errors, []);
       console.log(`stop returns best found: M4A1 ${m4.rows.length} rows in ${m4.latency.toFixed(0)} ms; QJB 201 ${qjb.rows.map(r => r.status).join(',')} in ${qjb.latency.toFixed(0)} ms`);
+      await page.close();
+    }
+    // stop keeps proven phases: a stop in Balanced leaves the proven Max and Min rows Proven optimal
+    {
+      const {page, errors} = await open();
+      const out = await solve(page, {...base(M4A1), weights: {pattern: 0.4, camera: 0.2, kick: 0.4}}, {stopOnPhase: 'balanced'});
+      const proof = label => out.rows.find(row => row.label === label)?.proof;
+      assert.equal(out.solver.engine, 'wasm');
+      assert.equal(out.solver.interrupted, true);
+      // Balanced has no row if the stop lands before its first pick.
+      assert.deepEqual([proof('Max'), proof('Min'), proof('Balanced') ?? 'Best found'], ['Proven optimal', 'Proven optimal', 'Best found'], JSON.stringify(out.rows));
+      assert.deepEqual(errors, []);
+      console.log(`stop keeps proven phases: ${out.rows.map(row => `${row.label} ${row.proof}`).join(', ')}`);
+      await page.close();
+    }
+    // time limit mid-search: QJB 201 kick only runs about 2 min; a 3 s limit ends it on WebAssembly
+    {
+      const {page, errors} = await open();
+      const t = Date.now();
+      const out = await solve(page, {...base(QJB201), time_limit_seconds: 3});
+      const wall = (Date.now() - t) / 1e3;
+      assert.equal(out.solver.engine, 'wasm');
+      assert(wall < 3 + 3, `ran ${wall} s against a 3 s limit`);
+      assert(out.rows.length && out.rows.every(row => row.proof === 'Best found' || row.status === 'unresolved'), JSON.stringify(out.rows));
+      assert.deepEqual(errors, []);
+      console.log(`time limit mid-search: QJB 201 ended after ${wall.toFixed(1)} s of 3 s; ${out.rows.map(row => row.status).join(',')}`);
       await page.close();
     }
     // stop while the module still loads: the stop is kept and ends the run once it starts (QJB 201 would run ~2 min).

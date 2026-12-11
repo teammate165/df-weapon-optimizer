@@ -68,13 +68,20 @@ def build_accelerated_wasm(destination):
     if not cargo:
         sys.exit(f'The Pages export needs cargo to build accelerated.wasm. {hint}')
     env = {**os.environ, 'CARGO_PROFILE_RELEASE_DEBUG': 'false', 'CARGO_PROFILE_RELEASE_STRIP': 'true'}
+    target = ROOT / 'solver/target'  # explicit: a CARGO_TARGET_DIR elsewhere would leave a stale module here
     run = subprocess.run([cargo, 'build', '--release', '--target', 'wasm32-wasip1', '--bin', 'accelerated',
-                          '--manifest-path', str(ROOT / 'solver/Cargo.toml')], cwd=ROOT, env=env, capture_output=True,
-                         text=True, encoding='utf-8', errors='replace')
+                          '--manifest-path', str(ROOT / 'solver/Cargo.toml'), '--target-dir', str(target)], cwd=ROOT,
+                         env=env, capture_output=True, text=True, encoding='utf-8', errors='replace')
     if run.returncode:
         tail = '\n'.join(run.stderr.strip().splitlines()[-8:])
         sys.exit(f'Building accelerated.wasm failed:\n{tail}\n{hint}')
-    shutil.copyfile(ROOT / 'solver/target/wasm32-wasip1/release/accelerated.wasm', destination / 'accelerated.wasm')
+    shutil.copyfile(target / 'wasm32-wasip1/release/accelerated.wasm', destination / 'accelerated.wasm')
+    # The shim must provide every import, or the live site silently falls back to Node.
+    check = subprocess.run(['node', str(ROOT / 'tests/accelerated_wasm_imports.mjs'), '--wasm',
+                            str(destination / 'accelerated.wasm')], cwd=ROOT, capture_output=True, text=True,
+                           encoding='utf-8', errors='replace')
+    if check.returncode:
+        sys.exit(f'accelerated.wasm check failed:\n{(check.stderr or check.stdout).strip()}')
 
 
 def build(destination):

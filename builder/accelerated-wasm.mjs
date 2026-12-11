@@ -185,17 +185,21 @@ export function handleWorkerMessage(data, post) {
   }
 }
 
-/** The result of a stopped search: the last hook's rows (all Best found), its phase with bound and gap. Earlier
- * phases are not claimed proven: their rows stay Best found. */
+/** The result of a stopped search: the last hook's rows, its phase with bound and gap. Phases the hook marks proven
+ * (they finished before the stop) keep their certified rows; the rest are Best found. */
 export function stoppedResult(model, solverRequest, hook) {
   const progress = hook?.hook ?? null;
+  const names = ['maximum', 'minimum', 'balanced'];
   const phase = {max: 'maximum', min: 'minimum', bal: 'balanced'}[progress?.ph];
+  const proven = Object.fromEntries(names.map((name, i) => [name, hook?.proven?.[i] === true]));
   return {solver: 'accelerated', stamp: model.stamp, weapon_id: model.weapon_id, mode: model.mode,
     weights: solverRequest.weights, stat_limits: solverRequest.stat_limits, pattern_max: solverRequest.pattern_max ?? null,
-    proven: {maximum: false, minimum: false, balanced: false}, search_complete: false, interrupted: true, stopped: true,
+    proven, search_complete: false, interrupted: true, stopped: true,
     results: hook?.results ?? [],
-    phases: phase ? [{phase, ms: Math.round(progress.t * 1e3), nodes: progress.n, layouts: 0, parked: progress.pk ?? 0,
-      proven: false, bound: progress.lb ?? progress.ub ?? null, gap: progress.gap ?? null}] : [],
+    phases: [...names.filter(name => proven[name]).map(name => ({phase: name, ms: 0, nodes: 0, layouts: 0, parked: 0,
+      proven: true, bound: null, gap: 0})),
+    ...(phase && !proven[phase] ? [{phase, ms: Math.round(progress.t * 1e3), nodes: progress.n, layouts: 0, parked: progress.pk ?? 0,
+      proven: false, bound: progress.lb ?? progress.ub ?? null, gap: progress.gap ?? null}] : [])],
     frontier: progress ? {open: progress.fr ?? null, parked: progress.pk ?? null, peak: null} : null,
     stats: {threads: 1, nodes: progress?.n ?? 0, elapsed_ms: progress ? Math.round(progress.t * 1e3) : 0}};
 }
@@ -225,6 +229,10 @@ export function solveAcceleratedWasm({module, model, solverRequest, seconds = 0,
     worker.onerror = error => finish(reject, error instanceof Error ? error : Error(error?.message ?? 'accelerated.wasm worker failed'));
     if (signal?.aborted) return stop();
     signal?.addEventListener('abort', stop, {once: true});
-    worker.postMessage({module, model: typeof model === 'string' ? model : JSON.stringify(model), solverRequest, seconds, hookMs});
+    try {
+      worker.postMessage({module, model: typeof model === 'string' ? model : JSON.stringify(model), solverRequest, seconds, hookMs});
+    } catch (error) {
+      finish(reject, error); // terminates the worker
+    }
   });
 }

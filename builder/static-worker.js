@@ -33,9 +33,11 @@ async function acceleratedSolve(input,runId){
     const {mode}=request;
     const {weights,constraints,budget}=core.workshopConstraints(request,defaultRecoilWeights);
     const {solverRequest,patternConstraint,limits,minimums}=core.prepareSolve({pack,mode,weights,request:constraints,modules});
-    // The stamp keys checkpoints only; the export's data version stands in for the Node runtime hash.
+    // The runtime hash is the export's release version (?v=, a hash of every JS file and accelerated.wasm); an
+    // unversioned local copy falls back to the data version.
     const dataVersion=provenance?.data_version??null;
-    const model=buildAcceleratedModel({pack,shop,prices,mode,modules,request:constraints,stamp:{runtimeHash:dataVersion,dataVersion}});
+    const runtimeHash=new URL(import.meta.url).searchParams.get('v')??dataVersion;
+    const model=buildAcceleratedModel({pack,shop,prices,mode,modules,request:constraints,stamp:{runtimeHash,dataVersion}});
     const out=await wasm.solveAcceleratedWasm({module,model,solverRequest,seconds:request.time_limit_seconds??30,hookMs:250,
         signal:controller.signal,onProgress:line=>onProgress(core.workshopProgress(line.hook))});
     if(out.stopped)out.ignored_stat_limits=ignoredStatLimits(pack,limits);

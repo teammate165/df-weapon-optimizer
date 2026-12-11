@@ -76,10 +76,25 @@ const solverRequest = {weights: kick, stat_limits: {}, minimum_stats: []};
   assert.equal(stopped.interrupted, true);
   assert.equal(stopped.search_complete, false);
   assert(stopped.results.length > 0, 'no rows at the stop');
-  assert(stopped.results.every(row => row.status === 'best_found'));
+  assert(stopped.results.every(row => (row.status === 'certified') === progress.at(-1).proven[{Max: 0, Min: 1, Balanced: 2}[row.label]]));
   assert.deepEqual(stopped.results, progress.at(-1).results);
   assert(latency < 200, `stop took ${latency} ms`);
   console.log(`M4A1: stopped with ${stopped.results.length} Best found rows, ${latency.toFixed(0)} ms after the abort`);
+}
+{
+  // A stop after Max is proven keeps the Max row certified and its phase proven; later phases stay Best found
+  // (18010000038, 50/50 pattern and kick: Max proves in about 0.1 s, Min and Balanced follow).
+  const {model} = await exportModel({weapon: '18010000038', mode: 'bd', data: flags.data});
+  const controller = new AbortController();
+  const stopped = await solveAcceleratedWasm({module, model, solverRequest: {...solverRequest, weights: {pattern: 0.5, camera: 0, kick: 0.5}},
+    hookMs: 5, signal: controller.signal, createWorker, onProgress: line => line.proven[0] && controller.abort()});
+  assert.equal(stopped.interrupted, true);
+  assert.equal(stopped.proven.maximum, true);
+  assert.equal(stopped.results.find(row => row.label === 'Max')?.status, 'certified');
+  assert(stopped.results.filter(row => row.label !== 'Max').every(row => row.status === 'certified'
+    ? stopped.proven[{Min: 'minimum', Balanced: 'balanced'}[row.label]] : row.status === 'best_found'), JSON.stringify(stopped.results));
+  assert(stopped.phases.some(phase => phase.phase === 'maximum' && phase.proven && phase.gap === 0));
+  console.log(`18010000038: stopped after Max was proven; ${stopped.results.map(r => `${r.label} ${r.status}`).join(', ')}`);
 }
 {
   // QJB 201 kick only has no incumbent for its first seconds: a stop there resolves with no rows, never hangs.

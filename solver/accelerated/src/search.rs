@@ -794,6 +794,8 @@ struct Worker<'a> {
     hook_last: Instant,
     hook_prev: (Stage, u64, f64),
     hook_calls: u64,
+    /// A hook line has carried a Max row: until then every clock check prints one, so an early stop has rows.
+    hook_rows: bool,
 }
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -1198,12 +1200,15 @@ impl<'a> Worker<'a> {
         // Every 64th call reads the clock (`nodes` advances by several per call, so it is no reliable tick).
         self.hook_calls = self.hook_calls.wrapping_add(1);
         if self.id == 0 && self.opts.hook_every > 0.0 && self.hook_calls % 64 == 0
-            && self.hook_last.elapsed().as_secs_f64() >= self.opts.hook_every
+            && (!self.hook_rows || self.hook_last.elapsed().as_secs_f64() >= self.opts.hook_every)
         {
-            self.hook_last = Instant::now();
-            let elapsed = self.hook_prior_ms as f64 / 1e3 + self.hook_started.elapsed().as_secs_f64();
-            let line = hook_line(&locked(self.shared), self.pool, elapsed, &mut self.hook_prev);
-            println!("{line}");
+            let g = locked(self.shared);
+            if g.max.is_some() || self.hook_last.elapsed().as_secs_f64() >= self.opts.hook_every {
+                self.hook_last = Instant::now();
+                self.hook_rows = g.max.is_some();
+                let elapsed = self.hook_prior_ms as f64 / 1e3 + self.hook_started.elapsed().as_secs_f64();
+                println!("{}", hook_line(&g, self.pool, elapsed, &mut self.hook_prev));
+            }
         }
         false
     }
@@ -1429,19 +1434,22 @@ fn picks(g: &Shared) -> (Option<Row>, Option<Row>, Option<Row>) {
     (max, min, balanced)
 }
 
-/// One hook line: the progress line and the current picks as result rows (all Best found).
+/// One hook line: the progress line, `proven` per phase (Max, Min, Balanced) and the current picks as result rows.
+/// Phases run in order and a phase ends only when proven, so every phase before the current stage is proven and its
+/// row is certified; the rest are Best found.
 fn hook_line(g: &Shared, pool: &Pool, elapsed: f64, prev: &mut (Stage, u64, f64)) -> String {
     let progress = progress_line(g, pool, elapsed, false, prev);
+    let proven = [g.stage > Stage::Max, g.stage > Stage::Min, g.stage > Stage::Balanced];
     let (max, min, balanced) = picks(g);
-    let rows: Vec<serde_json::Value> = [("Max", max), ("Min", min), ("Balanced", balanced)].into_iter()
-        .filter_map(|(label, row)| row.map(|r| {
+    let rows: Vec<serde_json::Value> = [("Max", max), ("Min", min), ("Balanced", balanced)].into_iter().zip(proven)
+        .filter_map(|((label, row), proven)| row.map(|r| {
             let mut j = row_json(&r);
             j["label"] = serde_json::json!(label);
-            j["status"] = serde_json::json!("best_found");
+            j["status"] = serde_json::json!(if proven { "certified" } else { "best_found" });
             j
         }))
         .collect();
-    format!("{{\"hook\":{progress},\"results\":{}}}", serde_json::Value::Array(rows))
+    format!("{{\"hook\":{progress},\"proven\":{},\"results\":{}}}", serde_json::json!(proven), serde_json::Value::Array(rows))
 }
 
 /// A result row's JSON (`accelerated solve` output and hook lines).
@@ -1635,6 +1643,7 @@ impl<'a> Search<'a> {
                 hook_last: started,
                 hook_prev: (Stage::Done, 0, 0.0),
                 hook_calls: 0,
+                hook_rows: false,
             })
             .collect();
         let mut proven = [false; 3];

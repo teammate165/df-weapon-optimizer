@@ -57,3 +57,5 @@ Lowest Recoil Exact in Chrome on a local `--public` export, Detonation, kick onl
 | QJB 201 (`18040000004`) | 111 s | not certified in 300 s | identical to native |
 
 Where Node certified, its rows equal native as well. The times include the model build and the JavaScript replay of every row.
+
+**Stop and time limits (2026-12-12).** Hook lines carry `proven` per phase. A phase ends only when it is proven, so every phase before the current one is proven, and a stop keeps those rows certified (Proven optimal); the open phase's rows are Best found. The first hook line is printed as soon as a Max incumbent exists, so a stop right after the first build is found still returns rows. A stop before any build exists returns an unresolved row ("Search incomplete"). A time limit ends the search natively (`--seconds`) with the same labels. Once a run falls back to Node, the Stop button cancels again. Tests: `tests/accelerated_session.mjs`, `tests/accelerated_wasm.mjs`, `tests/accelerated_wasm_browser.cjs`.

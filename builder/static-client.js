@@ -327,6 +327,6 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   abort();
   return false;
  };
- client.capabilities={hardwareAcceleration:gpuStarts,exactStop:engine!=='node'};
+ client.capabilities={hardwareAcceleration:gpuStarts,exactStop:engine!=='node'&&typeof WebAssembly==='object'};
  return client;
 }

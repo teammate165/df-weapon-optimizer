@@ -564,7 +564,8 @@ $('generate').onclick=async()=>{
     showProgress();
     progress=setInterval(showProgress,1000);
    },
-   onProgress(p){searchProgress=p;showProgress();},
+   // A WebAssembly run that fell back to Node has no graceful stop: the button cancels again.
+   onProgress(p){searchProgress=p;if(run.stop&&!accelerated&&p.solver!=='accelerated'&&!$('cancel-generate').dataset.stopping){run.stop=undefined;$('cancel-generate').textContent='Cancel generation';}showProgress();},
   });
   const match=result.results.find(row=>row.status==='best_found');
   const noMatch=result.solver?.infeasible?'No ordinary build meets all active limits.':'No matching build found within the search budget.';

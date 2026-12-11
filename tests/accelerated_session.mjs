@@ -41,12 +41,22 @@ for (const [weapon, weights] of [['18020000001', fifty], ['18010000038', fifty],
   assert.deepEqual(nodes(hooked.result), nodes(plain.result), `${weapon}: the hook changed the search`);
   assert(hooked.hooks.length > 0, `${weapon}: no hook lines`);
   assert.equal(plain.hooks.length, 0, `${weapon}: hook lines without --hook-ms`);
-  for (const {hook, results} of hooked.hooks) {
+  // Phases before the current one are proven, and only their rows are certified.
+  const phaseIndex = {max: 0, min: 1, bal: 2}, rowIndex = {Max: 0, Min: 1, Balanced: 2};
+  for (const {hook, proven, results} of hooked.hooks) {
     assert(['max', 'min', 'bal'].includes(hook.ph), JSON.stringify(hook));
+    assert.deepEqual(proven, [0, 1, 2].map(i => i < phaseIndex[hook.ph]), JSON.stringify({hook, proven}));
     for (const row of results) {
       assert(['Max', 'Min', 'Balanced'].includes(row.label));
-      assert.equal(row.status, 'best_found');
+      assert.equal(row.status, proven[rowIndex[row.label]] ? 'certified' : 'best_found', row.label);
       assert(Array.isArray(row.config) && row.tunes && typeof row.loss === 'number');
+    }
+  }
+  // A certified hook row is the final certified row.
+  for (const {results} of hooked.hooks) {
+    for (const row of results.filter(row => row.status === 'certified')) {
+      const final = hooked.result.results.find(r => r.label === row.label);
+      assert.deepEqual([row.loss, row.cost, row.config], [final.loss, final.cost, final.config], `${weapon} ${row.label}`);
     }
   }
   console.log(`${weapon}: identical with ${hooked.hooks.length} hook lines`);
