@@ -813,6 +813,7 @@
         "waistRecoilProfileId": "authoring:weapon:18030000006:hipRecoil",
         "aimingProfileId": "authoring:weapon:18030000006:aiming",
         "weaponBehaviorProfileId": "authoring:weapon:18030000006:behavior",
+        "firingKickProfileId": "authoring:weapon:18030000006:firingKick",
         "chargeProfileId": null,
         "weaponEffectSetIds": {
           "sol": [],
@@ -1291,6 +1292,16 @@
             "horizontalScale": 1,
             "verticalScale": 1
           },
+          "continuousFire": {
+            "horizontalValues": [
+              2
+            ],
+            "verticalValues": [
+              10
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1.5
+          },
           "loop": {
             "horizontalValues": [
               2
@@ -1312,6 +1323,16 @@
             ],
             "horizontalScale": 1,
             "verticalScale": 1
+          },
+          "continuousFire": {
+            "horizontalValues": [
+              2
+            ],
+            "verticalValues": [
+              10
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1.5
           },
           "loop": {
             "horizontalValues": [
@@ -1374,6 +1395,171 @@
           "movementScales": {
             "cameraScale": 1.14,
             "gunScale": 1.14
+          }
+        }
+      },
+      "firingKickProfiles": {
+        "authoring:weapon:18030000006:firingKick": {
+          "status": "adopted",
+          "firingAnimMode": "continuous",
+          "firingAnimId": 67,
+          "source": {
+            "table": "WeaponFiringAnimTable",
+            "rowName": "FPSS半自动"
+          },
+          "intensities": {
+            "randomKick": 1,
+            "springKick": 1,
+            "gunKick": 1
+          },
+          "randomKick": {
+            "yaw": {
+              "min": -0.5,
+              "max": 0.5
+            },
+            "pitch": {
+              "min": 0.5,
+              "max": 0.7
+            },
+            "stepYaw": {
+              "min": -0.2,
+              "max": 0.2
+            },
+            "stepPitch": {
+              "min": -0.3,
+              "max": 0.7
+            },
+            "rangeUsesRect": false,
+            "stepRangeUsesRect": false,
+            "blendOutYawCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/FPSS/fanwei_huitan_zuoyou.fanwei_huitan_zuoyou",
+            "blendOutPitchCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/FPSS/fanwei_huitan_shang.fanwei_huitan_shang",
+            "blendOutYawSeconds": 0.3,
+            "blendOutPitchSeconds": 0.6
+          },
+          "springKicks": {
+            "up": {
+              "kicksPerFire": 1,
+              "absRange": {
+                "min": 0.5,
+                "max": 0.6
+              },
+              "randValue": {
+                "min": 3,
+                "max": 3
+              },
+              "randC": {
+                "min": 0.2,
+                "max": 0.2
+              },
+              "randD": {
+                "min": 0,
+                "max": 0
+              },
+              "blendOutCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/FPSS/shangtiao_huitan_shang.shangtiao_huitan_shang",
+              "blendOutSeconds": 0.6
+            },
+            "down": {
+              "kicksPerFire": 1,
+              "absRange": {
+                "min": 0.5,
+                "max": 0.7
+              },
+              "randValue": {
+                "min": 4,
+                "max": 4
+              },
+              "randC": {
+                "min": 0.2,
+                "max": 0.2
+              },
+              "randD": {
+                "min": 0,
+                "max": 0
+              },
+              "blendOutCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/FPSS/shangtiao_huitan_shang.shangtiao_huitan_shang",
+              "blendOutSeconds": 0.6
+            },
+            "leftRight": {
+              "kicksPerFire": 2,
+              "absRange": {
+                "min": 0.3,
+                "max": 0.4
+              },
+              "randValue": {
+                "min": 0.8,
+                "max": 1.3
+              },
+              "randC": {
+                "min": 0.6,
+                "max": 0.8
+              },
+              "randD": {
+                "min": 2,
+                "max": 2
+              },
+              "blendOutCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/FPSS/shangtiao_huitan_zuoyou.shangtiao_huitan_zuoyou",
+              "blendOutSeconds": 0.3
+            }
+          },
+          "axisScales": {
+            "randomYaw": 1,
+            "randomPitch": 1,
+            "randomHorizontal": 1,
+            "randomVertical": 1,
+            "stepRangeYaw": 1,
+            "stepRangePitch": 1,
+            "springUp": 1,
+            "springDown": 1,
+            "springLeftRight": 1,
+            "springHorizontal": 1,
+            "springVertical": 1,
+            "transHorizontal": 1,
+            "transVertical": 1
+          },
+          "endFireSpring": {
+            "lifeSpanSeconds": 1,
+            "x": {
+              "undampedFrequency": 0.001,
+              "dampingRatio": 0.001,
+              "maxVelocity": 0.001,
+              "lifeSpanSeconds": 0.001
+            },
+            "y": {
+              "undampedFrequency": 6,
+              "dampingRatio": 1,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "z": {
+              "undampedFrequency": 0.001,
+              "dampingRatio": 0.001,
+              "maxVelocity": 0.001,
+              "lifeSpanSeconds": 0.001
+            },
+            "yaw": {
+              "undampedFrequency": 0.001,
+              "dampingRatio": 0.001,
+              "maxVelocity": 0.001,
+              "lifeSpanSeconds": 0.001
+            },
+            "pitch": {
+              "undampedFrequency": 0.001,
+              "dampingRatio": 0.001,
+              "maxVelocity": 0.001,
+              "lifeSpanSeconds": 0.001
+            },
+            "roll": {
+              "undampedFrequency": 0.001,
+              "dampingRatio": 0.001,
+              "maxVelocity": 0.001,
+              "lifeSpanSeconds": 0.001
+            }
+          },
+          "gunKickTrans": {
+            "verticalScale": 1
+          },
+          "firstFireKeep": {
+            "gunKickId": 202
           }
         }
       }

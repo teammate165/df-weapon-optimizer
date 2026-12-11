@@ -101,6 +101,15 @@
           "observation": "gamedata-sources/fmodel/observations/20261105-sr25-fire-rate.json",
           "sha256": "cd6a398709a22f27b023b085d5f814bd8ff5d4385491a918b276086857f5a3ed"
         }
+      },
+      {
+        "id": "20261210-midseason-balance",
+        "effectiveDate": "2026-12-10",
+        "source": {
+          "title": "12月10日更新公告丨纵横巅峰赛本周开启＆季中平衡性调整！",
+          "url": "https://df.qq.com/cp/a20240906main/newsdetail.html?id=17256092037824051583",
+          "imageUrl": "https://static.gametalk.qq.com/image/423/1796810541_a5144569833659358f3a18a4162f0e52.jpg"
+        }
       }
     ]
   },
@@ -282,7 +291,7 @@
     },
     "18020000046": {
       "tier": 4,
-      "price": 2700,
+      "price": 2900,
       "gunsmithLimit": 2000
     },
     "18030000001": {
@@ -402,7 +411,7 @@
     },
     "18060000033": {
       "tier": 4,
-      "price": 5000,
+      "price": 4500,
       "gunsmithLimit": 2000
     },
     "18070000002": {

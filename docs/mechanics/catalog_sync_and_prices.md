@@ -2,7 +2,40 @@
 
 ## DFTTK database synchronization
 
-Completed 2026-11-12 against dfttk data version `20261108-an94-bd-shop.1`, runtime `09f820e0d3ada199`, snapshot `09f820e0d3ada199-abdb2e6ebdd3` (`gameBuildVersion: unknown`). Per user instruction, dfttk takes precedence over conflicting imported catalog fields; this does not establish Garena/Global client parity.
+Completed 2026-12-12 against dfttk data version `20261210-midseason-balance.1`, runtime `a5c66ac9dddd8a94`, snapshot `a5c66ac9dddd8a94-9897bdaf0de6` (`gameBuildVersion: unknown`; calculator contracts unchanged at 10), sync run `20261211T173154641769Z`. Previous: `20261108-an94-bd-shop.1` (2026-11-12). Per user instruction, dfttk takes precedence over conflicting imported catalog fields; this does not establish Garena/Global client parity.
+
+### 2026-12-10 mid-season balance update
+
+Source: official patch notes "Cozy Winter Is Coming & Mid-Season Balance Adjustments" (Global, update of 12/10). In scope are weapon, attachment, ammo and Detonation price changes. Events, store, operators, helmets, maps and collectibles are out of scope. Every item below is in the dfttk release, and the sync's 338 field changes contain nothing else (the rest are `snapshot_id` stamps).
+
+| Change | Modes | IDs | In data |
+| --- | --- | --- | --- |
+| RM277 hip-fire accuracy 44 → 50 | all | `18010000049` main attr 4 | yes |
+| SVCH Extended Mag capacity 20 → 25 | all | `13120000378` | yes |
+| PSG-1 Precision Trigger stability −8 → −4 | sol | `13250000005` | yes |
+| M14 falloff 27/40 m 0.8/0.7 → 0.85/0.75 | mp | `18050000005` | yes |
+| CINDER burn 1 dmg/1 s → 1 dmg/1.5 s; max stacks 5 → 4 | mp | `13550000004` | yes |
+| AN-94 head ×2.5 → ×1.9; falloff 25/40 m 0.9/0.8 → 0.8/0.7 | bd | `18010000052` | yes |
+| Damage: KC-17 31 → 29, CAR-15 27 → 32, AKS-74 34 → 38, MK4 Deep Space Chrome Barrel 34 → 33 | bd | `18010000042`, `18010000031`, `18010000010`, `13020000564` | yes |
+| Weapon price: M82 5,000 → 4,500, Thompson 2,700 → 2,900 | bd | `18060000033`, `18020000046` | yes (`bd-shop.json`) |
+| CINDER recoil-penalty bug fix (client) | all | — | no data change; a client fix |
+
+Detonation attachment costs, gunsmith limits and hidden items are unchanged. No weapons or attachments were added or removed.
+
+The release also adds recoil data beyond the patch. Existing recoil profile entries are unchanged; dfttk added `singleShot` openings to 45 weapon profiles and `continuousFire` to 24, plus five part profiles. Checked through the Workshop's `evaluate` path, old cache vs new: all 207 stock weapon/mode evaluations have identical recoil (trajectories, spans, kick sizes, Gun Stability RMS); only RM277's hip accuracy differs. With every root-socket option mounted alone (4,633 weapon/part pairs × 3 modes, 13,899 evaluations per side), recoil changes for four parts, all of which now select one of the new openings. ADS 20-shot span, H/V, bd and sol (mp is similar):
+
+| Weapon + part | Old | New |
+| --- | --- | --- |
+| AS Val + Assassin Premium Barrel `13020000561` (gained a single-shot opening) | 1.964 / 4.810 | 1.858 / 4.667 |
+| SVCH + Carbon Fiber Long Barrel `13020000599` (converts to Auto) | 1.448 / 18.738 | 1.133 / 37.213 |
+| S12K + Bump Stock `13040000135` (converts to Auto) | 3.683 / 18.416 | 3.683 / 18.877 |
+| SR-25 + HVK Binary Trigger Stock Kit `13040000252` | 0.511 / 32.794 | 0.511 / 32.539 |
+
+Other differences are the patch items (RM277 accuracy with every part, PSG-1 trigger, SVCH mag). Evidence (local): `.scratch/midseason-asval/`.
+
+Certificates: Accelerated Lowest Recoil (default request) on AS Val, SVCH, S12K and SR-25, in bd, sol and mp, computed with the same code on an old-data and a new-data export, are identical in all 12 cases (`tools/compare_proofs.mjs`). The current objective therefore does not change for these weapons, and no recorded certificate needs re-proving. The changed spans show in the Workshop's recoil chart and in limits on ADS span.
+
+Firing-kick profiles are now in every weapon pack (`handling.firingKickProfiles`). The 60 continuous profiles we ship in `data/dfttk_firing_kick_profiles.json` are identical to the release. Of the nine weapons without one, five (M870, SV98, R93, M700, AWM) now have `single`-mode profiles with only `endFireSpring` and intensities, which the kick model cannot use. The three pistols and the Compound Bow are `noFiringAnim`.
 
 - **69 weapons × 3 modes = 207 weapon/mode rows** (`sol` Operations, `mp` Warfare, `bd` Detonation). Always validate the mode key; never silently fall back to `sol`.
 - **1,745 library attachment/mode rows:** `581 sol`, `583 mp`, `581 bd` (mode availability differences preserved).
@@ -21,7 +54,7 @@ Completed 2026-11-12 against dfttk data version `20261108-an94-bd-shop.1`, runti
 | `dfttk_snapshots` | Manifest, source provenance, version, and import timestamp (`metadata.dfttk_snapshot_id`). |
 | `dfttk_conflicts` | Field-level before/after values (`20261112T100726099520Z` resolved 8 conflicts to dfttk, including AN-94 `sdk_timing` & `fireScheduleRules`, QJB201 `13120000380` variants, and `13040000252` `GRateOfFire`). |
 
-Logs: [`data/dfttk_sync_logs/20261112T100726099520Z.summary.json`](../../data/dfttk_sync_logs/20261112T100726099520Z.summary.json).
+Logs (local, gitignored): [`data/dfttk_sync_logs/20261211T173154641769Z.summary.json`](../../data/dfttk_sync_logs/20261211T173154641769Z.summary.json); earlier `20261112T100726099520Z`.
 
 ### Sync reproduction and validation
 

@@ -2,9 +2,20 @@
   "schemaVersion": 1,
   "kind": "weaponBuildSharedShard",
   "shardId": "barrel-0007",
-  "recordCount": 181,
+  "recordCount": 180,
   "payload": {
     "parts": {
+      "13020000443": {
+        "effectSetIds": {
+          "sol": null,
+          "mp": null,
+          "bd": null
+        },
+        "tuneIds": [
+          "authoring:part:13020000443:tune:length:0",
+          "authoring:part:13020000443:tune:weight:1"
+        ]
+      },
       "13020000444": {
         "effectSetIds": {
           "sol": null,
@@ -181,20 +192,269 @@
           "bd": null
         },
         "tuneIds": []
-      },
-      "13020000464": {
-        "effectSetIds": {
-          "sol": null,
-          "mp": null,
-          "bd": null
-        },
-        "tuneIds": [
-          "authoring:part:13020000464:tune:length:0",
-          "authoring:part:13020000464:tune:weight:1"
-        ]
       }
     },
     "effectsByItemId": {
+      "13020000443": {
+        "sol": [
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.2",
+            "modifier": "Mult_A",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.3",
+            "modifier": "Addend",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.4",
+            "modifier": "Addend",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.5",
+            "modifier": "Addend",
+            "value": 7,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.6",
+            "modifier": "Addend",
+            "value": -3,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "GRateOfFire",
+            "modifier": "Mult_A",
+            "value": -0.15,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "ShotDistance",
+            "modifier": "Mult_C",
+            "value": 0.7,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.2",
+            "modifier": "Mult_A",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.3",
+            "modifier": "Addend",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.4",
+            "modifier": "Addend",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.5",
+            "modifier": "Addend",
+            "value": 7,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.6",
+            "modifier": "Addend",
+            "value": -3,
+            "scope": "NONE"
+          }
+        ],
+        "mp": [
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.2",
+            "modifier": "Mult_A",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.3",
+            "modifier": "Addend",
+            "value": 3,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.4",
+            "modifier": "Addend",
+            "value": -16,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.5",
+            "modifier": "Addend",
+            "value": 8,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.6",
+            "modifier": "Addend",
+            "value": -3,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "GRateOfFire",
+            "modifier": "Mult_A",
+            "value": -0.15,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "ShotDistance",
+            "modifier": "Mult_C",
+            "value": 0.7,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.2",
+            "modifier": "Mult_A",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.3",
+            "modifier": "Addend",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.4",
+            "modifier": "Addend",
+            "value": -16,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.5",
+            "modifier": "Addend",
+            "value": 8,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.6",
+            "modifier": "Addend",
+            "value": -3,
+            "scope": "NONE"
+          }
+        ],
+        "bd": [
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.2",
+            "modifier": "Mult_A",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.3",
+            "modifier": "Addend",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.4",
+            "modifier": "Addend",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.5",
+            "modifier": "Addend",
+            "value": 7,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.6",
+            "modifier": "Addend",
+            "value": -3,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "GRateOfFire",
+            "modifier": "Mult_A",
+            "value": -0.15,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "ShotDistance",
+            "modifier": "Mult_C",
+            "value": 0.7,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.2",
+            "modifier": "Mult_A",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.3",
+            "modifier": "Addend",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.4",
+            "modifier": "Addend",
+            "value": 0,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.5",
+            "modifier": "Addend",
+            "value": 7,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.6",
+            "modifier": "Addend",
+            "value": -3,
+            "scope": "NONE"
+          }
+        ]
+      },
       "13020000444": {
         "sol": [
           {
@@ -2781,227 +3041,92 @@
         "sol": [],
         "mp": [],
         "bd": []
-      },
-      "13020000464": {
-        "sol": [
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.2",
-            "modifier": "Mult_A",
-            "value": 0.18,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.3",
-            "modifier": "Addend",
-            "value": 6,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.4",
-            "modifier": "Addend",
-            "value": -12,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.5",
-            "modifier": "Addend",
-            "value": -5,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.6",
-            "modifier": "Addend",
-            "value": 3,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.2",
-            "modifier": "Mult_A",
-            "value": 0.18,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.3",
-            "modifier": "Addend",
-            "value": 6,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.4",
-            "modifier": "Addend",
-            "value": -12,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.5",
-            "modifier": "Addend",
-            "value": -5,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.6",
-            "modifier": "Addend",
-            "value": 3,
-            "scope": "NONE"
-          }
-        ],
-        "mp": [
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.2",
-            "modifier": "Mult_A",
-            "value": 0.09,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.3",
-            "modifier": "Addend",
-            "value": 6,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.4",
-            "modifier": "Addend",
-            "value": -12,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.5",
-            "modifier": "Addend",
-            "value": -5,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.6",
-            "modifier": "Addend",
-            "value": 3,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.2",
-            "modifier": "Mult_A",
-            "value": 0.09,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.3",
-            "modifier": "Addend",
-            "value": 6,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.4",
-            "modifier": "Addend",
-            "value": -12,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.5",
-            "modifier": "Addend",
-            "value": -5,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.6",
-            "modifier": "Addend",
-            "value": 3,
-            "scope": "NONE"
-          }
-        ],
-        "bd": [
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.2",
-            "modifier": "Mult_A",
-            "value": 0.09,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.3",
-            "modifier": "Addend",
-            "value": 6,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.4",
-            "modifier": "Addend",
-            "value": -12,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.5",
-            "modifier": "Addend",
-            "value": -5,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.6",
-            "modifier": "Addend",
-            "value": 3,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.2",
-            "modifier": "Mult_A",
-            "value": 0.09,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.3",
-            "modifier": "Addend",
-            "value": 6,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.4",
-            "modifier": "Addend",
-            "value": -12,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.5",
-            "modifier": "Addend",
-            "value": -5,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.6",
-            "modifier": "Addend",
-            "value": 3,
-            "scope": "NONE"
-          }
-        ]
       }
     },
     "tunes": {
+      "authoring:part:13020000443:tune:length:0": {
+        "availability": {
+          "default": {
+            "enabled": true,
+            "positions": 0,
+            "notch": 0,
+            "min": -10,
+            "max": 10,
+            "step": 0.2,
+            "dflt": 0
+          }
+        },
+        "sliderType": "Continue",
+        "meshType": "None",
+        "range": {
+          "defaultValue": 0,
+          "minValue": -10,
+          "maxValue": 10,
+          "step": 0.2
+        },
+        "labels": {
+          "mainLocId": "authoring:长度",
+          "greaterLocId": "authoring:+",
+          "lessLocId": "authoring:-",
+          "unitLocId": "authoring:毫米"
+        },
+        "functions": [
+          {
+            "target": "GBullet_Velocity",
+            "curveId": "authoring:part:13020000443:tune:length:0:curve:0",
+            "modifier": "Mult_A"
+          },
+          {
+            "target": "GAiming_ADSTime",
+            "curveId": "authoring:part:13020000443:tune:length:0:curve:1",
+            "modifier": "Mult_A"
+          }
+        ]
+      },
+      "authoring:part:13020000443:tune:weight:1": {
+        "availability": {
+          "default": {
+            "enabled": true,
+            "positions": 0,
+            "notch": 0,
+            "min": -50,
+            "max": 50,
+            "step": 1,
+            "dflt": 0
+          }
+        },
+        "sliderType": "Continue",
+        "meshType": "None",
+        "range": {
+          "defaultValue": 0,
+          "minValue": -50,
+          "maxValue": 50,
+          "step": 1
+        },
+        "labels": {
+          "mainLocId": "authoring:配重",
+          "greaterLocId": "authoring:+",
+          "lessLocId": "authoring:-",
+          "unitLocId": "authoring:g"
+        },
+        "functions": [
+          {
+            "target": "GGunkickRandom",
+            "curveId": "authoring:part:13020000443:tune:weight:1:curve:0",
+            "modifier": "Mult_A"
+          },
+          {
+            "target": "GMovement_ADSSpeed",
+            "curveId": "authoring:part:13020000443:tune:weight:1:curve:1",
+            "modifier": "Addend"
+          },
+          {
+            "target": "GGunkickSpring",
+            "curveId": "authoring:part:13020000443:tune:weight:1:curve:2",
+            "modifier": "Mult_A"
+          }
+        ]
+      },
       "authoring:part:13020000444:tune:length:0": {
         "availability": {
           "default": {
@@ -3914,92 +4039,134 @@
             "modifier": "Mult_A"
           }
         ]
-      },
-      "authoring:part:13020000464:tune:length:0": {
-        "availability": {
-          "default": {
-            "enabled": true,
-            "positions": 0,
-            "notch": 0,
-            "min": -10,
-            "max": 10,
-            "step": 0.2,
-            "dflt": 0
-          }
-        },
-        "sliderType": "Continue",
-        "meshType": "None",
-        "range": {
-          "defaultValue": 0,
-          "minValue": -10,
-          "maxValue": 10,
-          "step": 0.2
-        },
-        "labels": {
-          "mainLocId": "authoring:长度",
-          "greaterLocId": "authoring:+",
-          "lessLocId": "authoring:-",
-          "unitLocId": "authoring:毫米"
-        },
-        "functions": [
-          {
-            "target": "GBullet_Velocity",
-            "curveId": "authoring:part:13020000464:tune:length:0:curve:0",
-            "modifier": "Mult_A"
-          },
-          {
-            "target": "GAiming_ADSTime",
-            "curveId": "authoring:part:13020000464:tune:length:0:curve:1",
-            "modifier": "Mult_A"
-          }
-        ]
-      },
-      "authoring:part:13020000464:tune:weight:1": {
-        "availability": {
-          "default": {
-            "enabled": true,
-            "positions": 0,
-            "notch": 0,
-            "min": -50,
-            "max": 50,
-            "step": 1,
-            "dflt": 0
-          }
-        },
-        "sliderType": "Continue",
-        "meshType": "None",
-        "range": {
-          "defaultValue": 0,
-          "minValue": -50,
-          "maxValue": 50,
-          "step": 1
-        },
-        "labels": {
-          "mainLocId": "authoring:配重",
-          "greaterLocId": "authoring:+",
-          "lessLocId": "authoring:-",
-          "unitLocId": "authoring:g"
-        },
-        "functions": [
-          {
-            "target": "GGunkickRandom",
-            "curveId": "authoring:part:13020000464:tune:weight:1:curve:0",
-            "modifier": "Mult_A"
-          },
-          {
-            "target": "GMovement_ADSSpeed",
-            "curveId": "authoring:part:13020000464:tune:weight:1:curve:1",
-            "modifier": "Addend"
-          },
-          {
-            "target": "GGunkickSpring",
-            "curveId": "authoring:part:13020000464:tune:weight:1:curve:2",
-            "modifier": "Mult_A"
-          }
-        ]
       }
     },
     "curves": {
+      "authoring:part:13020000443:tune:length:0:curve:0": {
+        "points": [
+          {
+            "inputValue": -10,
+            "outputValue": -0.09,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 0,
+            "outputValue": 0,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 10,
+            "outputValue": 0.09,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          }
+        ]
+      },
+      "authoring:part:13020000443:tune:length:0:curve:1": {
+        "points": [
+          {
+            "inputValue": -10,
+            "outputValue": -0.03,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 0,
+            "outputValue": 0,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 10,
+            "outputValue": 0.03,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          }
+        ]
+      },
+      "authoring:part:13020000443:tune:weight:1:curve:0": {
+        "points": [
+          {
+            "inputValue": -50,
+            "outputValue": 0.04,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 0,
+            "outputValue": 0,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 50,
+            "outputValue": -0.04,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          }
+        ]
+      },
+      "authoring:part:13020000443:tune:weight:1:curve:1": {
+        "points": [
+          {
+            "inputValue": -50,
+            "outputValue": 0.04,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 0,
+            "outputValue": 0,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 50,
+            "outputValue": -0.04,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          }
+        ]
+      },
+      "authoring:part:13020000443:tune:weight:1:curve:2": {
+        "points": [
+          {
+            "inputValue": -50,
+            "outputValue": 0.04,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 0,
+            "outputValue": 0,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 50,
+            "outputValue": -0.04,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          }
+        ]
+      },
       "authoring:part:13020000444:tune:length:0:curve:0": {
         "points": [
           {
@@ -5374,131 +5541,152 @@
             "leaveTangent": 0
           }
         ]
+      }
+    },
+    "display": {
+      "objects": {
+        "13020000443": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "rarityId": "紫",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000443.png",
+          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000443.png",
+          "playerSelectable": true
+        },
+        "13020000444": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "rarityId": "蓝",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000444.png",
+          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000444.png",
+          "playerSelectable": true
+        },
+        "13020000447": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "playerSelectable": false
+        },
+        "13020000448": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000448.png",
+          "playerSelectable": true
+        },
+        "13020000449": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000449.png",
+          "playerSelectable": true
+        },
+        "13020000450": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000450.png",
+          "playerSelectable": true
+        },
+        "13020000451": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000451.png",
+          "playerSelectable": true
+        },
+        "13020000452": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "playerSelectable": false
+        },
+        "13020000453": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000453.png",
+          "playerSelectable": true
+        },
+        "13020000454": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "playerSelectable": false
+        },
+        "13020000455": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "playerSelectable": false
+        },
+        "13020000456": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "rarityId": "绿",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000456.png",
+          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000456.png",
+          "playerSelectable": true
+        },
+        "13020000457": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "playerSelectable": false
+        },
+        "13020000458": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "rarityId": "绿",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000458.png",
+          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000458.png",
+          "playerSelectable": true
+        },
+        "13020000459": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "rarityId": "绿",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000459.png",
+          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000459.png",
+          "playerSelectable": true
+        },
+        "13020000460": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "playerSelectable": false
+        },
+        "13020000461": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "rarityId": "绿",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000461.png",
+          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000461.png",
+          "playerSelectable": true
+        },
+        "13020000462": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "rarityId": "绿",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000462.png",
+          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000462.png",
+          "playerSelectable": true
+        },
+        "13020000463": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "playerSelectable": false
+        }
       },
-      "authoring:part:13020000464:tune:length:0:curve:0": {
-        "points": [
-          {
-            "inputValue": -10,
-            "outputValue": -0.09,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 0,
-            "outputValue": 0,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 10,
-            "outputValue": 0.09,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          }
-        ]
-      },
-      "authoring:part:13020000464:tune:length:0:curve:1": {
-        "points": [
-          {
-            "inputValue": -10,
-            "outputValue": -0.03,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 0,
-            "outputValue": 0,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 10,
-            "outputValue": 0.03,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          }
-        ]
-      },
-      "authoring:part:13020000464:tune:weight:1:curve:0": {
-        "points": [
-          {
-            "inputValue": -50,
-            "outputValue": 0.04,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 0,
-            "outputValue": 0,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 50,
-            "outputValue": -0.04,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          }
-        ]
-      },
-      "authoring:part:13020000464:tune:weight:1:curve:1": {
-        "points": [
-          {
-            "inputValue": -50,
-            "outputValue": 0.04,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 0,
-            "outputValue": 0,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 50,
-            "outputValue": -0.04,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          }
-        ]
-      },
-      "authoring:part:13020000464:tune:weight:1:curve:2": {
-        "points": [
-          {
-            "inputValue": -50,
-            "outputValue": 0.04,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 0,
-            "outputValue": 0,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 50,
-            "outputValue": -0.04,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          }
-        ]
+      "strings": {
+        "13020000443": "M700一体消音管",
+        "13020000444": "M700平流层长枪管",
+        "13020000447": "内部配件 13020000447",
+        "13020000448": "S12K实用短枪管组合",
+        "13020000449": "S12K防御者短枪管组合",
+        "13020000450": "S12K实用长枪管组合",
+        "13020000451": "S12K破阵长枪管组合",
+        "13020000452": "内部配件 13020000452",
+        "13020000453": "M1014断点枪管",
+        "13020000454": "内部配件 13020000454",
+        "13020000455": "内部配件 13020000455",
+        "13020000456": "G18冲击长枪管",
+        "13020000457": "内部配件 13020000457",
+        "13020000458": "左轮实用短管",
+        "13020000459": "左轮实用长管",
+        "13020000460": "内部配件 13020000460",
+        "13020000461": "沙鹰膛线长枪管",
+        "13020000462": "沙鹰竞技枪管",
+        "13020000463": "内部配件 13020000463"
       }
     },
     "assembly": {
@@ -5876,167 +6064,7 @@
               ]
             }
           ]
-        },
-        "13020000464": {
-          "sockets": [
-            {
-              "socketId": 6,
-              "optionItemIds": [
-                "13130000172",
-                "13130000192",
-                "13130000193",
-                "13130000194",
-                "13130000195"
-              ]
-            }
-          ]
         }
-      }
-    },
-    "display": {
-      "objects": {
-        "13020000444": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "rarityId": "蓝",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000444.png",
-          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000444.png",
-          "playerSelectable": true
-        },
-        "13020000447": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "playerSelectable": false
-        },
-        "13020000448": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000448.png",
-          "playerSelectable": true
-        },
-        "13020000449": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000449.png",
-          "playerSelectable": true
-        },
-        "13020000450": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000450.png",
-          "playerSelectable": true
-        },
-        "13020000451": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000451.png",
-          "playerSelectable": true
-        },
-        "13020000452": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "playerSelectable": false
-        },
-        "13020000453": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000453.png",
-          "playerSelectable": true
-        },
-        "13020000454": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "playerSelectable": false
-        },
-        "13020000455": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "playerSelectable": false
-        },
-        "13020000456": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "rarityId": "绿",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000456.png",
-          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000456.png",
-          "playerSelectable": true
-        },
-        "13020000457": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "playerSelectable": false
-        },
-        "13020000458": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "rarityId": "绿",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000458.png",
-          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000458.png",
-          "playerSelectable": true
-        },
-        "13020000459": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "rarityId": "绿",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000459.png",
-          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000459.png",
-          "playerSelectable": true
-        },
-        "13020000460": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "playerSelectable": false
-        },
-        "13020000461": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "rarityId": "绿",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000461.png",
-          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000461.png",
-          "playerSelectable": true
-        },
-        "13020000462": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "rarityId": "绿",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000462.png",
-          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000462.png",
-          "playerSelectable": true
-        },
-        "13020000463": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "playerSelectable": false
-        },
-        "13020000464": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "rarityId": "绿",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000464.png",
-          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000464.png",
-          "playerSelectable": true
-        }
-      },
-      "strings": {
-        "13020000444": "M700平流层长枪管",
-        "13020000447": "内部配件 13020000447",
-        "13020000448": "S12K实用短枪管组合",
-        "13020000449": "S12K防御者短枪管组合",
-        "13020000450": "S12K实用长枪管组合",
-        "13020000451": "S12K破阵长枪管组合",
-        "13020000452": "内部配件 13020000452",
-        "13020000453": "M1014断点枪管",
-        "13020000454": "内部配件 13020000454",
-        "13020000455": "内部配件 13020000455",
-        "13020000456": "G18冲击长枪管",
-        "13020000457": "内部配件 13020000457",
-        "13020000458": "左轮实用短管",
-        "13020000459": "左轮实用长管",
-        "13020000460": "内部配件 13020000460",
-        "13020000461": "沙鹰膛线长枪管",
-        "13020000462": "沙鹰竞技枪管",
-        "13020000463": "内部配件 13020000463",
-        "13020000464": "93R实用长枪管"
       }
     },
     "combat": {

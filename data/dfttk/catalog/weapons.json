@@ -647,7 +647,7 @@
           "maximumDamageDistanceMeters": 1000
         },
         "bd": {
-          "baseFleshDamage": 34,
+          "baseFleshDamage": 38,
           "baseArmorDamage": 36,
           "hitboxMultipliers": {
             "head": 2.5,
@@ -2385,7 +2385,7 @@
           "maximumDamageDistanceMeters": 1000
         },
         "bd": {
-          "baseFleshDamage": 27,
+          "baseFleshDamage": 32,
           "baseArmorDamage": 32,
           "hitboxMultipliers": {
             "head": 2.5,
@@ -3005,7 +3005,7 @@
           "maximumDamageDistanceMeters": 1000
         },
         "bd": {
-          "baseFleshDamage": 31,
+          "baseFleshDamage": 29,
           "baseArmorDamage": 44,
           "hitboxMultipliers": {
             "head": 2.5,
@@ -3950,7 +3950,7 @@
           "baseFleshDamage": 34,
           "baseArmorDamage": 42,
           "hitboxMultipliers": {
-            "head": 2.5,
+            "head": 1.9,
             "upperChest": 1,
             "lowerChest": 0.9,
             "upperArm": 0.4,
@@ -3986,12 +3986,12 @@
             {
               "fromM": 25,
               "toM": 40,
-              "rate": 0.9
+              "rate": 0.8
             },
             {
               "fromM": 40,
               "toM": 1000,
-              "rate": 0.8
+              "rate": 0.7
             }
           ],
           "validDamageRangeMeters": 25,
@@ -7836,12 +7836,12 @@
             {
               "fromM": 27,
               "toM": 40,
-              "rate": 0.8
+              "rate": 0.85
             },
             {
               "fromM": 40,
               "toM": 60,
-              "rate": 0.7
+              "rate": 0.75
             },
             {
               "fromM": 60,

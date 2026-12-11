@@ -862,6 +862,7 @@
         "waistRecoilProfileId": "authoring:weapon:18070000003:hipRecoil",
         "aimingProfileId": "authoring:weapon:18070000003:aiming",
         "weaponBehaviorProfileId": "authoring:weapon:18070000003:behavior",
+        "firingKickProfileId": "authoring:weapon:18070000003:firingKick",
         "chargeProfileId": null,
         "weaponEffectSetIds": {
           "sol": [],
@@ -1292,6 +1293,16 @@
             "horizontalScale": 1,
             "verticalScale": 1
           },
+          "continuousFire": {
+            "horizontalValues": [
+              0
+            ],
+            "verticalValues": [
+              0
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1.5
+          },
           "loop": {
             "horizontalValues": [
               0
@@ -1313,6 +1324,16 @@
             ],
             "horizontalScale": 1,
             "verticalScale": 1
+          },
+          "continuousFire": {
+            "horizontalValues": [
+              0
+            ],
+            "verticalValues": [
+              0
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1.5
           },
           "loop": {
             "horizontalValues": [
@@ -1375,6 +1396,18 @@
           "movementScales": {
             "cameraScale": 0.86,
             "gunScale": 0.86
+          }
+        }
+      },
+      "firingKickProfiles": {
+        "authoring:weapon:18070000003:firingKick": {
+          "status": "noFiringAnim",
+          "firingAnimMode": "continuous",
+          "firingAnimId": 0,
+          "intensities": {
+            "randomKick": 1,
+            "springKick": 1,
+            "gunKick": 1
           }
         }
       }

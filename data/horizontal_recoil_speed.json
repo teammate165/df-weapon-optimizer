@@ -1,5 +1,5 @@
 {
-  "data_version": "20261108-an94-bd-shop.1",
+  "data_version": "20261210-midseason-balance.1",
   "shot_count": 20,
   "definition": "sum(abs(delta_x)) / first-to-last shot seconds; first impulse excluded",
   "units": "source-model units/second",
@@ -164,7 +164,7 @@
     },
     {
       "weapon_id": "18010000012",
-      "name": "Ash-12 Battle Rifle",
+      "name": "ASh-12 Battle Rifle",
       "mode": "bd",
       "automatic": true,
       "status": "modeled",
@@ -177,7 +177,7 @@
     },
     {
       "weapon_id": "18010000012",
-      "name": "Ash-12 Battle Rifle",
+      "name": "ASh-12 Battle Rifle",
       "mode": "sol",
       "automatic": true,
       "status": "modeled",
@@ -190,7 +190,7 @@
     },
     {
       "weapon_id": "18010000012",
-      "name": "Ash-12 Battle Rifle",
+      "name": "ASh-12 Battle Rifle",
       "mode": "mp",
       "automatic": true,
       "status": "modeled",

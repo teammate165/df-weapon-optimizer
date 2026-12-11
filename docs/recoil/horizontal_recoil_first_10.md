@@ -6,7 +6,7 @@ Superseded 2026-12-02: the optimizer uses the [fastest 200 ms horizontal-speed t
 
 **Current metric: maximum horizontal distance from the pre-fire origin**, `H = max(abs(x_i))`, with origin `x=0`. Use the first 10 cumulative post-shot ADS points, including the first-shot impulse without recentering. Left and right count equally. Repeated travel does not accumulate. Left-to-right span is obsolete for ranking.
 
-Source snapshot: `20261108-an94-bd-shop.1`. Resolved base configurations with source defaults and no user tuning. Units are source-model units, not calibrated angles or client measurements. Highest distance ranks first; lower is better.
+Source snapshot: `20261210-midseason-balance.1`. Resolved base configurations with source defaults and no user tuning. Units are source-model units, not calibrated angles or client measurements. Highest distance ranks first; lower is better.
 
 Reproduce both reports and JSON: `python tools/calculate_horizontal_recoil.py`. Requires the local SQLite/source catalog and preserved `.scratch/calibration-check/` runtime. All three modes have identical trajectories and availability in this snapshot; the table shows Detonation.
 
@@ -32,7 +32,7 @@ This is an opening-window diagnostic, not a replacement optimizer firing protoco
 | 12 | PKM General Machine Gun | `18040000001` | 0.9696 | -0.9696 | 0.3192 |
 | 13 | AN-94 Assault Rifle | `18010000052` | 0.8960 | -0.8960 | 0.0080 |
 | 14 | MDR Assault Rifle | `18010000051` | 0.8450 | -0.0460 | 0.8450 |
-| 15 | Ash-12 Battle Rifle | `18010000012` | 0.8400 | -0.8400 | 0.4200 |
+| 15 | ASh-12 Battle Rifle | `18010000012` | 0.8400 | -0.8400 | 0.4200 |
 | 16 | QBZ95-1 Assault Rifle | `18010000008` | 0.8240 | -0.1493 | 0.8240 |
 | 17 | Vector Submachine Gun | `18020000003` | 0.7675 | -0.7675 | 0.3488 |
 | 18 | VSS Marksman Rifle | `18050000003` | 0.7530 | -0.7530 | 0.2750 |

@@ -1187,6 +1187,7 @@
         "waistRecoilProfileId": "authoring:weapon:18010000037:hipRecoil",
         "aimingProfileId": "authoring:weapon:18010000037:aiming",
         "weaponBehaviorProfileId": "authoring:weapon:18010000037:behavior",
+        "firingKickProfileId": "authoring:weapon:18010000037:firingKick",
         "chargeProfileId": null,
         "weaponEffectSetIds": {
           "sol": [],
@@ -1583,6 +1584,16 @@
       },
       "recoilProfiles": {
         "authoring:weapon:18010000037:hipRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.35
+            ],
+            "verticalValues": [
+              1.8
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalValues": [
               1.18,
@@ -1706,6 +1717,16 @@
           }
         },
         "authoring:weapon:18010000037:adsRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.35
+            ],
+            "verticalValues": [
+              1.8
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalValues": [
               1.18,
@@ -1878,6 +1899,230 @@
           "movementScales": {
             "cameraScale": 1.14,
             "gunScale": 1.14
+          }
+        }
+      },
+      "firingKickProfiles": {
+        "authoring:weapon:18010000037:firingKick": {
+          "status": "adopted",
+          "firingAnimMode": "continuous",
+          "firingAnimId": 29,
+          "source": {
+            "table": "WeaponFiringAnimTable",
+            "rowName": "ASVAL"
+          },
+          "intensities": {
+            "randomKick": 1,
+            "springKick": 1,
+            "gunKick": 1
+          },
+          "randomKick": {
+            "yaw": {
+              "min": -0.15,
+              "max": 0.15
+            },
+            "pitch": {
+              "min": -0.4,
+              "max": -0.3
+            },
+            "stepYaw": {
+              "min": -0.25,
+              "max": 0.25
+            },
+            "stepPitch": {
+              "min": -0.28,
+              "max": 0.28
+            },
+            "rangeUsesRect": false,
+            "stepRangeUsesRect": false,
+            "blendOutYawCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/ASVAL/fanwei_huitan_zuoyou.fanwei_huitan_zuoyou",
+            "blendOutPitchCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/ASVAL/fanwei_huitan_shang.fanwei_huitan_shang",
+            "blendOutYawSeconds": 0.5,
+            "blendOutPitchSeconds": 0.6
+          },
+          "springKicks": {
+            "up": {
+              "kicksPerFire": 1,
+              "absRange": {
+                "min": 0.4,
+                "max": 0.6
+              },
+              "randValue": {
+                "min": 1,
+                "max": 1
+              },
+              "randC": {
+                "min": 0,
+                "max": 0.1
+              },
+              "randD": {
+                "min": 10,
+                "max": 10
+              },
+              "blendOutCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/ASVAL/shangtiao_huitan_shang.shangtiao_huitan_shang",
+              "blendOutSeconds": 0.6
+            },
+            "down": {
+              "kicksPerFire": 1,
+              "absRange": {
+                "min": 0.4,
+                "max": 0.6
+              },
+              "randValue": {
+                "min": 1,
+                "max": 1
+              },
+              "randC": {
+                "min": 0,
+                "max": 0.1
+              },
+              "randD": {
+                "min": 10,
+                "max": 10
+              },
+              "blendOutCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/ASVAL/shangtiao_huitan_shang.shangtiao_huitan_shang",
+              "blendOutSeconds": 0.6
+            },
+            "leftRight": {
+              "kicksPerFire": 2,
+              "absRange": {
+                "min": 0,
+                "max": 0.15
+              },
+              "randValue": {
+                "min": -1,
+                "max": -1
+              },
+              "randC": {
+                "min": 0,
+                "max": 0
+              },
+              "randD": {
+                "min": 5,
+                "max": 5
+              },
+              "blendOutCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/ASVAL/shangtiao_huitan_zuoyou.shangtiao_huitan_zuoyou",
+              "blendOutSeconds": 0.7
+            }
+          },
+          "axisScales": {
+            "randomYaw": 1,
+            "randomPitch": 1,
+            "randomHorizontal": 1,
+            "randomVertical": 1,
+            "stepRangeYaw": 1,
+            "stepRangePitch": 1,
+            "springUp": 1,
+            "springDown": 1,
+            "springLeftRight": 1,
+            "springHorizontal": 1,
+            "springVertical": 1,
+            "transHorizontal": 1,
+            "transVertical": 1
+          },
+          "endFireSpring": {
+            "lifeSpanSeconds": 1,
+            "x": {
+              "undampedFrequency": 9,
+              "dampingRatio": 0.9,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "y": {
+              "undampedFrequency": 3,
+              "dampingRatio": 0.6,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "z": {
+              "undampedFrequency": 8,
+              "dampingRatio": 0.8,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "yaw": {
+              "undampedFrequency": 5,
+              "dampingRatio": 0.5,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "pitch": {
+              "undampedFrequency": 10,
+              "dampingRatio": 1,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "roll": {
+              "undampedFrequency": 3,
+              "dampingRatio": 0.3,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            }
+          },
+          "gunKickTrans": {
+            "verticalScale": 1,
+            "items": [
+              {
+                "curve": "/Game/Models/Weapons/Curve/Weapon_Fire/lujing/ASVAL/ASVAL.ASVAL",
+                "scale": 0.3
+              }
+            ]
+          },
+          "firstFireKeep": {
+            "gunKickId": 201
+          },
+          "motionCurves": {
+            "/Game/Models/Weapons/Curve/Weapon_Fire/lujing/ASVAL/ASVAL.ASVAL": [
+              [
+                0,
+                0.7,
+                -0.024938596,
+                -0.024938596,
+                "Cubic"
+              ],
+              [
+                0.2,
+                1,
+                0.0022410427,
+                0.0022410427,
+                "Cubic"
+              ],
+              [
+                0.8,
+                0.4,
+                -1.1281363,
+                -1.1281363,
+                "Cubic"
+              ],
+              [
+                0.99723107,
+                0.3933473,
+                3.48242,
+                3.48242,
+                "Cubic"
+              ],
+              [
+                1.1459786,
+                0.38312608,
+                -2.3333738,
+                -2.3333738,
+                "Cubic"
+              ],
+              [
+                1.3893987,
+                0.4116947,
+                2.019856,
+                2.019856,
+                "Cubic"
+              ],
+              [
+                1.5422997,
+                0.36582622,
+                -1.0386866,
+                -1.0386866,
+                "Cubic"
+              ]
+            ]
           }
         }
       }

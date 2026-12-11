@@ -1229,6 +1229,7 @@
         "waistRecoilProfileId": "authoring:weapon:18060000009:hipRecoil",
         "aimingProfileId": "authoring:weapon:18060000009:aiming",
         "weaponBehaviorProfileId": "authoring:weapon:18060000009:behavior",
+        "firingKickProfileId": "authoring:weapon:18060000009:firingKick",
         "chargeProfileId": null,
         "weaponEffectSetIds": {
           "sol": [],
@@ -1616,6 +1617,52 @@
             "horizontalScale": 1,
             "verticalScale": 1
           },
+          "continuousFire": {
+            "horizontalValues": [
+              3.5,
+              2.97,
+              1.98,
+              -2.88,
+              -2.88,
+              -2.88,
+              1.8,
+              1.8,
+              -1.17,
+              -2.7,
+              1.98,
+              1.98,
+              1.98,
+              2.97,
+              -1.53,
+              1.98,
+              1.98,
+              1.98,
+              1.98
+            ],
+            "verticalValues": [
+              10,
+              10,
+              9.5,
+              9.2,
+              8.21,
+              7.42,
+              6.77,
+              5.77,
+              5.96,
+              5.3,
+              4.96,
+              4.5,
+              3.5,
+              2.97,
+              3.4,
+              4.5,
+              3.96,
+              3.5,
+              3.96
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1.2
+          },
           "loop": {
             "horizontalValues": [
               1.98,
@@ -1643,6 +1690,52 @@
             ],
             "horizontalScale": 1,
             "verticalScale": 1
+          },
+          "continuousFire": {
+            "horizontalValues": [
+              3.5,
+              2.97,
+              1.98,
+              -2.88,
+              -2.88,
+              -2.88,
+              1.8,
+              1.8,
+              -1.17,
+              -2.7,
+              1.98,
+              1.98,
+              1.98,
+              2.97,
+              -1.53,
+              1.98,
+              1.98,
+              1.98,
+              1.98
+            ],
+            "verticalValues": [
+              10,
+              10,
+              9.5,
+              9.2,
+              8.21,
+              7.42,
+              6.77,
+              5.77,
+              5.96,
+              5.3,
+              4.96,
+              4.5,
+              3.5,
+              2.97,
+              3.4,
+              4.5,
+              3.96,
+              3.5,
+              3.96
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1.2
           },
           "loop": {
             "horizontalValues": [
@@ -1711,6 +1804,61 @@
           "movementScales": {
             "cameraScale": 1,
             "gunScale": 1
+          }
+        }
+      },
+      "firingKickProfiles": {
+        "authoring:weapon:18060000009:firingKick": {
+          "status": "adopted",
+          "firingAnimMode": "single",
+          "firingAnimId": 21,
+          "source": {
+            "table": "WeaponFiringAnimSingleTable",
+            "rowName": "M40"
+          },
+          "intensities": {
+            "randomKick": 1,
+            "springKick": 1,
+            "gunKick": 1
+          },
+          "endFireSpring": {
+            "lifeSpanSeconds": 0.2,
+            "x": {
+              "undampedFrequency": 1,
+              "dampingRatio": 1,
+              "maxVelocity": 1000,
+              "lifeSpanSeconds": 2
+            },
+            "y": {
+              "undampedFrequency": 1,
+              "dampingRatio": 1,
+              "maxVelocity": 1000,
+              "lifeSpanSeconds": 2
+            },
+            "z": {
+              "undampedFrequency": 1,
+              "dampingRatio": 1,
+              "maxVelocity": 1000,
+              "lifeSpanSeconds": 2
+            },
+            "yaw": {
+              "undampedFrequency": 1,
+              "dampingRatio": 1,
+              "maxVelocity": 1000,
+              "lifeSpanSeconds": 2
+            },
+            "pitch": {
+              "undampedFrequency": 1,
+              "dampingRatio": 1,
+              "maxVelocity": 1000,
+              "lifeSpanSeconds": 2
+            },
+            "roll": {
+              "undampedFrequency": 1,
+              "dampingRatio": 1,
+              "maxVelocity": 1000,
+              "lifeSpanSeconds": 2
+            }
           }
         }
       }

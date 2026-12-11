@@ -856,6 +856,7 @@
         "waistRecoilProfileId": "authoring:weapon:18050000032:hipRecoil",
         "aimingProfileId": "authoring:weapon:18050000032:aiming",
         "weaponBehaviorProfileId": "authoring:weapon:18050000032:behavior",
+        "firingKickProfileId": "authoring:weapon:18050000032:firingKick",
         "chargeProfileId": null,
         "weaponEffectSetIds": {
           "sol": [],
@@ -1328,10 +1329,230 @@
             ],
             "horizontalScale": 1,
             "verticalScale": 1.5
+          },
+          "continuousFire": {
+            "horizontalValues": [
+              -1,
+              1,
+              -1,
+              1,
+              0,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1
+            ],
+            "verticalValues": [
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
           }
         },
         "authoring:weapon:18050000032:adsRecoil": {
           "singleShot": {
+            "horizontalValues": [
+              -1,
+              1,
+              -1,
+              1,
+              0,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1,
+              -1,
+              1,
+              1,
+              -1,
+              1
+            ],
+            "verticalValues": [
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8,
+              8
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1.5
+          },
+          "continuousFire": {
             "horizontalValues": [
               -1,
               1,
@@ -1492,6 +1713,171 @@
           "movementScales": {
             "cameraScale": 1,
             "gunScale": 1
+          }
+        }
+      },
+      "firingKickProfiles": {
+        "authoring:weapon:18050000032:firingKick": {
+          "status": "adopted",
+          "firingAnimMode": "continuous",
+          "firingAnimId": 58,
+          "source": {
+            "table": "WeaponFiringAnimTable",
+            "rowName": "Marlin"
+          },
+          "intensities": {
+            "randomKick": 1,
+            "springKick": 1,
+            "gunKick": 1
+          },
+          "randomKick": {
+            "yaw": {
+              "min": -0.3,
+              "max": 0.3
+            },
+            "pitch": {
+              "min": 2.5,
+              "max": 3
+            },
+            "stepYaw": {
+              "min": -1,
+              "max": 1
+            },
+            "stepPitch": {
+              "min": -1,
+              "max": 1
+            },
+            "rangeUsesRect": false,
+            "stepRangeUsesRect": false,
+            "blendOutYawCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/Marlin/fanwei_huitan_zuoyou.fanwei_huitan_zuoyou",
+            "blendOutPitchCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/Marlin/fanwei_huitan_shang.fanwei_huitan_shang",
+            "blendOutYawSeconds": 0.7,
+            "blendOutPitchSeconds": 0.7
+          },
+          "springKicks": {
+            "up": {
+              "kicksPerFire": 1,
+              "absRange": {
+                "min": 2.5,
+                "max": 3
+              },
+              "randValue": {
+                "min": 3,
+                "max": 3
+              },
+              "randC": {
+                "min": 0.2,
+                "max": 0.3
+              },
+              "randD": {
+                "min": 10,
+                "max": 10
+              },
+              "blendOutCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/Marlin/shangtiao_huitan_shang.shangtiao_huitan_shang",
+              "blendOutSeconds": 0.7
+            },
+            "down": {
+              "kicksPerFire": 1,
+              "absRange": {
+                "min": 0.3,
+                "max": 0.5
+              },
+              "randValue": {
+                "min": 2,
+                "max": 2
+              },
+              "randC": {
+                "min": 0.2,
+                "max": 0.2
+              },
+              "randD": {
+                "min": 5,
+                "max": 0
+              },
+              "blendOutCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/Marlin/shangtiao_huitan_shang.shangtiao_huitan_shang",
+              "blendOutSeconds": 0.7
+            },
+            "leftRight": {
+              "kicksPerFire": 2,
+              "absRange": {
+                "min": -0.05,
+                "max": 0.05
+              },
+              "randValue": {
+                "min": -0.25,
+                "max": 0.25
+              },
+              "randC": {
+                "min": 0,
+                "max": 0
+              },
+              "randD": {
+                "min": 5,
+                "max": 5
+              },
+              "blendOutCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/Marlin/shangtiao_huitan_zuoyou.shangtiao_huitan_zuoyou",
+              "blendOutSeconds": 0.7
+            }
+          },
+          "axisScales": {
+            "randomYaw": 1,
+            "randomPitch": 1,
+            "randomHorizontal": 1,
+            "randomVertical": 1,
+            "stepRangeYaw": 1,
+            "stepRangePitch": 1,
+            "springUp": 1,
+            "springDown": 1,
+            "springLeftRight": 1,
+            "springHorizontal": 1,
+            "springVertical": 1,
+            "transHorizontal": 1,
+            "transVertical": 1
+          },
+          "endFireSpring": {
+            "lifeSpanSeconds": 1,
+            "x": {
+              "undampedFrequency": 9,
+              "dampingRatio": 0.9,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "y": {
+              "undampedFrequency": 3,
+              "dampingRatio": 0.6,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "z": {
+              "undampedFrequency": 8,
+              "dampingRatio": 0.8,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "yaw": {
+              "undampedFrequency": 5,
+              "dampingRatio": 0.5,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "pitch": {
+              "undampedFrequency": 10,
+              "dampingRatio": 1,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "roll": {
+              "undampedFrequency": 3,
+              "dampingRatio": 0.3,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            }
+          },
+          "gunKickTrans": {
+            "verticalScale": 1
+          },
+          "firstFireKeep": {
+            "gunKickId": 201
           }
         }
       }

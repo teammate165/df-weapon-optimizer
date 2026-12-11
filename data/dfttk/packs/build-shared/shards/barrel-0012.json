@@ -2,9 +2,20 @@
   "schemaVersion": 1,
   "kind": "weaponBuildSharedShard",
   "shardId": "barrel-0012",
-  "recordCount": 162,
+  "recordCount": 156,
   "payload": {
     "parts": {
+      "13020000552": {
+        "effectSetIds": {
+          "sol": null,
+          "mp": null,
+          "bd": null
+        },
+        "tuneIds": [
+          "authoring:part:13020000552:tune:length:0",
+          "authoring:part:13020000552:tune:weight:1"
+        ]
+      },
       "13020000553": {
         "effectSetIds": {
           "sol": null,
@@ -127,20 +138,227 @@
           "authoring:part:13020000564:tune:length:0",
           "authoring:part:13020000564:tune:weight:1"
         ]
-      },
-      "13020000568": {
-        "effectSetIds": {
-          "sol": null,
-          "mp": null,
-          "bd": null
-        },
-        "tuneIds": [
-          "authoring:part:13020000568:tune:length:0",
-          "authoring:part:13020000568:tune:weight:1"
-        ]
       }
     },
     "effectsByItemId": {
+      "13020000552": {
+        "sol": [
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.2",
+            "modifier": "Mult_A",
+            "value": 0.3,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.2",
+            "modifier": "Mult_A",
+            "value": 0.3,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.3",
+            "modifier": "Addend",
+            "value": 9,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.3",
+            "modifier": "Addend",
+            "value": 9,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.5",
+            "modifier": "Addend",
+            "value": -7,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.5",
+            "modifier": "Addend",
+            "value": -7,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.6",
+            "modifier": "Addend",
+            "value": 4,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.6",
+            "modifier": "Addend",
+            "value": 4,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.4",
+            "modifier": "Addend",
+            "value": -12,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.4",
+            "modifier": "Addend",
+            "value": -12,
+            "scope": "NONE"
+          }
+        ],
+        "mp": [
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.2",
+            "modifier": "Mult_A",
+            "value": 0.15,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.2",
+            "modifier": "Mult_A",
+            "value": 0.15,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.3",
+            "modifier": "Addend",
+            "value": 10,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.3",
+            "modifier": "Addend",
+            "value": 10,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.5",
+            "modifier": "Addend",
+            "value": -10,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.5",
+            "modifier": "Addend",
+            "value": -10,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.6",
+            "modifier": "Addend",
+            "value": 6,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.6",
+            "modifier": "Addend",
+            "value": 6,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.4",
+            "modifier": "Addend",
+            "value": -12,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.4",
+            "modifier": "Addend",
+            "value": -12,
+            "scope": "NONE"
+          }
+        ],
+        "bd": [
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.2",
+            "modifier": "Mult_A",
+            "value": 0.15,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.2",
+            "modifier": "Mult_A",
+            "value": 0.15,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.3",
+            "modifier": "Addend",
+            "value": 9,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.3",
+            "modifier": "Addend",
+            "value": 9,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.5",
+            "modifier": "Addend",
+            "value": -7,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.5",
+            "modifier": "Addend",
+            "value": -7,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.6",
+            "modifier": "Addend",
+            "value": 4,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.6",
+            "modifier": "Addend",
+            "value": 4,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "WeaponMainAttribute.MainAttrValues.4",
+            "modifier": "Addend",
+            "value": -12,
+            "scope": "NONE"
+          },
+          {
+            "operation": "StaticAttributeModify",
+            "target": "DisplayAttrValues.4",
+            "modifier": "Addend",
+            "value": -12,
+            "scope": "NONE"
+          }
+        ]
+      },
       "13020000553": {
         "sol": [
           {
@@ -2411,269 +2629,92 @@
             "scope": "NONE"
           }
         ]
-      },
-      "13020000568": {
-        "sol": [
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.2",
-            "modifier": "Mult_A",
-            "value": 0.3,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.3",
-            "modifier": "Addend",
-            "value": 4,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.4",
-            "modifier": "Addend",
-            "value": 0,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.5",
-            "modifier": "Addend",
-            "value": 4,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.6",
-            "modifier": "Addend",
-            "value": 4,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.2",
-            "modifier": "Mult_A",
-            "value": 0.3,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.3",
-            "modifier": "Addend",
-            "value": 4,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.4",
-            "modifier": "Addend",
-            "value": 0,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.5",
-            "modifier": "Addend",
-            "value": 0,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.6",
-            "modifier": "Addend",
-            "value": 4,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeReplace",
-            "target": "WaistShootSpreadId",
-            "modifier": "Initial",
-            "value": "authoring:part:13020000568:sol:hipSpread",
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeReplace",
-            "target": "MovementSpeedId",
-            "modifier": "Initial",
-            "value": "authoring:part:13020000568:sol:movement",
-            "scope": "NONE"
-          }
-        ],
-        "mp": [
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.2",
-            "modifier": "Mult_A",
-            "value": 0.15,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.3",
-            "modifier": "Addend",
-            "value": 3,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.4",
-            "modifier": "Addend",
-            "value": 0,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.5",
-            "modifier": "Addend",
-            "value": 4,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.6",
-            "modifier": "Addend",
-            "value": 3,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.2",
-            "modifier": "Mult_A",
-            "value": 0.15,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.3",
-            "modifier": "Addend",
-            "value": 3,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.4",
-            "modifier": "Addend",
-            "value": 0,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.5",
-            "modifier": "Addend",
-            "value": 0,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.6",
-            "modifier": "Addend",
-            "value": 3,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeReplace",
-            "target": "WaistShootSpreadId",
-            "modifier": "Initial",
-            "value": "authoring:part:13020000568:mp:hipSpread",
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeReplace",
-            "target": "BattlefieldMovementSpeedId",
-            "modifier": "Initial",
-            "value": "authoring:part:13020000568:mp:movement",
-            "scope": "NONE"
-          }
-        ],
-        "bd": [
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.2",
-            "modifier": "Mult_A",
-            "value": 0.15,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.3",
-            "modifier": "Addend",
-            "value": 4,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.4",
-            "modifier": "Addend",
-            "value": 0,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.5",
-            "modifier": "Addend",
-            "value": 4,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "DisplayAttrValues.6",
-            "modifier": "Addend",
-            "value": 4,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.2",
-            "modifier": "Mult_A",
-            "value": 0.15,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.3",
-            "modifier": "Addend",
-            "value": 4,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.4",
-            "modifier": "Addend",
-            "value": 0,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.5",
-            "modifier": "Addend",
-            "value": 0,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeModify",
-            "target": "WeaponMainAttribute.MainAttrValues.6",
-            "modifier": "Addend",
-            "value": 4,
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeReplace",
-            "target": "WaistShootSpreadId",
-            "modifier": "Initial",
-            "value": "authoring:part:13020000568:bd:hipSpread",
-            "scope": "NONE"
-          },
-          {
-            "operation": "StaticAttributeReplace",
-            "target": "MovementSpeedId",
-            "modifier": "Initial",
-            "value": "authoring:part:13020000568:bd:movement",
-            "scope": "NONE"
-          }
-        ]
       }
     },
     "tunes": {
+      "authoring:part:13020000552:tune:length:0": {
+        "availability": {
+          "default": {
+            "enabled": true,
+            "positions": 0,
+            "notch": 0,
+            "min": -10,
+            "max": 10,
+            "step": 0.2,
+            "dflt": 0
+          }
+        },
+        "sliderType": "Continue",
+        "meshType": "None",
+        "range": {
+          "defaultValue": 0,
+          "minValue": -10,
+          "maxValue": 10,
+          "step": 0.2
+        },
+        "labels": {
+          "mainLocId": "authoring:长度",
+          "greaterLocId": "authoring:+",
+          "lessLocId": "authoring:-",
+          "unitLocId": "authoring:毫米"
+        },
+        "functions": [
+          {
+            "target": "GBullet_Velocity",
+            "curveId": "authoring:part:13020000552:tune:length:0:curve:0",
+            "modifier": "Mult_A"
+          },
+          {
+            "target": "GAiming_ADSTime",
+            "curveId": "authoring:part:13020000552:tune:length:0:curve:1",
+            "modifier": "Mult_A"
+          }
+        ]
+      },
+      "authoring:part:13020000552:tune:weight:1": {
+        "availability": {
+          "default": {
+            "enabled": true,
+            "positions": 0,
+            "notch": 0,
+            "min": -50,
+            "max": 50,
+            "step": 1,
+            "dflt": 0
+          }
+        },
+        "sliderType": "Continue",
+        "meshType": "None",
+        "range": {
+          "defaultValue": 0,
+          "minValue": -50,
+          "maxValue": 50,
+          "step": 1
+        },
+        "labels": {
+          "mainLocId": "authoring:配重",
+          "greaterLocId": "authoring:+",
+          "lessLocId": "authoring:-",
+          "unitLocId": "authoring:g"
+        },
+        "functions": [
+          {
+            "target": "GGunkickRandom",
+            "curveId": "authoring:part:13020000552:tune:weight:1:curve:0",
+            "modifier": "Mult_A"
+          },
+          {
+            "target": "GMovement_ADSSpeed",
+            "curveId": "authoring:part:13020000552:tune:weight:1:curve:1",
+            "modifier": "Addend"
+          },
+          {
+            "target": "GGunkickSpring",
+            "curveId": "authoring:part:13020000552:tune:weight:1:curve:2",
+            "modifier": "Mult_A"
+          }
+        ]
+      },
       "authoring:part:13020000553:tune:length:0": {
         "availability": {
           "default": {
@@ -3420,92 +3461,134 @@
             "modifier": "Mult_A"
           }
         ]
-      },
-      "authoring:part:13020000568:tune:length:0": {
-        "availability": {
-          "default": {
-            "enabled": true,
-            "positions": 0,
-            "notch": 0,
-            "min": -10,
-            "max": 10,
-            "step": 0.2,
-            "dflt": 0
-          }
-        },
-        "sliderType": "Continue",
-        "meshType": "None",
-        "range": {
-          "defaultValue": 0,
-          "minValue": -10,
-          "maxValue": 10,
-          "step": 0.2
-        },
-        "labels": {
-          "mainLocId": "authoring:长度",
-          "greaterLocId": "authoring:+",
-          "lessLocId": "authoring:-",
-          "unitLocId": "authoring:毫米"
-        },
-        "functions": [
-          {
-            "target": "GBullet_Velocity",
-            "curveId": "authoring:part:13020000568:tune:length:0:curve:0",
-            "modifier": "Mult_A"
-          },
-          {
-            "target": "GAiming_ADSTime",
-            "curveId": "authoring:part:13020000568:tune:length:0:curve:1",
-            "modifier": "Mult_A"
-          }
-        ]
-      },
-      "authoring:part:13020000568:tune:weight:1": {
-        "availability": {
-          "default": {
-            "enabled": true,
-            "positions": 0,
-            "notch": 0,
-            "min": -50,
-            "max": 50,
-            "step": 1,
-            "dflt": 0
-          }
-        },
-        "sliderType": "Continue",
-        "meshType": "None",
-        "range": {
-          "defaultValue": 0,
-          "minValue": -50,
-          "maxValue": 50,
-          "step": 1
-        },
-        "labels": {
-          "mainLocId": "authoring:配重",
-          "greaterLocId": "authoring:+",
-          "lessLocId": "authoring:-",
-          "unitLocId": "authoring:g"
-        },
-        "functions": [
-          {
-            "target": "GGunkickRandom",
-            "curveId": "authoring:part:13020000568:tune:weight:1:curve:0",
-            "modifier": "Mult_A"
-          },
-          {
-            "target": "GMovement_ADSSpeed",
-            "curveId": "authoring:part:13020000568:tune:weight:1:curve:1",
-            "modifier": "Addend"
-          },
-          {
-            "target": "GGunkickSpring",
-            "curveId": "authoring:part:13020000568:tune:weight:1:curve:2",
-            "modifier": "Mult_A"
-          }
-        ]
       }
     },
     "curves": {
+      "authoring:part:13020000552:tune:length:0:curve:0": {
+        "points": [
+          {
+            "inputValue": -10,
+            "outputValue": -0.09,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 0,
+            "outputValue": 0,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 10,
+            "outputValue": 0.09,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          }
+        ]
+      },
+      "authoring:part:13020000552:tune:length:0:curve:1": {
+        "points": [
+          {
+            "inputValue": -10,
+            "outputValue": -0.03,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 0,
+            "outputValue": 0,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 10,
+            "outputValue": 0.03,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          }
+        ]
+      },
+      "authoring:part:13020000552:tune:weight:1:curve:0": {
+        "points": [
+          {
+            "inputValue": -50,
+            "outputValue": 0.04,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 0,
+            "outputValue": 0,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 50,
+            "outputValue": -0.04,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          }
+        ]
+      },
+      "authoring:part:13020000552:tune:weight:1:curve:1": {
+        "points": [
+          {
+            "inputValue": -50,
+            "outputValue": 0.04,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 0,
+            "outputValue": 0,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 50,
+            "outputValue": -0.04,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          }
+        ]
+      },
+      "authoring:part:13020000552:tune:weight:1:curve:2": {
+        "points": [
+          {
+            "inputValue": -50,
+            "outputValue": 0.04,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 0,
+            "outputValue": 0,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          },
+          {
+            "inputValue": 50,
+            "outputValue": -0.04,
+            "interpolationMode": "RCIM_Linear",
+            "arriveTangent": 0,
+            "leaveTangent": 0
+          }
+        ]
+      },
       "authoring:part:13020000553:tune:length:0:curve:0": {
         "points": [
           {
@@ -4630,135 +4713,46 @@
             "leaveTangent": 0
           }
         ]
-      },
-      "authoring:part:13020000568:tune:length:0:curve:0": {
-        "points": [
-          {
-            "inputValue": -10,
-            "outputValue": -0.09,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 0,
-            "outputValue": 0,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 10,
-            "outputValue": 0.09,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          }
-        ]
-      },
-      "authoring:part:13020000568:tune:length:0:curve:1": {
-        "points": [
-          {
-            "inputValue": -10,
-            "outputValue": -0.03,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 0,
-            "outputValue": 0,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 10,
-            "outputValue": 0.03,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          }
-        ]
-      },
-      "authoring:part:13020000568:tune:weight:1:curve:0": {
-        "points": [
-          {
-            "inputValue": -50,
-            "outputValue": 0.04,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 0,
-            "outputValue": 0,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 50,
-            "outputValue": -0.04,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          }
-        ]
-      },
-      "authoring:part:13020000568:tune:weight:1:curve:1": {
-        "points": [
-          {
-            "inputValue": -50,
-            "outputValue": 0.04,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 0,
-            "outputValue": 0,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 50,
-            "outputValue": -0.04,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          }
-        ]
-      },
-      "authoring:part:13020000568:tune:weight:1:curve:2": {
-        "points": [
-          {
-            "inputValue": -50,
-            "outputValue": 0.04,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 0,
-            "outputValue": 0,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          },
-          {
-            "inputValue": 50,
-            "outputValue": -0.04,
-            "interpolationMode": "RCIM_Linear",
-            "arriveTangent": 0,
-            "leaveTangent": 0
-          }
-        ]
       }
     },
     "assembly": {
       "socketProviders": {
+        "13020000552": {
+          "sockets": [
+            {
+              "socketId": 6,
+              "optionItemIds": [
+                "13130000155",
+                "13130000157",
+                "13130000158",
+                "13130000159",
+                "13130000160",
+                "13130000161",
+                "13130000162",
+                "13130000163",
+                "13130000164",
+                "13130000165",
+                "13130000167",
+                "13130000168",
+                "13130000169",
+                "13130000170",
+                "13130000171",
+                "13130000173",
+                "13130000174",
+                "13130000175",
+                "13130000176",
+                "13130000196",
+                "13130000197",
+                "13130000202",
+                "13130000208",
+                "13130000209",
+                "13130000210",
+                "13130000221",
+                "13130000224"
+              ]
+            }
+          ]
+        },
         "13020000553": {
           "sockets": [
             {
@@ -5103,44 +5097,19 @@
               ]
             }
           ]
-        },
-        "13020000568": {
-          "sockets": [
-            {
-              "socketId": 6,
-              "optionItemIds": [
-                "13130000155",
-                "13130000157",
-                "13130000158",
-                "13130000159",
-                "13130000160",
-                "13130000161",
-                "13130000162",
-                "13130000163",
-                "13130000164",
-                "13130000165",
-                "13130000167",
-                "13130000168",
-                "13130000169",
-                "13130000170",
-                "13130000171",
-                "13130000172",
-                "13130000196",
-                "13130000197",
-                "13130000204",
-                "13130000208",
-                "13130000209",
-                "13130000210",
-                "13130000224",
-                "13130000229"
-              ]
-            }
-          ]
         }
       }
     },
     "display": {
       "objects": {
+        "13020000552": {
+          "objectType": "part",
+          "categoryId": "barrel",
+          "rarityId": "紫",
+          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000552.png",
+          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000552.png",
+          "playerSelectable": true
+        },
         "13020000553": {
           "objectType": "part",
           "categoryId": "barrel",
@@ -5227,17 +5196,10 @@
           "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000564.png",
           "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000564.png",
           "playerSelectable": true
-        },
-        "13020000568": {
-          "objectType": "part",
-          "categoryId": "barrel",
-          "rarityId": "紫",
-          "imagePath": "https://playerhub.df.qq.com/playerhub/60004/object/13020000568.png",
-          "previewImagePath": "https://playerhub.df.qq.com/playerhub/60004/object/p_13020000568.png",
-          "playerSelectable": true
         }
       },
       "strings": {
+        "13020000552": "KC17长剑枪管",
         "13020000553": "KC17短刃枪管",
         "13020000554": "KC17影舞者消音",
         "13020000555": "内部配件 13020000555",
@@ -5249,8 +5211,7 @@
         "13020000561": "AS Val刺客高级枪管",
         "13020000562": "内部配件 13020000562",
         "13020000563": "MK4击剑手枪管",
-        "13020000564": "MK4深空镀铬枪管",
-        "13020000568": "MP7月影镀铬枪管"
+        "13020000564": "MK4深空镀铬枪管"
       }
     },
     "combat": {
@@ -5520,46 +5481,20 @@
           },
           "runtimeScaleFactor": 1.25,
           "runtimeUiScaleFactor": 0.7
-        },
-        "authoring:part:13020000568:sol:hipSpread": {
-          "baseSpreadDegrees": {
-            "horizontal": 1.6,
-            "vertical": 1.6
-          },
-          "maximumSpreadDegrees": {
-            "horizontal": 5,
-            "vertical": 5
-          },
-          "runtimeScaleFactor": 1.25,
-          "runtimeUiScaleFactor": 0.7
-        },
-        "authoring:part:13020000568:mp:hipSpread": {
-          "baseSpreadDegrees": {
-            "horizontal": 1.6,
-            "vertical": 1.6
-          },
-          "maximumSpreadDegrees": {
-            "horizontal": 5,
-            "vertical": 5
-          },
-          "runtimeScaleFactor": 1.25,
-          "runtimeUiScaleFactor": 0.7
-        },
-        "authoring:part:13020000568:bd:hipSpread": {
-          "baseSpreadDegrees": {
-            "horizontal": 1.6,
-            "vertical": 1.6
-          },
-          "maximumSpreadDegrees": {
-            "horizontal": 5,
-            "vertical": 5
-          },
-          "runtimeScaleFactor": 1.25,
-          "runtimeUiScaleFactor": 0.7
         }
       },
       "recoilProfiles": {
         "authoring:part:13020000561:sol:hipRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.35
+            ],
+            "verticalValues": [
+              1.8
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalScale": 0,
             "verticalScale": 0
@@ -5582,6 +5517,16 @@
           }
         },
         "authoring:part:13020000561:sol:adsRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.35
+            ],
+            "verticalValues": [
+              1.8
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalScale": 0,
             "verticalScale": 0
@@ -5604,6 +5549,16 @@
           }
         },
         "authoring:part:13020000561:mp:hipRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.35
+            ],
+            "verticalValues": [
+              1.8
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalScale": 0,
             "verticalScale": 0
@@ -5626,6 +5581,16 @@
           }
         },
         "authoring:part:13020000561:mp:adsRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.35
+            ],
+            "verticalValues": [
+              1.8
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalScale": 0,
             "verticalScale": 0
@@ -5648,6 +5613,16 @@
           }
         },
         "authoring:part:13020000561:bd:hipRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.35
+            ],
+            "verticalValues": [
+              1.8
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalScale": 0,
             "verticalScale": 0
@@ -5670,6 +5645,16 @@
           }
         },
         "authoring:part:13020000561:bd:adsRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.35
+            ],
+            "verticalValues": [
+              1.8
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalScale": 0,
             "verticalScale": 0
@@ -5690,29 +5675,6 @@
             "horizontalScale": 0.8,
             "verticalScale": 1.5
           }
-        }
-      },
-      "movementProfiles": {
-        "authoring:part:13020000568:sol:movement": {
-          "walkSpeedCmPerSecond": 380,
-          "sprintSpeedCmPerSecond": 590,
-          "silentMoveSpeedCmPerSecond": 140,
-          "adsMovementModifier": -0.2941,
-          "firingMovementModifier": 0
-        },
-        "authoring:part:13020000568:mp:movement": {
-          "walkSpeedCmPerSecond": 380,
-          "sprintSpeedCmPerSecond": 610,
-          "silentMoveSpeedCmPerSecond": 140.19,
-          "adsMovementModifier": -0.24,
-          "firingMovementModifier": 0
-        },
-        "authoring:part:13020000568:bd:movement": {
-          "walkSpeedCmPerSecond": 380,
-          "sprintSpeedCmPerSecond": 590,
-          "silentMoveSpeedCmPerSecond": 250,
-          "adsMovementModifier": 0,
-          "firingMovementModifier": 0
         }
       }
     }

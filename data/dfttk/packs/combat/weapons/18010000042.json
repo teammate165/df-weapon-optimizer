@@ -75,6 +75,7 @@
       "waistRecoilProfileId": "authoring:weapon:18010000042:hipRecoil",
       "aimingProfileId": "authoring:weapon:18010000042:aiming",
       "weaponBehaviorProfileId": "authoring:weapon:18010000042:behavior",
+      "firingKickProfileId": "authoring:weapon:18010000042:firingKick",
       "chargeProfileId": null,
       "weaponEffectSetIds": {
         "sol": [],
@@ -148,7 +149,7 @@
         }
       },
       "authoring:weapon:18010000042:bd:damage": {
-        "baseDamage": 31,
+        "baseDamage": 29,
         "baseArmorDamage": 44,
         "basePenetrationLevel": 1,
         "hitboxMultipliers": {

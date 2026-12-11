@@ -4,7 +4,7 @@
 
 **Current metric: maximum horizontal distance from the pre-fire origin**, `H = max(abs(x_i))`, with origin `x=0`. Use the first 20 cumulative post-shot ADS points, including the first-shot impulse without recentering. Left and right count equally. Repeated travel does not accumulate. Left-to-right span is obsolete for ranking.
 
-Source snapshot: `20261108-an94-bd-shop.1`. Resolved base configurations with source defaults and no user tuning. Units are source-model units, not calibrated angles or client measurements. Highest distance ranks first; lower is better.
+Source snapshot: `20261210-midseason-balance.1`. Resolved base configurations with source defaults and no user tuning. Units are source-model units, not calibrated angles or client measurements. Highest distance ranks first; lower is better.
 
 Reproduce both reports and JSON: `python tools/calculate_horizontal_recoil.py`. Requires the local SQLite/source catalog and preserved `.scratch/calibration-check/` runtime. All three modes have identical trajectories and availability in this snapshot; the table shows Detonation.
 
@@ -38,7 +38,7 @@ The earlier audit reproduced all 207 weapon/mode statuses and old available span
 | 20 | SMG-45 Submachine Gun | `18020000006` | 1.3074 | -0.2586 | 1.3074 |
 | 21 | M7 Battle Rifle | `18010000016` | 1.2096 | -1.2096 | 0.2835 |
 | 22 | Thompson Submachine Gun | `18020000046` | 1.1940 | -0.0348 | 1.1940 |
-| 23 | Ash-12 Battle Rifle | `18010000012` | 1.0500 | -0.8400 | 1.0500 |
+| 23 | ASh-12 Battle Rifle | `18010000012` | 1.0500 | -0.8400 | 1.0500 |
 | 24 | AUG Assault Rifle | `18010000015` | 0.9823 | -0.9823 | 0.5177 |
 | 25 | AKS-74 Assault Rifle | `18010000010` | 0.9527 | -0.5859 | 0.9527 |
 | 26 | AN-94 Assault Rifle | `18010000052` | 0.9520 | -0.9520 | 0.0080 |

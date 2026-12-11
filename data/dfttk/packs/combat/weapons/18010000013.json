@@ -75,6 +75,7 @@
       "waistRecoilProfileId": "authoring:weapon:18010000013:hipRecoil",
       "aimingProfileId": "authoring:weapon:18010000013:aiming",
       "weaponBehaviorProfileId": "authoring:weapon:18010000013:behavior",
+      "firingKickProfileId": "authoring:weapon:18010000013:firingKick",
       "chargeProfileId": null,
       "weaponEffectSetIds": {
         "sol": [],
@@ -1620,9 +1621,9 @@
           "onHitEffects": {
             "burn": {
               "durationMs": 3300,
-              "intervalMs": 1000,
+              "intervalMs": 1500,
               "damagePerStack": 1,
-              "maxStacks": 5,
+              "maxStacks": 4,
               "refreshPolicy": "independentLayers",
               "overflowPolicy": "rejectNew"
             }
