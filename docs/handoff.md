@@ -1,25 +1,20 @@
-# Handoff (2026-12-08)
+# Handoff (2026-12-12)
 
 ## State
 
-- **Live site:** unchanged this session (still the 2026-12-04 build). Nothing is pushed. Release only on "push to live", push only on "push".
-- **Branches (all local, stacked):**
-  - `source` (`87e3440`, 11 commits ahead of `origin/source`): the Lowest Recoil kick score (kick = (H/0.2)² + (V/0.2)², Gun Stability hidden), merged; the Highest Agility kick move is shelved (proposal in `docs/optimization/recoil_generator.md`).
-  - `live-solver-cleanup` (`d42187d`, on `source`): stored solver starts removed, hardware acceleration opt-in (`webgpu=1`), WebAssembly spike doc.
-  - `live-wasm-solver` (`68dd934`, on `live-solver-cleanup`, **checked out**): phase 1 of [the live WebAssembly solver design](superpowers/specs/2026-12-07-live-wasm-solver-design.md), finished and reviewed. Lowest Recoil Exact on the site runs the Rust solver compiled to `wasm32-wasip1` in a nested worker, with JS replay of every row; Node Exact ordinary is the fallback (`solver.engine`, `engine_reason`, `?engine=node`). Stop keeps Best found rows. `run_tests.py --data` OK, 6 browser suites pass, `verify_accelerated` 13/13. Timings: [spike doc, "Shipped"](optimization/accelerated_wasm_spike.md#shipped-phase-1-2026-12-08).
-  - `exp-joint-kick` (`04f1f18`, on `source`, Orca worktree `C:/Users/son70/orca/workspaces/df-weapon-optimizer/joint-kick-bound`): joint kick bound, verdict win (QJB 201 kick-only 83.5 → 57.8 s at 1 thread; certificates identical). **Not merged.**
-- **Uncommitted:** `docs/superpowers/plans/2026-12-07-lowest-recoil-kick.md` (old plan, untracked; keep or delete). This handoff and the archive move.
-- **The user has not answered** the finishing menu for `live-wasm-solver`: 1 merge into `live-solver-cleanup`, 2 push and PR, 3 keep.
+- **Live site:** unchanged (still the 2026-12-04 build). Nothing is pushed. Release only on "push to live", push only on "push".
+- **`source`** (local, fast-forwarded 2026-12-12) now holds everything: the Lowest Recoil kick score, `live-solver-cleanup`, `live-wasm-solver` (phase 1 of [the live WebAssembly solver](superpowers/specs/2026-12-07-live-wasm-solver-design.md)), the dfttk 12/10 mid-season sync, the audit fixes, the merged joint kick bound (`exp-joint-kick`), and the closed phase-1 review items. The branches `live-solver-cleanup`, `live-wasm-solver` and `exp-joint-kick` are merged; they can be deleted, along with the `joint-kick-bound` Orca worktree.
+- **Verified on the merged tree (post-sync data):** `verify_accelerated` 13/13, `run_tests.py --data` OK, every `--browser` test passes (`accelerated_wasm_browser` adds a stop that keeps proven phases, and a time limit that expires mid-search).
+- **Review items closed:** hook lines carry `proven` per phase, so a stop keeps proven phases certified; the first hook goes out when a Max build exists; Stop shows only where WebAssembly runs, and turns back into Cancel on a Node fallback; the Pages build sets the cargo target dir and checks the module's imports; `postMessage` failures terminate the worker; the browser stamp uses the release version. See [spike doc](optimization/accelerated_wasm_spike.md).
+- **Leftovers:** `docs/superpowers/plans/2026-12-07-lowest-recoil-kick.md` (untracked, old plan); `.claude/worktrees/agent-af560b24ba4847084` (Dec 4, staged uncommitted changes, branch has nothing new; check the diff before removing).
 
 ## Next action
 
-Ask the user which finishing option they want for `live-wasm-solver` (and whether `live-solver-cleanup` → `source` should be merged first), plus whether to merge `exp-joint-kick`. Do not push or deploy without "push" / "push to live". Stop when the branches are where the user says.
-
-If they say to go on with solver work instead: run the decision-order experiment below with the `solver-experiment` skill.
+Wait for "push" / "push to live". Otherwise solver work: the decision-order experiment below (`solver-experiment` skill).
 
 ## Evidence
 
-- Joint kick bound note and evidence (local only): `.scratch/solver-rebuild/research/15-joint-kick-bound.md`, `15-evidence/`.
+- Joint kick bound (merged) note and evidence (local only): `.scratch/solver-rebuild/research/15-joint-kick-bound.md`, `15-evidence/`.
 - WebAssembly spike and shipped timings: [accelerated_wasm_spike.md](optimization/accelerated_wasm_spike.md); scripts in `docs/optimization/wasm-spike/`.
 - Exports used (local only): `.scratch/pages-wasm` (fresh build of `live-wasm-solver`), `.scratch/cleanup-export` (older, built at `87e3440`).
 - Build note: never hand-copy `builder/*.js` into an export. The copies lose the build's `?v=` import strings, modules load twice, and Node's mount bounds silently stop running. Rebuild with `python tools/build_github_pages.py --output <dir>`.
