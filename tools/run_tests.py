@@ -138,7 +138,7 @@ def main():
 def run_jobs(jobs, timeout, env, browser, data=None):
     new_failures = []
     for name, command in jobs:
-        start = time.time()
+        start, log = time.time(), ''
         try:
             result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
                                     encoding='utf-8', errors='replace', timeout=timeout, env=env)
@@ -146,13 +146,19 @@ def run_jobs(jobs, timeout, env, browser, data=None):
             lines = (result.stderr or result.stdout).strip().splitlines()
             errors = [line for line in lines if 'Error' in line or line.startswith('FAILED')]
             detail = '' if ok else (errors or lines)[-1:]
+            if not ok:
+                # The summary keeps one line; the full output goes to a log, so a failure needs no rerun.
+                path = ROOT / '.scratch/test-logs' / f'{name}.log'
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f'{result.stdout}\n--- stderr ---\n{result.stderr}', 'utf-8')
+                log = f'  (log: {path.relative_to(ROOT).as_posix()})'
         except subprocess.TimeoutExpired:
             ok, detail = False, ['timeout']
         known = name in KNOWN_FAILING
         label = 'pass' if ok else ('known-fail' if known else 'FAIL')
         if ok and known:
             label = 'pass (was known-fail: update tools/run_tests.py)'
-        print(f'{label:>10}  {name}  {time.time() - start:5.1f}s  {" ".join(detail)[:160] if detail else ""}',
+        print(f'{label:>10}  {name}  {time.time() - start:5.1f}s  {" ".join(detail)[:160] if detail else ""}{log}',
               flush=True)
         if not ok and not known:
             new_failures.append(name)
