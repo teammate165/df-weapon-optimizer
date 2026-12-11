@@ -1,10 +1,10 @@
-import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=49a4e1ba19ef1cbc';
-import {generate} from './optimizer_engine.mjs?v=49a4e1ba19ef1cbc';
-import {statResponse} from './builder_stat_response.mjs?v=49a4e1ba19ef1cbc';
-import {statIds} from './optimizer_policy.mjs?v=49a4e1ba19ef1cbc';
-import {presets} from './optimizer_presets.mjs?v=49a4e1ba19ef1cbc';
-import {addGunStability} from './gun_stability.mjs?v=49a4e1ba19ef1cbc';
-import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs?v=49a4e1ba19ef1cbc';
+import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=a6c51a1161331446';
+import {generate} from './optimizer_engine.mjs?v=a6c51a1161331446';
+import {statResponse} from './builder_stat_response.mjs?v=a6c51a1161331446';
+import {statIds} from './optimizer_policy.mjs?v=a6c51a1161331446';
+import {presets} from './optimizer_presets.mjs?v=a6c51a1161331446';
+import {addGunStability} from './gun_stability.mjs?v=a6c51a1161331446';
+import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs?v=a6c51a1161331446';
 
 // The displayed 20-shot span and the replot of a converted Single-only weapon share tools/recoil_span.mjs with
 // the Horizontal/Vertical recoil limits, so the shown value is the limited value.

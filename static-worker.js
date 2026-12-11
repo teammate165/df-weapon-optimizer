@@ -1,8 +1,8 @@
-import {executeModel} from './model/builder_model.mjs?v=49a4e1ba19ef1cbc';
-import * as curves from './runtime/curves.mjs?v=49a4e1ba19ef1cbc';
-import * as kernel from './runtime/kernel.mjs?v=49a4e1ba19ef1cbc';
-import {t as calculate} from './runtime/attributes.mjs?v=49a4e1ba19ef1cbc';
-import {sharedExactIncumbents} from './model/exact_ordinary_incumbents.mjs?v=49a4e1ba19ef1cbc';
+import {executeModel} from './model/builder_model.mjs?v=a6c51a1161331446';
+import * as curves from './runtime/curves.mjs?v=a6c51a1161331446';
+import * as kernel from './runtime/kernel.mjs?v=a6c51a1161331446';
+import {t as calculate} from './runtime/attributes.mjs?v=a6c51a1161331446';
+import {sharedExactIncumbents} from './model/exact_ordinary_incumbents.mjs?v=a6c51a1161331446';
 const modules={curves,kernel,calculate};
 async function loadJSON(path) {
   const response=await fetch(new URL(path,import.meta.url));
@@ -18,23 +18,23 @@ let queue=Promise.resolve();
 self.onmessage=({data})=>{queue=queue.then(async()=>{
   const {id,action,request}=data;
   try {
-    catalog??=await loadJSON('./data/catalog.json?v=49a4e1ba19ef1cbc');
+    catalog??=await loadJSON('./data/catalog.json?v=a6c51a1161331446');
     if(action==='catalog'){self.postMessage({id,result:catalog});return;}
     if(!catalog.weapons.some(w=>w.id===request.weapon_id))throw Error('Unknown weapon');
     if(!['bd','mp','sol'].includes(request.mode))throw Error('Unknown mode');
     if(!Number.isInteger(request.shot_count??20)||(request.shot_count??20)<2||(request.shot_count??20)>200)throw Error('Shot count must be 2–200');
-    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=49a4e1ba19ef1cbc`));
+    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=a6c51a1161331446`));
     const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-start','exact-ordinary-advance','exact-ordinary-gpu-starts','exact-ordinary-tail-plan','exact-ordinary-tail-merge'].includes(action);
     if(ordinarySearch&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const searching=action==='optimize';
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const ordinaryStarts=ordinarySearch&&request.search_method==='exact_ordinary_staged'&&request.mode==='bd';
-    if((searching||ordinaryStarts)&&!starts.has(request.weapon_id)){try{starts.set(request.weapon_id,await loadJSON(`./data/solver-starts/${request.weapon_id}.json?v=49a4e1ba19ef1cbc`));}catch{starts.set(request.weapon_id,{starts:[]});}}
+    if((searching||ordinaryStarts)&&!starts.has(request.weapon_id)){try{starts.set(request.weapon_id,await loadJSON(`./data/solver-starts/${request.weapon_id}.json?v=a6c51a1161331446`));}catch{starts.set(request.weapon_id,{starts:[]});}}
     const input={action,request,pack:packs.get(request.weapon_id),solver_starts:starts.get(request.weapon_id),shop:catalog.shop,prices:catalog.prices,provenance:catalog.provenance,onProgress:progress=>self.postMessage({id,progress})};
     let result;
     if(ordinarySearch){
       input.portableLegacyNorm=true;
-      const exact=await import('./model/exact_ordinary.mjs?v=49a4e1ba19ef1cbc');
+      const exact=await import('./model/exact_ordinary.mjs?v=a6c51a1161331446');
       if(action==='exact-ordinary-plan')result=exact.planExactOrdinaryPartitions(input,modules,{
         workers:data.workerCount,jobs:data.jobCount,staged:request.search_method==='exact_ordinary_staged'});
       else if(action==='exact-ordinary-tail-plan')result=exact.planExactOrdinaryTail(input,modules,data.partition,data.helpers);
@@ -44,7 +44,7 @@ self.onmessage=({data})=>{queue=queue.then(async()=>{
         if(!navigator.gpu)result={byPartition:new Map(),report:{status:'fallback',candidates:0,shortlisted:0,reason:'Hardware acceleration is unavailable'}};
         else{
           const [{rankGpuStarts},{openGpuPatternScorer}]=await Promise.all([
-            import('./model/ordinary_gpu_rank.mjs?v=49a4e1ba19ef1cbc'),import('./model/ordinary_gpu_pattern.mjs?v=49a4e1ba19ef1cbc')]);
+            import('./model/ordinary_gpu_rank.mjs?v=a6c51a1161331446'),import('./model/ordinary_gpu_pattern.mjs?v=a6c51a1161331446')]);
           result=await rankGpuStarts(input,modules,data.plan,data.deadline,()=>openGpuPatternScorer(navigator.gpu));
         }
       }

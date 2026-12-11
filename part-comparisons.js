@@ -1,6 +1,6 @@
 // Colors describe modeled benefit/trade-off. Signed deltas retain the actual
 // direction, so e.g. a reduction in ADS milliseconds is shown as a green minus.
-import {majorStatGroups,recoilSpanMetrics,gunStabilityMetrics,statDefinitions,statRowPlan,valueAt} from './stat-definitions.js?v=49a4e1ba19ef1cbc';
+import {majorStatGroups,recoilSpanMetrics,gunStabilityMetrics,statDefinitions,statRowPlan,valueAt} from './stat-definitions.js?v=a6c51a1161331446';
 export {majorStatGroups,recoilSpanMetrics,gunStabilityMetrics};
 
 export function groupStatChanges(changes){

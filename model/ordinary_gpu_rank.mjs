@@ -1,4 +1,4 @@
-import {sampleOrdinaryGpuStarts} from './exact_ordinary.mjs?v=49a4e1ba19ef1cbc';
+import {sampleOrdinaryGpuStarts} from './exact_ordinary.mjs?v=a6c51a1161331446';
 
 const batchLimit = 4096;
 const shortlistSize = 4;

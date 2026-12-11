@@ -1,7 +1,7 @@
 // Search-method dispatch for the non-exact engines. Exact ordinary requests are
 // routed to the partitioned pool by the hosts (tools/builder_bridge.mjs,
 // builder/static-client.js) before reaching this function.
-import {generatePasses} from './pass_optimizer.mjs?v=49a4e1ba19ef1cbc';
+import {generatePasses} from './pass_optimizer.mjs?v=a6c51a1161331446';
 
 // A missing method runs Coordinate passes, the only non-exact engine.
 const engines={coordinate_passes:generatePasses};

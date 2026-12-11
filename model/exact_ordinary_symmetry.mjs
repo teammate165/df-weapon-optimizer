@@ -12,7 +12,7 @@
 // order and swapping them is certainly legal. The kept build is exactly the one
 // the canonical tie-break would certify, so certificates do not change.
 
-import {isOptic} from './optimizer_mounts.mjs?v=49a4e1ba19ef1cbc';
+import {isOptic} from './optimizer_mounts.mjs?v=a6c51a1161331446';
 
 const patchTarget = /^(?:WeaponMainAttribute\.MainAttrValues|DisplayAttrValues)\.[2-6]$/;
 const safeIdentity = /^[0-9A-Za-z_./-]+$/;
