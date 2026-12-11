@@ -10,7 +10,7 @@
 
 ## Project skills
 
-`.claude/skills/` holds the recurring workflows: `deploy-live`, `push-source`, `local-preview`, `arsenal-sweep` (`tools/run_sweep.py`), `diagnose-slow-solve`, `solver-experiment` (measure a solver idea on the Accelerated testbed, optionally in an Orca worker), `generate-test-build`, `add-attachment-overlay`, `handoff` (writes `docs/handoff.md`), `read-logs-efficiently` (sample long solver logs).
+`.claude/skills/` holds the recurring workflows: `deploy-live`, `push-source`, `local-preview`, `arsenal-sweep` (`tools/run_sweep.py`), `diagnose-slow-solve`, `solver-experiment` (measure a solver idea on the Accelerated testbed, optionally in an Orca worker), `generate-test-build`, `add-attachment-overlay`, `update-game-data` (game patch or dfttk release → database, `tools/compare_dfttk_release.py`), `handoff` (writes `docs/handoff.md`), `read-logs-efficiently` (sample long solver logs).
 
 ## Subagent worktrees
 
