@@ -75,6 +75,7 @@
       "waistRecoilProfileId": "authoring:weapon:18020000009:hipRecoil",
       "aimingProfileId": "authoring:weapon:18020000009:aiming",
       "weaponBehaviorProfileId": "authoring:weapon:18020000009:behavior",
+      "firingKickProfileId": "authoring:weapon:18020000009:firingKick",
       "chargeProfileId": null,
       "weaponEffectSetIds": {
         "sol": [],

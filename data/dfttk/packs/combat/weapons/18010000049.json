@@ -58,14 +58,14 @@
       "displayAttrValues": {
         "2": 55,
         "3": 48,
-        "4": 44,
+        "4": 50,
         "5": 50,
         "6": 59
       },
       "mainAttrValues": {
         "2": 55,
         "3": 48,
-        "4": 44,
+        "4": 50,
         "5": 50,
         "6": 59
       }
@@ -75,6 +75,7 @@
       "waistRecoilProfileId": "authoring:weapon:18010000049:hipRecoil",
       "aimingProfileId": "authoring:weapon:18010000049:aiming",
       "weaponBehaviorProfileId": "authoring:weapon:18010000049:behavior",
+      "firingKickProfileId": "authoring:weapon:18010000049:firingKick",
       "chargeProfileId": null,
       "weaponEffectSetIds": {
         "sol": [],

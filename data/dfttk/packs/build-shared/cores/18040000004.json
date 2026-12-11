@@ -1144,6 +1144,7 @@
         "waistRecoilProfileId": "authoring:weapon:18040000004:hipRecoil",
         "aimingProfileId": "authoring:weapon:18040000004:aiming",
         "weaponBehaviorProfileId": "authoring:weapon:18040000004:behavior",
+        "firingKickProfileId": "authoring:weapon:18040000004:firingKick",
         "chargeProfileId": null,
         "weaponEffectSetIds": {
           "sol": [],
@@ -1767,6 +1768,16 @@
       },
       "recoilProfiles": {
         "authoring:weapon:18040000004:hipRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              -0.161
+            ],
+            "verticalValues": [
+              3.178
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalValues": [
               -2.23,
@@ -1845,6 +1856,16 @@
           }
         },
         "authoring:weapon:18040000004:adsRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              -0.161
+            ],
+            "verticalValues": [
+              3.178
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalValues": [
               -2.23,
@@ -1972,6 +1993,248 @@
           "movementScales": {
             "cameraScale": 1,
             "gunScale": 1
+          }
+        }
+      },
+      "firingKickProfiles": {
+        "authoring:weapon:18040000004:firingKick": {
+          "status": "adopted",
+          "firingAnimMode": "continuous",
+          "firingAnimId": 53,
+          "source": {
+            "table": "WeaponFiringAnimTable",
+            "rowName": "QJB201"
+          },
+          "intensities": {
+            "randomKick": 1,
+            "springKick": 1,
+            "gunKick": 1
+          },
+          "randomKick": {
+            "yaw": {
+              "min": -0.15,
+              "max": 0.15
+            },
+            "pitch": {
+              "min": 0,
+              "max": 0.1
+            },
+            "stepYaw": {
+              "min": -0.15,
+              "max": 0.15
+            },
+            "stepPitch": {
+              "min": -0.14,
+              "max": 0.2
+            },
+            "rangeUsesRect": false,
+            "stepRangeUsesRect": false,
+            "blendOutYawCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/M4A1/fanwei_huitan_zuoyou.fanwei_huitan_zuoyou",
+            "blendOutPitchCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/M4A1/fanwei_huitan_shang.fanwei_huitan_shang",
+            "blendOutYawSeconds": 0.4,
+            "blendOutPitchSeconds": 0.4
+          },
+          "springKicks": {
+            "up": {
+              "kicksPerFire": 1,
+              "absRange": {
+                "min": 0.3,
+                "max": 0.4
+              },
+              "randValue": {
+                "min": 1,
+                "max": 1
+              },
+              "randC": {
+                "min": 0,
+                "max": 0.2
+              },
+              "randD": {
+                "min": 10,
+                "max": 10
+              },
+              "blendOutCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/M4A1/shangtiao_huitan_shang.shangtiao_huitan_shang",
+              "blendOutSeconds": 0.5
+            },
+            "down": {
+              "kicksPerFire": 1,
+              "absRange": {
+                "min": 0.3,
+                "max": 0.6
+              },
+              "randValue": {
+                "min": 1,
+                "max": 1
+              },
+              "randC": {
+                "min": 0,
+                "max": 0.2
+              },
+              "randD": {
+                "min": 10,
+                "max": 10
+              },
+              "blendOutCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/M4A1/shangtiao_huitan_shang.shangtiao_huitan_shang",
+              "blendOutSeconds": 0.5
+            },
+            "leftRight": {
+              "kicksPerFire": 2,
+              "absRange": {
+                "min": -0.2,
+                "max": 0.2
+              },
+              "randValue": {
+                "min": -1,
+                "max": -1
+              },
+              "randC": {
+                "min": 0,
+                "max": 0
+              },
+              "randD": {
+                "min": 5,
+                "max": 5
+              },
+              "blendOutCurve": "/Game/Models/Weapons/Curve/Weapon_Fire/huitan/M4A1/shangtiao_huitan_zuoyou.shangtiao_huitan_zuoyou",
+              "blendOutSeconds": 0.3
+            }
+          },
+          "axisScales": {
+            "randomYaw": 1,
+            "randomPitch": 1,
+            "randomHorizontal": 1,
+            "randomVertical": 1,
+            "stepRangeYaw": 1,
+            "stepRangePitch": 1,
+            "springUp": 1,
+            "springDown": 1,
+            "springLeftRight": 1,
+            "springHorizontal": 1,
+            "springVertical": 1,
+            "transHorizontal": 1,
+            "transVertical": 1
+          },
+          "endFireSpring": {
+            "lifeSpanSeconds": 1,
+            "x": {
+              "undampedFrequency": 5,
+              "dampingRatio": 1,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "y": {
+              "undampedFrequency": 3,
+              "dampingRatio": 0.6,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "z": {
+              "undampedFrequency": 5,
+              "dampingRatio": 1,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "yaw": {
+              "undampedFrequency": 5,
+              "dampingRatio": 1,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "pitch": {
+              "undampedFrequency": 3,
+              "dampingRatio": 0.2,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            },
+            "roll": {
+              "undampedFrequency": 2,
+              "dampingRatio": 0.5,
+              "maxVelocity": 1,
+              "lifeSpanSeconds": 2
+            }
+          },
+          "gunKickTrans": {
+            "verticalScale": 1,
+            "items": [
+              {
+                "curve": "/Game/Models/Weapons/Curve/Weapon_Fire/lujing/FnMinimi/FnMinimi.FnMinimi",
+                "scale": 0.6
+              }
+            ]
+          },
+          "firstFireKeep": {
+            "gunKickId": 102,
+            "rows": [
+              {
+                "curve": "/Game/Models/Weapons/Curve/Weapon_Gunkick/gunkick_qbz_shift.gunkick_qbz_shift",
+                "amplitude": 0.14,
+                "duration": 1,
+                "blendIn": 0.1,
+                "blendOut": 0.1
+              }
+            ]
+          },
+          "motionCurves": {
+            "/Game/Models/Weapons/Curve/Weapon_Fire/lujing/FnMinimi/FnMinimi.FnMinimi": [
+              [
+                0,
+                0.20000002,
+                0.44537458,
+                0.44537458,
+                "Cubic"
+              ],
+              [
+                0.4,
+                0.40000004,
+                0,
+                0,
+                "Cubic"
+              ],
+              [
+                1,
+                0.19999997,
+                -0.1600121,
+                -0.1600121,
+                "Cubic"
+              ]
+            ],
+            "/Game/Models/Weapons/Curve/Weapon_Gunkick/gunkick_qbz_shift.gunkick_qbz_shift": [
+              [
+                0,
+                0,
+                -1.2500001,
+                0,
+                "Cubic"
+              ],
+              [
+                0.1,
+                1.7500001,
+                1.25,
+                1.25,
+                "Cubic"
+              ],
+              [
+                0.5,
+                0.625,
+                -2.607143,
+                -2.607143,
+                "Cubic"
+              ],
+              [
+                0.8,
+                -0.074999996,
+                -1.9999999,
+                -1.9999999,
+                "Cubic"
+              ],
+              [
+                1,
+                -0.37499994,
+                0,
+                0,
+                "Cubic"
+              ]
+            ]
           }
         }
       }

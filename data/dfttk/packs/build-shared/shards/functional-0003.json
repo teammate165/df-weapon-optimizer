@@ -309,9 +309,9 @@
             "onHitEffects": {
               "burn": {
                 "durationMs": 3300,
-                "intervalMs": 1000,
+                "intervalMs": 1500,
                 "damagePerStack": 1,
-                "maxStacks": 5,
+                "maxStacks": 4,
                 "refreshPolicy": "independentLayers",
                 "overflowPolicy": "rejectNew"
               }
@@ -5752,6 +5752,16 @@
       },
       "recoilProfiles": {
         "authoring:part:13560000002:sol:hipRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.6
+            ],
+            "verticalValues": [
+              3
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalValues": [
               1.38,
@@ -5819,6 +5829,16 @@
           }
         },
         "authoring:part:13560000002:sol:adsRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.6
+            ],
+            "verticalValues": [
+              3
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalValues": [
               1.38,
@@ -5886,6 +5906,16 @@
           }
         },
         "authoring:part:13560000002:mp:hipRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.6
+            ],
+            "verticalValues": [
+              3
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalValues": [
               1.38,
@@ -5953,6 +5983,16 @@
           }
         },
         "authoring:part:13560000002:mp:adsRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.6
+            ],
+            "verticalValues": [
+              3
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalValues": [
               1.38,
@@ -6020,6 +6060,16 @@
           }
         },
         "authoring:part:13560000002:bd:hipRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.6
+            ],
+            "verticalValues": [
+              3
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalValues": [
               1.38,
@@ -6087,6 +6137,16 @@
           }
         },
         "authoring:part:13560000002:bd:adsRecoil": {
+          "singleShot": {
+            "horizontalValues": [
+              0.6
+            ],
+            "verticalValues": [
+              3
+            ],
+            "horizontalScale": 1,
+            "verticalScale": 1
+          },
           "continuousFire": {
             "horizontalValues": [
               1.38,

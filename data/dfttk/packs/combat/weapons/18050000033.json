@@ -74,6 +74,7 @@
       "waistRecoilProfileId": "authoring:weapon:18050000033:hipRecoil",
       "aimingProfileId": "authoring:weapon:18050000033:aiming",
       "weaponBehaviorProfileId": "authoring:weapon:18050000033:behavior",
+      "firingKickProfileId": "authoring:weapon:18050000033:firingKick",
       "chargeProfileId": null,
       "weaponEffectSetIds": {
         "sol": [],
@@ -4250,7 +4251,7 @@
           "operation": "StaticAttributeReplace",
           "target": "GMagCapacity",
           "modifier": "Initial",
-          "value": 20,
+          "value": 25,
           "scope": "NONE"
         }
       ],
@@ -4259,7 +4260,7 @@
           "operation": "StaticAttributeReplace",
           "target": "GMagCapacity",
           "modifier": "Initial",
-          "value": 20,
+          "value": 25,
           "scope": "NONE"
         }
       ],
@@ -4268,7 +4269,7 @@
           "operation": "StaticAttributeReplace",
           "target": "GMagCapacity",
           "modifier": "Initial",
-          "value": 20,
+          "value": 25,
           "scope": "NONE"
         }
       ]

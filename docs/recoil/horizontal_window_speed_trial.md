@@ -12,7 +12,7 @@ For comparison only, retain 100, 200 and 300 ms diagnostics using the 90th perce
 
 P90 diagnostic method: piecewise linear interpolation of source post-shot coordinates; sample window starts every 1 ms from the first shot through the last valid full window. No padding, origin-to-first-shot interval, shortened windows or extrapolation. Use the linearly interpolated sample percentile at index `(n-1)*0.9`. Equal time sampling avoids weighting slow/fast fire sections equally by shot. Interpolation is an explicit analysis assumption, not a measured continuous recoil path.
 
-Source snapshot: `20261108-an94-bd-shop.1`. Units: model units/second. 36 weapons ranked; six short-magazine automatic weapons excluded. Three modes agree exactly. See the [optimizer contract](../optimization/recoil_generator.md#current-horizontal-speed-tiers-2026-11-16) for default normalization and unsupported-protocol fallback.
+Source snapshot: `20261210-midseason-balance.1`. Units: model units/second. 36 weapons ranked; six short-magazine automatic weapons excluded. Three modes agree exactly. See the [optimizer contract](../optimization/recoil_generator.md#current-horizontal-speed-tiers-2026-11-16) for default normalization and unsupported-protocol fallback.
 
 Reproduce: `python tools/calculate_horizontal_recoil.py` (all reports), or `python tools/audit_horizontal_window_speed.py` (this trial from retained trajectories).
 
@@ -57,7 +57,7 @@ P90 window speed and mean absolute travel speed summarize different distribution
 | 31 | AKS-74 Assault Rifle | `18010000010` | 1.8468 | 1 | 1013.4000 | 1213.4000 |
 | 32 | AUG Assault Rifle | `18010000015` | 1.8235 | 1 | 684.0000 | 884.0000 |
 | 33 | SG 552 Assault Rifle | `18010000017` | 1.8180 | 1 | 660.6000 | 860.6000 |
-| 34 | Ash-12 Battle Rifle | `18010000012` | 1.7500 | 1 | 0.0000 | 200.0000 |
+| 34 | ASh-12 Battle Rifle | `18010000012` | 1.7500 | 1 | 0.0000 | 200.0000 |
 | 35 | MCX LT Assault Rifle | `18010000044` | 1.6807 | 1 | 0.0000 | 200.0000 |
 | 36 | SCAR-H Battle Rifle | `18010000021` | 1.6463 | 1 | 102.6000 | 302.6000 |
 
@@ -98,7 +98,7 @@ P90 window speed and mean absolute travel speed summarize different distribution
 | AKS-74 Assault Rifle | `18010000010` | 1.0932 (36) | 1.7003 (32) | 1.4817 (34) | 1.4877 (32) |
 | AUG Assault Rifle | `18010000015` | 1.1155 (35) | 1.6622 (34) | 1.6259 (32) | 1.5809 (30) |
 | SG 552 Assault Rifle | `18010000017` | 1.1703 (34) | 1.7752 (30) | 1.6615 (31) | 1.5746 (31) |
-| Ash-12 Battle Rifle | `18010000012` | 1.7500 (22) | 1.7500 (31) | 1.7500 (29) | 1.7500 (28) |
+| ASh-12 Battle Rifle | `18010000012` | 1.7500 (22) | 1.7500 (31) | 1.7500 (29) | 1.7500 (28) |
 | MCX LT Assault Rifle | `18010000044` | 1.6984 (23) | 1.6807 (33) | 1.5765 (33) | 1.0114 (36) |
 | SCAR-H Battle Rifle | `18010000021` | 1.1788 (33) | 1.4931 (36) | 1.3872 (36) | 1.3110 (33) |
 
@@ -106,7 +106,7 @@ P90 window speed and mean absolute travel speed summarize different distribution
 
 Positive drops mean lower horizontal severity relative to other weapons.
 
-- Ash-12 Battle Rifle: 22 → 34.
+- ASh-12 Battle Rifle: 22 → 34.
 - MCX LT Assault Rifle: 23 → 35.
 - MP7 Submachine Gun: 7 → 13.
 - M7 Battle Rifle: 19 → 24.

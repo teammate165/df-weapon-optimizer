@@ -1,9 +1,9 @@
 {
-  "data_version": "20261108-an94-bd-shop.1",
-  "runtime_version": "09f820e0d3ada199",
+  "data_version": "20261210-midseason-balance.1",
+  "runtime_version": "a5c66ac9dddd8a94",
   "source_manifest": {
     "url": "https://dfttk.com/data/v3/manifest.json",
-    "sha256": "abdb2e6ebdd3820c22ac84da7165ab100cc7fa6e88728ebc7619e01721073f77"
+    "sha256": "9897bdaf0de69c2cb33da2c620d0c0f0b8c48b7d6c9b7e6c488eddc34ab32fcb"
   },
   "definitions": [
     {

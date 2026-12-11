@@ -68898,7 +68898,7 @@
                 "operation": "StaticAttributeModify",
                 "target": "DisplayAttrValues.6",
                 "modifier": "Addend",
-                "value": -8,
+                "value": -4,
                 "scope": "NONE"
               },
               {
@@ -68940,7 +68940,7 @@
                 "operation": "StaticAttributeModify",
                 "target": "WeaponMainAttribute.MainAttrValues.6",
                 "modifier": "Addend",
-                "value": -8,
+                "value": -4,
                 "scope": "NONE"
               }
             ],
@@ -70809,7 +70809,7 @@
                 "operation": "StaticAttributeReplace",
                 "target": "GMagCapacity",
                 "modifier": "Initial",
-                "value": 20,
+                "value": 25,
                 "scope": "NONE"
               },
               {
