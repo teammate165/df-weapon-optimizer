@@ -1223,7 +1223,7 @@ impl<'a> Worker<'a> {
                 self.hook_last = Instant::now();
                 self.hook_rows = g.max.is_some();
                 let elapsed = self.hook_prior_ms as f64 / 1e3 + self.hook_started.elapsed().as_secs_f64();
-                println!("{}", hook_line(&g, self.pool, elapsed, &mut self.hook_prev));
+                println!("{}", hook_line(&g, self.pool, elapsed, &mut self.hook_prev, self.opts.max_only));
             }
         }
         false
@@ -1417,11 +1417,12 @@ fn num(v: Option<f64>) -> String {
 
 /// The final picks from the archive (best row per price), as `categories` selects them: Max, then Min (cheapest row
 /// scoring at least 0.6 of Max) and Balanced (largest endpoint-line merit between them). An interrupted Max still
-/// yields Min and Balanced picks from its incumbent (Best found).
-fn picks(g: &Shared) -> (Option<Row>, Option<Row>, Option<Row>) {
+/// yields Min and Balanced picks from its incumbent (Best found). A Max-only solve (Warfare; Custom whose priority 1
+/// has no positive stock value, so `100 - loss` is no score) picks Max alone.
+fn picks(g: &Shared, max_only: bool) -> (Option<Row>, Option<Row>, Option<Row>) {
     let max = g.max.clone();
     let (mut min, mut balanced) = (None, None);
-    if let Some(mx) = &max {
+    if let Some(mx) = max.as_ref().filter(|_| !max_only) {
         if mx.score() > 0.0 {
             let t = 0.6 * mx.score();
             min = g.archive.values().find(|r| r.score() >= t).cloned();
@@ -1453,10 +1454,10 @@ fn picks(g: &Shared) -> (Option<Row>, Option<Row>, Option<Row>) {
 /// One hook line: the progress line, `proven` per phase (Max, Min, Balanced) and the current picks as result rows.
 /// Phases run in order and a phase ends only when proven, so every phase before the current stage is proven and its
 /// row is certified; the rest are Best found.
-fn hook_line(g: &Shared, pool: &Pool, elapsed: f64, prev: &mut (Stage, u64, f64)) -> String {
+fn hook_line(g: &Shared, pool: &Pool, elapsed: f64, prev: &mut (Stage, u64, f64), max_only: bool) -> String {
     let progress = progress_line(g, pool, elapsed, false, prev);
     let proven = [g.stage > Stage::Max, g.stage > Stage::Min, g.stage > Stage::Balanced];
-    let (max, min, balanced) = picks(g);
+    let (max, min, balanced) = picks(g, max_only);
     let rows: Vec<serde_json::Value> = [("Max", max), ("Min", min), ("Balanced", balanced)].into_iter().zip(proven)
         .filter_map(|((label, row), proven)| row.map(|r| {
             let mut j = row_json(&r);
@@ -1812,7 +1813,7 @@ impl<'a> Search<'a> {
             let g = locked(&shared);
             // The final picks, from the archive (best row per price), as `categories` selects them. An interrupted
             // Max still yields Min and Balanced picks from its incumbent (Best found).
-            let (max, min, balanced) = picks(&g);
+            let (max, min, balanced) = picks(&g, self.opts.max_only);
             if proven[0] {
                 max_lower = max.as_ref().map_or(f64::INFINITY, |m| m.loss);
             }
@@ -1905,5 +1906,30 @@ impl<'a> Search<'a> {
                 prof[0], prof[1], prof[2], prof[3], prof[4], prof[5], prof[6], prof[7], pool.seq.load(AtomicOrdering::Relaxed));
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(loss: f64, cost: f64, key: &str) -> Row {
+        Row { loss, tail: Tail::one(-loss), cost, config: vec![], tunes: Default::default(), config_key: key.into(), tunes_key: String::new() }
+    }
+
+    /// A Max-only solve (Custom with a stock value <= 0, Warfare) returns no Min or Balanced row, even when the archive
+    /// holds a row that clears Min's threshold on the raw key's `100 - loss` score.
+    #[test]
+    fn max_only_picks_no_min_or_balanced() {
+        let max = row(-5.0, 10.0, "max");
+        let mut archive = BTreeMap::new();
+        archive.insert(0, row(0.0, 0.0, "stock"));
+        archive.insert(10, max.clone());
+        let g = Shared { stage: Stage::Done, archive, max: Some(max), threshold: f64::NEG_INFINITY, min: None, balanced: None,
+            balanced_merit: f64::NEG_INFINITY, line: None, error: None };
+        let (mx, mn, bal) = picks(&g, true);
+        assert!(mx.is_some() && mn.is_none() && bal.is_none());
+        let (_, mn, _) = picks(&g, false);
+        assert!(mn.is_some(), "without max_only the stock row is Min");
     }
 }

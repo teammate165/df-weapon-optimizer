@@ -89,7 +89,8 @@ Score = priority 1's percent improvement over the stock build: `lower`: `100·(s
 `100·(v − stock)/stock`. For Lowest Recoil this is today's `100 − loss` (stock loss is 100), so its categories do
 not change. Min = cheapest build with score ≥ 0.6 × Max's score; Balanced as today on that score. When the stock
 value is 0 or Max's score is not positive, Min and Balanced are reported empty with a reason, and Max stands.
-Warfare stays Max only.
+Warfare stays Max only. An entry with no value on the stock build (not finite: the weapon cannot measure it) is
+refused with a message naming it (ruling 2026-12-12, implementation).
 
 ### Search
 
