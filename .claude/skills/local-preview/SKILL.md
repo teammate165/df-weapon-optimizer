@@ -7,7 +7,7 @@ description: Start, restart or stop the local builder and static-site previews. 
 
 | Server | Command (run in background) | URL |
 |---|---|---|
-| Local builder (Python backend, live `tools/` code, records Exact ordinary traces to `.scratch/exact-ordinary-tracking/`) | `python tools/builder_server.py --port 8766` | http://127.0.0.1:8766/ |
+| Local builder: the live site as it would deploy (export rebuilt at start, WebAssembly Exact) plus Accelerated (local) and Custom on the Rust solver. `--dev`: `builder/` served raw, every search on the server, Exact ordinary traces in `.scratch/exact-ordinary-tracking/` | `python tools/builder_server.py --port 8766` | http://127.0.0.1:8766/ |
 | Static export preview (what the live site will run) | build, then `python tools/serve_github_pages_preview.py --directory .scratch --port <port>` | http://127.0.0.1:&lt;port&gt;/&lt;export-dir&gt;/ |
 | Translation desk | `python tools/translation_server.py` | http://127.0.0.1:8765/ |
 | Sweep monitor | `node tools/solver_monitor.mjs <sweep-dir> 8775` | http://127.0.0.1:8775/ |

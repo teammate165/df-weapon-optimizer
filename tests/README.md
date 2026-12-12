@@ -36,7 +36,7 @@ These need Playwright from `.scratch/browser-qa/node_modules` and installed Chro
 | `builder_ui_browser.cjs` | Workshop UI regressions: socket rails at 1920/1440/1366/1024 and mobile, slot-group switch, registry stat labels, dialog closing, saving an Exact ordinary result. Run for every UI change ([standards](../docs/builder/ui_standards.md)) |
 | `exact_ordinary_browser.cjs --staged` | staged proof, replay, timeout, cancel |
 | `exact_ordinary_webgpu_browser.cjs` | hardware acceleration vs CPU vs forced GPU failure |
-| `accelerated_workshop_browser.cjs` | the **local** Workshop, not an export: starts `builder_server.py` (port 8791, `DF_ACCELERATED_THREADS=1`; or `LOCAL_SITE_URL`) and drives Accelerated (local): MP5 certificates equal Exact ordinary's in the same page, a stopped CI-19 solve gives Best found rows with gaps, Highest Agility is refused. Needs the solver binary |
+| `accelerated_workshop_browser.cjs` | the **local** Workshop, not an export: starts `builder_server.py --dev` (port 8791, `DF_ACCELERATED_THREADS=1`; or `LOCAL_SITE_URL`) and drives Accelerated (local): MP5 certificates equal Exact ordinary's in the same page, a stopped CI-19 solve gives Best found rows with gaps, Highest Agility is refused. Needs the solver binary |
 | `preset_weights_browser.cjs` | feature-specific checks |
 
 ## Known failures

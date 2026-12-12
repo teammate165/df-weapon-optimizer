@@ -1,9 +1,15 @@
-"""Local builder and optimizer: python tools/builder_server.py (Python 3 + Node)."""
+"""Local builder and optimizer: python tools/builder_server.py [--port 8766] [--dev] (Python 3 + Node).
+
+Serves what the live site would be (a fresh Pages export of this checkout, WebAssembly solver included, rebuilt at
+start into .scratch/local-site) plus one local extra: Accelerated (local) and Custom run on the Rust solver here.
+--dev serves builder/ as is instead (no rebuild; edits show on reload; every search runs through this server).
+"""
 import argparse
 import json
 import re
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import uuid
@@ -159,8 +165,10 @@ class Server(ThreadingHTTPServer):
 class Handler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, '.mjs': 'text/javascript'}
 
+    site = ROOT / 'builder'  # the --dev page; __main__ points it at the local Pages export
+
     def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=str(ROOT / 'builder'), **kwargs)
+        super().__init__(*args, directory=str(self.site), **kwargs)
 
     def end_headers(self):
         # This is a local editor preview. Do not retain stale ES-module labels
@@ -262,9 +270,15 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(__doc__)
     parser.add_argument('--port', type=int, default=8766)
+    parser.add_argument('--dev', action='store_true', help='serve builder/ as is: no export, searches on this server')
     args = parser.parse_args()
     if not all((REFERENCE / name).exists() for name in ('curves.mjs', 'attributes.mjs', 'kernel.mjs')):
         raise SystemExit('Run python tools/verify_calibration_reference.py first.')
+    if not args.dev:
+        print('Building the local site (live site + Accelerated (local))...', flush=True)
+        subprocess.run([sys.executable, str(ROOT / 'tools/build_github_pages.py'), '--local',
+                        '--output', str(ROOT / '.scratch/local-site')], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        Handler.site = ROOT / '.scratch/local-site'
     server = Server(('127.0.0.1', args.port), Handler)
     print(f'Builder: http://127.0.0.1:{args.port}', flush=True)
     try:

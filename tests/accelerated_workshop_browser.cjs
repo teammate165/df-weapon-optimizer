@@ -2,7 +2,8 @@
 //
 //   node tests/accelerated_workshop_browser.cjs        (needs the solver binary: cargo build --release --manifest-path solver/Cargo.toml)
 //
-// Starts tools/builder_server.py on a spare port with DF_ACCELERATED_THREADS=1 (so the CI-19 stop lands mid-search),
+// Starts tools/builder_server.py --dev (Exact ordinary on the server, so both searches stream through /api/optimize)
+// on a spare port with DF_ACCELERATED_THREADS=1 (so the CI-19 stop lands mid-search),
 // unless LOCAL_SITE_URL names a running server. Checks: the option exists locally; MP5 Detonation solved by
 // Accelerated (local) and by Exact ordinary in the same page at the page's default weights gives identical certified
 // rows; a stopped CI-19 solve shows Best found rows with their gaps; Highest Agility is refused in the page.
@@ -17,7 +18,7 @@ const MP5 = '18020000001', CI19 = '18010000038';
 async function startServer() {
   if (process.env.LOCAL_SITE_URL) return {url: process.env.LOCAL_SITE_URL, stop() {}};
   const port = 8791;
-  const server = spawn('python', ['tools/builder_server.py', '--port', String(port)], {cwd: ROOT,
+  const server = spawn('python', ['tools/builder_server.py', '--dev', '--port', String(port)], {cwd: ROOT,
     env: {...process.env, DF_ACCELERATED_THREADS: process.env.DF_ACCELERATED_THREADS ?? '1'},
     stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true});
   await new Promise((resolve, reject) => {

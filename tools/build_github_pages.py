@@ -84,7 +84,7 @@ def build_accelerated_wasm(destination):
         sys.exit(f'accelerated.wasm check failed:\n{(check.stderr or check.stdout).strip()}')
 
 
-def build(destination):
+def build(destination, local=False):
     # Retired research pages and modules live under builder/archive and tools/archive and are never exported.
     destination = destination.resolve()
     destination.mkdir(parents=True, exist_ok=True)
@@ -92,14 +92,17 @@ def build(destination):
     for source in (ROOT / 'builder').rglob('*'):
         if 'archive' in source.relative_to(ROOT / 'builder').parts:
             continue
-        if source.name in ('local-client.js', 'pages-deployment.js'):
-            continue  # Local-server client; Pages gets pages-deployment.js as deployment.js below.
+        if source.name in ('local-client.js', 'pages-deployment.js', 'local-site-deployment.js'):
+            continue  # Local-server clients; Pages gets pages-deployment.js as deployment.js below.
         if source.is_file() and (source.suffix in ('.html', '.css', '.js', '.mjs') or
                                  source.suffix == '.json' and 'weapon-layers' in source.parts):
             target = destination / source.relative_to(ROOT / 'builder')
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
     shutil.copyfile(ROOT / 'builder/pages-deployment.js', destination / 'deployment.js')
+    if local:  # builder_server.py: the live site plus Accelerated (local) and Custom on the server's Rust solver
+        shutil.copyfile(ROOT / 'builder/local-client.js', destination / 'local-client.js')
+        shutil.copyfile(ROOT / 'builder/local-site-deployment.js', destination / 'deployment.js')
     index = destination / 'index.html'
     index.write_text(index.read_text('utf-8').replace('class="brand" href="/"', 'class="brand" href="./"'), 'utf-8')
     icons = (ROOT / 'builder/assets/slot-icons.js').read_text('utf-8')
@@ -213,10 +216,14 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=Path, default=ROOT / '.scratch/github-pages-site')
     parser.add_argument('--release', action='store_true',
                         help='Live release: refuse to build unless builder/, tools/ and docs/optimization/ match HEAD')
+    parser.add_argument('--local', action='store_true',
+                        help='for tools/builder_server.py: add Accelerated (local) and Custom on its Rust solver')
     args = parser.parse_args()
+    if args.local and args.release:
+        sys.exit('--local exports are for builder_server.py, never a release')
     if args.release:
         commit, changes = source_state()
         if changes:
             sys.exit('Release builds come from a commit. Uncommitted shipped source:\n' + changes +
                      '\nBuild from a clean worktree of source (see .claude/skills/deploy-live).')
-    build(args.output)
+    build(args.output, local=args.local)

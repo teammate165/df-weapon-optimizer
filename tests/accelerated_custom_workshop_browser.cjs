@@ -4,7 +4,7 @@
 //
 //   node tests/accelerated_custom_workshop_browser.cjs     (needs cargo build --release --manifest-path solver/Cargo.toml)
 //
-// Starts tools/builder_server.py on a spare port unless LOCAL_SITE_URL names a running server. The Pages check runs
+// Starts tools/builder_server.py (live site + local solver) on a spare port unless LOCAL_SITE_URL names a running server. The Pages check runs
 // when STATIC_SITE_URL names a served export (tools/run_tests.py --browser sets it).
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
@@ -37,6 +37,11 @@ async function run() {
     const order = () => page.locator('#custom-objective-list > li').evaluateAll(items => items.map(li => li.dataset.stat));
     await page.goto(server.url, {waitUntil: 'domcontentloaded'});
     await page.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false' && document.querySelector('.slot-tile'));
+    // builder_server.py serves the live site's client (WebAssembly Exact) with Accelerated (local) added.
+    if (!process.env.LOCAL_SITE_URL) {
+      assert(await page.evaluate(async () => (await import('./deployment.js')).createClient.toString().includes('createStaticClient')),
+        'the local server should serve the live-site client');
+    }
     await page.locator('#choose-weapon').click();
     await page.locator('#weapon-search').fill(M4A1);
     await page.locator(`[data-weapon="${M4A1}"]`).click();
