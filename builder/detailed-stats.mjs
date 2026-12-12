@@ -103,6 +103,9 @@ export const detailedStats = {
   movementSway: {label: 'ADS movement sway', unit: '×', direction: 'max', path: ['stability', 'moveStability'],
     value: value('AimMoveGunSway', ['or', read('behavior', 'movementScales', 'cameraScale'), num(1)]),
     feeds: {stability: 'higher'}},
+  hipMaxSpread: {label: 'Maximum hip spread', unit: '°', direction: 'max', path: ['waist', 'maxSpreadDeg'],
+    value: value('GSpread_Hip_Continuous', read('waistSpread', 'maximumSpreadDegrees', 'horizontal')),
+    feeds: {accuracy: 'higher'}},
 };
 
 /** The stats the builder offers as limits: every registry stat not marked `hidden`, in registry order. */
@@ -125,6 +128,8 @@ export const detailedStatSources = {
   bullet: {reference: 'bulletProfileId', table: ['combat', 'bulletProfiles'],
     referenceTargets: {bd: 'BulletFlyingId', sol: 'BulletFlyingId', mp: 'BulletFlyingId_Breakthrough'}},
   behavior: {weaponReference: 'weaponBehaviorProfileId', table: ['handling', 'weaponBehaviorProfiles']},
+  waistSpread: {reference: 'waistSpreadProfileId', table: ['handling', 'spreadProfiles'],
+    referenceTargets: {bd: 'WaistShootSpreadId', sol: 'WaistShootSpreadId', mp: 'WaistShootSpreadId'}},
   weapon: {object: ['weapon']},
   firingKick: {object: ['firingKickProfile']},
   // The ADS recoil profile (`recoilSpan` reads it from the state; mount bounds follow its replacements).

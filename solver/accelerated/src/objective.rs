@@ -11,10 +11,12 @@ use std::cmp::Ordering;
 /// Most entries a priority list may hold (priority 1 plus the tail).
 pub const MAX_TERMS: usize = 8;
 
-/// Priorities 2..N as exact values, compared lexicographically. `Copy` and fixed-size so rows and nodes stay cheap.
+/// The tie-breaking keys after the engine's `loss`, compared lexicographically: Lowest Recoil `[handling]`; Custom
+/// the raw key of every entry, priority 1 first (so ties on the scaled loss still compare exact values).
+/// `Copy` and fixed-size so rows and nodes stay cheap.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tail {
-    v: [f64; MAX_TERMS - 1],
+    v: [f64; MAX_TERMS],
     n: u8,
 }
 
@@ -23,14 +25,14 @@ impl Tail {
         Tail::from_slice(&[x])
     }
     pub fn from_slice(xs: &[f64]) -> Tail {
-        assert!(xs.len() < MAX_TERMS, "tail holds at most {} entries", MAX_TERMS - 1);
-        let mut v = [0.0; MAX_TERMS - 1];
+        assert!(xs.len() <= MAX_TERMS, "tail holds at most {MAX_TERMS} entries");
+        let mut v = [0.0; MAX_TERMS];
         v[..xs.len()].copy_from_slice(xs);
         Tail { v, n: xs.len() as u8 }
     }
     /// The worst tail of `n` entries (infeasible nodes).
     pub fn infinite(n: u8) -> Tail {
-        Tail { v: [f64::INFINITY; MAX_TERMS - 1], n }
+        Tail { v: [f64::INFINITY; MAX_TERMS], n }
     }
     pub fn values(&self) -> &[f64] {
         &self.v[..self.n as usize]
@@ -53,6 +55,26 @@ impl Tail {
     pub fn le_lex(&self, o: &Tail) -> bool {
         self.cmp_lex(o) != Ordering::Greater
     }
+    /// `f64::total_cmp` entry by entry (sorting bounds that may hold NaN).
+    pub fn total_cmp(&self, o: &Tail) -> Ordering {
+        for (a, b) in self.values().iter().zip(o.values()) {
+            match a.total_cmp(b) {
+                Ordering::Equal => continue,
+                x => return x,
+            }
+        }
+        Ordering::Equal
+    }
+    pub fn min_lex(self, o: Tail) -> Tail {
+        if o.cmp_lex(&self) == Ordering::Less { o } else { self }
+    }
+    pub fn max_lex(self, o: Tail) -> Tail {
+        if o.cmp_lex(&self) == Ordering::Greater { o } else { self }
+    }
+    /// The best tail of `n` entries (a bound that excludes nothing).
+    pub fn neg_infinite(n: u8) -> Tail {
+        Tail { v: [f64::NEG_INFINITY; MAX_TERMS], n }
+    }
 }
 
 impl Serialize for Tail {
@@ -64,7 +86,7 @@ impl Serialize for Tail {
 impl<'de> Deserialize<'de> for Tail {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Tail, D::Error> {
         let v = Vec::<f64>::deserialize(d)?;
-        if v.len() >= MAX_TERMS {
+        if v.len() > MAX_TERMS {
             return Err(serde::de::Error::custom("tail too long"));
         }
         Ok(Tail::from_slice(&v))
@@ -96,6 +118,19 @@ impl Term {
             Term::Main { higher, .. } | Term::Detailed { higher, .. } => *higher,
             _ => false,
         }
+    }
+}
+
+/// Does a detailed-stat expression read recoil or the firing schedule (a 20-shot span, Gun Stability)? Those
+/// parts are not enclosed over a box, so every recoil input must count as an input of the entry.
+pub fn reads_recoil(e: &crate::model::StatExpr) -> bool {
+    use crate::model::StatExpr as E;
+    match e {
+        E::GunStability { .. } | E::RecoilSpan { .. } => true,
+        E::Value { fallback, .. } => reads_recoil(fallback),
+        E::Or { args } | E::Add { args } | E::Mul { args } | E::Div { args } | E::Fround { args } | E::Floor { args }
+        | E::RatioToBase { args, .. } => args.iter().any(reads_recoil),
+        _ => false,
     }
 }
 
@@ -175,6 +210,39 @@ impl Objective {
         Ok(o)
     }
 
+    /// Custom: each entry's stat-direction reader (`tools/stat_directions.mjs` tables in the model), flipped when the
+    /// entry runs against the stat's own direction (a main stat reads higher; a detailed stat as its limit does:
+    /// registry `max` lower, `min` higher). An entry without a declared reader makes every stat `any`.
+    pub fn readers(&self, m: &crate::model::Model) -> Vec<crate::model::Reader> {
+        let d = &m.stat_directions;
+        let flip = |r: &crate::model::Reader| -> crate::model::Reader {
+            r.iter().map(|(k, v)| (k.clone(), match v.as_str() {
+                "higher" => "lower".to_string(),
+                "lower" => "higher".to_string(),
+                other => other.to_string(),
+            })).collect()
+        };
+        let any = crate::model::Reader::new();
+        if !self.custom {
+            return Vec::new();
+        }
+        std::iter::once(&self.primary).chain(&self.tail).map(|t| match t {
+            Term::Main { key, higher, .. } => match d.floors.get(key) {
+                Some(r) => if *higher { r.clone() } else { flip(r) },
+                None => any.clone(),
+            },
+            Term::Detailed { stat, higher, .. } => {
+                let s = &m.detailed_stats[*stat];
+                match d.detailed.get(&s.id) {
+                    // The limit reader reads the stat in its registry direction: `max` is lower-is-better.
+                    Some(r) => if *higher == (s.direction == "min") { r.clone() } else { flip(r) },
+                    None => any.clone(),
+                }
+            }
+            _ => any.clone(),
+        }).collect()
+    }
+
     /// The minimized key of a raw value.
     pub fn key(&self, v: f64, higher: bool) -> f64 {
         if higher {
@@ -184,17 +252,35 @@ impl Objective {
         }
     }
 
-    /// Min and Balanced's score from priority 1's key: recoil `100 - loss`; custom, the percent improvement over the
-    /// stock build (None when the stock value is 0 or not finite).
+    /// Can priority 1 be scaled against the stock build (Custom: a finite, positive stock value)?
+    fn scaled(&self) -> bool {
+        !self.custom || (self.stock_primary.is_finite() && self.stock_primary > 0.0)
+    }
+
+    /// Custom with an unscalable priority 1: Min and Balanced have no score, only Max is searched.
+    pub fn max_only(&self) -> bool {
+        !self.scaled()
+    }
+
+    /// The engine's `loss` from priority 1's raw value, chosen so `100 - loss` is the percent improvement over the
+    /// stock build: lower `100·v/stock`, higher `200 − 100·v/stock`. Monotone in v (IEEE multiply, divide and
+    /// subtract by constants are), so a bound on v maps to a bound on the loss. Unscalable: the raw key.
+    pub fn primary_loss(&self, v: f64) -> f64 {
+        if !self.scaled() {
+            return self.key(v, self.primary.higher());
+        }
+        let r = 100.0 * v / self.stock_primary;
+        if self.primary.higher() {
+            200.0 - r
+        } else {
+            r
+        }
+    }
+
+    /// Min and Balanced's score: `100 - loss` (Lowest Recoil's, and Custom's improvement percent); None when only Max
+    /// is searched.
     pub fn score(&self, loss: f64) -> Option<f64> {
-        if !self.custom {
-            return Some(100.0 - loss);
-        }
-        let stock = self.stock_primary;
-        if stock == 0.0 || !stock.is_finite() {
-            return None;
-        }
-        Some(if self.primary.higher() { 100.0 * (-loss - stock) / stock } else { 100.0 * (stock - loss) / stock })
+        self.scaled().then(|| 100.0 - loss)
     }
 
     fn raw(&self, p: &Prepared, state: &State, t: &Term, recoil: (f64, f64), gun: &Gun) -> Result<f64, String> {
@@ -213,14 +299,18 @@ impl Objective {
             return Ok(Some((recoil.0, Tail::one(recoil.1))));
         }
         let mut keys = [0.0; MAX_TERMS];
+        let mut first = 0.0;
         for (i, t) in std::iter::once(&self.primary).chain(&self.tail).enumerate() {
             let v = self.raw(p, state, t, recoil, gun)?;
             if !v.is_finite() {
                 return Ok(None);
             }
+            if i == 0 {
+                first = v;
+            }
             keys[i] = self.key(v, t.higher());
         }
-        Ok(Some((keys[0], Tail::from_slice(&keys[1..=self.tail.len()]))))
+        Ok(Some((self.primary_loss(first), Tail::from_slice(&keys[..=self.tail.len()]))))
     }
 }
 
@@ -250,9 +340,15 @@ mod tests {
     #[test]
     fn custom_score() {
         let lower = Objective::custom_for_test(5.6, false);
-        assert_eq!(lower.score(1.881), Some(100.0 * (5.6 - 1.881) / 5.6));
+        let loss = lower.primary_loss(1.881);
+        assert_eq!(loss, 100.0 * 1.881 / 5.6);
+        assert!((lower.score(loss).unwrap() - 100.0 * (5.6 - 1.881) / 5.6).abs() < 1e-12);
         let higher = Objective::custom_for_test(50.0, true);
-        assert_eq!(higher.score(higher.key(60.0, true)), Some(20.0));
-        assert_eq!(Objective::custom_for_test(0.0, false).score(1.0), None);
+        assert_eq!(higher.score(higher.primary_loss(60.0)), Some(20.0));
+        assert!(higher.primary_loss(60.0) < higher.primary_loss(55.0));
+        let flat = Objective::custom_for_test(0.0, true);
+        assert_eq!(flat.score(1.0), None);
+        assert!(flat.max_only());
+        assert_eq!(flat.primary_loss(3.0), -3.0);
     }
 }

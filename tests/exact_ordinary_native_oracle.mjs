@@ -18,7 +18,7 @@ import { timedRecoil } from '../tools/timed_recoil.mjs';
 import { presets } from '../tools/optimizer_presets.mjs';
 import { detailedStats, detailedValue } from '../builder/detailed-stats.mjs';
 import { addGunStability } from '../tools/gun_stability.mjs';
-import { addDetailedValues } from '../tools/detailed_stat_values.mjs';
+import { addDetailedValues, detailedStatValues } from '../tools/detailed_stat_values.mjs';
 import { createExactOrdinaryPhase, ordinaryBalancedMerit, ordinaryConfigKey,
   ordinaryTunesKey } from '../tools/exact_ordinary_phase.mjs';
 import { sharedExactIncumbents } from '../tools/exact_ordinary_incumbents.mjs';
@@ -597,6 +597,111 @@ function verifyAccelerated(fixture, pack, request, sockets) {
     checked.push({ pattern: weights.pattern, camera: weights.camera, categories: out.results.length, nodes: out.stats.nodes });
   }
   if (certificates[0] !== certificates[1]) acceleratedCameraDiffers++;
+  checked.push(...verifyCustomObjectives(fixture, pack, request, sockets, file));
+  return checked;
+}
+
+// Custom priority lists (docs/superpowers/specs/2026-12-12-priority-objective-design.md) on the same enumeration:
+// the exhaustive lexicographic optimum, in the engine's keys (priority 1: 100·v/stock, or 200 − 100·v/stock when
+// higher; raw keys when the stock value is not positive; tail: raw keys of every entry), must equal the certified
+// Accelerated rows. Min and Balanced follow Exact ordinary's rules on the score 100 − loss.
+const customObjectives = [
+  { objective: [{ stat: 'hipMaxSpread', direction: 'lower' }] },
+  { objective: [{ stat: 'accuracy', direction: 'higher' }, { stat: 'adsTime', direction: 'lower' }] },
+  { objective: [{ stat: 'velocity', direction: 'higher' }] },
+  { objective: [{ stat: 'control', direction: 'lower' }] },
+  { objective: [{ stat: 'hipMaxSpread', direction: 'lower' }], limitMedian: 'hipMaxSpread' },
+];
+function verifyCustomObjectives(fixture, pack, request, sockets, file) {
+  const { id, mode } = fixture;
+  const mainIds = { control: '3', handling: '5', stability: '6', accuracy: '4' };
+  const resolve = config => curves.o(pack, config, mode);
+  const costs = mode === 'bd' ? shop.partCosts : prices;
+  const raw = (stat, build, tunes) => {
+    if (mainIds[stat]) return kernel.u(pack, build, { mode, tacticalEffective: true, tunes }).numeric.mainAttr[mainIds[stat]];
+    return detailedStatValues(pack, mode, build, tunes, modules, undefined, [stat])[stat];
+  };
+  const builds = [];
+  for (const config of selections(sockets)) {
+    const build = resolve(config);
+    if (equipmentKey(config) !== equipmentKey(build.config)) continue;
+    if ((request.fixed ?? []).some(lock => !build.mounted.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId))) continue;
+    const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(tuneId => {
+      const control = curves.c(pack, row, tuneId);
+      return control && control.enabled !== false ? [{ path: row.slotPath, id: tuneId, control }] : [];
+    }));
+    const cost = mode === 'mp' ? null : build.mounted.filter(row => row.source === 'equipped').reduce((sum, row) => sum + costs[row.itemId], 0);
+    // tuneGrid yields one object it keeps mutating: keep a copy per position.
+    for (const tunes of tuneGrid(controls)) builds.push({ config, build, tunes: structuredClone(tunes), cost, configKey: ordinaryConfigKey(config) });
+  }
+  const scorer = native(pack, { ...request, weights: mixedWeights }, fixture.portableLegacyNorm);
+  const checked = [];
+  for (const { objective, limitMedian } of customObjectives) {
+    const stock = raw(objective[0].stat, resolve([]), {});
+    const valid = Number.isFinite(stock) && stock > 0;
+    const key = (term, v) => term.direction === 'higher' ? -v : v;
+    let stat_limits = { ...(request.stat_limits ?? {}) };
+    if (limitMedian) {
+      const values = builds.map(b => raw(limitMedian, b.build, b.tunes)).filter(Number.isFinite).sort((a, b) => a - b);
+      stat_limits[limitMedian] = values[Math.floor(values.length / 2)];
+    }
+    const rows = [];
+    for (const b of builds) {
+      // Eligibility as the recoil rows (budget, floors, pattern cap, limits) plus every term finite.
+      const base = scorer.score(b.config, b.tunes);
+      if (!(b.cost === null || b.cost <= request.budget + 1e-8)) continue;
+      const shortfall = Object.entries(request.minimum_stats ?? {}).reduce((sum, [k, m]) => sum + Math.max(0, m - base.stats[k]), 0);
+      if (!(shortfall <= 1e-8) || !(base.components.pattern <= scorer.cap)) continue;
+      const limitsMet = Object.entries(stat_limits).every(([sid, limit]) => {
+        const v = raw(sid, b.build, b.tunes);
+        return Number.isFinite(v) && (detailedStats[sid].direction === 'min' ? v >= limit : v <= limit);
+      });
+      if (!limitsMet) continue;
+      const values = objective.map(term => raw(term.stat, b.build, b.tunes));
+      if (!values.every(Number.isFinite)) continue;
+      const keys = objective.map((term, i) => key(term, values[i]));
+      const loss = !valid ? keys[0] : objective[0].direction === 'higher' ? 200 - 100 * values[0] / stock : 100 * values[0] / stock;
+      rows.push({ ...b, loss, tail: keys, gain: valid ? 100 - loss : 0, values });
+    }
+    const lex = (a, b) => {
+      if (a.loss !== b.loss) return a.loss - b.loss;
+      for (let i = 0; i < a.tail.length; i++) if (a.tail[i] !== b.tail[i]) return a.tail[i] - b.tail[i];
+      return (a.cost ?? 0) - (b.cost ?? 0);
+    };
+    const expected = new Map();
+    const max = rows.slice().sort(lex)[0];
+    if (max) {
+      expected.set('Max', max);
+      if (valid && max.cost !== null && max.gain > 0) {
+        const min = rows.filter(row => row.gain >= 0.6 * max.gain).sort((a, b) => a.cost - b.cost || lex(a, b))[0];
+        if (min.cost !== max.cost) {
+          expected.set('Min', min);
+          const slope = (max.gain - min.gain) / (max.cost - min.cost);
+          const value = row => row.gain - min.gain - slope * (row.cost - min.cost);
+          const balanced = rows.filter(row => row.cost > min.cost && row.cost < max.cost && row.gain > min.gain)
+            .sort((a, b) => value(b) - value(a) || lex(a, b))[0];
+          if (balanced) expected.set('Balanced', balanced);
+        }
+      }
+    }
+    const run = spawnSync(acceleratedBinary, ['solve', '--model', file, '--request',
+      JSON.stringify({ weights: mixedWeights, objective, stat_limits, minimum_stats: Object.entries(request.minimum_stats ?? {}),
+        ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}) }), '--seconds', '0'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+    const context = JSON.stringify({ id, objective, stat_limits, oracle: [...expected].map(([l, r]) => [l, r.cost, r.loss, r.tail, r.configKey]) });
+    assert.equal(run.status, 0, `Accelerated custom objective did not certify: exit ${run.status} ${run.stderr.slice(-400)} ${context}`);
+    const out = JSON.parse(run.stdout);
+    const got = JSON.stringify(out.results.map(r => [r.label, r.cost, r.loss, r.tail]));
+    assert.equal(out.results.length, expected.size, context + ' got ' + got);
+    for (const row of out.results) {
+      const optimum = expected.get(row.label);
+      assert(optimum, 'Unexpected custom category ' + row.label + ' ' + context);
+      assert.equal(row.status, 'certified', context);
+      assert.deepEqual([row.cost, row.loss, row.tail], [optimum.cost, optimum.loss, optimum.tail], context + ' got ' + got);
+      const tied = rows.filter(other => lex(other, optimum) === 0).map(other => other.configKey).sort();
+      assert.equal(ordinaryConfigKey(row.config), tied[0], 'Custom objective did not take the canonical tied build ' + context);
+    }
+    checked.push({ objective: objective.map(t => t.stat).join('>'), categories: out.results.length, nodes: out.stats.nodes });
+  }
   return checked;
 }
 async function verifyFixture(fixture) {
@@ -688,6 +793,7 @@ async function verifyFixture(fixture) {
   const request = { mode, budget, time_limit_seconds: 0, fixed, minimum_stats, stat_limits, ...(fixture.weights && { weights: fixture.weights }),
     pattern_reduction_percent: cap, ...(stat_limits && {search_method: 'exact_ordinary_staged'}) };
   const model = native(pack, request, fixture.portableLegacyNorm);
+  let constantLimit = false;
   if (fixture.deriveAdsLimits || fixture.deriveLimit) {
     const build = model.resolve(fixed);
     const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(id => {
@@ -695,11 +801,15 @@ async function verifyFixture(fixture) {
       return control && control.enabled !== false ? [{ path: row.slotPath, id, control }] : [];
     }));
     let fastest = Infinity, quickest = -Infinity, extreme = -Infinity;
+    const seen = new Set();
     const metric = fixture.deriveLimit;
     const sign = detailedStats[metric]?.direction === 'max' ? -1 : 1;
     for (const tunes of tuneGrid(controls)) {
       const {detailedValues} = model.score(fixed, tunes);
-      if (metric) extreme = Math.max(extreme, sign * detailedValues[metric]);
+      if (metric) {
+        extreme = Math.max(extreme, sign * detailedValues[metric]);
+        seen.add(detailedValues[metric]);
+      }
       if (detailedValues.adsTime < fastest ||
           (detailedValues.adsTime === fastest && detailedValues.adsSpeed > quickest)) {
         fastest = detailedValues.adsTime;
@@ -708,6 +818,9 @@ async function verifyFixture(fixture) {
     }
     if (metric) stat_limits[metric] = sign * extreme;
     else Object.assign(stat_limits, {adsTime: fastest, adsSpeed: quickest});
+    // A stat no tuning of the fixed part moves (e.g. Maximum hip spread: tunes do not write Accuracy) cannot reject a
+    // tuning position: its limit is checked as non-binding.
+    constantLimit = Boolean(metric) && seen.size === 1;
   }
   let schedules;
   if (allowed.has('local-m250-monolith-magazine') || (id === '18040000004' && allowed.has('13120000380'))) {
@@ -756,7 +869,7 @@ async function verifyFixture(fixture) {
   const expected = oracleCategories(rows);
   if (stat_limits) {
     assert.equal(rows.length > 0, feasible, `fixture ${id} feasibility under ${JSON.stringify(stat_limits)}: ${rows.length} eligible of ${evaluations}`);
-    if (!fixture.verifyOpticReduction && !fixture.nonBindingLimits) {
+    if (!fixture.verifyOpticReduction && !fixture.nonBindingLimits && !constantLimit) {
       assert(rows.length < evaluations, 'The limits must reject a legal tuning position: ' + JSON.stringify(stat_limits));
     }
   }

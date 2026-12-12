@@ -597,7 +597,8 @@ impl Bounder {
                 v.extend(router.timing.iter().copied());
                 v
             };
-            let handling_targets = [t.ads_time, t.sprint_to_fire];
+            // Custom lists have no handling tiebreak: their entries' inputs are loss inputs.
+            let handling_targets: Vec<u32> = if eval.objective.custom { Vec::new() } else { vec![t.ads_time, t.sprint_to_fire] };
             for control in controls.iter().filter(|c| c.present && c.enabled) {
                 let functions: Vec<_> = control_functions_layered(p, control)
                     .into_iter()
@@ -792,7 +793,7 @@ impl Bounder {
         // Main-only: loss-free apart from curve-mapped mains. Off under floors and stat limits, which read mains (or
         // more) for eligibility, so a flat mapping would not make completions interchangeable.
         let no_mains = vec![false; lm.len()];
-        let main_only_allowed = !b.eval.limits.any() && !b.eval.limits.rms();
+        let main_only_allowed = !b.eval.limits.any() && !b.eval.limits.rms() && !b.eval.objective.custom;
         b.node_main_only = b
             .nodes
             .iter()
@@ -1059,7 +1060,7 @@ impl Bounder {
             None => NodeBound::infeasible(),
             Some(b) => NodeBound {
                 loss: b.loss,
-                handling: b.handling,
+                tail: b.tail,
                 selected,
                 costs,
                 feasible: true,
@@ -1239,16 +1240,16 @@ impl Bounder {
 
     /// The exact (loss, handling) of a layout under a tuning, or None when it cannot be scored or misses a stat
     /// limit (`detailedViolation !== 0`).
-    pub fn exact(&self, p: &Prepared, mounted: &[MountedNode], tunes: &Tunes) -> Result<Option<(f64, f64)>, String> {
+    pub fn exact(&self, p: &Prepared, mounted: &[MountedNode], tunes: &Tunes) -> Result<Option<(f64, crate::objective::Tail)>, String> {
         self.exact_with(p, mounted, tunes, true)
     }
 
     /// The exact (loss, handling) ignoring stat limits.
-    pub fn exact_unlimited(&self, p: &Prepared, mounted: &[MountedNode], tunes: &Tunes) -> Result<Option<(f64, f64)>, String> {
+    pub fn exact_unlimited(&self, p: &Prepared, mounted: &[MountedNode], tunes: &Tunes) -> Result<Option<(f64, crate::objective::Tail)>, String> {
         self.exact_with(p, mounted, tunes, false)
     }
 
-    fn exact_with(&self, p: &Prepared, mounted: &[MountedNode], tunes: &Tunes, check_limits: bool) -> Result<Option<(f64, f64)>, String> {
+    fn exact_with(&self, p: &Prepared, mounted: &[MountedNode], tunes: &Tunes, check_limits: bool) -> Result<Option<(f64, crate::objective::Tail)>, String> {
         let state = fold::evaluate(p, mounted, tunes)?;
         let Ok(c) = crate::scorer::components(p, &state) else { return Ok(None) };
         let limits = &self.eval.limits;
@@ -1258,7 +1259,10 @@ impl Bounder {
                 return Ok(None);
             }
         }
-        Ok(Some(crate::scorer::objectives(&c, &p.baseline, &self.eval.weights)?))
+        // Custom lists read no recoil term (their weights may all be zero, which `objectives` refuses).
+        let recoil = if self.eval.objective.custom { (0.0, 0.0) } else { crate::scorer::objectives(&c, &p.baseline, &self.eval.weights)? };
+        let compute = || self.gun_stability(p, &state);
+        self.eval.objective.exact(p, &state, recoil, &crate::stats::Gun::new(&compute))
     }
 
     /// Gun Stability of a state, memoized by its exact scales and schedule.
@@ -1329,7 +1333,7 @@ impl Bounder {
 #[derive(Clone, Debug)]
 pub struct NodeBound {
     pub loss: f64,
-    pub handling: f64,
+    pub tail: crate::objective::Tail,
     /// Selected (purchased) cost level.
     pub selected: usize,
     /// Reachable additional cost levels of the open part.
@@ -1342,7 +1346,7 @@ pub struct NodeBound {
 
 impl NodeBound {
     pub fn infeasible() -> NodeBound {
-        NodeBound { loss: f64::INFINITY, handling: f64::INFINITY, selected: 0, costs: Bits::new(1), feasible: false, core: None }
+        NodeBound { loss: f64::INFINITY, tail: crate::objective::Tail::infinite(crate::objective::MAX_TERMS as u8), selected: 0, costs: Bits::new(1), feasible: false, core: None }
     }
 }
 

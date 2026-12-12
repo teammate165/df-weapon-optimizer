@@ -33,6 +33,7 @@
 use crate::bound::{Bits, Bounder, Contrib, NodeBound};
 use crate::legal::{Legality, Session, UNDECIDED};
 use crate::scorer::Prepared;
+use crate::objective::Tail;
 use crate::tune::{best_tuning, compare_rows, loss_ties, Row, Ties, TuneStats};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
@@ -186,7 +187,8 @@ struct Node {
     pinned: bool,
     /// For a pinned node: the core's loss-optimal tunings, when few enough to list.
     ties: Option<std::sync::Arc<Ties>>,
-    handling: f64,
+    /// Lower bound of priorities 2..N (Lowest Recoil: handling).
+    tail: Tail,
     open_costs: Box<[u64]>,
     /// Its pinned tuning ran over budget: the node keeps its plain bound and waits in the deferred queue, where
     /// it is bounded again (with a larger budget) once the frontier has run dry.
@@ -380,13 +382,13 @@ pub struct Options {
 #[derive(Clone)]
 struct View {
     stage: Stage,
-    /// Max incumbent: (loss, handling, score).
-    max: Option<(f64, f64, f64)>,
+    /// Max incumbent: (loss, tail, score).
+    max: Option<(f64, Tail, f64)>,
     /// Max's price (NaN before a Max row exists).
     max_cost: f64,
     threshold: f64,
-    /// Min incumbent: (cost, loss, handling).
-    min: Option<(f64, f64, f64)>,
+    /// Min incumbent: (cost, loss, tail).
+    min: Option<(f64, f64, Tail)>,
     line: Option<(f64, f64, f64, f64)>, // (min score, min cost, slope, max cost)
     balanced_merit: f64,
     exact_levels: bool,
@@ -463,14 +465,14 @@ impl View {
     // ---- phase tests ----
 
     fn max_alive(&self, n: &Node) -> bool {
-        let alive = self.max.is_none_or(|m| n.loss < m.0 || n.loss == m.0 && (!n.pinned || n.handling <= m.1));
+        let alive = self.max.is_none_or(|m| n.loss < m.0 || n.loss == m.0 && (!n.pinned || n.tail.le_lex(&m.1)));
         if crate::why::on() {
             crate::why::keep(match self.max {
                 None => 1,
                 Some(_) if !alive => 0,
                 Some(m) if n.loss < m.0 => if n.pinned { 2 } else { 3 },
                 Some(_) if !n.pinned => 4,
-                Some(m) if n.handling < m.1 => 5,
+                Some(m) if n.tail.cmp_lex(&m.1) == std::cmp::Ordering::Less => 5,
                 Some(_) => 6,
             });
         }
@@ -484,10 +486,10 @@ impl View {
         let Some(c) = self.cost_lb(n, None, None) else { return false };
         match self.min {
             None => true,
-            Some((cost, loss, handling)) => {
+            Some((cost, loss, tail)) => {
                 // At an equal price only a stronger row can win; with quantized levels an equal bound may hide a
                 // cheaper true price, so it stays alive.
-                c < cost || (c == cost && (!self.exact_levels || n.loss < loss || n.loss == loss && (!n.pinned || n.handling <= handling)))
+                c < cost || (c == cost && (!self.exact_levels || n.loss < loss || n.loss == loss && (!n.pinned || n.tail.le_lex(&tail))))
             }
         }
     }
@@ -534,7 +536,7 @@ impl View {
 
     fn keys(&self, n: &Node) -> (f64, f64) {
         match self.stage {
-            Stage::Max => (n.loss, n.handling),
+            Stage::Max => (n.loss, n.tail.values().first().copied().unwrap_or(0.0)),
             Stage::Min => (self.cost_lb(n, None, None).unwrap_or(f64::INFINITY), n.loss),
             _ => (-self.balanced_bound(n).unwrap_or(f64::NEG_INFINITY), n.loss),
         }
@@ -696,10 +698,10 @@ impl Shared {
     fn view(&self, b: &Bounder) -> View {
         View {
             stage: self.stage,
-            max: self.max.as_ref().map(|m| (m.loss, m.handling, m.score())),
+            max: self.max.as_ref().map(|m| (m.loss, m.tail, m.score())),
             max_cost: self.max.as_ref().map_or(f64::NAN, |m| m.cost),
             threshold: self.threshold,
-            min: self.min.as_ref().map(|m| (m.cost, m.loss, m.handling)),
+            min: self.min.as_ref().map(|m| (m.cost, m.loss, m.tail)),
             line: self.line,
             balanced_merit: self.balanced_merit,
             exact_levels: b.levels.exact,
@@ -833,7 +835,7 @@ impl<'a> Worker<'a> {
             return None;
         }
         let mut loss = nb.loss;
-        let mut handling = nb.handling;
+        let mut tail = nb.tail;
         let mut pinned = false;
         let mut ties = None;
         let mut tuned_here = false;
@@ -891,7 +893,7 @@ impl<'a> Worker<'a> {
                     pinned = true;
                     if let Some(t) = t {
                         // Only loss-optimal tunings can be best: the handling bound under each, fixed.
-                        let mut h = f64::INFINITY;
+                        let mut h: Option<Tail> = None;
                         for tie in t.iter() {
                             let mut ov: HashMap<usize, Contrib> = HashMap::new();
                             let mut per: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
@@ -905,11 +907,11 @@ impl<'a> Worker<'a> {
                             let tb = self.b.node_with(self.p, &mut self.s, selected_cost, &ov);
                             self.prof[2] += t_tie.elapsed().as_secs_f64();
                             if tb.feasible {
-                                h = h.min(tb.handling);
+                                h = Some(h.map_or(tb.tail, |x| x.min_lex(tb.tail)));
                             }
                         }
-                        if h.is_finite() {
-                            handling = handling.max(h);
+                        if let Some(h) = h.filter(|h| h.values().iter().all(|v| v.is_finite())) {
+                            tail = tail.max_lex(h);
                         }
                         ties = Some(t);
                     }
@@ -923,7 +925,7 @@ impl<'a> Worker<'a> {
             pinned,
             ties,
             loss,
-            handling,
+            tail,
             open_costs: nb.costs.0.into_boxed_slice(),
             deferred,
         };
@@ -1095,7 +1097,7 @@ impl<'a> Worker<'a> {
         }
         if let Some(row) = tuned {
             if std::env::var_os("ACCEL_LEAF_TRACE").is_some() {
-                eprintln!("leaf lb {} pinned {} exact {} {} {} {}", n.loss, n.pinned, row.loss, row.handling, row.cost, row.config_key);
+                eprintln!("leaf lb {} pinned {} exact {} {:?} {} {}", n.loss, n.pinned, row.loss, row.tail, row.cost, row.config_key);
             }
             self.offer(row);
         }
@@ -1454,7 +1456,7 @@ fn hook_line(g: &Shared, pool: &Pool, elapsed: f64, prev: &mut (Stage, u64, f64)
 
 /// A result row's JSON (`accelerated solve` output and hook lines).
 pub fn row_json(row: &Row) -> serde_json::Value {
-    serde_json::json!({"loss": row.loss, "handling": row.handling, "cost": row.cost, "score": row.score(),
+    serde_json::json!({"loss": row.loss, "handling": row.tail.values().first(), "tail": row.tail, "cost": row.cost, "score": row.score(),
         "config": row.config.iter().map(|(s, i)| serde_json::json!({"slotPath": s, "itemId": i})).collect::<Vec<_>>(),
         "tunes": row.tunes})
 }

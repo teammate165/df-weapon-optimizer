@@ -50,13 +50,18 @@ fn combine(a: Dir, b: Dir) -> Dir {
 }
 
 /// The request's readers, combined per main stat key (`requestStatDirections` then `packStatDirections`).
-pub fn request_directions(m: &Model, limits: &crate::stats::Limits) -> HashMap<String, Dir> {
+pub fn request_directions(m: &Model, limits: &crate::stats::Limits, objective: &crate::objective::Objective) -> HashMap<String, Dir> {
     let d = &m.stat_directions;
     let mut readers: Vec<&crate::model::Reader> = Vec::new();
     let any_reader: crate::model::Reader = HashMap::new(); // every stat undeclared: `any`
-    match &d.objectives {
-        Some(objectives) => readers.extend(objectives.iter()),
-        None => readers.push(&any_reader),
+    let custom_readers = objective.readers(m);
+    if objective.custom {
+        readers.extend(custom_readers.iter());
+    } else {
+        match &d.objectives {
+            Some(objectives) => readers.extend(objectives.iter()),
+            None => readers.push(&any_reader),
+        }
     }
     if limits.pattern_max.is_some() {
         readers.push(&d.pattern);

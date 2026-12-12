@@ -273,6 +273,10 @@ fn solve(args: &[String]) -> Result<i32, String> {
         .map(|k| (k.to_string(), request.weights.get(*k).copied().unwrap_or(0.0)))
         .collect();
     let (limits, ignored_limits) = parse_limits(&prepared, &request)?;
+    let objective = match &request.objective {
+        Some(specs) => accelerated::objective::Objective::parse(&prepared, specs)?,
+        None => accelerated::objective::Objective::recoil(),
+    };
     let mut legality = Legality::new(&prepared.model.mounts)?;
     let m = &prepared.model;
     let gather = |key: &str| -> Vec<String> {
@@ -289,7 +293,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         v
     };
     let reachable: HashMap<String, Vec<String>> = m.references.keys().map(|k| (k.clone(), gather(k))).collect();
-    let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits.clone(), &reachable)?;
+    let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits.clone(), &reachable, objective.clone())?;
     // Warfare has no prices (every cost 0, no budget): the budget is 0 and only Max is searched.
     let priceless = m.mode == "mp";
     let budget = if priceless { 0.0 } else { m.mounts.budget.ok_or("Detonation or Operations budget required")? };
@@ -363,7 +367,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         let report: Vec<String> = order.iter().map(|&g| format!("{}:{:.2}", legality.groups[g].path, influence[g])).collect();
         eprintln!("decision order {}", report.join(" "));
         legality.reorder(&order);
-        let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits.clone(), &reachable)?;
+        let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits.clone(), &reachable, objective.clone())?;
         bounder = Bounder::new(&prepared, &legality, eval, budget)?;
     }
     let prep_ms = started.elapsed().as_secs_f64() * 1e3;
@@ -407,7 +411,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         s.set(&assign);
         eprintln!("possible {}", s.possible());
         let nb = bounder.node(&prepared, &mut s, cost);
-        eprintln!("leaf bound loss {} handling {}", nb.loss, nb.handling);
+        eprintln!("leaf bound loss {} tail {:?}", nb.loss, nb.tail);
         bounder.debug_box(&prepared, &mut s);
         {
             let config: Vec<(String, String)> = rows.iter().map(|r| (r.slot_path.clone(), r.item_id.clone())).collect();
@@ -415,7 +419,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
             let mut st = accelerated::tune::TuneStats::default();
             let t0 = std::time::Instant::now();
             let row = accelerated::tune::best_tuning(&prepared, &bounder, &config, &mounted, cost, &mut st, None)?;
-            eprintln!("best tuning {:?} leaves {} bounds {} in {:?}", row.map(|r| (r.loss, r.handling, r.tunes_key)), st.leaves, st.bounds, t0.elapsed());
+            eprintln!("best tuning {:?} leaves {} bounds {} in {:?}", row.map(|r| (r.loss, r.tail, r.tunes_key)), st.leaves, st.bounds, t0.elapsed());
         }
         let mut prefix = vec![accelerated::legal::UNDECIDED; legality.groups.len()];
         let mut pc = 0.0;
@@ -457,7 +461,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let packages = if args.iter().any(|a| a == "--no-packages") {
         None
     } else {
-        let directions = accelerated::packages::request_directions(&prepared.model, &limits);
+        let directions = accelerated::packages::request_directions(&prepared.model, &limits, &objective);
         accelerated::packages::Packages::new(&prepared.model, &legality, &|w| inexact_tuned.contains(&w), &directions,
             !args.iter().any(|a| a == "--no-dominance"))
     };
@@ -532,7 +536,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         None => 0.0,
     };
     let opts = Options { threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, hook_every, block_end, symmetry, packages,
-        max_only: priceless, frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
+        max_only: priceless || objective.max_only(), frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
         tune_budget: flag(args, "--tune-budget").map_or(Ok(8_000), |v| v.parse::<u64>().map_err(|_| "--tune-budget needs a count"))? };
     let mut out = Search::new(&prepared, &bounder, &legality, opts).run()?;
     let checkpoint = match (flag(args, "--checkpoint"), out.saved.take()) {
@@ -667,7 +671,7 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
             continue;
         }
         let (mounted, _) = p.graph.mount(&p.model.mounts, &config)?;
-        let Some((acc, timing, _tunes, (loss, handling))) = accelerated::tune::sample_point(p, b, &mounted, &mut next)? else { continue };
+        let Some((acc, timing, _tunes, (loss, tail))) = accelerated::tune::sample_point(p, b, &mounted, &mut next)? else { continue };
         checked += 1;
         // The layout's best tuning is no worse than this sampled (limit-meeting) tuning, and a tuning with the
         // cutoff at the sample's loss still finds a row (independent checks of the tuning search: tiers,
@@ -677,30 +681,30 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
             let best = best_tuning(p, b, &config, &mounted, cost, &mut stats, None)?;
             tune_checks += 1;
             match &best {
-                Some(r) if r.loss < loss || r.loss == loss && r.handling <= handling => {}
+                Some(r) if r.loss < loss || r.loss == loss && r.tail.le_lex(&tail) => {}
                 _ => {
                     violations += 1;
-                    eprintln!("TUNE VIOLATION {:?}: best {:?} worse than sample ({loss}, {handling})", config, best.as_ref().map(|r| (r.loss, r.handling)));
+                    eprintln!("TUNE VIOLATION {:?}: best {:?} worse than sample ({loss}, {tail:?})", config, best.as_ref().map(|r| (r.loss, r.tail)));
                 }
             }
             stats.cutoff = Some(loss);
             let cut = best_tuning(p, b, &config, &mounted, cost, &mut stats, None)?;
-            if cut.as_ref().map(|r| (r.loss, r.handling)) != best.as_ref().map(|r| (r.loss, r.handling)) {
+            if cut.as_ref().map(|r| (r.loss, r.tail)) != best.as_ref().map(|r| (r.loss, r.tail)) {
                 violations += 1;
-                eprintln!("CUTOFF VIOLATION {:?}: with cutoff {loss} {:?}, without {:?}", config, cut.as_ref().map(|r| (r.loss, r.handling)), best.as_ref().map(|r| (r.loss, r.handling)));
+                eprintln!("CUTOFF VIOLATION {:?}: with cutoff {loss} {:?}, without {:?}", config, cut.as_ref().map(|r| (r.loss, r.tail)), best.as_ref().map(|r| (r.loss, r.tail)));
             }
         }
         if let Some(bd) = b.eval.bound(p, &acc.to_box(&b.weapon, timing, b.relevant_mains)) {
             worst_gap = worst_gap.min(loss - bd.loss);
             loss_sum += loss;
             gap_sum += loss - bd.loss;
-            if bd.loss > loss || bd.handling > handling {
+            if bd.loss > loss || tail.cmp_lex(&bd.tail) == std::cmp::Ordering::Less {
                 violations += 1;
-                eprintln!("POINT VIOLATION {:?} bound ({}, {}) exact ({loss}, {handling})", config, bd.loss, bd.handling);
+                eprintln!("POINT VIOLATION {:?} bound ({}, {:?}) exact ({loss}, {tail:?})", config, bd.loss, bd.tail);
             }
         } else {
             violations += 1;
-            eprintln!("POINT VIOLATION {:?}: bound says infeasible, exact ({loss}, {handling})", config);
+            eprintln!("POINT VIOLATION {:?}: bound says infeasible, exact ({loss}, {tail:?})", config);
         }
         // Node bounds along a random-length prefix (and the full assignment).
         let mut prefix = vec![accelerated::legal::UNDECIDED; groups];
@@ -743,11 +747,11 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
                         eprintln!("PIN VIOLATION depth {cut} {:?}: pinned {} exact {}", config, pr.loss, fr.loss);
                     } else if let Some(ties) = loss_ties(p, b, &pm, pr.loss, 64)?.filter(|t| !t.is_empty()) {
                         let restricted = best_tuning(p, b, &config, &fm, fcost, &mut stats, Some(&ties))?;
-                        if restricted.as_ref().map(|r| (r.loss, r.handling, &r.tunes_key)) != Some((fr.loss, fr.handling, &fr.tunes_key)) {
+                        if restricted.as_ref().map(|r| (r.loss, r.tail, &r.tunes_key)) != Some((fr.loss, fr.tail, &fr.tunes_key)) {
                             violations += 1;
                             eprintln!("TIE VIOLATION depth {cut} {:?}: tie-restricted tuning differs", config);
                         }
-                        let mut h = f64::INFINITY;
+                        let mut h = accelerated::objective::Tail::infinite(accelerated::objective::MAX_TERMS as u8);
                         for tie in &ties {
                             let mut per: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
                             for &(n, c, k) in tie {
@@ -756,12 +760,12 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
                             let ov: HashMap<usize, Contrib> = per.into_iter().map(|(n, f)| (n, b.with_controls(n, &f))).collect();
                             let tb = b.node_with(p, &mut s, pc, &ov);
                             if tb.feasible {
-                                h = h.min(tb.handling);
+                                h = h.min_lex(tb.tail);
                             }
                         }
-                        if h > fr.handling {
+                        if fr.tail.cmp_lex(&h) == std::cmp::Ordering::Less {
                             violations += 1;
-                            eprintln!("TIE VIOLATION depth {cut} {:?}: handling bound {h} exact {}", config, fr.handling);
+                            eprintln!("TIE VIOLATION depth {cut} {:?}: tail bound {h:?} exact {:?}", config, fr.tail);
                         }
                     }
                 }

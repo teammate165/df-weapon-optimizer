@@ -3,6 +3,7 @@
 //! The result is the layout's best row in the ordinary order: loss, then handling, then the canonical tuning key.
 use crate::bound::{Bounder, Contrib};
 use crate::fold::Tunes;
+use crate::objective::Tail;
 use crate::scorer::{MountedNode, Prepared};
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -11,7 +12,8 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Row {
     pub loss: f64,
-    pub handling: f64,
+    /// Priorities 2..N (Lowest Recoil: handling).
+    pub tail: Tail,
     pub cost: f64,
     pub config: Vec<(String, String)>,
     pub tunes: Tunes,
@@ -30,8 +32,9 @@ pub fn compare_scores(a: &Row, b: &Row) -> Ordering {
     if a.loss != b.loss {
         return if a.loss < b.loss { Ordering::Less } else { Ordering::Greater };
     }
-    if a.handling != b.handling {
-        return if a.handling < b.handling { Ordering::Less } else { Ordering::Greater };
+    match a.tail.cmp_lex(&b.tail) {
+        Ordering::Equal => {}
+        x => return x,
     }
     a.cost.partial_cmp(&b.cost).unwrap_or(Ordering::Equal)
 }
@@ -323,8 +326,8 @@ pub fn best_tuning(
         }
         t
     };
-    let exact = |tunes: &Tunes| -> Result<Option<(f64, f64)>, String> { b.exact(p, mounted, tunes) };
-    let exact_loss = |tunes: &Tunes| -> Result<Option<(f64, f64)>, String> { b.exact_unlimited(p, mounted, tunes) };
+    let exact = |tunes: &Tunes| -> Result<Option<(f64, Tail)>, String> { b.exact(p, mounted, tunes) };
+    let exact_loss = |tunes: &Tunes| -> Result<Option<(f64, Tail)>, String> { b.exact_unlimited(p, mounted, tunes) };
     let hulls: Vec<Contrib> = slots.iter().map(|s| s.hull).collect();
     let limit_end = slots.iter().filter(|s| s.loss || s.limit).count();
     let config_key = config_key(config);
@@ -332,7 +335,7 @@ pub fn best_tuning(
     struct Ctx<'c> {
         exact_loss: Option<f64>,
         limit_end: usize,
-        exact_loss_fn: &'c dyn Fn(&Tunes) -> Result<Option<(f64, f64)>, String>,
+        exact_loss_fn: &'c dyn Fn(&Tunes) -> Result<Option<(f64, Tail)>, String>,
         _p: std::marker::PhantomData<&'c ()>,
     }
     #[allow(clippy::too_many_arguments)]
@@ -352,7 +355,7 @@ pub fn best_tuning(
         timing: &crate::boxeval::Sched,
         mains: usize,
         tunes_of: &dyn Fn(&[usize], usize) -> Tunes,
-        exact: &dyn Fn(&Tunes) -> Result<Option<(f64, f64)>, String>,
+        exact: &dyn Fn(&Tunes) -> Result<Option<(f64, Tail)>, String>,
         config: &[(String, String)],
         config_key: &str,
         cost: f64,
@@ -396,17 +399,17 @@ pub fn best_tuning(
                 // Soundness check: at a leaf the box is a point, so its bound must not exceed the exact score.
                 let bnd = b.eval.bound(p, &acc.to_box(&b.weapon, timing.clone(), mains));
                 if let (Some(bd), Some((l, h))) = (bnd, exact(&tunes_of(chosen, depth))?) {
-                    if bd.loss > l || bd.handling > h {
-                        eprintln!("BOUND VIOLATION {config_key} bound ({}, {}) exact ({l}, {h})", bd.loss, bd.handling);
+                    if bd.loss > l || h.cmp_lex(&bd.tail) == Ordering::Less {
+                        eprintln!("BOUND VIOLATION {config_key} bound ({}, {:?}) exact ({l}, {h:?})", bd.loss, bd.tail);
                     }
                 }
                 stats.checks += 1;
             }
             let tunes = tunes_of(chosen, depth);
-            let Some((loss, handling)) = exact(&tunes)? else { return Ok(()) };
+            let Some((loss, tail)) = exact(&tunes)? else { return Ok(()) };
             let row = Row {
                 loss,
-                handling,
+                tail,
                 cost,
                 config: config.to_vec(),
                 tunes_key: tunes_key(&tunes),
@@ -415,7 +418,7 @@ pub fn best_tuning(
             };
             if best.as_ref().is_none_or(|bst| compare_rows(&row, bst) == Ordering::Less) {
                 if std::env::var_os("ACCEL_TRACE_TUNE").is_some() {
-                    eprintln!("  improved at loss leaf {}: ({}, {})", stats.loss_leaves, row.loss, row.handling);
+                    eprintln!("  improved at loss leaf {}: ({}, {:?})", stats.loss_leaves, row.loss, row.tail);
                 }
                 *best = Some(row);
             }
@@ -448,16 +451,16 @@ pub fn best_tuning(
             (hulls, suffix)
         };
         let s = &slots[depth];
-        let mut children: Vec<(f64, f64, usize, Contrib)> = Vec::with_capacity(s.positions.len());
+        let mut children: Vec<(f64, Tail, usize, Contrib)> = Vec::with_capacity(s.positions.len());
         for &k in &s.positions {
             let next = acc.plus(&s.points[k]);
             stats.bounds += 1;
             let bound = b.eval.bound(p, &next.plus(&suffix[depth + 1]).to_box(&b.weapon, timing.clone(), mains));
             let Some(bound) = bound else { continue };
-            children.push((bound.loss, bound.handling, k, next));
+            children.push((bound.loss, bound.tail, k, next));
         }
         children.sort_by(|a, c| a.0.total_cmp(&c.0).then(a.1.total_cmp(&c.1)));
-        for (loss_lb, handling_lb, k, next) in children {
+        for (loss_lb, tail_lb, k, next) in children {
             if stats.cutoff.is_some_and(|c| loss_lb > c) {
                 stats.cut = true;
                 continue;
@@ -467,7 +470,7 @@ pub fn best_tuning(
                     continue;
                 }
                 if let Some(exact_loss) = ctx.exact_loss {
-                    if depth >= loss_controls && exact_loss == bst.loss && handling_lb > bst.handling {
+                    if depth >= loss_controls && exact_loss == bst.loss && bst.tail.cmp_lex(&tail_lb) == Ordering::Less {
                         continue;
                     }
                 }
@@ -484,7 +487,7 @@ pub fn best_tuning(
     let trace = |best: &Option<Row>, stats: &TuneStats, kind: &str| {
         if std::env::var_os("ACCEL_TRACE_TUNE").is_some() && t0.elapsed().as_millis() >= 100 {
             let shape: Vec<String> = slots.iter().enumerate().map(|(i, s)| format!("{}{}:{}", if i < loss_controls { "L" } else if s.limit { "M" } else { "" }, s.tune_id.rsplit(":tune:").next().unwrap_or(""), s.positions.len())).collect();
-                eprintln!("slow {kind} tuning {} ms, {} bounds, {} loss leaves, {} ties, best {:?}: {config_key} [{}]", t0.elapsed().as_millis(), stats.bounds - bounds0, stats.loss_leaves - leaves0, ties.map_or(0, |t| t.len()), best.as_ref().map(|r| (r.loss, r.handling)), shape.join(" "));
+                eprintln!("slow {kind} tuning {} ms, {} bounds, {} loss leaves, {} ties, best {:?}: {config_key} [{}]", t0.elapsed().as_millis(), stats.bounds - bounds0, stats.loss_leaves - leaves0, ties.map_or(0, |t| t.len()), best.as_ref().map(|r| (r.loss, r.tail)), shape.join(" "));
         }
     };
     if let Some(ties) = ties {
@@ -512,7 +515,7 @@ pub fn best_tuning(
 
 /// Soundness sampling: one random tuning of a layout. Returns the point contribution (fixed parts plus the
 /// chosen grid points), the tunes, and the exact (loss, handling), when the layout can be scored.
-pub fn sample_point(p: &Prepared, b: &Bounder, mounted: &[MountedNode], next: &mut dyn FnMut(usize) -> usize) -> Result<Option<(Contrib, crate::boxeval::Sched, Tunes, (f64, f64))>, String> {
+pub fn sample_point(p: &Prepared, b: &Bounder, mounted: &[MountedNode], next: &mut dyn FnMut(usize) -> usize) -> Result<Option<(Contrib, crate::boxeval::Sched, Tunes, (f64, Tail))>, String> {
     let m = &p.model;
     let timing = b.layout_timing(p, &mounted.iter().map(|x| x.node).collect::<Vec<_>>());
     if let crate::boxeval::Timing::Infeasible = timing.chart {

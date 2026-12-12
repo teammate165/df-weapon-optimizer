@@ -144,6 +144,22 @@ pub struct Evaluator {
     limit_reads: Vec<u32>,
     /// The joint kick bound's parameters, when it applies (`Bounder::new` sets them).
     pub joint: Option<JointKick>,
+    /// The priority list (Lowest Recoil or Custom).
+    pub objective: crate::objective::Objective,
+    /// Custom: each entry's enclosure over a box, priority 1 first, with its direction (higher: maximized).
+    obj_terms: Vec<(ObjBound, bool)>,
+    /// Custom: the targets the entries read (loss inputs for pinning and tuning).
+    obj_reads: Vec<u32>,
+    /// Custom: an entry reads the firing schedule or recoil (a 20-shot span or Gun Stability), which are not
+    /// enclosed: every recoil input then counts as a loss input.
+    obj_recoil: bool,
+}
+
+/// One Custom entry's enclosure: a compiled detailed-stat expression, or a main attribute (index into `mains`, base).
+#[derive(Clone, Debug)]
+enum ObjBound {
+    Expr(BExpr),
+    Main(usize, f64),
 }
 
 /// A value set of a JavaScript expression over a box: finite or infinite numbers inside `iv` (None: no number),
@@ -281,7 +297,8 @@ fn limit_impossible(v: JIv, limit: f64, minimum: bool) -> bool {
 #[derive(Clone, Copy, Debug)]
 pub struct Bound {
     pub loss: f64,
-    pub handling: f64,
+    /// Lower bounds of priorities 2..N, entry by entry (a lexicographic lower bound).
+    pub tail: crate::objective::Tail,
 }
 
 impl Evaluator {
@@ -289,7 +306,7 @@ impl Evaluator {
     /// recoil profile a build may use; `aiming`: every aiming profile id a build may use.
     /// `reachable`: every profile id a build may resolve each reference key to.
     pub fn new(p: &Prepared, weights: &[(String, f64)], main_range: (i64, i64), profiles: Vec<String>, aiming: &[String], limits: Limits,
-        reachable: &HashMap<String, Vec<String>>) -> Result<Evaluator, String> {
+        reachable: &HashMap<String, Vec<String>>, objective: crate::objective::Objective) -> Result<Evaluator, String> {
         let t = &p.t;
         let mut target_ids = [u32::MAX; SCORED];
         target_ids[..CORE].copy_from_slice(&[t.recoil_h, t.recoil_v, t.kick_random, t.kick_spring, t.h_shake, t.v_shake, t.ads_time,
@@ -318,6 +335,40 @@ impl Evaluator {
                 if velocity_written.contains(&target) && !velocity_layers.iter().any(|(t, _)| *t == target) {
                     if next == SCORED {
                         return Err("unsupported: limited stats read more targets than the box holds".into());
+                    }
+                    velocity_layers.push((target, next));
+                    next += 1;
+                }
+            }
+        }
+        // Custom entries' reads take extra slots the same way.
+        let mut obj_reads = Vec::new();
+        let mut obj_recoil = false;
+        let obj_list: Vec<&crate::objective::Term> = if objective.custom {
+            std::iter::once(&objective.primary).chain(&objective.tail).collect()
+        } else {
+            Vec::new()
+        };
+        for term in &obj_list {
+            let crate::objective::Term::Detailed { stat, .. } = term else { continue };
+            let e = &m.detailed_stats[*stat].value;
+            obj_recoil |= crate::objective::reads_recoil(e);
+            let mut read = Vec::new();
+            crate::stats::value_targets(e, &mut read);
+            for target in read {
+                if !obj_reads.contains(&target) {
+                    obj_reads.push(target);
+                }
+                if !target_ids.contains(&target) {
+                    if next == SCORED {
+                        return Err("unsupported: objective stats read more targets than the box holds".into());
+                    }
+                    target_ids[next] = target;
+                    next += 1;
+                }
+                if velocity_written.contains(&target) && !velocity_layers.iter().any(|(t, _)| *t == target) {
+                    if next == SCORED {
+                        return Err("unsupported: objective stats read more targets than the box holds".into());
                     }
                     velocity_layers.push((target, next));
                     next += 1;
@@ -371,6 +422,20 @@ impl Evaluator {
                 }
             };
             floor_mains.push((k, f.base, f.minimum));
+        }
+        // Custom main-stat entries read main attributes too.
+        let mut obj_main_index = Vec::new();
+        for term in &obj_list {
+            let crate::objective::Term::Main { target, base, .. } = term else { continue };
+            let k = match mains.iter().position(|&id| id == *target) {
+                Some(i) => i,
+                None => {
+                    mains.push(*target);
+                    main_bases.push(*base);
+                    mains.len() - 1
+                }
+            };
+            obj_main_index.push(k);
         }
         // The kernel default of a target (`baseTargets[target] || 0`) over every reachable profile.
         let default_of = |target: u32| -> Iv {
@@ -430,6 +495,13 @@ impl Evaluator {
         let stat_bounds = limits.stats.iter().filter(|s| !s.gun_stability)
             .map(|s| (compile(&m.detailed_stats[s.stat].value, p, reachable, &slot_of, &velocity_layers, &default_of), s.limit, s.minimum))
             .collect();
+        let mut mains_left = obj_main_index.into_iter();
+        let obj_terms = obj_list.iter().map(|term| match term {
+            crate::objective::Term::Detailed { stat, higher, .. } =>
+                (ObjBound::Expr(compile(&m.detailed_stats[*stat].value, p, reachable, &slot_of, &velocity_layers, &default_of)), *higher),
+            crate::objective::Term::Main { base, higher, .. } => (ObjBound::Main(mains_left.next().unwrap(), *base), *higher),
+            _ => unreachable!("Custom lists hold main and detailed stats only"),
+        }).collect();
         let rms_limits = limits.stats.iter().filter(|s| s.gun_stability).map(|s| {
             let horizontal = matches!(&m.detailed_stats[s.stat].value, StatExpr::GunStability { axis } if axis == "horizontal");
             (horizontal, s.limit)
@@ -475,10 +547,18 @@ impl Evaluator {
             floor_mains,
             limit_reads,
             joint: None,
+            objective,
+            obj_terms,
+            obj_reads,
+            obj_recoil,
         })
     }
 
     fn weight(&self, key: &str) -> f64 {
+        // Custom objectives score no recoil term: the request's weights are not read.
+        if self.objective.custom {
+            return 0.0;
+        }
         self.weights.iter().find(|(k, _)| k == key).map_or(0.0, |(_, w)| *w)
     }
 
@@ -496,6 +576,23 @@ impl Evaluator {
         }
         if self.camera() {
             v.extend([H_SHAKE, V_SHAKE]);
+        }
+        if self.objective.custom {
+            if self.obj_recoil {
+                v.extend([H, V, KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V, H_SHAKE, V_SHAKE]);
+            }
+            for &target in &self.obj_reads {
+                if let Some(slot) = self.target_ids.iter().position(|&id| id == target) {
+                    if !v.contains(&slot) {
+                        v.push(slot);
+                    }
+                }
+                if let Some(&(_, slot)) = self.velocity_layers.iter().find(|(t, _)| *t == target) {
+                    if !v.contains(&slot) {
+                        v.push(slot);
+                    }
+                }
+            }
         }
         v
     }
@@ -528,7 +625,8 @@ impl Evaluator {
     pub fn loss_mains(&self) -> Vec<bool> {
         let targets = self.loss_targets();
         (0..self.mains.len())
-            .map(|k| self.mappings.iter().any(|m| m.main == k && targets.contains(&m.target)) || self.floor_mains.iter().any(|f| f.0 == k))
+            .map(|k| self.mappings.iter().any(|m| m.main == k && targets.contains(&m.target)) || self.floor_mains.iter().any(|f| f.0 == k)
+                || self.obj_terms.iter().any(|(t, _)| matches!(t, ObjBound::Main(i, _) if *i == k)))
             .collect()
     }
 
@@ -556,7 +654,7 @@ impl Evaluator {
     /// Does the loss read the firing schedule: the chart pattern, weighted or capped? At pattern weight 0 without a cap
     /// nothing reads it, and requiring it before a node pins kept camera-only nodes unpinned (2026-12-07).
     pub fn uses_timing(&self) -> bool {
-        self.pattern_kind == "chart" && (self.weight("pattern") > 0.0 || self.limits.pattern_max.is_some())
+        self.pattern_kind == "chart" && (self.weight("pattern") > 0.0 || self.limits.pattern_max.is_some() || self.obj_recoil)
     }
 
     /// Are the camera terms scored? (Zero-weight terms are dropped from bounds.)
@@ -587,7 +685,7 @@ impl Evaluator {
             let base = self.main_bases[map.main] as i64;
             let (a, z) = (base + lo - map.lo, base + hi - map.lo);
             if a < 0 || z as usize >= map.table.len() {
-                return Some(Bound { loss: f64::NEG_INFINITY, handling: f64::NEG_INFINITY });
+                return Some(Bound { loss: f64::NEG_INFINITY, tail: crate::objective::Tail::neg_infinite(crate::objective::MAX_TERMS as u8) });
             }
             let mut r = Iv::point(map.table[a as usize]);
             for k in a..=z {
@@ -615,6 +713,9 @@ impl Evaluator {
         };
         if check_limits && self.limits.any() && !self.limits_possible(&tb, b) {
             return None;
+        }
+        if self.objective.custom {
+            return self.custom_bound(&tb, b);
         }
         let h = value(H);
         let v = value(V);
@@ -652,7 +753,34 @@ impl Evaluator {
             return None;
         }
         let (loss, handling) = objectives(&lower, &p.baseline, &self.weights).ok()?;
-        Some(Bound { loss: if loss.is_nan() { f64::NEG_INFINITY } else { loss }, handling: if handling.is_nan() { f64::NEG_INFINITY } else { handling } })
+        Some(Bound { loss: if loss.is_nan() { f64::NEG_INFINITY } else { loss }, tail: crate::objective::Tail::one(if handling.is_nan() { f64::NEG_INFINITY } else { handling }) })
+    }
+
+    /// Custom: each entry's lower bound in its minimized key (higher entries: minus the largest value), and priority
+    /// 1's engine loss at its best value. None when an entry is undefined or NaN for every build in the box.
+    fn custom_bound(&self, tb: &[TargetBox; SCORED], b: &BoxIn) -> Option<Bound> {
+        let mut keys = [0.0; crate::objective::MAX_TERMS];
+        let mut loss = f64::NEG_INFINITY;
+        for (i, (t, higher)) in self.obj_terms.iter().enumerate() {
+            let (lo, hi) = match t {
+                ObjBound::Expr(e) => {
+                    let iv = e.eval(tb).iv?;
+                    (iv.lo, iv.hi)
+                }
+                ObjBound::Main(k, base) => {
+                    let start = jsmath::or_zero(*base);
+                    (start + b.mains[*k].0 as f64, start + b.mains[*k].1 as f64)
+                }
+            };
+            let best = if *higher { hi } else { lo };
+            let key = if *higher { -hi } else { lo };
+            keys[i] = if key.is_nan() { f64::NEG_INFINITY } else { key };
+            if i == 0 {
+                let l = self.objective.primary_loss(best);
+                loss = if l.is_nan() { f64::NEG_INFINITY } else { l };
+            }
+        }
+        Some(Bound { loss, tail: crate::objective::Tail::from_slice(&keys[..self.obj_terms.len()]) })
     }
 
     /// Can any build in the box meet every limit? Each limited stat's expression is enclosed over the box (with the
