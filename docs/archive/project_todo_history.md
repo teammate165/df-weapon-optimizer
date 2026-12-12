@@ -823,3 +823,8 @@ Gun Stability is hidden from the builder since the kick score (2026-12-07); thes
 
 - [x] Widened Gun Stability RMS verified in the builder and live site (2026-12-04). [Evidence](docs/archive/project_todo_history.md#2026-12-05-moved-from-todo)
 - [x] Horizontal and vertical Gun Stability RMS limits and display in model units. [Source and validation](docs/recoil/absolute_kick_and_sway_sources.md#builder-display)
+
+## 2026-12-12 trim
+
+- Riser fixed-factor product sets, whole proofs: (loaded machine; Balanced slower on CI-19 and QJB 201 despite fewer nodes, attributed to load, unverified)
+- Computation audit: #11 `evaluateSingle` key merged too (−8 to −12% on Coordinate passes, identical outputs).
