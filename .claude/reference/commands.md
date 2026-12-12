@@ -11,7 +11,7 @@ python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # 
 python tools/local_inputs.py                         # check gitignored inputs; in a worktree, copy them from the primary checkout
 python tools/worker_workspace.py setup|teardown <worktree>  # subagent worktree: copy inputs in; stop processes, remove
 python tools/remove_worktree.py <worktree>           # remove a worktree without deleting through its junctions
-python tools/run_tests.py                            # fast Node + Python suite (--known lists known failures)
+python tools/run_tests.py                            # fast Node + Python suite, parallel (--jobs N; --known lists known failures)
 python tools/run_tests.py --data [.scratch/<dir>/data]   # + solver tests that need an export (bare: rebuilds and uses the default export)
 python tools/run_tests.py --changed [<ref>]          # only tests that reach files changed since <ref>; prints the gates it can't cover. Green trees are stamped: a repeat says "already green"
 python tools/run_tests.py <substring>                # filter by test name

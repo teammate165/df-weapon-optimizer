@@ -17,6 +17,7 @@ A green run stamps the tree (all files, staged or not), so the same run on an un
 "already green" at once; --force reruns.
 """
 import hashlib
+import json
 import re
 import argparse
 import os
@@ -24,6 +25,7 @@ import socket
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import local_inputs
@@ -105,6 +107,8 @@ def main():
                         help='only tests reaching a file changed since REF (default HEAD); implies --data')
     parser.add_argument('--force', action='store_true', help='rerun even if this tree already passed')
     parser.add_argument('--timeout', type=int, default=300)
+    parser.add_argument('--jobs', type=int, default=max(1, min(6, (os.cpu_count() or 2) // 4)),
+                        help='tests run at once (default: a quarter of the CPUs, at most 6); browser tests run one at a time')
     parser.add_argument('--known', action='store_true', help='print the known failures and exit')
     parser.add_argument('--browser', action='store_true', help='run the browser tests on a fresh export instead')
     args = parser.parse_args()
@@ -160,7 +164,7 @@ def main():
     stamp = green_stamp([args.filter, args.data or '', *[name for name, _ in jobs]], args.data)
     if stamp_hit(stamp, args.force):
         return
-    run_jobs(jobs, args.timeout, None, browser=False, data=args.data, stamp=stamp)
+    run_jobs(jobs, args.timeout, None, browser=False, data=args.data, stamp=stamp, parallel=args.jobs)
 
 
 def git(*args, env=None):
@@ -252,39 +256,63 @@ def stamp_hit(stamp, force):
     return False
 
 
-def run_jobs(jobs, timeout, env, browser, data=None, stamp=None):
-    new_failures = []
-    for name, command in jobs:
-        start, log = time.time(), ''
-        try:
-            result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
-                                    encoding='utf-8', errors='replace', timeout=timeout, env=env)
-            ok = result.returncode == 0
-            lines = (result.stderr or result.stdout).strip().splitlines()
-            errors = [line for line in lines if 'Error' in line or line.startswith('FAILED')]
-            detail = '' if ok else (errors or lines)[-1:]
-            if not ok:
-                # The summary keeps one line; the full output goes to a log, so a failure needs no rerun.
-                path = ROOT / '.scratch/test-logs' / f'{name}.log'
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(f'{result.stdout}\n--- stderr ---\n{result.stderr}', 'utf-8')
-                log = f'  (log: {path.relative_to(ROOT).as_posix()})'
-        except subprocess.TimeoutExpired:
-            ok, detail = False, ['timeout']
-        known = name in KNOWN_FAILING
-        label = 'pass' if ok else ('known-fail' if known else 'FAIL')
-        if ok and known:
-            label = 'pass (was known-fail: update tools/run_tests.py)'
-        print(f'{label:>10}  {name}  {time.time() - start:5.1f}s  {" ".join(detail)[:160] if detail else ""}{log}',
-              flush=True)
-        if not ok and not known:
-            new_failures.append(name)
+def run_one(name, command, timeout, env):
+    start, log = time.time(), ''
+    try:
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
+                                encoding='utf-8', errors='replace', timeout=timeout, env=env)
+        ok = result.returncode == 0
+        lines = (result.stderr or result.stdout).strip().splitlines()
+        errors = [line for line in lines if 'Error' in line or line.startswith('FAILED')]
+        detail = '' if ok else (errors or lines)[-1:]
+        if not ok:
+            # The summary keeps one line; the full output goes to a log, so a failure needs no rerun.
+            path = ROOT / '.scratch/test-logs' / f'{name}.log'
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f'{result.stdout}\n--- stderr ---\n{result.stderr}', 'utf-8')
+            log = f'  (log: {path.relative_to(ROOT).as_posix()})'
+    except subprocess.TimeoutExpired:
+        ok, detail = False, ['timeout']
+    return name, ok, detail, log, time.time() - start
+
+
+def run_jobs(jobs, timeout, env, browser, data=None, stamp=None, parallel=1):
+    """Runs the jobs `parallel` at a time, slowest-first by the last recorded durations; prints each as it ends."""
+    new_failures, durations_file = [], ROOT / '.scratch/test-stamps/durations.json'
+    try:
+        durations = json.loads(durations_file.read_text())
+    except (OSError, ValueError):
+        durations = {}
+    jobs = sorted(jobs, key=lambda job: -durations.get(job[0], 30))
+    with ThreadPoolExecutor(max_workers=parallel) as pool:
+        futures = [pool.submit(run_one, name, command, timeout, env) for name, command in jobs]
+        for future in as_completed(futures):
+            name, ok, detail, log, seconds = future.result()
+            durations[name] = round(seconds, 1)
+            report(name, ok, detail, log, seconds, new_failures)
+    durations_file.parent.mkdir(parents=True, exist_ok=True)
+    durations_file.write_text(json.dumps(durations, indent=0, sort_keys=True))
+    finish(new_failures, data, browser, stamp, len(jobs))
+
+
+def report(name, ok, detail, log, seconds, new_failures):
+    known = name in KNOWN_FAILING
+    label = 'pass' if ok else ('known-fail' if known else 'FAIL')
+    if ok and known:
+        label = 'pass (was known-fail: update tools/run_tests.py)'
+    print(f'{label:>10}  {name}  {seconds:5.1f}s  {" ".join(detail)[:160] if detail else ""}{log}',
+          flush=True)
+    if not ok and not known:
+        new_failures.append(name)
+
+
+def finish(new_failures, data, browser, stamp, count):
     if not data and not browser:
         print(f'SKIPPED {len(NODE_DATA) + 5} data-dependent solver tests (Exact ordinary oracle, Accelerated):'
               ' pass --data to run them')
     print('FAILED: ' + ', '.join(new_failures) if new_failures else 'OK')
     if stamp and not new_failures:
-        stamp.write_text(time.strftime('%Y-%m-%d %H:%M') + f', {len(jobs)} tests')
+        stamp.write_text(time.strftime('%Y-%m-%d %H:%M') + f', {count} tests')
     sys.exit(1 if new_failures else 0)
 
 
