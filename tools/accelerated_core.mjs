@@ -5,11 +5,12 @@ import {presets} from './optimizer_presets.mjs';
 import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs';
 import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs';
 import {timedRecoil} from './timed_recoil.mjs';
+import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs';
 
 // The request keys the Accelerated solver models: Lowest Recoil with every constraint Exact ordinary accepts
 // (user ruling 2026-12-05). Anything else would change the question.
 export const SUPPORTED_REQUEST_KEYS = Object.freeze(['fixed', 'forbidden_item_ids', 'stat_limits', 'minimum_stats',
-  'pattern_reduction_percent', 'config', 'tunes', 'locked_slots', 'weights', 'budget', 'preset']);
+  'pattern_reduction_percent', 'config', 'tunes', 'locked_slots', 'weights', 'budget', 'preset', 'objective']);
 
 /** Validate a constraint request and map it to the solver's request line: weights, stat limits, minimums as pairs and
  * the pattern cap (`pattern_reduction_percent` below the pattern of the request's own build, as Exact ordinary computes
@@ -18,23 +19,32 @@ export function prepareSolve({pack, mode, weights, request = {}, modules}) {
   const unsupported = Object.keys(request).filter(key => !SUPPORTED_REQUEST_KEYS.includes(key));
   if (unsupported.length) throw new Error(`The Accelerated solver does not model request keys: ${unsupported.join(', ')}`);
   // Exact ordinary's validation of the constraints (unknown stats, negative values, the pattern cap's preset).
-  const settings = policy(request);
-  if (settings.preset !== 'recoil') throw new Error('The Accelerated solver solves Lowest Recoil');
+  const settings = policy(request, {custom: true});
+  if (settings.preset !== 'recoil' && settings.preset !== 'custom') throw new Error('The Accelerated solver solves Lowest Recoil and Custom');
+  const objective = settings.preset === 'custom' ? request.objective : null;
+  if (objective) validateObjective(objective, pack);
   const limits = request.stat_limits ?? {};
   const minimums = request.minimum_stats ?? {};
   const resolve = config => modules.curves.o(pack, config, mode);
   const patternConstraint = createPatternConstraint(presets.recoil.create({pack, request: {...request, mode, weights},
     ...modules, mode, resolve}), resolve, request, settings.patternReduction);
-  const solverRequest = {weights, stat_limits: limits, minimum_stats: Object.entries(minimums),
-    ...(patternConstraint ? {pattern_max: patternConstraint.maximum} : {})};
-  return {weights, settings, solverRequest, patternConstraint, limits, minimums};
+  const solverRequest = {weights: weights ?? {pattern: 0.5, camera: 0, kick: 0.5}, stat_limits: limits,
+    minimum_stats: Object.entries(minimums), ...(patternConstraint ? {pattern_max: patternConstraint.maximum} : {}),
+    ...(objective ? {objective} : {})};
+  const stock = objective ? objectiveStock(objective, pack, mode, modules) : null;
+  if (objective) {
+    const values = objectiveValues(objective, pack, mode, modules.curves.o(pack, [], mode), {}, modules);
+    const missing = objective.find((_, i) => !Number.isFinite(values[i]));
+    if (missing) throw new Error(`objective stat ${missing.stat} has no value on the stock build`);
+  }
+  return {weights, settings, solverRequest, patternConstraint, limits, minimums, objective, stock};
 }
 
 /** Replay one result row natively: the JS score of its build and tuning, compared bit for bit. With nativeValues
  * false (rows of a stopped run, which carry no solver-reported limit or floor values) limits and floors are still
  * checked natively, but not compared with values the solver never sent. */
 export function replayRow({row, pack, mode, weights, modules, shop, prices, limits = {}, minimums = {}, patternMax = null,
-  nativeValues = true}) {
+  nativeValues = true, objective = null, stock = null}) {
   const {kernel, curves, calculate} = modules;
   const resolve = config => curves.o(pack, config, mode);
   const scorer = presets.recoil.create({pack, request: {mode, weights}, kernel, curves, calculate, mode, resolve});
@@ -42,9 +52,16 @@ export function replayRow({row, pack, mode, weights, modules, shop, prices, limi
   const problems = [];
   const key = rows => JSON.stringify(rows.map(r => [r.slotPath, r.itemId]).sort());
   if (key(build.config) !== key(row.config)) problems.push(`config resolves to ${key(build.config)}`);
-  let loss, handling;
+  let loss, handling, tail, values;
   try {
-    [loss, handling] = scorer.objectives(scorer.raw(build, row.tunes ?? {}));
+    // Custom rows still need a scorable layout (the solver's gate), but rank on their entries.
+    const recoil = scorer.objectives(scorer.raw(build, row.tunes ?? {}));
+    if (objective) {
+      values = objectiveValues(objective, pack, mode, build, row.tunes ?? {}, modules);
+      const keys = objectiveKeys(objective, values, stock);
+      if (!keys) problems.push(`an objective entry is not finite natively: ${JSON.stringify(values)}`);
+      else ({loss, tail} = keys);
+    } else [loss, handling] = recoil;
   } catch (error) {
     problems.push(`JS cannot score it: ${error.message ?? error}`);
   }
@@ -54,7 +71,11 @@ export function replayRow({row, pack, mode, weights, modules, shop, prices, limi
     : build.mounted.filter(r => r.source === 'equipped').reduce((total, r) => total + costs[r.itemId], 0);
   if (!problems.length) {
     if (!Object.is(loss, row.loss)) problems.push(`loss js=${loss} rust=${row.loss}`);
-    if (!Object.is(handling, row.handling)) problems.push(`handling js=${handling} rust=${row.handling}`);
+    if (objective) {
+      if (!tail.every((v, i) => Object.is(v, row.tail?.[i])) || tail.length !== row.tail?.length) {
+        problems.push(`tail js=${JSON.stringify(tail)} rust=${JSON.stringify(row.tail)}`);
+      }
+    } else if (!Object.is(handling, row.handling)) problems.push(`handling js=${handling} rust=${row.handling}`);
   }
   if (!Object.is(cost, row.cost)) problems.push(`cost js=${cost} rust=${row.cost}`);
   // Stat limits: the witness must meet them natively, with the same values the solver reported.
@@ -78,18 +99,25 @@ export function replayRow({row, pack, mode, weights, modules, shop, prices, limi
       if (!(pattern <= patternMax)) problems.push(`pattern ${pattern} exceeds the cap ${patternMax} natively`);
     }
   }
-  return {identical: problems.length === 0, problems, js: {loss, handling, cost, detailed: detailed?.detailedValues}};
+  return {identical: problems.length === 0, problems, js: {loss, handling, tail, values, cost, detailed: detailed?.detailedValues}};
 }
 
 /** Replay every row of a solver result natively and settle it: `replay` per row ('identical' or the problems), a row
  * that fails is downgraded to best_found, `replay_ok`, the ignored stat limits cross-check, `pattern_constraint` and
  * `exit` (0 all certified, 2 Best found, 1 a replay mismatch). Mutates and returns `out`. */
-export function checkResult(out, {pack, mode, weights, modules, shop, prices, limits = {}, minimums = {}, patternConstraint = null}) {
+export function checkResult(out, {pack, mode, weights, modules, shop, prices, limits = {}, minimums = {}, patternConstraint = null,
+  objective = null, stock = null}) {
   let mismatch = false;
   for (const result of out.results) {
     const replay = replayRow({row: result, pack, mode, weights, modules, shop, prices, limits, minimums,
-      patternMax: patternConstraint?.maximum ?? null, nativeValues: !out.stopped});
+      patternMax: patternConstraint?.maximum ?? null, nativeValues: !out.stopped, objective, stock});
     result.replay = replay.identical ? 'identical' : replay.problems;
+    if (objective) {
+      // Each entry's raw value in list order, and the improvement score (null: Max only).
+      result.objective_values = replay.js.values;
+      result.score = objectiveScore(result.loss, stock);
+      delete result.handling;
+    }
     if (!replay.identical) {
       mismatch = true;
       result.status = 'best_found';
@@ -101,6 +129,11 @@ export function checkResult(out, {pack, mode, weights, modules, shop, prices, li
     throw new Error(`ignored stat limits differ: js ${JSON.stringify(ignored)} rust ${JSON.stringify(out.ignored_stat_limits)}`);
   }
   if (patternConstraint) out.pattern_constraint = patternConstraint;
+  if (objective) {
+    out.objective = objective;
+    out.objective_stock = stock;
+    if (objectiveScore(0, stock) === null) out.objective_note = `stock value is ${stock}`;
+  }
   const certified = out.results.length > 0 && out.results.every(r => r.status === 'certified') && out.search_complete !== false;
   out.exit = mismatch ? 1 : certified ? 0 : 2;
   return out;
@@ -169,13 +202,16 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
     const state = modules.kernel.u(pack, build, {mode, tacticalEffective: true, tunes});
     const components = scorer.raw(build, tunes, state);
     const [loss, handling] = scorer.objectives(components);
-    // accelerated_solve.mjs replayed it already; the Workshop's own scorer (full request) must agree too.
-    if (!Object.is(loss, row.loss) || !Object.is(handling, row.handling)) {
+    // accelerated_solve.mjs replayed it already; the Workshop's own scorer (full request) must agree too. Custom rows
+    // rank on their entries (replayed there), so the recoil scorer only supplies the display components.
+    const custom = Boolean(out.objective);
+    if (!custom && (!Object.is(loss, row.loss) || !Object.is(handling, row.handling))) {
       throw Error(`Accelerated (local) ${row.label} failed the Workshop replay: loss ${loss} vs ${row.loss}`);
     }
     const details = detailedStatsFor?.(build, tunes, state);
     const gap = row.certified ? 0 : gaps[PHASE_OF_LABEL[row.label]] ?? null;
-    return {cost: row.cost, loss, handling, score: 100 - loss,
+    return {cost: row.cost, ...(custom ? {loss: row.loss, score: row.score, objective_values: row.objective_values}
+      : {loss, handling, score: 100 - loss}),
       stats: Object.fromEntries(Object.entries(statIds).map(([key, id]) => [key, state.numeric.mainAttr[id]])),
       components, config: build.config, tunes, mounted: build.mounted,
       ...(details && {detailedValues: details.detailedValues}), label: row.label, budget: budget ?? null,
@@ -189,7 +225,9 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
         : 'The search stopped before a qualifying ordinary build was found.'});
   }
   const solver = {...converted.solver, infeasible: searchComplete && !converted.results.length};
-  return {weapon_id: pack.weaponId, mode, preset: 'recoil', search_method: 'accelerated', weights,
+  return {weapon_id: pack.weaponId, mode, preset: out.objective ? 'custom' : 'recoil', search_method: 'accelerated', weights,
+    ...(out.objective && {objective: out.objective, objective_stock: out.objective_stock,
+      ...(out.objective_note && {objective_note: out.objective_note})}),
     baseline: scorer.baseline, score_direction: 'higher',
     proof_scope: 'Ordinary attachment identities and all legal tuning positions under the modeled catalog rules',
     ...(converted.pattern_constraint && {pattern_constraint: converted.pattern_constraint}),

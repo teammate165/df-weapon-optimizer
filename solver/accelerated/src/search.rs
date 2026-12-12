@@ -393,6 +393,10 @@ struct View {
     balanced_merit: f64,
     exact_levels: bool,
     step: f64,
+    /// A Custom objective: every node's tail is a lexicographic lower bound (each entry is bounded), so Max also prunes
+    /// unpinned nodes on it, and on an equal (loss, tail) on the price, which Max ranks next. This closes the plateaus
+    /// where every build ties (a stat that is 0 on every build: 725 spring kick, 20 s Best found -> 4 ms).
+    custom: bool,
 }
 
 impl View {
@@ -465,7 +469,16 @@ impl View {
     // ---- phase tests ----
 
     fn max_alive(&self, n: &Node) -> bool {
-        let alive = self.max.is_none_or(|m| n.loss < m.0 || n.loss == m.0 && (!n.pinned || n.tail.le_lex(&m.1)));
+        let alive = if self.custom {
+            self.max.is_none_or(|m| n.loss < m.0 || n.loss == m.0 && match n.tail.cmp_lex(&m.1) {
+                std::cmp::Ordering::Less => true,
+                std::cmp::Ordering::Equal => self.max_cost.is_nan()
+                    || self.cost_lb(n, None, None).is_some_and(|c| c <= self.max_cost),
+                std::cmp::Ordering::Greater => false,
+            })
+        } else {
+            self.max.is_none_or(|m| n.loss < m.0 || n.loss == m.0 && (!n.pinned || n.tail.le_lex(&m.1)))
+        };
         if crate::why::on() {
             crate::why::keep(match self.max {
                 None => 1,
@@ -706,6 +719,7 @@ impl Shared {
             balanced_merit: self.balanced_merit,
             exact_levels: b.levels.exact,
             step: b.levels.step,
+            custom: b.eval.objective.custom,
         }
     }
 

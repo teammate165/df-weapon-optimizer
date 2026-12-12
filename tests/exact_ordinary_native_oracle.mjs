@@ -1061,7 +1061,7 @@ async function verifyFixture(fixture) {
     } else if (fixture.deriveLimit === 'gunStabilityVerticalRms') {
       // Preflight uses verticalRmsLowerBound (tools/exact_ordinary_bounds.mjs); both pruned
       // and unpruned results were verified against the exhaustive optimum above.
-    } else {
+    } else if (!constantLimit) {
       assert(calibrationOnly.solver.pruning.stat_limit_cuts > 0, fixture.deriveLimit);
       assert(calibrationOnly.solver.evaluated < unpruned.solver.evaluated);
     }

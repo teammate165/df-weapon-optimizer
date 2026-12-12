@@ -101,7 +101,7 @@ export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern:
     writeFileSync(modelFile, JSON.stringify(exported.model));
   }
   const exportMs = performance.now() - started;
-  const {solverRequest, patternConstraint, limits, minimums} = prepareSolve({pack, mode, weights, request, modules});
+  const {solverRequest, patternConstraint, limits, minimums, objective, stock} = prepareSolve({pack, mode, weights, request, modules});
   const args = ['solve', '--stdin', '--seconds', String(seconds), ...extraArgs];
   if (threads) args.push('--threads', String(threads));
   if (checkpoint) args.push('--checkpoint', checkpoint);
@@ -112,7 +112,7 @@ export async function solveAccelerated({weapon, mode = 'bd', weights = {pattern:
     onProgress: onProgress ?? (progress ? row => console.error(JSON.stringify(row)) : undefined),
     onLog: progress ? chunk => process.stderr.write(chunk) : undefined, stopOnSigint, signal});
   out.solve_wall_ms = Math.round(performance.now() - solveStarted);
-  checkResult(out, {pack, mode, weights, modules, shop, prices, limits, minimums, patternConstraint});
+  checkResult(out, {pack, mode, weights, modules, shop, prices, limits, minimums, patternConstraint, objective, stock});
   out.export_ms = Math.round(exportMs);
   out.model_file = modelFile;
   return out;
@@ -136,7 +136,8 @@ if (process.argv[1]?.replace(/\\/g, '/').endsWith('tools/accelerated_solve.mjs')
     writeFileSync(flags.out, JSON.stringify(out, null, 2));
   }
   for (const r of out.results) {
-    console.log(`${r.label.padEnd(9)} ${r.status.padEnd(10)} cost ${r.cost} loss ${r.loss} handling ${r.handling} replay ` +
+    const scored = r.objective_values ? `objective ${JSON.stringify(r.objective_values)} score ${r.score}` : `loss ${r.loss} handling ${r.handling}`;
+    console.log(`${r.label.padEnd(9)} ${r.status.padEnd(10)} cost ${r.cost} ${scored} replay ` +
       (r.replay === 'identical' ? 'identical' : JSON.stringify(r.replay)));
   }
   const gaps = out.phases.filter(phase => !phase.proven && phase.gap !== null).map(phase => `${phase.phase} gap ${phase.gap}`);

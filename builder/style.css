@@ -3790,3 +3790,37 @@ header {
   gap: 4px 10px;
   min-width: 0;
 }
+/* Custom preset priority list (custom-objective.js): one row per stat, drag or Alt+Arrow to reorder. */
+.custom-objective {
+  display: grid;
+  gap: 6px;
+}
+#custom-objective-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#custom-objective-list>li {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  background: var(--field);
+}
+#custom-objective-list>li:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.custom-objective-handle {
+  color: var(--muted);
+  cursor: grab;
+  letter-spacing: -3px;
+}
+.custom-objective-rank {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

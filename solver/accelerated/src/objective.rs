@@ -206,6 +206,12 @@ impl Objective {
             _ => Ok(None),
         };
         let gun = Gun::new(&gun_fn);
+        // An entry with no value on the stock build cannot be measured on this weapon: refused, not searched.
+        for (t, spec) in std::iter::once(&o.primary).chain(&o.tail).zip(specs) {
+            if !o.raw(p, &state, t, (0.0, 0.0), &gun)?.is_finite() {
+                return Err(format!("objective stat {} has no value on the stock build", spec.stat));
+            }
+        }
         o.stock_primary = o.raw(p, &state, &o.primary, (0.0, 0.0), &gun)?;
         Ok(o)
     }

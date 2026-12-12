@@ -3,6 +3,7 @@ import {generate} from './optimizer_engine.mjs';
 import {statResponse} from './builder_stat_response.mjs';
 import {statIds} from './optimizer_policy.mjs';
 import {presets} from './optimizer_presets.mjs';
+import {objectiveValues,validateObjective} from './custom_objective.mjs';
 import {addGunStability} from './gun_stability.mjs';
 import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs';
 
@@ -75,10 +76,15 @@ export async function executeModel(input,modules) {
   let optimization;
   if(r.preset!==undefined||r.weights!==undefined||r.objective_weights!==undefined){
     const preset=r.preset??'recoil';
-    if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');
-    const scorer=presets[preset].create({pack,request:r,...modules,mode:r.mode,resolve:config=>curves.o(pack,config,r.mode)});
-    const components=scorer.raw(build,tunes),loss=scorer.score(components);
-    optimization={preset,weights:scorer.weights,components,loss,score:100-loss};
+    if(preset==='custom'){
+      validateObjective(r.objective,pack);
+      optimization={preset,objective:r.objective,objective_values:objectiveValues(r.objective,pack,r.mode,build,tunes,modules)};
+    }else if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');
+    else{
+      const scorer=presets[preset].create({pack,request:r,...modules,mode:r.mode,resolve:config=>curves.o(pack,config,r.mode)});
+      const components=scorer.raw(build,tunes),loss=scorer.score(components);
+      optimization={preset,weights:scorer.weights,components,loss,score:100-loss};
+    }
   }
   let response_curve;
   if(r.response_stat!==undefined){

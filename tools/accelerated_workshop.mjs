@@ -16,8 +16,8 @@ export {workshopProgress, workshopResult};
 
 /** Refuse what the Accelerated solver does not model, in words the page can show. */
 export function acceleratedRefusal(request, binary = DEFAULT_BINARY) {
-  if ((request.preset ?? 'recoil') !== 'recoil') {
-    return 'Accelerated (local) solves Lowest Recoil only. Choose Lowest Recoil or another search method.';
+  if (!['recoil', 'custom'].includes(request.preset ?? 'recoil')) {
+    return 'Accelerated (local) solves Lowest Recoil only, or a Custom priority list. Choose one or another search method.';
   }
   if (!existsSync(binary)) {
     return 'Accelerated (local) is not built on this machine. Run: cargo build --release --manifest-path solver/Cargo.toml';

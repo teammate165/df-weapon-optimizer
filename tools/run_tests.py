@@ -61,7 +61,7 @@ KNOWN_FAILING = {
 # Browser tests against the served export; accelerated_workshop_browser starts its own local Workshop.
 BROWSER = [['github_pages'], ['builder_ui_browser'], ['exact_ordinary_browser', '--staged'],
            ['exact_ordinary_webgpu_browser'], ['accelerated_wasm_browser'], ['preset_weights_browser'],
-           ['accelerated_workshop_browser']]
+           ['accelerated_workshop_browser'], ['accelerated_custom_workshop_browser']]
 BROWSER_EXPORT = 'browser-export'
 
 
@@ -123,6 +123,7 @@ def main():
             jobs.append((ACCELERATED, ['node', f'tests/{ACCELERATED}.mjs', '--data', args.data]))
             jobs.append((ACCELERATED_INTERFACE, ['node', f'tests/{ACCELERATED_INTERFACE}.mjs', '--data', args.data]))
             jobs.append((ACCELERATED_SESSION, ['node', f'tests/{ACCELERATED_SESSION}.mjs', '--data', args.data, '--skip-overhead']))
+            jobs.append(('accelerated_custom_objective', ['node', 'tests/accelerated_custom_objective.mjs', '--data', args.data]))
             if ACCELERATED_WASM_FILE.exists():
                 jobs.append((ACCELERATED_WASM, ['node', f'tests/{ACCELERATED_WASM}.mjs', '--data', args.data]))
             else:

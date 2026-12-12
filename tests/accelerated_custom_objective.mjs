@@ -1,0 +1,91 @@
+// Custom priority-list objectives through the Accelerated front door (docs/superpowers/specs/
+// 2026-12-12-priority-objective-design.md): refusals, the M4A1 lowest max hip spread (certified, bisection-checked
+// 1.881° Detonation and 1.866° Operations), Warfare Max only, an Operations budget, an unscalable priority 1 and the
+// Node solvers' refusal. Brute-force optimality is checked by the native oracle's custom cases
+// (tests/exact_ordinary_native_oracle.mjs --accelerated). Needs `cargo build --release` in solver/ and a Pages export.
+//
+//   node tests/accelerated_custom_objective.mjs [--data <export>/data]
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {readFileSync, readdirSync} from 'node:fs';
+import {join} from 'node:path';
+import {solveAccelerated} from '../tools/accelerated_solve.mjs';
+import {parseFlags, loadRuntime, REPO} from '../tools/proof_cli.mjs';
+import {objectiveValues} from '../tools/custom_objective.mjs';
+
+const {flags} = parseFlags(process.argv.slice(2), {usage: 'node tests/accelerated_custom_objective.mjs [--data <dir>]',
+  defaults: {data: undefined}});
+const data = flags.data ?? join(REPO, '.scratch/hip-export/data');
+const M4A1 = '18010000001';
+const custom = objective => ({preset: 'custom', objective});
+const hip = [{stat: 'hipMaxSpread', direction: 'lower'}];
+const solve = (weapon, mode, request, extra = {}) => solveAccelerated({weapon, mode, data, request, ...extra});
+
+// 1. Refusals, each naming the problem.
+const refusals = [
+  [[], /1 to 8 entries/],
+  [Array.from({length: 9}, (_, i) => ({stat: ['control', 'handling', 'stability', 'accuracy'][i % 4], direction: 'higher'})), /1 to 8 entries/],
+  [[{stat: 'accuracy', direction: 'higher'}, {stat: 'accuracy', direction: 'lower'}], /accuracy twice/],
+  [[{stat: 'nope', direction: 'lower'}], /nope/],
+  [[{stat: 'accuracy', direction: 'up'}], /lower or higher/],
+];
+for (const [objective, message] of refusals) {
+  await assert.rejects(solve(M4A1, 'bd', custom(objective)), message, JSON.stringify(objective));
+}
+const kickless = readdirSync(join(data, 'weapons')).map(f => f.replace('.json', ''))
+  .find(id => !JSON.parse(readFileSync(join(data, 'weapons', id + '.json'), 'utf8')).firingKickProfile);
+if (kickless) {
+  await assert.rejects(solve(kickless, 'bd', custom([{stat: 'gunStabilityHorizontalRms', direction: 'lower'}])),
+    /gunStabilityHorizontalRms/);
+} else console.log('note: every weapon has firing-kick data; the unmeasurable-stat refusal is not exercised');
+// A stat with no value on the stock build (FS-12 has firing-kick data but no Gun Stability value) is refused, not searched.
+await assert.rejects(solve('18030000006', 'bd', custom([{stat: 'gunStabilityHorizontalRms', direction: 'lower'}])),
+  /gunStabilityHorizontalRms has no value on the stock build/);
+console.log('refusals ok');
+
+// 2. M4A1 lowest max hip spread, certified, values replayed natively.
+for (const [mode, expected] of [['bd', '1.881'], ['sol', '1.866']]) {
+  const out = await solve(M4A1, mode, custom(hip));
+  assert.equal(out.exit, 0, `M4A1 ${mode} not certified: ${JSON.stringify(out.results.map(r => [r.label, r.status, r.replay]))}`);
+  const max = out.results.find(r => r.label === 'Max');
+  assert.equal(max.objective_values[0].toFixed(3), expected, `M4A1 ${mode} lowest max hip spread`);
+  for (const row of out.results) assert.equal(row.replay, 'identical');
+  console.log(`M4A1 ${mode} ${max.objective_values[0]} (${out.results.map(r => r.label).join(', ')}) ok`);
+}
+
+// 3. Warfare: Max only.
+const mp = await solve(M4A1, 'mp', custom(hip));
+assert.deepEqual(mp.results.map(r => r.label), ['Max']);
+assert.equal(mp.exit, 0);
+console.log('mp Max only ok');
+
+// 4. Operations budget caps every row.
+const budgeted = await solve(M4A1, 'sol', {...custom([{stat: 'accuracy', direction: 'higher'}]), budget: 100000});
+assert(budgeted.results.length > 0 && budgeted.results.every(r => r.cost <= 100000), JSON.stringify(budgeted.results.map(r => r.cost)));
+console.log('sol budget ok');
+
+// 5. An unscalable priority 1 (stock value 0): Max certified, no Min or Balanced, the reason reported. 725 Double Barrel
+// Shotgun has no horizontal spring kick; scan the registry there for a stat that is 0 on its stock build.
+const {modules} = await loadRuntime();
+const zeroWeapon = '18030000005';
+const pack = JSON.parse(readFileSync(join(data, 'weapons', zeroWeapon + '.json'), 'utf8'));
+const stockBuild = modules.curves.o(pack, [], 'bd');
+// Spring kick, not horizontal recoil: the generic interval bound on a recoil-derived stat is loose around 0 (a
+// horizontal-recoil list on a gun with none ends Best found), see the research note.
+const zero = objectiveValues([{stat: 'springKickHorizontal', direction: 'lower'}], pack, 'bd', stockBuild, {}, modules)[0] === 0
+  ? 'springKickHorizontal' : null;
+if (zero) {
+  const out = await solve(zeroWeapon, 'bd', custom([{stat: zero, direction: 'lower'}]));
+  assert.deepEqual(out.results.map(r => r.label), ['Max']);
+  assert.equal(out.exit, 0);
+  assert.equal(out.results[0].score, null);
+  assert.equal(out.objective_note, 'stock value is 0');
+  console.log(`unscalable ${zero} ok`);
+} else console.log(`note: no stat is 0 on the stock ${zeroWeapon}; the unscalable case is not exercised`);
+
+// 6. The Node solvers refuse Custom.
+const node = spawnSync(process.execPath, [join(REPO, 'tools/prove_weapon.mjs'), '--weapon', M4A1, '--data', data, '--request',
+  JSON.stringify(custom(hip))], {encoding: 'utf8'});
+assert.notEqual(node.status, 0);
+assert.match(node.stdout + node.stderr, /Custom objectives need the Accelerated \(local\) solver/);
+console.log('node refusal ok');
