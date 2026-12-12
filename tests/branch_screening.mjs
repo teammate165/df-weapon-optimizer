@@ -10,12 +10,14 @@ import {createBranchScoreBound} from '../tools/branch_score_bounds.mjs';
 import {exhaustiveAttachmentGate as gate} from '../tools/exhaustive_attachment_gate.mjs';
 const catalog=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/catalog.json')),pack=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/weapons/18010000001.json')),modules={curves,kernel,calculate},reports=[];
 const same=(a,b)=>{assert.deepEqual(a.candidates,b.candidates);assert.deepEqual(a.diagnostics.attachments,b.diagnostics.attachments);assert.deepEqual(a.diagnostics.tactical,b.diagnostics.tactical);};
-for(const [mode,budget,name,extra] of [['bd',40,'recoil',{}],['bd',40,'agility',{}],['bd',60,'recoil',{}],['bd',20,'recoil',{minimum_stats:{control:55}}],['bd',40,'agility',{fixed:[{slotPath:'11',itemId:'13110000043'}]}],['sol',20000,'recoil',{}]]){
+for(const [mode,budget,name,extra] of [['bd',40,'recoil',{}],['bd',40,'agility',{}],['bd',50,'recoil',{}],['bd',20,'recoil',{minimum_stats:{control:55}}],['bd',40,'agility',{fixed:[{slotPath:'11',itemId:'13110000043'}]}],['sol',14000,'recoil',{}]]){
+ // bd 50 and sol 14000 (2026-12-12, were 60 and 20000: test 62 s -> 27 s) still prune branches with several survivors.
  const request={mode,budget,...extra},resolve=c=>curves.o(pack,c,mode),preset=presets[name].create({pack,request,mode,resolve,...modules}),input={pack,shop:catalog.shop,prices:catalog.prices,request};
  const full=gate(input,modules,preset,{incremental:false,branchBounds:false}),incremental=gate(input,modules,preset,{branchBounds:false}),bounded=gate(input,modules,preset),uncapped=gate(input,modules,preset,{branchBudgetFraction:Infinity});
  same(incremental,full);same(bounded,full);same(uncapped,full);
  assert(incremental.diagnostics.ranking.constraint_evaluations<full.diagnostics.ranking.constraint_evaluations);
  assert.equal(bounded.diagnostics.branch_scoring.declined,0);
+ if((mode==='bd'&&budget===50)||mode==='sol'){assert(bounded.diagnostics.ranking.pruned_branches>0);assert(full.candidates.length>1);}
  if(mode==='bd'&&budget===40&&!extra.fixed){assert(uncapped.diagnostics.ranking.pruned_branches>0);assert(bounded.diagnostics.branch_scoring.evaluations>0);}
  const raw=preset.raw,future={...preset,raw:(...args)=>raw(...args)},fallback=gate(input,modules,future);same(fallback,full);assert.equal(fallback.diagnostics.branch_scoring.supported,false);
  reports.push({mode,budget,preset:name,extra,counts:full.diagnostics.attachments,candidates:full.candidates.length,full_ms:full.diagnostics.elapsed_ms,incremental_ms:incremental.diagnostics.elapsed_ms,bounded_ms:bounded.diagnostics.elapsed_ms,full_constraints:full.diagnostics.ranking.constraint_evaluations,incremental_constraints:incremental.diagnostics.ranking.constraint_evaluations,bounded:bounded.diagnostics.branch_scoring,pruned_branches:bounded.diagnostics.ranking.pruned_branches,uncapped_pruned_branches:uncapped.diagnostics.ranking.pruned_branches});
