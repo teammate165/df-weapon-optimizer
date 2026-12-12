@@ -1,13 +1,13 @@
-import {createBranchScoreBound} from './branch_score_bounds.mjs?v=a6c51a1161331446';
-import {isAsh12AimOffset} from './exact_ordinary_bounds.mjs?v=a6c51a1161331446';
-import {shortfall, statIds} from './optimizer_policy.mjs?v=a6c51a1161331446';
-import {recoilSpanRange} from './recoil_span.mjs?v=a6c51a1161331446';
+import {createBranchScoreBound} from './branch_score_bounds.mjs?v=21eb9293a971b3f8';
+import {isAimOffsetOnly} from './exact_ordinary_bounds.mjs?v=21eb9293a971b3f8';
+import {shortfall, statIds} from './optimizer_policy.mjs?v=21eb9293a971b3f8';
+import {recoilSpanRange} from './recoil_span.mjs?v=21eb9293a971b3f8';
 import {detailedStats, detailedStatInputs, detailedStatSourceObject, detailedStatSources, evaluateDetailedStat}
-  from '../detailed-stats.mjs?v=a6c51a1161331446';
+  from '../detailed-stats.mjs?v=21eb9293a971b3f8';
 // mountOtherTargets differs from exact_ordinary_bounds' ordinaryOtherTargets
 // (no GGunKickV/GGunkickV); see stat_targets.mjs.
 import {chartTargetSet as chartTargets, kickTargets, mountRecoilTargets as recoilTargets,
-  mountOtherTargets as otherTargets, velocityTuneTarget, tuneModifierByTarget} from './stat_targets.mjs?v=a6c51a1161331446';
+  mountOtherTargets as otherTargets, velocityTuneTarget, tuneModifierByTarget} from './stat_targets.mjs?v=21eb9293a971b3f8';
 
 function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets, captureKick, ignoredTargets = otherTargets) {
   const ranges = new Map();
@@ -17,7 +17,7 @@ function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets
   for (const id of pack.parts[node.item]?.tuneIds ?? []) {
     const control = curves.c(pack, mounted, id);
     if (!control || control.enabled === false) continue;
-    if (isAsh12AimOffset(pack, node.item, id, control.functions)) continue;
+    if (isAimOffsetOnly(control.functions)) continue;
     const writers = new Set();
     for (const effect of control.functions ?? []) {
       if (!boundedTargets.has(effect.target) && ignoredTargets.has(effect.target)) continue;

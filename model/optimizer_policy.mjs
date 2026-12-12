@@ -1,8 +1,11 @@
 // Presets own objective semantics; the search owns mounting, tuning and costs.
-import {detailedStats} from '../detailed-stats.mjs?v=a6c51a1161331446';
-import {presets} from './optimizer_presets.mjs?v=a6c51a1161331446';
+import {detailedStats} from '../detailed-stats.mjs?v=21eb9293a971b3f8';
+import {presets} from './optimizer_presets.mjs?v=21eb9293a971b3f8';
+import {validateObjective} from './custom_objective.mjs?v=21eb9293a971b3f8';
 export const statIds = {control:'3', handling:'5', stability:'6', accuracy:'4'};
-export function policy(request) {
+/** Validate a request's constraints. `custom: true` (the Accelerated front door only) admits the Custom preset; every
+ * other engine refuses it. */
+export function policy(request, {custom = false} = {}) {
   const forbidden = request.forbidden_item_ids ?? [];
   if (!Array.isArray(forbidden) || forbidden.some(id => typeof id !== 'string' || !id)) {
     throw Error('forbidden_item_ids must contain attachment IDs');
@@ -11,7 +14,10 @@ export function policy(request) {
   const conflict = request.fixed?.find?.(row => !row?.keepDefault && forbiddenItems.has(row?.itemId));
   if (conflict) throw Error(`Attachment ${conflict.itemId} is both locked and forbidden`);
   const preset=request.preset??'recoil';
-  if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');
+  if(preset==='custom'){
+    if(!custom)throw Error('Custom objectives need the Accelerated (local) solver');
+    validateObjective(request.objective);
+  }else if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');
   const minimums=request.minimum_stats??{};
   if(!minimums || Array.isArray(minimums) || typeof minimums!=='object' || Object.entries(minimums).some(([k,v])=>!Object.hasOwn(statIds,k)||!Number.isFinite(v)||v<0))throw Error('minimum_stats accepts nonnegative control, handling, stability and accuracy only');
   const detailedLimits=request.stat_limits===undefined?{}:request.stat_limits;

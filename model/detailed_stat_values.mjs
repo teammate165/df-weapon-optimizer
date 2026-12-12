@@ -1,6 +1,6 @@
-﻿import {detailedStats,detailedValue,evaluateDetailedStat,unavailableDetailedStats} from '../detailed-stats.mjs?v=a6c51a1161331446';
-import {addGunStability} from './gun_stability.mjs?v=a6c51a1161331446';
-import {recoilSpan} from './recoil_span.mjs?v=a6c51a1161331446';
+﻿import {detailedStats,detailedValue,evaluateDetailedStat,unavailableDetailedStats} from '../detailed-stats.mjs?v=21eb9293a971b3f8';
+import {addGunStability} from './gun_stability.mjs?v=21eb9293a971b3f8';
+import {recoilSpan} from './recoil_span.mjs?v=21eb9293a971b3f8';
 
 // Detailed stat ids every engine ignores as limits on this weapon: the pack lacks data the stat requires
 // (Gun Stability needs firing-kick data). Without it the limit cannot be measured on any build of the weapon, so

@@ -1,5 +1,5 @@
-import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=a6c51a1161331446';
-import {shortfall} from './optimizer_policy.mjs?v=a6c51a1161331446';
+import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=21eb9293a971b3f8';
+import {shortfall} from './optimizer_policy.mjs?v=21eb9293a971b3f8';
 
 // A conservative cutoff test. Equal/near-equal primary scores always receive
 // full scoring so Handling, cost and deterministic signature ties are preserved.
@@ -24,9 +24,10 @@ function signature(value){
  return null;
 }
 
-export function createRecoilScreeningBound({pack,request,kernel,curves,calculate,raw,score,objectives,chartPattern,maxGroupEntries=2048,maxGroupKeyChars=256*1024}){
+// `kickOf(state)` is the preset's kick component (tools/kick_score.mjs or the legacy multiplier norm).
+export function createRecoilScreeningBound({pack,request,kernel,curves,calculate,raw,score,objectives,chartPattern,kickOf,maxGroupEntries=2048,maxGroupKeyChars=256*1024}){
  const contract=calculate?.screeningChartContract;
- if(!chartPattern||request.firing==='spam'||contract?.version!==1||contract.calculate!==calculate||typeof contract.trajectory!=='function'||!['s','r','n','t','d','u'].every(k=>contract.kernel?.[k]===kernel[k])||typeof curves?.u!=='function')return undefined;
+ if(typeof kickOf!=='function'||!chartPattern||request.firing==='spam'||contract?.version!==1||contract.calculate!==calculate||typeof contract.trajectory!=='function'||!['s','r','n','t','d','u'].every(k=>contract.kernel?.[k]===kernel[k])||typeof curves?.u!=='function')return undefined;
  for(const limit of [maxGroupEntries,maxGroupKeyChars])if(!Number.isSafeInteger(limit)||limit<0)throw Error('Bound group cache limits must be nonnegative safe integers.');
  const groups=new Map();let chars=0,stats;
  const begin=()=>{groups.clear();chars=0;stats={groups_evaluated:0,group_cache_hits:0,group_entries_peak:0,group_key_chars_peak:0,group_cache_saturated:false};};begin();
@@ -47,8 +48,8 @@ export function createRecoilScreeningBound({pack,request,kernel,curves,calculate
   if(!(Number.isFinite(rpm)&&rpm>0))return null;
   const fc=kernel.n(pack,state.appliedParts,rpm/(60/pack.weapon.fireControl.fireIntervalSeconds),null,kernel.t(pack,state.value));
   if(['unmodeled','modeOnly'].includes(fc.scheduleStatus)||fc.selectedFireMode!=='Auto'||fc.supportedModes?.length===1&&fc.supportedModes[0]==='Single'||fc.fireScheduleRules?.some(rule=>!['firstShotsRpm','intervalScaleSequence','repeatedBurst'].includes(rule.mode)))return null;
-  const horizontal=state.value('GRecoil_H',1),vertical=state.value('GRecoil_V',1),timeline={...fc,fireRate:rpm},points=[],behavior=h.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
-  const camera=Math.hypot(state.value('GRecoil_HShake',1),state.value('GRecoil_VShake',1)),kick=Math.hypot(state.value('GGunkickRandom',behavior?.kickScales?.randomKickScale??1),state.value('GGunkickSpring',behavior?.kickScales?.springKickScale??1));
+  const horizontal=state.value('GRecoil_H',1),vertical=state.value('GRecoil_V',1),timeline={...fc,fireRate:rpm},points=[];
+  const camera=Math.hypot(state.value('GRecoil_HShake',1),state.value('GRecoil_VShake',1)),kick=kickOf(state);
   if(![horizontal,vertical,camera,kick].every(Number.isFinite))return null;
   // This signature contains every input to the primary objective. Handling,
   // cost and stat floors are evaluated separately for every group member.

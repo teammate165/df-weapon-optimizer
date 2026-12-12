@@ -9,7 +9,7 @@ its Tencent playerhub image URLs). Socket icons load directly from dfttk.com.
 External assets may change or become unavailable. These assets belong to their
 respective owners. This is an independent, unofficial project.
 
-Source model: dfttk snapshot `20261108-an94-bd-shop.1`. Global/Garena validation,
+Source model: dfttk snapshot `20261210-midseason-balance.1`. Global/Garena validation,
 prices and translations remain provisional.
 
 Generate offers two search methods. **Coordinate passes** (default) improves one

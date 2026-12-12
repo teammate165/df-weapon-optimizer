@@ -1,18 +1,28 @@
-import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './model/exact_ordinary_progress.mjs?v=a6c51a1161331446';
-import {createExactOrdinaryPhase} from './model/exact_ordinary_phase.mjs?v=a6c51a1161331446';
+import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './model/exact_ordinary_progress.mjs?v=21eb9293a971b3f8';
+import {createExactOrdinaryPhase} from './model/exact_ordinary_phase.mjs?v=21eb9293a971b3f8';
 
 // Dedicated module workers require only ordinary static hosting and messages.
 export function searchWorkerCount({hardwareConcurrency=globalThis.navigator?.hardwareConcurrency,deviceMemory=globalThis.navigator?.deviceMemory}={}){
  const cores=Number.isFinite(hardwareConcurrency)?Math.max(1,Math.floor(hardwareConcurrency)):2;
  return Math.max(1,Math.min(Number.isFinite(deviceMemory)&&deviceMemory<=4?2:8,cores-1));
 }
+// Lowest Recoil Exact runs the Accelerated solver as WebAssembly (static-worker.js accelerated-solve) unless this
+// names a reason not to; the search then runs on Node Exact ordinary and the result says why (solver.engine_reason).
+export function wasmRoute(request,{engine}={}){
+ if(engine==='node')return 'engine=node forces Node Exact ordinary';
+ if(typeof WebAssembly!=='object')return 'WebAssembly is unavailable in this browser';
+ if((request.preset??'recoil')!=='recoil')return 'Only Lowest Recoil runs on WebAssembly';
+ if(request.search_method!=='exact_ordinary_staged')return 'Only the exact search runs on WebAssembly';
+ return null;
+}
 export function createStaticClient({workerCount=searchWorkerCount(),
+ engine=new URLSearchParams(globalThis.location?.search).get('engine'),
  exactOrdinary=true,
  exactOrdinaryJobs=Number(new URLSearchParams(globalThis.location?.search).get('exact-jobs'))||32,
  exactOrdinaryTailDelayMs=3000,
  shareExactIncumbents=true,
- gpuStarts=new URLSearchParams(globalThis.location?.search).get('webgpu')!=='0'}={}) {
- const count=Math.max(1,Math.min(8,Math.floor(workerCount)||1)),pending=new Map(),workers=new Set();
+ gpuStarts=new URLSearchParams(globalThis.location?.search).get('webgpu')==='1'}={}) {
+ const count=Math.max(1,Math.min(8,Math.floor(workerCount)||1)),pending=new Map(),workers=new Set(),stops=new Map();
  let serial=0,primary,optimizing=false;
  const abortError=()=>new DOMException('Search cancelled.','AbortError');
  const retire=(worker,error)=>{
@@ -20,7 +30,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   worker.terminate();workers.delete(worker);if(primary===worker)primary=null;
  };
  const spawn=()=>{
-  const worker=new Worker(new URL('./static-worker.js?v=a6c51a1161331446',import.meta.url),{type:'module'});workers.add(worker);
+  const worker=new Worker(new URL('./static-worker.js?v=21eb9293a971b3f8',import.meta.url),{type:'module'});workers.add(worker);
   worker.onmessage=({data})=>{
    const task=pending.get(data.id);if(!task||task.worker!==worker)return;
    if(data.progress){task.onProgress?.(data.progress);return;}
@@ -47,6 +57,16 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   optimizing=true;
   try{return await send(main(),'optimize',request,{onProgress});}
   finally{optimizing=false;}
+ };
+ // WebAssembly runs in the primary worker (which caches the compiled module) and stops through its run id.
+ // `run.stopped` records a stop, so a failure after it is never turned into a Node search.
+ const optimizeWasm=async({run_id:runId=crypto.randomUUID(),...request},{onProgress},run)=>{
+  if(optimizing)throw Error('A search is already running.');
+  optimizing=true;
+  const worker=main();
+  stops.set(runId,()=>{run.stopped=true;worker.postMessage({action:'accelerated-stop',runId});});
+  try{return await send(worker,'accelerated-solve',request,{onProgress,runId});}
+  finally{stops.delete(runId);optimizing=false;}
  };
  const optimizeOrdinary=async(request,{signal,onProgress})=>{
   if(optimizing)throw Error('A search is already running.');
@@ -272,10 +292,43 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   if(action==='dispose'){abort();return;}
   const exact=action==='optimize'&&exactOrdinary&&['exact_ordinary','exact_ordinary_staged'].includes(request.search_method);
   signal?.throwIfAborted();signal?.addEventListener('abort',abort,{once:true});
-  try{return exact?await optimizeOrdinary(request,{signal,onProgress}):
-   action==='optimize'?await optimize(request,{signal,onProgress}):await send(main(),action,request,{onProgress});}
-  finally{signal?.removeEventListener('abort',abort);}
+  try{
+   if(exact){
+    let reason=wasmRoute(request,{engine});
+    const {run_id:_,...ordinary}=request;
+    if(reason===null){
+     const run={stopped:false},started=Date.now();
+     try{return await optimizeWasm(request,{onProgress},run);}
+     catch(error){
+      if(signal?.aborted||error.name==='AbortError')throw error;
+      if(run.stopped)throw abortError();
+      reason=error.message;
+     }
+     // The fallback gets only the time left of the request's limit (0: none).
+     const limit=request.time_limit_seconds??30;
+     if(limit>0){
+      const left=limit-(Date.now()-started)/1000;
+      if(left<1)throw Error(`${reason} (no search time left for the Node solver)`);
+      ordinary.time_limit_seconds=Math.floor(left);
+     }
+    }
+    const result=await optimizeOrdinary(ordinary,{signal,onProgress});
+    result.solver.engine='node';
+    if(reason)result.solver.engine_reason=reason;
+    return result;
+   }
+   return action==='optimize'?await optimize(request,{signal,onProgress}):await send(main(),action,request,{onProgress});
+  }finally{signal?.removeEventListener('abort',abort);}
  };
- client.capabilities={hardwareAcceleration:gpuStarts};
+ // Stop: a WebAssembly run ends with its best rows as Best found; a Node run has no graceful stop and is cancelled.
+ client.stop=async runId=>{
+  const stop=stops.get(runId);
+  if(stop){stop();return true;}
+  abort();
+  return false;
+ };
+ client.capabilities={hardwareAcceleration:gpuStarts,exactStop:engine!=='node'&&typeof WebAssembly==='object',
+  // Hardware acceleration ranks Node Exact ordinary starts; a WebAssembly search never reads it.
+  runsOnWasm:request=>wasmRoute(request,{engine})===null};
  return client;
 }

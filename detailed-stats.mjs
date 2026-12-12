@@ -5,7 +5,7 @@
 // Each entry:
 //   label, unit       display.
 //   direction         'max': the limit is an upper bound (value <= limit); 'min': a lower bound.
-//   path              where the calculator's attribute result (`attributes.mjs?v=a6c51a1161331446` `current`) shows the value; the
+//   path              where the calculator's attribute result (`attributes.mjs?v=21eb9293a971b3f8` `current`) shows the value; the
 //                     builder's stat display reads it there.
 //   value             how the value is computed from a build's native kernel state, as an expression (below).
 //                     tests/detailed_stat_registry.mjs checks it bit for bit against `path` on every weapon.
@@ -29,8 +29,8 @@
 //                                 (the calculator's normalization of `current` by `base`).
 //   ['overrideProduct', field]    the product of (1 + baseStatModifiers[field]) over the applied special-fire
 //                                 overrides, in the kernel's order.
-//   ['gunStability', axis]        Gun Stability RMS (`tools/gun_stability.mjs?v=a6c51a1161331446`), 'horizontal' or 'vertical'.
-//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=a6c51a1161331446`), `scale`
+//   ['gunStability', axis]        Gun Stability RMS (`tools/gun_stability.mjs?v=21eb9293a971b3f8`), 'horizontal' or 'vertical'.
+//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=21eb9293a971b3f8`), `scale`
 //                                 being that axis' recoil value; the chart's profile and fire modes come from the
 //                                 build state. The builder's "20-shot ... recoil" rows show this value.
 //
@@ -88,10 +88,12 @@ export const detailedStats = {
     springKick('leftRight', 'H', ['springLeftRight', 'springHorizontal'])),
   springKickVertical: kickStat('Vertical spring kick', 'springKickVertical',
     springKick('up', 'V', ['springUp', 'springVertical'])),
-  gunStabilityHorizontalRms: {label: 'Horizontal Gun Stability', unit: 'units', direction: 'max',
+  // Gun Stability is hidden from the builder (`hidden`): Lowest Recoil scores kick, and in-game testing found the RMS
+  // a poor guide to felt recoil (2026-12-07). The server still computes and accepts it.
+  gunStabilityHorizontalRms: {label: 'Horizontal Gun Stability', unit: 'units', direction: 'max', hidden: true,
     path: ['recoil', 'gunStabilityHorizontalRms'], value: ['gunStability', 'horizontal'], requires: ['firingKickProfile'],
     feeds: {control: 'higher'}},
-  gunStabilityVerticalRms: {label: 'Vertical Gun Stability', unit: 'units', direction: 'max',
+  gunStabilityVerticalRms: {label: 'Vertical Gun Stability', unit: 'units', direction: 'max', hidden: true,
     path: ['recoil', 'gunStabilityVerticalRms'], value: ['gunStability', 'vertical'], requires: ['firingKickProfile'],
     feeds: {control: 'higher'}},
   breath: {label: 'Breath sway range', unit: '°', direction: 'max', path: ['stability', 'breathRangeDeg'],
@@ -101,7 +103,13 @@ export const detailedStats = {
   movementSway: {label: 'ADS movement sway', unit: '×', direction: 'max', path: ['stability', 'moveStability'],
     value: value('AimMoveGunSway', ['or', read('behavior', 'movementScales', 'cameraScale'), num(1)]),
     feeds: {stability: 'higher'}},
+  hipMaxSpread: {label: 'Maximum hip spread', unit: '°', direction: 'max', path: ['waist', 'maxSpreadDeg'],
+    value: value('GSpread_Hip_Continuous', read('waistSpread', 'maximumSpreadDegrees', 'horizontal')),
+    feeds: {accuracy: 'higher'}},
 };
+
+/** The stats the builder offers as limits: every registry stat not marked `hidden`, in registry order. */
+export const limitChoiceIds = () => Object.keys(detailedStats).filter(id => !detailedStats[id].hidden);
 for (const stat of Object.values(detailedStats)) {
   stat.requires ??= [];
   stat.lossAligned ??= false;
@@ -112,7 +120,7 @@ for (const stat of Object.values(detailedStats)) {
 export const detailedStatRequirements = {firingKickProfile: 'firing-kick data'};
 
 // Pack data an expression reads (`read`): a profile table chosen by one of the build's resolved references, or a
-// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=a6c51a1161331446` P).
+// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=21eb9293a971b3f8` P).
 export const detailedStatSources = {
   aiming: {reference: 'aimingProfileId', table: ['handling', 'aimingProfiles'], referenceTargets: {}},
   movement: {reference: 'movementProfileId', table: ['handling', 'movementProfiles'],
@@ -120,6 +128,8 @@ export const detailedStatSources = {
   bullet: {reference: 'bulletProfileId', table: ['combat', 'bulletProfiles'],
     referenceTargets: {bd: 'BulletFlyingId', sol: 'BulletFlyingId', mp: 'BulletFlyingId_Breakthrough'}},
   behavior: {weaponReference: 'weaponBehaviorProfileId', table: ['handling', 'weaponBehaviorProfiles']},
+  waistSpread: {reference: 'waistSpreadProfileId', table: ['handling', 'spreadProfiles'],
+    referenceTargets: {bd: 'WaistShootSpreadId', sol: 'WaistShootSpreadId', mp: 'WaistShootSpreadId'}},
   weapon: {object: ['weapon']},
   firingKick: {object: ['firingKickProfile']},
   // The ADS recoil profile (`recoilSpan` reads it from the state; mount bounds follow its replacements).

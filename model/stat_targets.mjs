@@ -29,6 +29,8 @@ export const chartTargetSet = frozenSet(chartAxisTargets);
 // Gun-kick scale targets (random, spring), in that order.
 // exact_ordinary_bounds.mjs and exact_ordinary_mount_bounds.mjs `kickTargets`.
 export const kickTargets = Object.freeze(['GGunkickRandom', 'GGunkickSpring']);
+// Every input of the Lowest Recoil kick score (tools/kick_score.mjs), in its formula order.
+export const kickScoreTargets = Object.freeze([...kickTargets, 'GGunKickH', 'GGunkickH', 'GGunKickV', 'GGunkickV']);
 // Inputs of the gun-stability vertical RMS limit. Both spellings of the
 // vertical kick target are listed. exact_ordinary_bounds.mjs.
 export const stabilityScaleTargets = Object.freeze([...kickTargets, 'GGunKickV', 'GGunkickV']);

@@ -1,5 +1,5 @@
-import {LinearModel} from './scip_linear_model.mjs?v=a6c51a1161331446';
-import {riserIds,isOptic} from './optimizer_mounts.mjs?v=a6c51a1161331446';
+import {LinearModel} from './scip_linear_model.mjs?v=21eb9293a971b3f8';
+import {riserIds,isOptic} from './optimizer_mounts.mjs?v=21eb9293a971b3f8';
 
 // Symbolically unrolls the source resolver's mounted-item fixed point, rather
 // than assuming a static list of independent sockets.
@@ -98,6 +98,7 @@ export function compileMounts({pack,shop,prices,request,candidateConfigs,allowEm
   const optics=nodes.filter(n=>n.path.startsWith(node.path+'/')&&isOptic(pack,n.item));
   m.constrain(m.add(node.active,m.scale(m.add(...optics.map(n=>n.active)),-1)),'<=',0,'riser_sight');
  }
+ // Mirrors the pinned calculator's own CPW rule (curves.mjs resolve drops the barrel); upstream data has no field for it.
  if((pack.baseWeaponId??pack.weaponId)==='18020000046')m.constrain(m.add(players.get('2|13020000608')?.value??0,players.get('37|13050000410')?.value??0),'<=',1,'cpw_conflict');
  if(request.validationConfig){
   const selected=new Set(request.validationConfig.map(c=>c.slotPath+'|'+c.itemId));

@@ -1,15 +1,16 @@
-import {createOrderedAxisIntervals} from '../optimization/ordered-axis-intervals.mjs?v=a6c51a1161331446';
-import {createNativeChartInterval} from './branch_score_bounds.mjs?v=a6c51a1161331446';
-import {timedRecoil} from './timed_recoil.mjs?v=a6c51a1161331446';
-import {gunStabilityTiming, verticalRmsLowerBound} from './gun_stability.mjs?v=a6c51a1161331446';
-import {shortfall, statIds} from './optimizer_policy.mjs?v=a6c51a1161331446';
-import {detailedStats, detailedStatInputs, evaluateDetailedStat} from '../detailed-stats.mjs?v=a6c51a1161331446';
-import {recoilSpan, recoilSpanRange} from './recoil_span.mjs?v=a6c51a1161331446';
+import {createOrderedAxisIntervals} from '../optimization/ordered-axis-intervals.mjs?v=21eb9293a971b3f8';
+import {createNativeChartInterval} from './branch_score_bounds.mjs?v=21eb9293a971b3f8';
+import {timedRecoil} from './timed_recoil.mjs?v=21eb9293a971b3f8';
+import {gunStabilityTiming, verticalRmsLowerBound} from './gun_stability.mjs?v=21eb9293a971b3f8';
+import {shortfall, statIds} from './optimizer_policy.mjs?v=21eb9293a971b3f8';
+import {detailedStats, detailedStatInputs, evaluateDetailedStat} from '../detailed-stats.mjs?v=21eb9293a971b3f8';
+import {recoilSpan, recoilSpanRange} from './recoil_span.mjs?v=21eb9293a971b3f8';
 // Named sets from the stat-target registry; see stat_targets.mjs for where
 // they disagree with other modules' sets (fire timing, other targets).
-import {chartAxisTargets as axes, kickTargets, stabilityScaleTargets,
+import {kickScore} from './kick_score.mjs?v=21eb9293a971b3f8';
+import {chartAxisTargets as axes, kickTargets, kickScoreTargets, stabilityScaleTargets,
   ordinaryFireTimingTargets as fireTimingTargets, opticTargets, ordinaryInertTargets as inertTargets,
-  ordinaryOtherTargets as otherTargets, gunStabilityInputTargets, velocityTuneTarget, tuneModifierByTarget, reducibleLimitTargets} from './stat_targets.mjs?v=a6c51a1161331446';
+  ordinaryOtherTargets as otherTargets, gunStabilityInputTargets, velocityTuneTarget, tuneModifierByTarget, reducibleLimitTargets} from './stat_targets.mjs?v=21eb9293a971b3f8';
 
 // The handling tie-break's ADS target.
 const adsTarget = 'GAiming_ADSTime';
@@ -419,12 +420,11 @@ export function cutsSmallLegacyGrid(bound, cutoff, patternCap, errors) {
   }
 }
 
-// This native slider offsets bullet aim without changing the modeled recoil,
-// handling or main stats. Keep the exemption scoped to Ash-12's exact control.
-export function isAsh12AimOffset(pack, item, id, functions) {
-  return pack.weaponId === '18010000012' && item === '13020000603' &&
-    id === 'authoring:part:13020000603:tune:tune1:0' && functions?.length === 1 &&
-    functions[0].target === 'ParallelBulletAimOffsetCm' && functions[0].modifier === 'Addend';
+// A slider whose only effect offsets bullet aim changes no modeled recoil, handling, main or detailed stat
+// (nothing reads ParallelBulletAimOffsetCm), so its positions are interchangeable. Today: Ash-12's 13020000603.
+export function isAimOffsetOnly(functions) {
+  return functions?.length === 1 && functions[0].target === 'ParallelBulletAimOffsetCm' &&
+    functions[0].modifier === 'Addend';
 }
 
 export function createOrdinaryChartMemo(pruning) {
@@ -485,7 +485,7 @@ export function createOrdinaryControls(pack, request, curves) {
         cache.set(key, entries);
       }
       for (const entry of entries) {
-        const skip = skipAimOffset && isAsh12AimOffset(pack, row.itemId, entry.id, entry.functions);
+        const skip = skipAimOffset && isAimOffsetOnly(entry.functions);
         if (!seedOnly) {
           if (skip && entry.positions.length > 1) stats.aim_offset++;
           else if (trimmed.has(entry)) stats.optic_only++;
@@ -632,13 +632,25 @@ function kickTree(context, scorer) {
     const fallback = target => behavior?.kickScales?.[target === kickTargets[0] ? 'randomKickScale' : 'springKickScale'] ?? 1;
     const {writers, box, intervals} = controlIntervals({...context, targets: kickTargets, fallback});
     if (writers.some(({functions}) => functions.some(({target}) => axes.includes(target)))) return null;
+    // The kick score (tools/kick_score.mjs) also reads the four axis scales. No tuning may write them here, so they
+    // are the fixed state's values; with the legacy kick the score is the norm of the two kick scales.
+    const coefficients = scorer.kickCoefficients;
+    if (coefficients && context.controls.some(({functions}) =>
+      functions.some(({target}) => kickScoreTargets.includes(target) && !kickTargets.includes(target)))) return null;
+    const kickOf = coefficients
+      ? (random, spring) => kickScore(coefficients, (target, fallback) => target === kickTargets[0] ? random
+        : target === kickTargets[1] ? spring : context.fixed.value(target, fallback))
+      : (random, spring) => scorer.norm(random, spring);
+    // The axis scales come from the layout, not the tuning program, so they join every cache key.
+    const axisKey = coefficients ? ':' + JSON.stringify(kickScoreTargets.filter(target => !kickTargets.includes(target))
+      .map(target => context.fixed.value(target, target.startsWith('GGunKick') ? coefficients.reference : 1))) : '';
     let tuples = 1, nodes = 1;
     for (const {positions} of writers) {
       tuples *= positions.length;
       nodes += tuples;
     }
     const indices = new Set(writers.map(({index}) => index));
-    const programKey = intervals.programKey;
+    const programKey = coefficients ? () => intervals.programKey() + axisKey : intervals.programKey;
     if (nodes > 16384) {
       // Avoid materializing a large tree. An exact terminal kick still lets
       // the layout discard a tuple before running the full native scorer.
@@ -650,7 +662,7 @@ function kickTree(context, scorer) {
       const terminal = {minimum: 0}, prefixes = new Map();
       let prefixBest = Infinity;
       // singletonValue is intervals(box, axis)[0] without allocation (same operations, same order).
-      const exactKick = () => scorer.norm(intervals.singletonValue(box, 0), intervals.singletonValue(box, 1));
+      const exactKick = () => kickOf(intervals.singletonValue(box, 0), intervals.singletonValue(box, 1));
       const lastCount = writers[last].positions.length;
       // The prefix key is the lower ends of box[0..last-1] (as the former
       // comma-joined key was), as one mixed-radix integer when that is exact.
@@ -693,7 +705,7 @@ function kickTree(context, scorer) {
             const values = exact ? new Float64Array(lastCount) : null;
             if (exact && intervals.singletonSweep(box, 0, last, axis0) && intervals.singletonSweep(box, 1, last, axis1)) {
               for (let p = 0; p < lastCount; p++) {
-                const value = scorer.norm(axis0[p], axis1[p]);
+                const value = kickOf(axis0[p], axis1[p]);
                 values[p] = value;
                 minimum = Math.min(minimum, value);
               }
@@ -731,10 +743,10 @@ function kickTree(context, scorer) {
       context.tableCache.set('kick-trees', memo);
     }
     const trees = memo?.entries;
-    const key = trees && intervals.inputKey();
+    const key = trees && intervals.inputKey() + axisKey;
     const visit = depth => {
       if (depth === writers.length) {
-        const minimum = scorer.norm(intervals(box, 0)[0], intervals(box, 1)[0]);
+        const minimum = kickOf(intervals(box, 0)[0], intervals(box, 1)[0]);
         if (!Number.isFinite(minimum)) throw Error('Nonfinite native kick');
         return {minimum};
       }
@@ -801,7 +813,8 @@ export function prepareOrdinaryBound({pack, build, mode, controls, modules, scor
   let variableKick = false;
   for (const {path, id, positions, functions, index} of controls) {
     if (functions.some(({target}) => !axes.includes(target) && !otherTargets.has(target))) return null;
-    if (functions.some(({target}) => kickTargets.includes(target))) variableKick = true;
+    // The kick score reads the axis scales too (tools/kick_score.mjs); the legacy kick only the two kick scales.
+    if (functions.some(({target}) => (scorer.kickCoefficients ? kickScoreTargets : kickTargets).includes(target))) variableKick = true;
     if (!functions.some(({target}) => axes.includes(target))) continue;
     if (!axes.every(axis => functions.filter(effect => effect.target === axis && effect.modifier === 'Mult_A').length === 1)) return null;
     chartControls.push({slotPath: path, id, positions, index});
@@ -835,7 +848,9 @@ export function prepareOrdinaryBound({pack, build, mode, controls, modules, scor
         point.x !== path.points[index].x || point.y !== path.points[index].y)) return null;
       if (patternBound(...values.map(value => [value, value])) > raw.pattern) return null;
       let previousAxes, previousPath;
-      const geometryPrefix = pack.weaponId === '18040000004' && projectedCharts
+      // Shot times vary between builds when parts override the firing schedule; the trajectory geometry
+      // (profile and axis values only) is then shared across timelines. A pure memo: it changes no result.
+      const geometryPrefix = projectedCharts && Object.keys(pack.combat?.specialFire?.itemOverrides ?? {}).length
         ? 'geometry:' + fixed.references.adsRecoilProfileId : null;
       const rememberProjection = (key, value) => {
         if (!projectedCharts) return;

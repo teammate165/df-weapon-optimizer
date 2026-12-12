@@ -1,10 +1,11 @@
-import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=a6c51a1161331446';
-import {generate} from './optimizer_engine.mjs?v=a6c51a1161331446';
-import {statResponse} from './builder_stat_response.mjs?v=a6c51a1161331446';
-import {statIds} from './optimizer_policy.mjs?v=a6c51a1161331446';
-import {presets} from './optimizer_presets.mjs?v=a6c51a1161331446';
-import {addGunStability} from './gun_stability.mjs?v=a6c51a1161331446';
-import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs?v=a6c51a1161331446';
+import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=21eb9293a971b3f8';
+import {generate} from './optimizer_engine.mjs?v=21eb9293a971b3f8';
+import {statResponse} from './builder_stat_response.mjs?v=21eb9293a971b3f8';
+import {statIds} from './optimizer_policy.mjs?v=21eb9293a971b3f8';
+import {presets} from './optimizer_presets.mjs?v=21eb9293a971b3f8';
+import {objectiveValues,validateObjective} from './custom_objective.mjs?v=21eb9293a971b3f8';
+import {addGunStability} from './gun_stability.mjs?v=21eb9293a971b3f8';
+import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs?v=21eb9293a971b3f8';
 
 // The displayed 20-shot span and the replot of a converted Single-only weapon share tools/recoil_span.mjs with
 // the Horizontal/Vertical recoil limits, so the shown value is the limited value.
@@ -75,10 +76,15 @@ export async function executeModel(input,modules) {
   let optimization;
   if(r.preset!==undefined||r.weights!==undefined||r.objective_weights!==undefined){
     const preset=r.preset??'recoil';
-    if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');
-    const scorer=presets[preset].create({pack,request:r,...modules,mode:r.mode,resolve:config=>curves.o(pack,config,r.mode)});
-    const components=scorer.raw(build,tunes),loss=scorer.score(components);
-    optimization={preset,weights:scorer.weights,components,loss,score:100-loss};
+    if(preset==='custom'){
+      validateObjective(r.objective,pack);
+      optimization={preset,objective:r.objective,objective_values:objectiveValues(r.objective,pack,r.mode,build,tunes,modules)};
+    }else if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');
+    else{
+      const scorer=presets[preset].create({pack,request:r,...modules,mode:r.mode,resolve:config=>curves.o(pack,config,r.mode)});
+      const components=scorer.raw(build,tunes),loss=scorer.score(components);
+      optimization={preset,weights:scorer.weights,components,loss,score:100-loss};
+    }
   }
   let response_curve;
   if(r.response_stat!==undefined){
