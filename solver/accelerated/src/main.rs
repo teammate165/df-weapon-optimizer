@@ -81,6 +81,9 @@ struct SolveRequest {
     /// `pattern_constraint.maximum` (`createPatternConstraint`, computed by the front door).
     #[serde(default)]
     pattern_max: Option<f64>,
+    /// Custom priority list (`preset: 'custom'`); absent: Lowest Recoil.
+    #[serde(default)]
+    objective: Option<Vec<accelerated::objective::TermSpec>>,
 }
 
 /// The request's constraints (`tools/optimizer_policy.mjs` semantics), and the stat-limit ids ignored on this weapon
