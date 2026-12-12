@@ -3,7 +3,7 @@
 Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit, weapon-id literals in `tools/`, TODO.md may not grow while over 15 KB) runs as the pre-commit hook and in CI on `source`.
 
 ```powershell
-python tools/builder_server.py                       # local Workshop at http://127.0.0.1:8766 (needs delta_force_weapons.sqlite + .scratch/calibration-check)
+python tools/builder_server.py [--dev]               # http://127.0.0.1:8766: the live site (fresh export, WebAssembly Exact) + Accelerated (local) and Custom; --dev serves builder/ raw, searches on the server
 python tools/verify_calibration_reference.py         # (re)create the calibration runtime in .scratch/calibration-check
 python tools/build_github_pages.py --output .scratch/<dir>   # static site export (seconds)
 python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # serve an export (correct .mjs MIME)
@@ -12,7 +12,8 @@ python tools/local_inputs.py                         # check gitignored inputs; 
 python tools/worker_workspace.py setup|teardown <worktree>  # subagent worktree: copy inputs in; stop processes, remove
 python tools/remove_worktree.py <worktree>           # remove a worktree without deleting through its junctions
 python tools/run_tests.py                            # fast Node + Python suite (--known lists known failures)
-python tools/run_tests.py --data .scratch/<dir>/data # + solver tests that need an export
+python tools/run_tests.py --data [.scratch/<dir>/data]   # + solver tests that need an export (bare: rebuilds and uses the default export)
+python tools/run_tests.py --changed [<ref>]          # only tests that reach files changed since <ref>; prints the gates it can't cover. Green trees are stamped: a repeat says "already green"
 python tools/run_tests.py <substring>                # filter by test name
 python tools/run_tests.py --browser                  # browser tests (*.cjs) on a fresh export, served for you
 node tests/<name>.mjs [args]                         # one Node test (args per tests/README.md)
@@ -39,7 +40,7 @@ node tests/accelerated_scoring.mjs [--weapons a,b] [--count 3000]   # JS vs Rust
 node tools/accelerated_solve.mjs --weapon <id> [--weights <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--out <json>] [--progress]   # solve + native JS replay; Ctrl+C stops with Best found; exit 0 = all certified
 node tools/prove_weapon.mjs --weapon <id> --solver accelerated [--request <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--progress <file>] [--out <json>]   # today's --out schema; compare_proofs.mjs reads it
 node tools/bench_accelerated.mjs [--only <name,...>] [--runs N] [--baseline <json>] [--out <json>]   # benchmark cases (data/accelerated_benchmarks.json) with replay; --runs adds a min/max/SD spread line; waits for other proofs
-node tools/verify_accelerated.mjs --data <dir> [--accept]   # build + every Accelerated check in parallel (~2 min), certificates vs the standing baseline
+node tools/verify_accelerated.mjs [--data <dir>] [--accept]   # build + every Accelerated check in parallel (~2 min), certificates vs the standing baseline
 node tools/diff_accelerated.mjs --control <old exe> [--weapons bench|all|ids] [--modes bd,sol,mp] [--weights default,pattern,camera,kick]   # two builds over a request grid: identical/tie/different/new/lost
 ACCEL_WHY=1 ACCEL_PROFILE=1   # solver env: why nodes are kept and fail to pin; time split (stderr)
 python tools/run_sweep.py new <name> --solver accelerated [--threads N] ...           # Accelerated sweep (binary frozen into the snapshot, 1 case at a time)
@@ -47,7 +48,11 @@ node tests/accelerated_workshop_browser.cjs          # local Workshop: Accelerat
 node tests/accelerated_interface.mjs [--data <dir>]   # stdin protocol, progress lines, stop, pause/resume in every phase, refusals
 node tests/exact_ordinary_native_oracle.mjs <export>/data --accelerated --accelerated-only   # Accelerated vs brute-force fixtures + known failures
 solver/target/release/accelerated solve --model <json> --check-bound 3000   # bound soundness: random layouts, prefixes, pinned loss and tie sets; slow
+node tools/custom_objective_sweep.mjs --objective '[{"stat":"<id>","direction":"lower"}]' --out .scratch/<dir> [--modes bd,sol]   # lowest/highest of any stat per weapon (Max only; resumable)
 ```
+
+Without `--data`, every tool reads `.scratch/github-pages-site/data` (`python tools/build_github_pages.py` rebuilds it in ~15 s; stale exports fail the oracle's fixture checks).
+A run over 2 min writes its output to a log, runs in the background and is watched through the log; piping it into `tail` hides every progress line until it ends. Solves in tests carry a time limit, so a stall fails with a message.
 
 On Windows a windowless proof process runs on efficiency cores only (about half speed). Exact ordinary pools therefore raise their process to above-normal priority by default, which keeps them on performance cores; `$env:DF_PROOF_PRIORITY='normal'` before `run_sweep.py run` or `builder_server.py` opts out (e.g. while gaming). For the Workshop's Accelerated (local) method, `$env:DF_ACCELERATED_THREADS='8'` before `builder_server.py` caps the Rust solver's threads (default: one per logical CPU) ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).
 

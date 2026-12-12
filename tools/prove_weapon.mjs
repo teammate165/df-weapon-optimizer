@@ -5,7 +5,7 @@
 //        [--progress-seconds 20] [--priority <name>] [--request <json>] [--out <json>]
 //
 // --code     code tree to prove with (default: this checkout; see tools/snapshot_code.mjs for a frozen or older tree)
-// --data     export data dir with catalog.json + weapons/ (default .scratch/score-speed-export/data)
+// --data     export data dir with catalog.json + weapons/ (default .scratch/github-pages-site/data)
 // --runtime  calibration runtime (default .scratch/calibration-check of this checkout)
 // --gpu      WebGPU ordinary start ranking (the sweep default; needs .scratch/node-gpu-benchmark under the code root)
 // --start-report  oracle/sweep report whose certified witnesses become ordinary starts, as run_sweep.py does

@@ -20,6 +20,8 @@ INPUTS = [
     ('.scratch/calibration-check', 'python tools/verify_calibration_reference.py'),
     ('data/stat_curves/responses.json', 'python tools/generate_stat_curves.py (needs matplotlib)'),
 ]
+# Copied when the primary checkout has them, never required: Playwright for the browser tests (~19 MB).
+OPTIONAL = ['.scratch/browser-qa/node_modules']
 # Built from this checkout's own code, never copied.
 EXPORT = ('.scratch/github-pages-site/data/catalog.json', 'python tools/build_github_pages.py')
 
@@ -38,7 +40,7 @@ def provide(root=ROOT):
     """Copy missing inputs from the primary checkout into the checkout at root, then build its export."""
     root = Path(root).resolve()
     primary = primary_checkout(root)
-    for path, setup in INPUTS:
+    for path in [path for path, _ in INPUTS] + OPTIONAL:
         target, source = root / path, primary / path
         if target.exists() or primary == root or not source.exists():
             continue

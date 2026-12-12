@@ -21,13 +21,13 @@ import {spawn} from 'node:child_process';
 import {copyFileSync, existsSync, mkdirSync, openSync, readFileSync, closeSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
-import {parseFlags, readJson, REPO} from './proof_cli.mjs';
+import {DEFAULT_DATA, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
 
-const usage = 'node tools/verify_accelerated.mjs --data <export>/data [--baseline <summary.json>] [--accept] [--shards 6] [--skip-build] [--out <dir>]';
+const usage = 'node tools/verify_accelerated.mjs [--data <export>/data] [--baseline <summary.json>] [--accept] [--shards 6] [--skip-build] [--out <dir>]';
 const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['skip-build', 'accept'],
   defaults: {data: undefined, baseline: undefined, shards: '6', out: undefined}});
-if (!flags.data) throw Error(usage);
-const data = resolve(flags.data);
+const data = resolve(flags.data ?? DEFAULT_DATA);
+await warnIfCpuBusy('verify');
 const shards = Number(flags.shards);
 if (!Number.isInteger(shards) || shards < 1) throw Error('--shards must be a positive integer');
 const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);

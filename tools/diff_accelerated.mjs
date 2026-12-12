@@ -23,7 +23,7 @@ import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {cpus} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {DEFAULT_BINARY, solveAccelerated} from './accelerated_solve.mjs';
-import {fail, parseFlags, readJson, REPO} from './proof_cli.mjs';
+import {DEFAULT_DATA, fail, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
 
 const usage = `node tools/diff_accelerated.mjs --control <exe> [--binary <exe>] [--data <dir>] [--weapons <ids>|bench|all]
   [--modes bd] [--weights default,pattern,camera,kick] [--seconds 30] [--concurrency 4] [--out <json>]`;
@@ -50,7 +50,7 @@ function weaponList() {
     return [...new Set(readJson(join(REPO, 'data/accelerated_benchmarks.json')).cases.map(c => c.weapon))];
   }
   if (flags.weapons === 'all') {
-    const data = resolve(flags.data ?? join(REPO, '.scratch/score-speed-export/data'));
+    const data = resolve(flags.data ?? DEFAULT_DATA);
     // The Compound Bow has no recoil to optimize; sweeps exclude it the same way (category, not id).
     return readJson(join(data, 'catalog.json')).weapons.filter(w => !/\bbow\b/i.test(w.name)).map(w => w.id);
   }
@@ -94,6 +94,7 @@ function outcome(control, treatment) {
 const rows = [];
 let next = 0;
 const started = performance.now();
+await warnIfCpuBusy('the diff');
 await Promise.all(Array.from({length: Math.min(concurrency, cases.length)}, async () => {
   while (next < cases.length) {
     const c = cases[next++];

@@ -61,6 +61,31 @@ function pagesModules() {
   return [...list[1].matchAll(/'([^']+)'/g)].map(match => `tools/${match[1]}.mjs`);
 }
 
+// Every tools/ module the export ships: the `modules` list plus the Exact ordinary tuple
+// (`for name in ('exact_ordinary', ...)`). Both are copied flat into model/, so a shipped module that imports a
+// tools/ module outside these lists breaks the Pages worker (2026-12-12: custom_objective.mjs).
+function pagesShipped() {
+  const source = staged ? git(['show', ':tools/build_github_pages.py']).toString('utf8')
+    : readFileSync(join(ROOT, 'tools/build_github_pages.py'), 'utf8');
+  const tuple = /for name in \(('exact_ordinary'[^)]*)\)/.exec(source);
+  if (!tuple) throw Error("tools/build_github_pages.py: the `for name in ('exact_ordinary', ...)` tuple not found");
+  return new Set([...pagesModules(), ...[...tuple[1].matchAll(/'([^']+)'/g)].map(match => `tools/${match[1]}.mjs`)]);
+}
+
+function unshippedPagesImports() {
+  const shipped = pagesShipped(), problems = [];
+  for (const rel of shipped) {
+    const source = readSource(rel) ?? '';
+    for (const [, specifier] of source.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"](\.\/[^'"]+\.mjs)['"]/g)) {
+      const target = resolveRelative(rel, specifier);
+      if (target.startsWith('tools/') && !shipped.has(target)) {
+        problems.push(`${rel} imports ${target}, which tools/build_github_pages.py does not ship: add it to \`modules\``);
+      }
+    }
+  }
+  return problems;
+}
+
 // ---------------------------------------------------------------- linking
 const errors = [];
 const modules = new Map();   // repo-relative path -> SourceTextModule
@@ -197,6 +222,7 @@ while (queue.length) {
   }
 }
 
+errors.push(...unshippedPagesImports());
 const unique = [...new Set(errors)];
 for (const error of unique) console.error(error);
 console.log(`imports: ${roots.length} roots, ${compiled.size} modules ${unique.length ? `FAILED (${unique.length})` : 'ok'}` +

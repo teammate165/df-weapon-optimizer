@@ -23,7 +23,7 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import {existsSync, mkdirSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {solveAccelerated, exactOrdinaryResult} from './accelerated_solve.mjs';
-import {fail, parseFlags, readJson, REPO} from './proof_cli.mjs';
+import {fail, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
 
 const usage = `node tools/bench_accelerated.mjs [--cases <json>] [--only <name,...>] [--data <dir>] [--runtime <dir>]
   [--threads N] [--seconds 0] [--reference <dir>] [--out <summary.json>] [--no-wait] [--runs N] [--binary <exe>]
@@ -85,7 +85,7 @@ function otherProofs() {
 async function waitForQuiet() {
   for (let waited = 0; ; waited += 10) {
     const busy = otherProofs();
-    if (!busy.length) return;
+    if (!busy.length) return void await warnIfCpuBusy('the benchmark');
     if (flags['no-wait']) {
       console.error(`warning: another proof is running (timings not comparable): ${busy[0].slice(0, 120)}`);
       return;

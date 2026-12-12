@@ -1,7 +1,8 @@
 """Run the project's fast test suite (Node + Python) with the arguments each test needs.
 
     python tools/run_tests.py                 # fast suite (~3 min)
-    python tools/run_tests.py --data <export>/data   # also data-dependent solver tests
+    python tools/run_tests.py --data [<export>/data] # also data-dependent solver tests (default export without a path)
+    python tools/run_tests.py --changed [<ref>]      # only tests that reach a file changed since <ref> (default HEAD)
     python tools/run_tests.py exact_ordinary  # only tests whose name contains a substring
     python tools/run_tests.py --browser       # browser tests (*.cjs) on a fresh export (~2 min)
 
@@ -10,7 +11,13 @@ Data-dependent tests need a current Pages export (python tools/build_github_page
 self-checks. --browser builds .scratch/browser-export, serves it and runs the browser tests
 instead (Playwright and Chrome: tests/README.md).
 The gitignored inputs are checked first (tools/local_inputs.py).
+--changed follows each test's imports and the scripts it spawns (a test that reaches the Rust binary also
+depends on solver/), and prints the gates that no test here covers (verify/diff, browser suite).
+A green run stamps the tree (all files, staged or not), so the same run on an unchanged tree reports
+"already green" at once; --force reruns.
 """
+import hashlib
+import re
 import argparse
 import os
 import socket
@@ -20,6 +27,7 @@ import time
 from pathlib import Path
 
 import local_inputs
+from local_inputs import EXPORT
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = '.scratch/calibration-check'
@@ -52,7 +60,8 @@ ACCELERATED_EXP = 'accelerated_exp'
 ACCELERATED_EXP_BINARY = ROOT / 'solver/target/release' / ('exp_check.exe' if sys.platform == 'win32' else 'exp_check')
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
-          'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_accelerated_ctrl_c', 'test_run_sweep']
+          'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_accelerated_ctrl_c', 'test_run_sweep',
+          'test_run_tests_changed']
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
@@ -89,7 +98,12 @@ def browser_jobs(filter_text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('filter', nargs='?', default='')
-    parser.add_argument('--data', help='Pages export data dir for data-dependent solver tests')
+    default_data = str(Path(EXPORT[0]).parent)
+    parser.add_argument('--data', nargs='?', const=default_data,
+                        help=f'Pages export data dir for data-dependent solver tests (bare --data: {default_data})')
+    parser.add_argument('--changed', nargs='?', const='HEAD', metavar='REF',
+                        help='only tests reaching a file changed since REF (default HEAD); implies --data')
+    parser.add_argument('--force', action='store_true', help='rerun even if this tree already passed')
     parser.add_argument('--timeout', type=int, default=300)
     parser.add_argument('--known', action='store_true', help='print the known failures and exit')
     parser.add_argument('--browser', action='store_true', help='run the browser tests on a fresh export instead')
@@ -101,10 +115,18 @@ def main():
     if not local_inputs.report():
         sys.exit('Set up the missing inputs first: python tools/local_inputs.py')
 
+    if args.changed and not args.data:
+        args.data = default_data
+    if args.data == default_data:
+        # The default export is never refreshed by anything else and goes stale; rebuilding takes ~15 s.
+        subprocess.run([sys.executable, 'tools/build_github_pages.py'], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     if args.browser:
+        stamp = green_stamp(['browser', args.filter], None)
+        if stamp_hit(stamp, args.force):
+            return
         jobs, env, server = browser_jobs(args.filter)
         try:
-            run_jobs(jobs, max(args.timeout, 1200), env, browser=True)
+            run_jobs(jobs, max(args.timeout, 1200), env, browser=True, stamp=stamp)
         finally:
             server.terminate()
         return
@@ -133,10 +155,104 @@ def main():
     jobs += [(name, [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', f'{name}.py'])
              for name in PYTHON]
     jobs = [job for job in jobs if args.filter in job[0]]
-    run_jobs(jobs, args.timeout, None, browser=False, data=args.data)
+    if args.changed:
+        jobs = changed_jobs(jobs, args.changed)
+    stamp = green_stamp([args.filter, args.data or '', *[name for name, _ in jobs]], args.data)
+    if stamp_hit(stamp, args.force):
+        return
+    run_jobs(jobs, args.timeout, None, browser=False, data=args.data, stamp=stamp)
 
 
-def run_jobs(jobs, timeout, env, browser, data=None):
+def git(*args, env=None):
+    return subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True, check=True, env=env).stdout
+
+
+def changed_files(ref):
+    names = git('diff', '--name-only', ref).split() + git('ls-files', '--others', '--exclude-standard').split()
+    return sorted(set(names))
+
+
+JS_IMPORT = re.compile(r'''(?:\bfrom|\bimport|\brequire)\s*\(?\s*['"](\.{1,2}/[^'"]+)['"]''')
+REPO_PATH = re.compile(r'''['"`]((?:tools|tests|builder|data)/[\w./-]+\.(?:mjs|cjs|js|py|json))['"`]''')
+PY_IMPORT = re.compile(r'^\s*(?:from|import)\s+(\w+)', re.M)
+
+
+def reach(start):
+    """Repo files a test reaches: relative imports, Python imports of tools/, quoted repo paths it spawns or
+    reads, and solver/ for anything that names the Rust binary."""
+    seen, queue = set(), [start]
+    while queue:
+        rel = queue.pop()
+        if rel in seen or not (ROOT / rel).is_file():
+            continue
+        seen.add(rel)
+        text = (ROOT / rel).read_text('utf-8', errors='replace')
+        if 'solver/target' in text:
+            seen.add('solver/')
+        targets = REPO_PATH.findall(text)
+        if rel.endswith(('.mjs', '.cjs', '.js')):
+            base = (ROOT / rel).parent
+            targets += [os.path.relpath((base / spec).resolve(), ROOT).replace(os.sep, '/') for spec in JS_IMPORT.findall(text)]
+        elif rel.endswith('.py'):
+            targets += [f'tools/{name}.py' for name in PY_IMPORT.findall(text)]
+        queue += targets
+    return seen
+
+
+def test_file(name, command):
+    for arg in command:
+        if arg.startswith('tests/') or arg == name:
+            return arg
+    return next((f'tests/{name}{ext}' for ext in ('.mjs', '.cjs', '.py') if (ROOT / f'tests/{name}{ext}').exists()), None)
+
+
+def changed_jobs(jobs, ref):
+    changed = changed_files(ref)
+    keys = {path: 'solver/' if path.startswith('solver/') else path for path in changed}
+    picked, covered = [], set()
+    for name, command in jobs:
+        reached = reach(test_file(name, command) or '')
+        hits = {path for path, key in keys.items() if key in reached}
+        if hits:
+            picked.append((name, command))
+            covered |= hits
+    print(f'--changed {ref}: {len(changed)} file(s) changed; {len(picked)} of {len(jobs)} tests reach them')
+    gates = []
+    if any(key == 'solver/' for key in keys.values()) or any(p.startswith('tools/accelerated') for p in changed):
+        gates.append('node tools/verify_accelerated.mjs, then node tools/diff_accelerated.mjs --control <old binary>')
+    if any(p.startswith('builder/') or p == 'tools/build_github_pages.py' for p in changed):
+        gates.append('python tools/run_tests.py --browser')
+    for gate in gates:
+        print(f'  also run: {gate}')
+    uncovered = [p for p in changed if p not in covered and p.endswith(('.mjs', '.js', '.py', '.rs'))]
+    if uncovered:
+        print('  no test here reaches: ' + ', '.join(uncovered))
+    return picked
+
+
+def green_stamp(parts, data):
+    """Key of this run on this exact tree (every file, staged or not), solver binaries and export."""
+    index = ROOT / '.scratch/test-stamps/index'
+    index.parent.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, GIT_INDEX_FILE=str(index))
+    git('read-tree', 'HEAD', env=env)
+    git('add', '-A', env=env)
+    tree = git('write-tree', env=env).strip()
+    binaries = [ACCELERATED_BINARY, ACCELERATED_WASM_FILE, ACCELERATED_EXP_BINARY]
+    times = [str(path.stat().st_mtime_ns) if path.exists() else '-' for path in binaries]
+    if data:  # content, not mtime: the default export is rebuilt before every run
+        times += [hashlib.sha1(path.read_bytes()).hexdigest() for path in sorted((ROOT / data).rglob('*.json'))]
+    return ROOT / '.scratch/test-stamps' / hashlib.sha1('\n'.join([tree, *times, *parts]).encode()).hexdigest()
+
+
+def stamp_hit(stamp, force):
+    if stamp.exists() and not force:
+        print(f'already green on this tree ({stamp.read_text().strip()}); --force reruns')
+        return True
+    return False
+
+
+def run_jobs(jobs, timeout, env, browser, data=None, stamp=None):
     new_failures = []
     for name, command in jobs:
         start, log = time.time(), ''
@@ -164,8 +280,11 @@ def run_jobs(jobs, timeout, env, browser, data=None):
         if not ok and not known:
             new_failures.append(name)
     if not data and not browser:
-        print('(data-dependent solver tests skipped; pass --data <export>/data)')
+        print(f'SKIPPED {len(NODE_DATA) + 5} data-dependent solver tests (Exact ordinary oracle, Accelerated):'
+              ' pass --data to run them')
     print('FAILED: ' + ', '.join(new_failures) if new_failures else 'OK')
+    if stamp and not new_failures:
+        stamp.write_text(time.strftime('%Y-%m-%d %H:%M') + f', {len(jobs)} tests')
     sys.exit(1 if new_failures else 0)
 
 

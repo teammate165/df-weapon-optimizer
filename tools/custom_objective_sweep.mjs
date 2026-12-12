@@ -3,18 +3,19 @@
 // a rerun skips the weapon/mode pairs already there, so an interrupted sweep resumes.
 //
 //   node tools/custom_objective_sweep.mjs --objective '[{"stat":"hipMaxSpread","direction":"lower"}]' [--modes bd,sol]
-//     [--weapons all|<id,id>] [--seconds 600] [--data <export>/data] --out .scratch/<dir>
+//     [--weapons all|<id,id>] [--seconds 600] [--categories] [--data <export>/data] --out .scratch/<dir>
+// Max only by default (the table's answer); --categories also searches Min and Balanced, which can take far longer.
 import {appendFileSync, existsSync, mkdirSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {solveAccelerated} from './accelerated_solve.mjs';
-import {fail, parseFlags, REPO} from './proof_cli.mjs';
+import {DEFAULT_DATA, fail, parseFlags} from './proof_cli.mjs';
 
-const usage = "node tools/custom_objective_sweep.mjs --objective '<json list>' --out <dir> [--modes bd,sol] [--weapons all|<ids>] [--seconds 600] [--data <dir>]";
+const usage = "node tools/custom_objective_sweep.mjs --objective '<json list>' --out <dir> [--modes bd,sol] [--weapons all|<ids>] [--seconds 600] [--categories] [--data <dir>]";
 const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {objective: undefined, out: undefined, modes: 'bd,sol',
-  weapons: 'all', seconds: '600', data: undefined}});
+  weapons: 'all', seconds: '600', data: undefined}, booleans: ['categories']});
 if (!flags.objective || !flags.out) fail('Missing --objective or --out', usage);
 const objective = JSON.parse(flags.objective);
-const data = resolve(flags.data ?? join(REPO, '.scratch/hip-export/data'));
+const data = resolve(flags.data ?? DEFAULT_DATA);
 const catalog = JSON.parse(readFileSync(join(data, 'catalog.json'), 'utf8'));
 const weapons = flags.weapons === 'all' ? catalog.weapons : flags.weapons.split(',').map(id => catalog.weapons.find(w => w.id === id)
   ?? fail(`Unknown weapon ${id}`));
@@ -31,7 +32,7 @@ for (const weapon of weapons) {
     const started = Date.now();
     let line;
     try {
-      const out = await solveAccelerated({weapon: weapon.id, mode, data, request: {preset: 'custom', objective},
+      const out = await solveAccelerated({weapon: weapon.id, mode, data, request: {preset: 'custom', objective, ...(flags.categories ? {} : {max_only: true})},
         seconds: Number(flags.seconds)});
       const gaps = Object.fromEntries(out.phases.map(phase => [phase.phase, phase.gap]));
       line = {weapon_id: weapon.id, name: weapon.name, category: weapon.category, mode, objective,

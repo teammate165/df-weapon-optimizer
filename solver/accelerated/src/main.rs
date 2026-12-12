@@ -84,6 +84,9 @@ struct SolveRequest {
     /// Custom priority list (`preset: 'custom'`); absent: Lowest Recoil.
     #[serde(default)]
     objective: Option<Vec<accelerated::objective::TermSpec>>,
+    /// Search and report Max alone (an all-weapons "lowest X" table needs nothing else).
+    #[serde(default)]
+    max_only: bool,
 }
 
 /// The request's constraints (`tools/optimizer_policy.mjs` semantics), and the stat-limit ids ignored on this weapon
@@ -536,7 +539,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         None => 0.0,
     };
     let opts = Options { threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, hook_every, block_end, symmetry, packages,
-        max_only: priceless || objective.max_only(), frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
+        max_only: priceless || objective.max_only() || request.max_only, frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
         tune_budget: flag(args, "--tune-budget").map_or(Ok(8_000), |v| v.parse::<u64>().map_err(|_| "--tune-budget needs a count"))? };
     let mut out = Search::new(&prepared, &bounder, &legality, opts).run()?;
     let checkpoint = match (flag(args, "--checkpoint"), out.saved.take()) {

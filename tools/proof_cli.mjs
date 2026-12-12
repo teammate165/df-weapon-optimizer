@@ -2,9 +2,30 @@
 // the calibration runtime, data packs and code-root imports. Node only; not shipped to the Pages export.
 import {existsSync, readFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
+import {cpus} from 'node:os';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// The export every tool reads without --data: `python tools/build_github_pages.py` writes it, and
+// `tools/worker_workspace.py setup` builds it in each worktree.
+export const DEFAULT_DATA = join(REPO, '.scratch/github-pages-site/data');
+
+// Timed runs warn when other work holds the CPU: unrelated load (a training job, a build) skews wall times.
+// Sampled from os.cpus() over 1 s, since os.loadavg() is always 0 on Windows.
+export async function warnIfCpuBusy(label, threshold = 0.25) {
+  const sample = () => cpus().reduce((sum, cpu) => {
+    const total = Object.values(cpu.times).reduce((a, b) => a + b, 0);
+    return {idle: sum.idle + cpu.times.idle, total: sum.total + total};
+  }, {idle: 0, total: 0});
+  const before = sample();
+  await new Promise(done => setTimeout(done, 1000));
+  const after = sample();
+  const busy = 1 - (after.idle - before.idle) / Math.max(1, after.total - before.total);
+  if (busy > threshold) {
+    console.error(`warning: CPU ${Math.round(busy * 100)}% busy before ${label}; wall times are not comparable`);
+  }
+  return busy;
+}
 /** Scratch directory of the Accelerated tests and tools: $ACCEL_SCRATCH when set (tools/verify_accelerated.mjs gives
  *  each parallel process its own, so none reads another's half-written model), else .scratch/accelerated. */
 export const acceleratedScratch = (...parts) => join(process.env.ACCEL_SCRATCH ?? join(REPO, '.scratch/accelerated'), ...parts);
@@ -40,7 +61,7 @@ export async function loadRuntime(directory = join(REPO, '.scratch/calibration-c
 
 // Catalog + one weapon pack. A wrong weapon id fails loudly with the closest-looking ids.
 export function loadWeapon(dataDir, weaponId) {
-  const data = resolve(dataDir ?? join(REPO, '.scratch/score-speed-export/data'));
+  const data = resolve(dataDir ?? DEFAULT_DATA);
   if (!existsSync(join(data, 'catalog.json'))) fail(`No catalog.json in ${data} (build one: python tools/build_github_pages.py --output .scratch/<dir>)`);
   if (!weaponId) fail('Missing --weapon <id>');
   const catalog = JSON.parse(readFileSync(join(data, 'catalog.json'), 'utf8'));

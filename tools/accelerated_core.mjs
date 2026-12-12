@@ -10,7 +10,7 @@ import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validate
 // The request keys the Accelerated solver models: Lowest Recoil with every constraint Exact ordinary accepts
 // (user ruling 2026-12-05). Anything else would change the question.
 export const SUPPORTED_REQUEST_KEYS = Object.freeze(['fixed', 'forbidden_item_ids', 'stat_limits', 'minimum_stats',
-  'pattern_reduction_percent', 'config', 'tunes', 'locked_slots', 'weights', 'budget', 'preset', 'objective']);
+  'pattern_reduction_percent', 'config', 'tunes', 'locked_slots', 'weights', 'budget', 'preset', 'objective', 'max_only']);
 
 /** Validate a constraint request and map it to the solver's request line: weights, stat limits, minimums as pairs and
  * the pattern cap (`pattern_reduction_percent` below the pattern of the request's own build, as Exact ordinary computes
@@ -30,7 +30,7 @@ export function prepareSolve({pack, mode, weights, request = {}, modules}) {
     ...modules, mode, resolve}), resolve, request, settings.patternReduction);
   const solverRequest = {weights: weights ?? {pattern: 0.5, camera: 0, kick: 0.5}, stat_limits: limits,
     minimum_stats: Object.entries(minimums), ...(patternConstraint ? {pattern_max: patternConstraint.maximum} : {}),
-    ...(objective ? {objective} : {})};
+    ...(objective ? {objective} : {}), ...(request.max_only === true ? {max_only: true} : {})};
   const stock = objective ? objectiveStock(objective, pack, mode, modules) : null;
   if (objective) {
     const values = objectiveValues(objective, pack, mode, modules.curves.o(pack, [], mode), {}, modules);

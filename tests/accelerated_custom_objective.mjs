@@ -10,16 +10,17 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {solveAccelerated} from '../tools/accelerated_solve.mjs';
-import {parseFlags, loadRuntime, REPO} from '../tools/proof_cli.mjs';
+import {DEFAULT_DATA, parseFlags, loadRuntime, REPO} from '../tools/proof_cli.mjs';
 import {objectiveValues} from '../tools/custom_objective.mjs';
 
 const {flags} = parseFlags(process.argv.slice(2), {usage: 'node tests/accelerated_custom_objective.mjs [--data <dir>]',
   defaults: {data: undefined}});
-const data = flags.data ?? join(REPO, '.scratch/hip-export/data');
+const data = flags.data ?? DEFAULT_DATA;
 const M4A1 = '18010000001';
 const custom = objective => ({preset: 'custom', objective});
 const hip = [{stat: 'hipMaxSpread', direction: 'lower'}];
-const solve = (weapon, mode, request, extra = {}) => solveAccelerated({weapon, mode, data, request, ...extra});
+// Every solve is time-limited: a stall then fails its `exit`/`certified` assertion with the labels, instead of hanging.
+const solve = (weapon, mode, request, extra = {}) => solveAccelerated({weapon, mode, data, request, seconds: 120, ...extra});
 
 // 1. Refusals, each naming the problem.
 const refusals = [
@@ -53,6 +54,13 @@ for (const [mode, expected] of [['bd', '1.881'], ['sol', '1.866']]) {
   console.log(`M4A1 ${mode} ${max.objective_values[0]} (${out.results.map(r => r.label).join(', ')}) ok`);
 }
 
+// 2b. max_only: Max alone (what an all-weapons "lowest X" table needs), certified at the same value.
+const maxOnly = await solve(M4A1, 'bd', {...custom(hip), max_only: true});
+assert.deepEqual(maxOnly.results.map(r => r.label), ['Max']);
+assert.equal(maxOnly.exit, 0);
+assert.equal(maxOnly.results[0].objective_values[0].toFixed(3), '1.881');
+console.log('max_only ok');
+
 // 3. Warfare: Max only.
 const mp = await solve(M4A1, 'mp', custom(hip));
 assert.deepEqual(mp.results.map(r => r.label), ['Max']);
@@ -61,6 +69,7 @@ console.log('mp Max only ok');
 
 // 4. Operations budget caps every row.
 const budgeted = await solve(M4A1, 'sol', {...custom([{stat: 'accuracy', direction: 'higher'}]), budget: 100000});
+assert.equal(budgeted.exit, 0, 'sol budget solve not certified');
 assert(budgeted.results.length > 0 && budgeted.results.every(r => r.cost <= 100000), JSON.stringify(budgeted.results.map(r => r.cost)));
 console.log('sol budget ok');
 
