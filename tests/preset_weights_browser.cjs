@@ -60,6 +60,12 @@ const fs=require('node:fs/promises');
   assert(await page.locator('#optimizer-time-options').isHidden());
   assert.deepEqual(await page.locator('#optimizer-passes option').evaluateAll(options=>options.map(option=>option.value)),['6','12','20']);
   assert.equal(await page.locator('#optimizer-passes').inputValue(),'12');
+  // Lowest Recoil Exact runs as WebAssembly, which never reads Hardware acceleration: the checkbox stays hidden.
+  if(!local){
+   await method.selectOption('exact_ordinary_staged');
+   assert(await page.locator('#hardware-acceleration-option').isHidden());
+   await method.selectOption('coordinate_passes');
+  }
   const generate=page.locator('#generate'),cancel=page.locator('#cancel-generate');
   await generate.scrollIntoViewIfNeeded();
   const generatePosition=await generate.evaluate(button=>[button.offsetTop,button.offsetWidth,button.offsetHeight]);

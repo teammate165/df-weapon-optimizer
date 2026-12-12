@@ -499,7 +499,8 @@ function syncSearchMethod(){
  const coordinate=coordinatePasses();
  $('optimizer-time-options').hidden=coordinate;
  $('optimizer-pass-options').hidden=!coordinate;
- $('hardware-acceleration-option').hidden=coordinate||acceleratedSearch()||hardwareAcceleration===undefined;
+ $('hardware-acceleration-option').hidden=coordinate||acceleratedSearch()||hardwareAcceleration===undefined
+  ||Boolean(api.capabilities.runsOnWasm?.({preset:$('optimizer-preset').value,search_method:select.value}));
 }
 $('optimizer-search-method').onchange=()=>{syncSearchMethod();updateSearchNote();};
 

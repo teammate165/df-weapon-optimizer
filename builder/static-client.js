@@ -327,6 +327,8 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   abort();
   return false;
  };
- client.capabilities={hardwareAcceleration:gpuStarts,exactStop:engine!=='node'&&typeof WebAssembly==='object'};
+ client.capabilities={hardwareAcceleration:gpuStarts,exactStop:engine!=='node'&&typeof WebAssembly==='object',
+  // Hardware acceleration ranks Node Exact ordinary starts; a WebAssembly search never reads it.
+  runsOnWasm:request=>wasmRoute(request,{engine})===null};
  return client;
 }
