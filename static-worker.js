@@ -1,8 +1,8 @@
-import {executeModel} from './model/builder_model.mjs?v=21eb9293a971b3f8';
-import * as curves from './runtime/curves.mjs?v=21eb9293a971b3f8';
-import * as kernel from './runtime/kernel.mjs?v=21eb9293a971b3f8';
-import {t as calculate} from './runtime/attributes.mjs?v=21eb9293a971b3f8';
-import {sharedExactIncumbents} from './model/exact_ordinary_incumbents.mjs?v=21eb9293a971b3f8';
+import {executeModel} from './model/builder_model.mjs?v=5d4691141a93aa3c';
+import * as curves from './runtime/curves.mjs?v=5d4691141a93aa3c';
+import * as kernel from './runtime/kernel.mjs?v=5d4691141a93aa3c';
+import {t as calculate} from './runtime/attributes.mjs?v=5d4691141a93aa3c';
+import {sharedExactIncumbents} from './model/exact_ordinary_incumbents.mjs?v=5d4691141a93aa3c';
 const modules={curves,kernel,calculate};
 async function loadJSON(path) {
   const response=await fetch(new URL(path,import.meta.url));
@@ -25,9 +25,9 @@ async function acceleratedSolve(input,runId){
   try{
     const {request,pack,shop,prices,provenance,onProgress}=input;
     const [wasm,core,{buildAcceleratedModel},{defaultRecoilWeights},{ignoredStatLimits}]=await Promise.all([
-      import('./accelerated-wasm.mjs?v=21eb9293a971b3f8'),import('./model/accelerated_core.mjs?v=21eb9293a971b3f8'),import('./model/accelerated_model.mjs?v=21eb9293a971b3f8'),
-      import('./optimizer_weights.mjs?v=21eb9293a971b3f8'),import('./model/detailed_stat_values.mjs?v=21eb9293a971b3f8')]);
-    acceleratedModule??=wasm.compileAcceleratedWasm(new URL('./accelerated.wasm?v=21eb9293a971b3f8',import.meta.url))
+      import('./accelerated-wasm.mjs?v=5d4691141a93aa3c'),import('./model/accelerated_core.mjs?v=5d4691141a93aa3c'),import('./model/accelerated_model.mjs?v=5d4691141a93aa3c'),
+      import('./optimizer_weights.mjs?v=5d4691141a93aa3c'),import('./model/detailed_stat_values.mjs?v=5d4691141a93aa3c')]);
+    acceleratedModule??=wasm.compileAcceleratedWasm(new URL('./accelerated.wasm?v=5d4691141a93aa3c',import.meta.url))
       .catch(error=>{throw Error(`WebAssembly did not load: ${error.message}`);});
     const module=await acceleratedModule;
     const {mode}=request;
@@ -64,12 +64,12 @@ self.onmessage=({data})=>{
   queue=queue.then(async()=>{
   const {id,action,request}=data;
   try {
-    catalog??=await loadJSON('./data/catalog.json?v=21eb9293a971b3f8');
+    catalog??=await loadJSON('./data/catalog.json?v=5d4691141a93aa3c');
     if(action==='catalog'){self.postMessage({id,result:catalog});return;}
     if(!catalog.weapons.some(w=>w.id===request.weapon_id))throw Error('Unknown weapon');
     if(!['bd','mp','sol'].includes(request.mode))throw Error('Unknown mode');
     if(!Number.isInteger(request.shot_count??20)||(request.shot_count??20)<2||(request.shot_count??20)>200)throw Error('Shot count must be 2–200');
-    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=21eb9293a971b3f8`));
+    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=5d4691141a93aa3c`));
     const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-start','exact-ordinary-advance','exact-ordinary-gpu-starts','exact-ordinary-tail-plan','exact-ordinary-tail-merge'].includes(action);
     if(ordinarySearch&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const searching=action==='optimize'||action==='accelerated-solve';
@@ -78,7 +78,7 @@ self.onmessage=({data})=>{
     let result;
     if(ordinarySearch){
       input.portableLegacyNorm=true;
-      const exact=await import('./model/exact_ordinary.mjs?v=21eb9293a971b3f8');
+      const exact=await import('./model/exact_ordinary.mjs?v=5d4691141a93aa3c');
       if(action==='exact-ordinary-plan')result=exact.planExactOrdinaryPartitions(input,modules,{
         workers:data.workerCount,jobs:data.jobCount,staged:request.search_method==='exact_ordinary_staged'});
       else if(action==='exact-ordinary-tail-plan')result=exact.planExactOrdinaryTail(input,modules,data.partition,data.helpers);
@@ -88,7 +88,7 @@ self.onmessage=({data})=>{
         if(!navigator.gpu)result={byPartition:new Map(),report:{status:'fallback',candidates:0,shortlisted:0,reason:'Hardware acceleration is unavailable'}};
         else{
           const [{rankGpuStarts},{openGpuPatternScorer}]=await Promise.all([
-            import('./model/ordinary_gpu_rank.mjs?v=21eb9293a971b3f8'),import('./model/ordinary_gpu_pattern.mjs?v=21eb9293a971b3f8')]);
+            import('./model/ordinary_gpu_rank.mjs?v=5d4691141a93aa3c'),import('./model/ordinary_gpu_pattern.mjs?v=5d4691141a93aa3c')]);
           result=await rankGpuStarts(input,modules,data.plan,data.deadline,()=>openGpuPatternScorer(navigator.gpu));
         }
       }

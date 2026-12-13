@@ -1,8 +1,8 @@
-import {majorStatGroups} from './stat-definitions.js?v=21eb9293a971b3f8';
-import {esc} from './ui/dom.js?v=21eb9293a971b3f8';
-import {fmt as formatNumber} from './ui/format.js?v=21eb9293a971b3f8';
-import {createDialog,dialogHeading,openDialog} from './ui/dialog.js?v=21eb9293a971b3f8';
-import {svgEl as svg,niceStep} from './ui/svg.js?v=21eb9293a971b3f8';
+import {majorStatGroups} from './stat-definitions.js?v=5d4691141a93aa3c';
+import {esc} from './ui/dom.js?v=5d4691141a93aa3c';
+import {fmt as formatNumber} from './ui/format.js?v=5d4691141a93aa3c';
+import {createDialog,dialogHeading,openDialog} from './ui/dialog.js?v=5d4691141a93aa3c';
+import {svgEl as svg,niceStep} from './ui/svg.js?v=5d4691141a93aa3c';
 const titles=Object.fromEntries(majorStatGroups.map(g=>[g.attribute,g.title]));
 const fmt=(v,d=3)=>formatNumber(v,d);
 const signed=v=>(v>0?'+':'')+fmt(v);

@@ -1,8 +1,8 @@
 // Custom priority-list objectives (docs/superpowers/specs/2026-12-12-priority-objective-design.md): validation and the
 // engine's keys, exactly as the Accelerated solver computes them (solver/accelerated/src/objective.rs), so the front
 // door can replay every row bit for bit. Browser-safe: no Node APIs.
-import {detailedStats} from '../detailed-stats.mjs?v=21eb9293a971b3f8';
-import {detailedStatValues, ignoredStatIds} from './detailed_stat_values.mjs?v=21eb9293a971b3f8';
+import {detailedStats} from '../detailed-stats.mjs?v=5d4691141a93aa3c';
+import {detailedStatValues, ignoredStatIds} from './detailed_stat_values.mjs?v=5d4691141a93aa3c';
 
 export const MAX_OBJECTIVE_TERMS = 8;
 // optimizer_policy.mjs statIds (not imported: policy imports this module).

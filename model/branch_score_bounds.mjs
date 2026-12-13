@@ -1,8 +1,8 @@
-import {sourceChartCoefficients} from './timed_recoil.mjs?v=21eb9293a971b3f8';
-import {kickScoreLower} from './kick_score.mjs?v=21eb9293a971b3f8';
-import {kickScoreTargets,nativeTimingTargets,branchScoreTargets as targets,branchChartTargets,branchRecoilTargets,branchShakeKickTargets,branchKickTargets,branchFireTargetPattern as fireTarget} from './stat_targets.mjs?v=21eb9293a971b3f8';
-import {createFiniteKickMinimum,finiteProductValues,fixedKickFactors,foldedAddGroups,foldedProductGroups,nativeCurveRange} from './branch_native_ranges.mjs?v=21eb9293a971b3f8';
-import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=21eb9293a971b3f8';
+import {sourceChartCoefficients} from './timed_recoil.mjs?v=5d4691141a93aa3c';
+import {kickScoreLower} from './kick_score.mjs?v=5d4691141a93aa3c';
+import {kickScoreTargets,nativeTimingTargets,branchScoreTargets as targets,branchChartTargets,branchRecoilTargets,branchShakeKickTargets,branchKickTargets,branchFireTargetPattern as fireTarget} from './stat_targets.mjs?v=5d4691141a93aa3c';
+import {createFiniteKickMinimum,finiteProductValues,fixedKickFactors,foldedAddGroups,foldedProductGroups,nativeCurveRange} from './branch_native_ranges.mjs?v=5d4691141a93aa3c';
+import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=5d4691141a93aa3c';
 
 // Outward-enclosed real arithmetic, including an allowance for native fold
 // regrouping. Unknown/nonfinite source inputs decline pruning altogether.
