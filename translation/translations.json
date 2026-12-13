@@ -1115,13 +1115,13 @@
     "notes": "Official wiki exact-ID match (13040000009); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000009; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000091": {
-    "english": "SG552 Bolt Cover",
-    "status": "provisional",
+    "english": "SG552 End Cap",
+    "status": "verified",
     "notes": "Official wiki exact-ID match (13040000091); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000091; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000092": {
-    "english": "SMG-45 Bolt Cover",
-    "status": "provisional",
+    "english": "SMG-45 End Cap",
+    "status": "verified",
     "notes": "Official wiki exact-ID match (13040000092); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000092; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000100": {
@@ -1220,8 +1220,8 @@
     "notes": "Official wiki exact-ID match (13040000123); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000123; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000127": {
-    "english": "MP5 Bolt Cover",
-    "status": "provisional",
+    "english": "MP5 End Cap",
+    "status": "verified",
     "notes": "Official wiki exact-ID match (13040000127); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000127; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000128": {
@@ -1265,8 +1265,8 @@
     "notes": "Official wiki exact-ID match (13040000137); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000137; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000138": {
-    "english": "M249 Bolt Cover",
-    "status": "provisional",
+    "english": "M249 End Cap",
+    "status": "verified",
     "notes": "Official wiki exact-ID match (13040000138); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000138; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000139": {
@@ -1280,13 +1280,13 @@
     "notes": "Official wiki exact-ID match (13040000167); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000167; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000172": {
-    "english": "AK Bolt Cover",
-    "status": "provisional",
+    "english": "AK End Cap",
+    "status": "verified",
     "notes": "Official wiki exact-ID match (13040000172); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000172; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000173": {
-    "english": "Vector Bolt Cover",
-    "status": "provisional",
+    "english": "Vector End Cap",
+    "status": "verified",
     "notes": "Official wiki exact-ID match (13040000173); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000173; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000176": {
@@ -1340,33 +1340,33 @@
     "notes": "Official wiki exact-ID match (13040000190); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000190; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000193": {
-    "english": "SCAR-H Bolt Cover",
-    "status": "provisional",
+    "english": "SCAR-H End Cap",
+    "status": "verified",
     "notes": "Official wiki exact-ID match (13040000193); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000193; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000194": {
-    "english": "AS Val Bolt Cover",
-    "status": "provisional",
+    "english": "AS Val End Cap",
+    "status": "verified",
     "notes": "Official wiki exact-ID match (13040000194); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000194; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000195": {
-    "english": "SR-3M Bolt Cover",
-    "status": "provisional",
+    "english": "SR-3M End Cap",
+    "status": "verified",
     "notes": "Official wiki exact-ID match (13040000195); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000195; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000196": {
-    "english": "MP7 Bolt Cover",
-    "status": "provisional",
+    "english": "MP7 End Cap",
+    "status": "verified",
     "notes": "Official wiki exact-ID match (13040000196); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000196; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000197": {
-    "english": "UZI Bolt Cover",
-    "status": "provisional",
+    "english": "UZI End Cap",
+    "status": "verified",
     "notes": "Official wiki exact-ID match (13040000197); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000197; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13040000198": {
-    "english": "PKM Bolt Cover",
-    "status": "provisional",
+    "english": "PKM End Cap",
+    "status": "verified",
     "notes": "Official wiki exact-ID match (13040000198); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accStock/13040000198; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13050000178": {
@@ -3180,8 +3180,8 @@
     "notes": ""
   },
   "part:13240000017": {
-    "english": "MDR.308 Cheek Pad",
-    "status": "provisional",
+    "english": "MDR.308 Recoil Pad",
+    "status": "verified",
     "notes": ""
   },
   "part:13030000194": {
@@ -3232,6 +3232,11 @@
   "part:13040000252": {
     "english": "HVK Binary Trigger Stock Kit",
     "status": "provisional",
+    "notes": ""
+  },
+  "part:13120000381": {
+    "english": "HVK Speed Magazine",
+    "status": "verified",
     "notes": ""
   }
 }

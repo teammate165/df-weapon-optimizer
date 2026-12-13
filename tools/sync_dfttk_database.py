@@ -103,9 +103,67 @@ CREATE VIEW IF NOT EXISTS weapon_library_stats AS
 M250_ID = '18040000003'
 MONOLITH_ID = 'local-m250-monolith-magazine'
 MONOLITH_NAME = 'HVK Monolith Magazine'
-# Rarity the DFTTK snapshot omits for player-selectable parts ('紫' = purple).
-# The Workshop colours tiles and orders part lists by it.
+# Rarity the DFTTK snapshot omits or gets wrong for player-selectable parts, as checked in game
+# ('紫' purple, '蓝' blue, '绿' green, '白' white, shown uncoloured). The Workshop colours tiles and orders part lists by it.
 RARITY_OVERRIDES = {
+    '13020000550': '紫',  # 725 Double-Barrel Shotgun Falcon Long Barrel
+    '13130000216': '紫',  # 725 Double-Barrel Shotgun Cowboy Suppressor
+    '13040000201': '紫',  # 725 Double-Barrel Shotgun Governor Short Stock
+    '13040000202': '紫',  # 725 Double-Barrel Shotgun Watcher Stock
+    '13130000187': '紫',  # Shotgun Cage Compensator
+    '13130000188': '紫',  # Shotgun Cannon Muzzle Brake
+    '13130000190': '紫',  # Shotgun Echo Suppressor
+    '13130000186': '紫',  # Shotgun Precision Suppressor
+    '13130000189': '紫',  # Shotgun Vortex Choke
+    '13020000451': '紫',  # S12K Breakthrough Long Barrel Combo
+    '13020000449': '紫',  # S12K Defender Short Barrel Set
+    '13020000616': '紫',  # MDR.308 Confronter Long Barrel
+    '13290000014': '紫',  # MDR.308 Cheek Pad
+    '13240000017': '紫',  # MDR.308 Recoil Pad
+    '13120000392': '紫',  # MDR.308 Extended Mag
+    '13020000608': '紫',  # Thompson Integral SMG Barrel
+    '13020000607': '紫',  # Thompson Precision Long Barrel
+    '13050000410': '紫',  # Thompson Adv. Frame System
+    '13030000213': '紫',  # Thompson Ergonomic Rear Grip
+    '13040000247': '紫',  # Thompson Light Arc Stock
+    '13020000625': '紫',  # HVK Bullpup Kit
+    '13560000002': '紫',  # HVK Whirldwind Enhanced Gas Block
+    '13050000425': '紫',  # HVK Whirldwind Frame System
+    '13050000427': '紫',  # HVK Weasel SMG Kit
+    '13120000380': '紫',  # HVK Windrage Feed Kit
+    '13040000252': '紫',  # HVK Binary Trigger Stock Kit
+    '13120000381': '紫',  # HVK Speed Magazine
+    '13120000344': '紫',  # Newtype 75-Round Extended Drum Mag
+    '13110000105': '紫',  # APX Hybrid Sight
+    '13040000225': '紫',  # QR High-Performance Stock
+    '13040000132': '蓝',  # 1014 Collapsible Stock (Extended)
+    '13040000133': '蓝',  # 1014 Collapsible Stock (Folded)
+    '13040000134': '蓝',  # 1014 Fixed Stock
+    '13020000539': '蓝',  # 725 Double-Barrel Shotgun Interceptor Sawed-Off Barrel
+    '13020000578': '蓝',  # FS-12 Sword Tomb Long Barrel
+    '13050000381': '蓝',  # FS-12 Ergo Handguard
+    '13120000365': '蓝',  # FS-12 Extended Drum Mag
+    '13120000364': '蓝',  # FS-12 Extended Mag
+    '13120000363': '蓝',  # FS-12 Short Mag
+    '13020000453': '蓝',  # M1014 Breakpoint Barrel
+    '13120000291': '蓝',  # S12K 24-Round Extended Drum Mag
+    '13040000135': '蓝',  # S12K Bump Stock
+    '13020000615': '蓝',  # MDR.308 Infiltrator Short Barrel
+    '13050000423': '蓝',  # Thompson Extended Handguard
+    '13120000389': '蓝',  # Thompson Extended Mag
+    '13030000212': '蓝',  # Thompson Polymer Rear Grip
+    '13420000002': '蓝',  # QCQ171 Newtype Rapid Bolt
+    '13420000003': '蓝',  # QCQ171 Newtype Stable Bolt
+    '13050000188': '绿',  # M1014 Rail Handguard
+    '13020000494': '绿',  # M870 Extended Barrel
+    '13130000184': '绿',  # Shotgun Practical Choke
+    '13120000340': '绿',  # Shotgun Speedloader
+    '13020000450': '绿',  # S12K Practical Long Barrel Combo
+    '13020000448': '绿',  # S12K Practical Short Barrel Combo
+    '13120000289': '绿',  # S12K 10-Round Extended Mag
+    '13030000210': '绿',  # Thompson Wooden Anti-Slip Rear Grip
+    '13020000528': '绿',  # QSZ-92G Rattlesnake Tactical Barrel
+    '13050000191': '白',  # M870 Rail Handguard
     '13020000628': '紫',  # AN-94 Heavy Buffer Long Barrel
     '13020000629': '紫',  # AN-94 Quick Release Short Barrel
     MONOLITH_ID: '紫',
