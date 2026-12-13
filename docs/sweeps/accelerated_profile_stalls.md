@@ -62,3 +62,14 @@ Fixes and evidence: [pruning_proofs.md](../optimization/pruning_proofs.md#accele
 The fixes and their proofs are in [pruning_proofs.md](../optimization/pruning_proofs.md#accelerated-solver-unread-terms-and-flat-main-attribute-mappings-2026-12-07). Max now certifies at 6.8 M nodes in 10.6 s; the certificates are unchanged from the 40 s run.
 
 **Still open:** nodes whose stability range straddles the clamp are neither flat nor prunable. A bound that splits the range at the plateau would need the plateau's exact loss.
+
+## 2026-12-14: 20-shot recoil span limits never cut (fixed)
+
+- **Report:** SKS Detonation with Holographic Sight, SKS Advanced Handguard and Silent Suppressor locked, limits `vertical` 8 and `adsTime` 300. Accelerated hit the 300 s limit (and a 1000 s run) without finding a build. Node Exact ordinary proved the request infeasible in 4 s.
+- **Cause:** `boxeval.rs` compiled `StatExpr::RecoilSpan` to a full interval, so a Horizontal or Vertical recoil limit was checked only on finished builds and never pruned a box. Node's preflight and mount bounds already bound the span (`tools/recoil_span.mjs` `recoilSpanVariantRange`).
+- **Fix:** `BExpr::Span` encloses the span over the box's scale range, for the box's decided ADS profile (or every reachable one) and every chart variant. Soundness: [pruning_proofs.md](../optimization/pruning_proofs.md#20-shot-recoil-span). The WASM build compiles the same crate, so the site's Accelerated route gets the same bound.
+
+| Case | Before | After |
+|---|---|---|
+| SKS bd, locks, `vertical` 8 + `adsTime` 300 | open at 300 s and 1000 s | certified infeasible, 2 ms search |
+| SKS bd, locks, `vertical` 8 (benchmark "SKS vertical limited") | certified, 319 s (Min 246 s) | certified, under 1 s; identical builds |

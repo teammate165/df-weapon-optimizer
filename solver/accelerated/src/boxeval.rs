@@ -218,6 +218,9 @@ enum BExpr {
     Fround(Box<BExpr>),
     Floor(Box<BExpr>),
     Ratio(Box<BExpr>, Option<f64>),
+    /// The 20-shot span on one axis (`StatExpr::RecoilSpan`): its scale, and per reachable ADS profile
+    /// (`Evaluator::profiles` order) the axis coefficients of each chart variant a build may plot (None: missing).
+    Span { scale: Box<BExpr>, horizontal: bool, variants: Vec<Option<Vec<Vec<f64>>>> },
 }
 
 /// Interval division: corners when the divisor excludes zero.
@@ -243,12 +246,12 @@ fn fold_box(t: &TargetBox, start: Iv) -> Iv {
 }
 
 impl BExpr {
-    fn eval(&self, tb: &[TargetBox; SCORED]) -> JIv {
+    fn eval(&self, tb: &[TargetBox; SCORED], profile: Option<usize>) -> JIv {
         match self {
             BExpr::Const(v) => *v,
             BExpr::Value { slot, layer, fallback, default } => {
                 // `A(bucket, target, Number(fallback) || 0)`, an undefined fallback being the kernel default.
-                let f = fallback.eval(tb);
+                let f = fallback.eval(tb, profile);
                 let mut start: Option<Iv> = f.iv.map(|x| if x.lo <= 0.0 && x.hi >= 0.0 { x.hull(Iv::point(0.0)) } else { x });
                 if f.nan {
                     start = Some(start.map_or(Iv::point(0.0), |x| x.hull(Iv::point(0.0))));
@@ -267,20 +270,42 @@ impl BExpr {
                 JIv { iv: Some(v), nan: false, undef: false }
             }
             BExpr::Or(a, b) => {
-                let a = a.eval(tb);
+                let a = a.eval(tb, profile);
                 let falsy = a.nan || a.undef || a.iv.is_some_and(|x| x.contains(0.0));
                 let truthy = JIv { iv: a.iv.filter(|x| !(x.lo == 0.0 && x.hi == 0.0)), nan: false, undef: false };
-                if falsy { truthy.hull(b.eval(tb)) } else { truthy }
+                if falsy { truthy.hull(b.eval(tb, profile)) } else { truthy }
             }
-            BExpr::Add(a, b) => JIv::arith(a.eval(tb), b.eval(tb), |x, y| Some(x.add(y))),
-            BExpr::Mul(a, b) => JIv::arith(a.eval(tb), b.eval(tb), |x, y| Some(x.mul(y))),
-            BExpr::Div(a, b) => JIv::arith(a.eval(tb), b.eval(tb), div_iv),
-            BExpr::Fround(a) => JIv::map(a.eval(tb), jsmath::fround),
-            BExpr::Floor(a) => JIv::map(a.eval(tb), f64::floor),
+            BExpr::Add(a, b) => JIv::arith(a.eval(tb, profile), b.eval(tb, profile), |x, y| Some(x.add(y))),
+            BExpr::Mul(a, b) => JIv::arith(a.eval(tb, profile), b.eval(tb, profile), |x, y| Some(x.mul(y))),
+            BExpr::Div(a, b) => JIv::arith(a.eval(tb, profile), b.eval(tb, profile), div_iv),
+            BExpr::Fround(a) => JIv::map(a.eval(tb, profile), jsmath::fround),
+            BExpr::Floor(a) => JIv::map(a.eval(tb, profile), f64::floor),
             BExpr::Ratio(a, base) => match base {
-                Some(d) if jsmath::truthy(*d) => JIv::arith(a.eval(tb), JIv::point(Some(*d)), div_iv),
+                Some(d) if jsmath::truthy(*d) => JIv::arith(a.eval(tb, profile), JIv::point(Some(*d)), div_iv),
                 _ => JIv::point(Some(1.0)),
             },
+            BExpr::Span { scale, horizontal, variants } => {
+                let s = scale.eval(tb, profile);
+                let Some(range) = s.iv else { return JIv { iv: None, nan: true, undef: false } };
+                let candidates = match profile {
+                    Some(i) => &variants[i..=i],
+                    None => &variants[..],
+                };
+                let mut iv: Option<Iv> = None;
+                // A build whose scale is NaN or undefined, or whose profile is missing, has an undefined span.
+                let mut undef = s.nan || s.undef;
+                for candidate in candidates {
+                    let Some(charts) = candidate else {
+                        undef = true;
+                        continue;
+                    };
+                    for coefficients in charts {
+                        let Some(r) = span_range(coefficients, *horizontal, range) else { return JIv::full() };
+                        iv = Some(iv.map_or(r, |a| a.hull(r)));
+                    }
+                }
+                JIv { iv, nan: false, undef }
+            }
         }
     }
 }
@@ -457,8 +482,8 @@ impl Evaluator {
         };
         let slot_of = |target: u32| target_ids.iter().position(|&id| id == target);
         fn compile(e: &StatExpr, p: &Prepared, reachable: &HashMap<String, Vec<String>>, slot_of: &dyn Fn(u32) -> Option<usize>,
-            layers: &[(u32, usize)], default_of: &dyn Fn(u32) -> Iv) -> BExpr {
-            let c = |a: &StatExpr| Box::new(compile(a, p, reachable, slot_of, layers, default_of));
+            layers: &[(u32, usize)], default_of: &dyn Fn(u32) -> Iv, profiles: &[String]) -> BExpr {
+            let c = |a: &StatExpr| Box::new(compile(a, p, reachable, slot_of, layers, default_of, profiles));
             match e {
                 StatExpr::Const { value } => BExpr::Const(JIv::point(*value)),
                 StatExpr::Value { target, fallback } => match slot_of(*target) {
@@ -488,17 +513,32 @@ impl Evaluator {
                     BExpr::Const(if neutral { JIv::point(Some(1.0)) } else { JIv::full() })
                 }
                 StatExpr::GunStability { .. } => BExpr::Const(JIv::full()),
-                // The 20-shot span is not bounded over a box: such a limit never cuts and is checked on each build.
-                StatExpr::RecoilSpan { .. } => BExpr::Const(JIv::full()),
+                StatExpr::RecoilSpan { axis, stock_single_only, args } => {
+                    let horizontal = axis == "x";
+                    let pick = |points: Vec<(f64, f64)>| points.into_iter().map(|(ch, cv)| if horizontal { ch } else { cv }).collect();
+                    // Every chart `stats::recoil_span` may plot: the Single-only and automatic openings, and the
+                    // replot of a stock Single-only weapon made automatic (the fire modes are not tracked per box).
+                    let variants = profiles.iter().map(|id| p.model.recoil_profiles.get(id).map(|profile| {
+                        let mut charts: Vec<Vec<f64>> = [true, false].iter()
+                            .map(|&single| pick(chart::shot_coefficients(profile, single, SPAN_SHOTS))).collect();
+                        let (use_single_opening, split_loop) = crate::stats::converted_plan(profile);
+                        if *stock_single_only && (use_single_opening || split_loop) {
+                            let source = if horizontal && split_loop { crate::stats::split_horizontal_profile(profile) } else { profile.clone() };
+                            charts.push(pick(chart::shot_coefficients(&source, use_single_opening, SPAN_SHOTS)));
+                        }
+                        charts
+                    })).collect();
+                    BExpr::Span { scale: c(&args[0]), horizontal, variants }
+                }
             }
         }
         let stat_bounds = limits.stats.iter().filter(|s| !s.gun_stability)
-            .map(|s| (compile(&m.detailed_stats[s.stat].value, p, reachable, &slot_of, &velocity_layers, &default_of), s.limit, s.minimum))
+            .map(|s| (compile(&m.detailed_stats[s.stat].value, p, reachable, &slot_of, &velocity_layers, &default_of, &profiles), s.limit, s.minimum))
             .collect();
         let mut mains_left = obj_main_index.into_iter();
         let obj_terms = obj_list.iter().map(|term| match term {
             crate::objective::Term::Detailed { stat, higher, .. } =>
-                (ObjBound::Expr(compile(&m.detailed_stats[*stat].value, p, reachable, &slot_of, &velocity_layers, &default_of)), *higher),
+                (ObjBound::Expr(compile(&m.detailed_stats[*stat].value, p, reachable, &slot_of, &velocity_layers, &default_of, &profiles)), *higher),
             crate::objective::Term::Main { base, higher, .. } => (ObjBound::Main(mains_left.next().unwrap(), *base), *higher),
             _ => unreachable!("Custom lists hold main and detailed stats only"),
         }).collect();
@@ -764,7 +804,7 @@ impl Evaluator {
         for (i, (t, higher)) in self.obj_terms.iter().enumerate() {
             let (lo, hi) = match t {
                 ObjBound::Expr(e) => {
-                    let iv = e.eval(tb).iv?;
+                    let iv = e.eval(tb, b.profile).iv?;
                     (iv.lo, iv.hi)
                 }
                 ObjBound::Main(k, base) => {
@@ -787,7 +827,7 @@ impl Evaluator {
     /// main-attribute curve mappings already applied to `tb`), and floors use each main's largest value.
     fn limits_possible(&self, tb: &[TargetBox; SCORED], b: &BoxIn) -> bool {
         for (e, limit, minimum) in &self.stat_bounds {
-            if limit_impossible(e.eval(tb), *limit, *minimum) {
+            if limit_impossible(e.eval(tb, b.profile), *limit, *minimum) {
                 return false;
             }
         }
@@ -1156,6 +1196,38 @@ pub fn hypot_lower(a: f64, b: f64) -> f64 {
         return h;
     }
     down(h * (1.0 - 16.0 * EPS))
+}
+
+const SPAN_SHOTS: usize = 20;
+
+/// Enclosure of the 20-shot span (`stats::recoil_span`) of one chart for an axis scale in `s`: point k is the running
+/// float sum of terms fl(fl(c·s)/10) (negated on y), each monotone in s, so sums of each term's smaller (larger)
+/// end-value enclose every point; the 5-decimal rounding and `max(0, ·) - min(0, ·)` are monotone. None when not finite.
+fn span_range(coefficients: &[f64], horizontal: bool, s: Iv) -> Option<Iv> {
+    if !(s.lo.is_finite() && s.hi.is_finite()) || coefficients.len() != SPAN_SHOTS {
+        return None;
+    }
+    let (mut lo, mut hi) = (0.0f64, 0.0f64);
+    let (mut max_lo, mut max_hi, mut min_lo, mut min_hi) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    for &c in coefficients {
+        let (a, b) = (c * s.lo / 10.0, c * s.hi / 10.0);
+        if horizontal {
+            lo += a.min(b);
+            hi += a.max(b);
+        } else {
+            lo -= a.max(b);
+            hi -= a.min(b);
+        }
+        let (l, h) = (jsmath::round_to(lo, 1e5), jsmath::round_to(hi, 1e5));
+        if !(l.is_finite() && h.is_finite()) {
+            return None;
+        }
+        max_lo = jsmath::max(max_lo, l);
+        max_hi = jsmath::max(max_hi, h);
+        min_lo = jsmath::min(min_lo, l);
+        min_hi = jsmath::min(min_hi, h);
+    }
+    Some(Iv::new(max_lo - min_hi, max_hi - min_lo))
 }
 
 /// Lower bound of the trigger pattern `mx + my - ny` (`scorer::components`) for H in `h`, V in `v`: mx = max(0, max|x_i|),

@@ -124,23 +124,12 @@ fn recoil_span(p: &Prepared, state: &State, horizontal: bool, stock_single_only:
     };
     let modes = crate::fire::fire_control(m, &state.applied, 1.0, None)?.supported_modes;
     let single = modes.len() == 1 && modes[0] == "Single";
-    let len = |phase: &Option<crate::model::Phase>, h: bool| {
-        phase.as_ref().and_then(|q| if h { q.horizontal.as_ref() } else { q.vertical.as_ref() }).map_or(0, Vec::len)
-    };
-    let has_opening = len(&profile.continuous, true) > 0 || len(&profile.continuous, false) > 0;
-    let use_single_opening = !has_opening && len(&profile.single, true).max(len(&profile.single, false)) > 1;
-    let (h_loop, v_loop) = (len(&profile.r#loop, true), len(&profile.r#loop, false));
-    let split_loop = h_loop > 0 && v_loop > 0 && h_loop != v_loop;
+    let (use_single_opening, split_loop) = converted_plan(profile);
     let converted = stock_single_only && modes.iter().any(|mode| mode == "Auto") && (use_single_opening || split_loop);
     let (h, v) = if horizontal { (scale, 1.0) } else { (1.0, scale) };
     let mut points = crate::chart::trajectory(profile, h, v, if converted { use_single_opening } else { single }, SHOTS);
     if converted && split_loop {
-        // The native chart uses the vertical loop length for both axes: x comes from a profile without it.
-        let mut horizontal_profile = profile.clone();
-        if let Some(repeat) = horizontal_profile.r#loop.as_mut() {
-            repeat.vertical = Some(Vec::new());
-        }
-        let xs = crate::chart::trajectory(&horizontal_profile, h, v, use_single_opening, SHOTS);
+        let xs = crate::chart::trajectory(&split_horizontal_profile(profile), h, v, use_single_opening, SHOTS);
         for (point, x) in points.iter_mut().zip(xs) {
             point.0 = x.0;
         }
@@ -155,6 +144,27 @@ fn recoil_span(p: &Prepared, state: &State, horizontal: bool, stock_single_only:
         lo = jsmath::min(lo, x);
     }
     Ok(Js::Num(hi - lo))
+}
+
+/// `convertedRecoilPlan`'s `(useSingleOpening, splitLoop)` for a profile; a stock Single-only weapon made automatic
+/// is replotted when either holds.
+pub fn converted_plan(profile: &crate::model::RecoilProfile) -> (bool, bool) {
+    let len = |phase: &Option<crate::model::Phase>, h: bool| {
+        phase.as_ref().and_then(|q| if h { q.horizontal.as_ref() } else { q.vertical.as_ref() }).map_or(0, Vec::len)
+    };
+    let has_opening = len(&profile.continuous, true) > 0 || len(&profile.continuous, false) > 0;
+    let use_single_opening = !has_opening && len(&profile.single, true).max(len(&profile.single, false)) > 1;
+    let (h_loop, v_loop) = (len(&profile.r#loop, true), len(&profile.r#loop, false));
+    (use_single_opening, h_loop > 0 && v_loop > 0 && h_loop != v_loop)
+}
+
+/// The native chart uses the vertical loop length for both axes: a split-loop replot takes x from a profile without it.
+pub fn split_horizontal_profile(profile: &crate::model::RecoilProfile) -> crate::model::RecoilProfile {
+    let mut horizontal_profile = profile.clone();
+    if let Some(repeat) = horizontal_profile.r#loop.as_mut() {
+        repeat.vertical = Some(Vec::new());
+    }
+    horizontal_profile
 }
 
 /// Does the expression read Gun Stability?
