@@ -19,7 +19,7 @@
 //
 // Browser-safe: no Node APIs. Shipped in the static site's model/ directory.
 
-import {detailedStats} from '../detailed-stats.mjs?v=3d56699140a60ac5';
+import {detailedStats} from '../detailed-stats.mjs?v=58de20c41f0745ab';
 
 export const HIGHER = 'higher', LOWER = 'lower', IGNORE = 'ignore', ANY = 'any';
 

@@ -8,19 +8,19 @@
 //   buildAcceleratedModel({pack, shop, prices, mode, modules, request, stamp}) -> model (JSON-safe object)
 //
 // Contract with the Rust side (solver/src/model.rs). Rust refuses any other schema.
-import {compileMounts} from './scip_mount_model.mjs?v=3d56699140a60ac5';
-import {presets} from './optimizer_presets.mjs?v=3d56699140a60ac5';
-import {createChoiceGroups} from './choice_groups.mjs?v=3d56699140a60ac5';
+import {compileMounts} from './scip_mount_model.mjs?v=58de20c41f0745ab';
+import {presets} from './optimizer_presets.mjs?v=58de20c41f0745ab';
+import {createChoiceGroups} from './choice_groups.mjs?v=58de20c41f0745ab';
 import {detailedStatDirections, floorStatDirections, mainStatIds, mainStatKeys, patternStatDirections, presetObjectiveReaders,
-  statRuleMatches} from './stat_directions.mjs?v=3d56699140a60ac5';
-import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDetailedStats} from '../detailed-stats.mjs?v=3d56699140a60ac5';
+  statRuleMatches} from './stat_directions.mjs?v=58de20c41f0745ab';
+import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDetailedStats} from '../detailed-stats.mjs?v=58de20c41f0745ab';
 
 // Schema 2 (milestone 2): mounts.constraints carry Exact ordinary's automatic-search policy, which Rust applies.
-// Schema 3 (milestone 3): the firing-kick profile and its scale fallbacks (Gun Stability RMS, `tools/gun_stability.mjs?v=3d56699140a60ac5`).
+// Schema 3 (milestone 3): the firing-kick profile and its scale fallbacks (Gun Stability RMS, `tools/gun_stability.mjs?v=58de20c41f0745ab`).
 // Schema 4: every registered detailed stat's computation (`detailed_stats`, from builder/detailed-stats.mjs), the
 // main-attribute bases (stat floors) and the overrides' base-stat modifiers.
-// Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs?v=3d56699140a60ac5`).
-// Schema 6: `kick_score`, the Lowest Recoil kick coefficients (`tools/kick_score.mjs?v=3d56699140a60ac5`); kick is absolute in the loss.
+// Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs?v=58de20c41f0745ab`).
+// Schema 6: `kick_score`, the Lowest Recoil kick coefficients (`tools/kick_score.mjs?v=58de20c41f0745ab`); kick is absolute in the loss.
 export const ACCELERATED_MODEL_SCHEMA = 6;
 
 export const OPERATIONS_BUDGET = 300000;
@@ -317,9 +317,9 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
     fallbacks: {kick_random: behavior?.kickScales?.randomKickScale ?? 1, kick_spring: behavior?.kickScales?.springKickScale ?? 1,
       sprint_to_fire: weapon.timings.sprintToFireSeconds},
     fire_control: fireControl, pattern, baseline: scorer.baseline, mounts,
-    // Lowest Recoil kick (`tools/kick_score.mjs?v=3d56699140a60ac5` `kickScore`): Rust repeats its operation order bit for bit.
+    // Lowest Recoil kick (`tools/kick_score.mjs?v=58de20c41f0745ab` `kickScore`): Rust repeats its operation order bit for bit.
     kick_score: scorer.kickCoefficients,
-    // Gun Stability RMS (`tools/gun_stability.mjs?v=3d56699140a60ac5`): the raw firing-kick profile (null: RMS limits are ignored, as
+    // Gun Stability RMS (`tools/gun_stability.mjs?v=58de20c41f0745ab`): the raw firing-kick profile (null: RMS limits are ignored, as
     // `ignoredStatIds` does) and the scale fallbacks `addGunStability` reads (note `||`, not `??`).
     firing_kick: pack.firingKickProfile ?? null,
     rms_fallbacks: {random: behavior?.kickScales?.randomKickScale || 1, spring: behavior?.kickScales?.springKickScale || 1,
@@ -382,6 +382,6 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
   const dataHash = modelHash(JSON.stringify(body));
   return {schema: ACCELERATED_MODEL_SCHEMA,
     stamp: {schema: ACCELERATED_MODEL_SCHEMA, runtime_hash: stamp.runtimeHash ?? null, data_version: stamp.dataVersion ?? null,
-      data_hash: dataHash, exporter: 'tools/accelerated_model.mjs?v=3d56699140a60ac5'},
+      data_hash: dataHash, exporter: 'tools/accelerated_model.mjs?v=58de20c41f0745ab'},
     ...body};
 }

@@ -30,4 +30,4 @@ export function selectCategories(frontier) {
   });
   return {strongest,cheapest,value};
 }
-import {compareObjectives} from './optimizer_policy.mjs?v=3d56699140a60ac5';
+import {compareObjectives} from './optimizer_policy.mjs?v=58de20c41f0745ab';

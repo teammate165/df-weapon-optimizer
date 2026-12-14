@@ -1,13 +1,13 @@
-import {createBranchScoreBound} from './branch_score_bounds.mjs?v=3d56699140a60ac5';
-import {isAimOffsetOnly} from './exact_ordinary_bounds.mjs?v=3d56699140a60ac5';
-import {shortfall, statIds} from './optimizer_policy.mjs?v=3d56699140a60ac5';
-import {recoilSpanRange} from './recoil_span.mjs?v=3d56699140a60ac5';
+import {createBranchScoreBound} from './branch_score_bounds.mjs?v=58de20c41f0745ab';
+import {isAimOffsetOnly} from './exact_ordinary_bounds.mjs?v=58de20c41f0745ab';
+import {shortfall, statIds} from './optimizer_policy.mjs?v=58de20c41f0745ab';
+import {recoilSpanRange} from './recoil_span.mjs?v=58de20c41f0745ab';
 import {detailedStats, detailedStatInputs, detailedStatSourceObject, detailedStatSources, evaluateDetailedStat}
-  from '../detailed-stats.mjs?v=3d56699140a60ac5';
+  from '../detailed-stats.mjs?v=58de20c41f0745ab';
 // mountOtherTargets differs from exact_ordinary_bounds' ordinaryOtherTargets
 // (no GGunKickV/GGunkickV); see stat_targets.mjs.
 import {chartTargetSet as chartTargets, kickTargets, mountRecoilTargets as recoilTargets,
-  mountOtherTargets as otherTargets, velocityTuneTarget, tuneModifierByTarget} from './stat_targets.mjs?v=3d56699140a60ac5';
+  mountOtherTargets as otherTargets, velocityTuneTarget, tuneModifierByTarget} from './stat_targets.mjs?v=58de20c41f0745ab';
 
 function calibrationEnvelope(pack, node, mode, curves, collector, boundedTargets, captureKick, ignoredTargets = otherTargets) {
   const ranges = new Map();
