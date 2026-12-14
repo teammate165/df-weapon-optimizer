@@ -1,0 +1,700 @@
+openapi: 3.1.0
+info:
+  title: Delta Force Auth API
+  description: |-
+    Manage user accounts and API keys for DeltaForceAPI.<br>Join the <a href="https://discord.gg/VXEwKFbGjv">Discord</a> server for updates!
+
+    ## Authentication Flow
+    1. Call **`CreateUser`** (no authentication required) to register an account and receive your base32 `rawTotpSecret`.
+    2. Save `rawTotpSecret` in an authenticator app or TOTP generator.
+    3. For all other endpoints, send both `Deltaforceapi-Gateway-Username` and a current 6-digit `Deltaforceapi-Gateway-Totp-Code` header.
+    4. Use **`CreateApiKey`** to mint a `sk_live_...` key for calling the [Global API](#global) and [Garena API](#garena).
+servers:
+  - url: https://api.deltaforceapi.com
+    description: Production
+paths:
+  /deltaforceapi.gateway.AuthService/CreateApiKey:
+    post:
+      tags:
+        - API Keys
+        - deltaforceapi.gateway.AuthService
+      summary: CreateApiKey
+      description: Generates a new API key for the authenticated user.
+      operationId: deltaforceapi.gateway.AuthService.CreateApiKey
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+        - name: Deltaforceapi-Gateway-Username
+          in: header
+          description: Registered account username.
+          required: true
+          explode: false
+          schema:
+            type: string
+        - name: Deltaforceapi-Gateway-Totp-Code
+          in: header
+          description: Current 6-digit TOTP code generated from the user's TOTP secret.
+          required: true
+          explode: false
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/deltaforceapi.gateway.create_api_key.CreateApiKeyRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/deltaforceapi.gateway.create_api_key.CreateApiKeyResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+      security:
+        - Deltaforceapi-Gateway-Username: []
+          Deltaforceapi-Gateway-Totp-Code: []
+  /deltaforceapi.gateway.AuthService/CreateUser:
+    post:
+      tags:
+        - Users
+        - deltaforceapi.gateway.AuthService
+      summary: CreateUser
+      description: |-
+        Registers a new user and returns their profile along with an unencoded
+         TOTP secret.
+      operationId: deltaforceapi.gateway.AuthService.CreateUser
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/deltaforceapi.gateway.create_user.CreateUserRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/deltaforceapi.gateway.create_user.CreateUserResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+  /deltaforceapi.gateway.AuthService/DeleteApiKey:
+    post:
+      tags:
+        - API Keys
+        - deltaforceapi.gateway.AuthService
+      summary: DeleteApiKey
+      description: Deletes/revokes a specific API key by its unique identifier.
+      operationId: deltaforceapi.gateway.AuthService.DeleteApiKey
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+        - name: Deltaforceapi-Gateway-Username
+          in: header
+          description: Registered account username.
+          required: true
+          explode: false
+          schema:
+            type: string
+        - name: Deltaforceapi-Gateway-Totp-Code
+          in: header
+          description: Current 6-digit TOTP code generated from the user's TOTP secret.
+          required: true
+          explode: false
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/deltaforceapi.gateway.delete_api_key.DeleteApiKeyRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/deltaforceapi.gateway.delete_api_key.DeleteApiKeyResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+      security:
+        - Deltaforceapi-Gateway-Username: []
+          Deltaforceapi-Gateway-Totp-Code: []
+  /deltaforceapi.gateway.AuthService/DeleteUser:
+    post:
+      tags:
+        - Users
+        - deltaforceapi.gateway.AuthService
+      summary: DeleteUser
+      description: |-
+        Permanently deletes the authenticated user's account and all associated
+         resources.
+      operationId: deltaforceapi.gateway.AuthService.DeleteUser
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+        - name: Deltaforceapi-Gateway-Username
+          in: header
+          description: Registered account username.
+          required: true
+          explode: false
+          schema:
+            type: string
+        - name: Deltaforceapi-Gateway-Totp-Code
+          in: header
+          description: Current 6-digit TOTP code generated from the user's TOTP secret.
+          required: true
+          explode: false
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/deltaforceapi.gateway.delete_user.DeleteUserRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/deltaforceapi.gateway.delete_user.DeleteUserResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+      security:
+        - Deltaforceapi-Gateway-Username: []
+          Deltaforceapi-Gateway-Totp-Code: []
+  /deltaforceapi.gateway.AuthService/ListApiKeys:
+    post:
+      tags:
+        - API Keys
+        - deltaforceapi.gateway.AuthService
+      summary: ListApiKeys
+      description: Lists all active API keys associated with the authenticated user.
+      operationId: deltaforceapi.gateway.AuthService.ListApiKeys
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+        - name: Deltaforceapi-Gateway-Username
+          in: header
+          description: Registered account username.
+          required: true
+          explode: false
+          schema:
+            type: string
+        - name: Deltaforceapi-Gateway-Totp-Code
+          in: header
+          description: Current 6-digit TOTP code generated from the user's TOTP secret.
+          required: true
+          explode: false
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/deltaforceapi.gateway.list_api_keys.ListApiKeysRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/deltaforceapi.gateway.list_api_keys.ListApiKeysResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+      security:
+        - Deltaforceapi-Gateway-Username: []
+          Deltaforceapi-Gateway-Totp-Code: []
+components:
+  schemas:
+    connect-protocol-version:
+      type: number
+      title: Connect-Protocol-Version
+      enum:
+        - 1
+      description: Define the version of the Connect protocol
+      const: 1
+    connect-timeout-header:
+      type: number
+      title: Connect-Timeout-Ms
+      description: Define the timeout, in ms
+    connect.error:
+      type: object
+      properties:
+        code:
+          type: string
+          examples:
+            - not_found
+          enum:
+            - canceled
+            - unknown
+            - invalid_argument
+            - deadline_exceeded
+            - not_found
+            - already_exists
+            - permission_denied
+            - resource_exhausted
+            - failed_precondition
+            - aborted
+            - out_of_range
+            - unimplemented
+            - internal
+            - unavailable
+            - data_loss
+            - unauthenticated
+          description: The status code, which should be an enum value of [google.rpc.Code][google.rpc.Code].
+        message:
+          type: string
+          description: A developer-facing error message, which should be in English. Any user-facing error message should be localized and sent in the [google.rpc.Status.details][google.rpc.Status.details] field, or localized by the client.
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/connect.error_details.Any'
+          description: A list of messages that carry the error details. There is no limit on the number of messages.
+      title: Connect Error
+      additionalProperties: true
+      description: 'Error type returned by Connect: https://connectrpc.com/docs/go/errors/#http-representation'
+    connect.error_details.Any:
+      type: object
+      properties:
+        type:
+          type: string
+          description: 'A URL that acts as a globally unique identifier for the type of the serialized message. For example: `type.googleapis.com/google.rpc.ErrorInfo`. This is used to determine the schema of the data in the `value` field and is the discriminator for the `debug` field.'
+        value:
+          type: string
+          format: binary
+          description: The Protobuf message, serialized as bytes and base64-encoded. The specific message type is identified by the `type` field.
+        debug:
+          oneOf:
+            - type: object
+              title: Any
+              additionalProperties: true
+              description: Detailed error information.
+          discriminator:
+            propertyName: type
+          title: Debug
+          description: Deserialized error detail payload. The 'type' field indicates the schema. This field is for easier debugging and should not be relied upon for application logic.
+      additionalProperties: true
+      description: Contains an arbitrary serialized message along with a @type that describes the type of the serialized message, with an additional debug field for ConnectRPC error details.
+    deltaforceapi.gateway.create_api_key.CreateApiKeyRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          examples:
+            - Production Backend
+          title: name
+          maxLength: 255
+          minLength: 1
+          description: A descriptive user-assigned name for the API key.
+        expiresAt:
+          title: expires_at
+          description: The optional expiration timestamp of the API key.
+          nullable: true
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+      title: CreateApiKeyRequest
+      required:
+        - name
+      additionalProperties: false
+      description: Request message for generating a new API key.
+    deltaforceapi.gateway.create_api_key.CreateApiKeyResponse:
+      type: object
+      properties:
+        apiKey:
+          title: api_key
+          description: The newly created API key metadata resource.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.ApiKey'
+        rawApiKey:
+          type: string
+          examples:
+            - sk_live_EXAMPLE
+          title: raw_api_key
+          description: The plain-text API key token. This is only returned once upon creation.
+      title: CreateApiKeyResponse
+      additionalProperties: false
+      description: Response message containing the created API key.
+    deltaforceapi.gateway.create_user.CreateUserRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          examples:
+            - delta_operator
+          title: username
+          maxLength: 255
+          minLength: 3
+          description: The desired unique username for the user account.
+      title: CreateUserRequest
+      required:
+        - username
+      additionalProperties: false
+      description: Request message for user enrollment.
+    deltaforceapi.gateway.create_user.CreateUserResponse:
+      type: object
+      properties:
+        user:
+          title: user
+          description: The newly created user profile resource.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.User'
+        rawTotpSecret:
+          type: string
+          examples:
+            - JBSWY3DPEHPK3PXP
+          title: raw_totp_secret
+          description: The plain-text base32 encoded TOTP secret key for the user.
+      title: CreateUserResponse
+      additionalProperties: false
+      description: Response message containing the created user and secret key.
+    deltaforceapi.gateway.delete_api_key.DeleteApiKeyRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+          format: uuid
+          description: The unique UUID of the API key to delete/revoke.
+      title: DeleteApiKeyRequest
+      required:
+        - id
+      additionalProperties: false
+      description: Request message for deleting/revoking an API key.
+    deltaforceapi.gateway.delete_api_key.DeleteApiKeyResponse:
+      type: object
+      title: DeleteApiKeyResponse
+      additionalProperties: false
+      description: Response message for deleting/revoking an API key.
+    deltaforceapi.gateway.delete_user.DeleteUserRequest:
+      type: object
+      title: DeleteUserRequest
+      additionalProperties: false
+      description: Request message for permanently deleting the authenticated user.
+    deltaforceapi.gateway.delete_user.DeleteUserResponse:
+      type: object
+      title: DeleteUserResponse
+      additionalProperties: false
+      description: Response message for permanently deleting a user account.
+    deltaforceapi.gateway.list_api_keys.ListApiKeysRequest:
+      type: object
+      title: ListApiKeysRequest
+      additionalProperties: false
+      description: Request message for listing active API keys.
+    deltaforceapi.gateway.list_api_keys.ListApiKeysResponse:
+      type: object
+      properties:
+        apiKeys:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.ApiKey'
+          title: api_keys
+          description: The collection of active API keys belonging to the user.
+      title: ListApiKeysResponse
+      additionalProperties: false
+      description: Response message containing the list of active API keys.
+    deltaforceapi.gateway.resources.ApiKey:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+          format: uuid
+          description: Unique identifier (UUID) of the API key.
+        name:
+          type: string
+          examples:
+            - Production Backend
+          title: name
+          description: A descriptive user-assigned name for the API key.
+        expiresAt:
+          title: expires_at
+          description: The expiration timestamp of the API key, if any.
+          nullable: true
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        createdAt:
+          title: created_at
+          description: The timestamp when the API key was generated.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        updatedAt:
+          title: updated_at
+          description: The timestamp when the API key metadata was last updated.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+      title: ApiKey
+      additionalProperties: false
+      description: An API key metadata record authorizing API operations.
+    deltaforceapi.gateway.resources.User:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+          format: uuid
+          description: Unique identifier (UUID) of the user.
+        username:
+          type: string
+          examples:
+            - delta_operator
+          title: username
+          description: The unique username of the user.
+        createdAt:
+          title: created_at
+          description: The timestamp when the user profile was created.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        updatedAt:
+          title: updated_at
+          description: The timestamp when the user profile was last updated.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+      title: User
+      additionalProperties: false
+      description: A user account profile in the gateway service.
+    google.protobuf.Timestamp:
+      type: string
+      examples:
+        - "2023-01-15T01:30:15.01Z"
+        - "2024-12-25T12:00:00Z"
+      format: date-time
+      description: |-
+        A Timestamp represents a point in time independent of any time zone or local
+         calendar, encoded as a count of seconds and fractions of seconds at
+         nanosecond resolution. The count is relative to an epoch at UTC midnight on
+         January 1, 1970, in the proleptic Gregorian calendar which extends the
+         Gregorian calendar backwards to year one.
+
+         All minutes are 60 seconds long. Leap seconds are "smeared" so that no leap
+         second table is needed for interpretation, using a [24-hour linear
+         smear](https://developers.google.com/time/smear).
+
+         The range is from 0001-01-01T00:00:00Z to 9999-12-31T23:59:59.999999999Z. By
+         restricting to that range, we ensure that we can convert to and from [RFC
+         3339](https://www.ietf.org/rfc/rfc3339.txt) date strings.
+
+         # Examples
+
+         Example 1: Compute Timestamp from POSIX `time()`.
+
+             Timestamp timestamp;
+             timestamp.set_seconds(time(NULL));
+             timestamp.set_nanos(0);
+
+         Example 2: Compute Timestamp from POSIX `gettimeofday()`.
+
+             struct timeval tv;
+             gettimeofday(&tv, NULL);
+
+             Timestamp timestamp;
+             timestamp.set_seconds(tv.tv_sec);
+             timestamp.set_nanos(tv.tv_usec * 1000);
+
+         Example 3: Compute Timestamp from Win32 `GetSystemTimeAsFileTime()`.
+
+             FILETIME ft;
+             GetSystemTimeAsFileTime(&ft);
+             UINT64 ticks = (((UINT64)ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+
+             // A Windows tick is 100 nanoseconds. Windows epoch 1601-01-01T00:00:00Z
+             // is 11644473600 seconds before Unix epoch 1970-01-01T00:00:00Z.
+             Timestamp timestamp;
+             timestamp.set_seconds((INT64) ((ticks / 10000000) - 11644473600LL));
+             timestamp.set_nanos((INT32) ((ticks % 10000000) * 100));
+
+         Example 4: Compute Timestamp from Java `System.currentTimeMillis()`.
+
+             long millis = System.currentTimeMillis();
+
+             Timestamp timestamp = Timestamp.newBuilder().setSeconds(millis / 1000)
+                 .setNanos((int) ((millis % 1000) * 1000000)).build();
+
+         Example 5: Compute Timestamp from Java `Instant.now()`.
+
+             Instant now = Instant.now();
+
+             Timestamp timestamp =
+                 Timestamp.newBuilder().setSeconds(now.getEpochSecond())
+                     .setNanos(now.getNano()).build();
+
+         Example 6: Compute Timestamp from current time in Python.
+
+             timestamp = Timestamp()
+             timestamp.GetCurrentTime()
+
+         # JSON Mapping
+
+         In JSON format, the Timestamp type is encoded as a string in the
+         [RFC 3339](https://www.ietf.org/rfc/rfc3339.txt) format. That is, the
+         format is "{year}-{month}-{day}T{hour}:{min}:{sec}[.{frac_sec}]Z"
+         where {year} is always expressed using four digits while {month}, {day},
+         {hour}, {min}, and {sec} are zero-padded to two digits each. The fractional
+         seconds, which can go up to 9 digits (i.e. up to 1 nanosecond resolution),
+         are optional. The "Z" suffix indicates the timezone ("UTC"); the timezone
+         is required. A proto3 JSON serializer should always use UTC (as indicated by
+         "Z") when printing the Timestamp type and a proto3 JSON parser should be
+         able to accept both UTC and other timezones (as indicated by an offset).
+
+         For example, "2017-01-15T01:30:15.01Z" encodes 15.01 seconds past
+         01:30 UTC on January 15, 2017.
+
+         In JavaScript, one can convert a Date object to this format using the
+         standard
+         [toISOString()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date/toISOString)
+         method. In Python, a standard `datetime.datetime` object can be converted
+         to this format using
+         [`strftime`](https://docs.python.org/2/library/time.html#time.strftime) with
+         the time format spec '%Y-%m-%dT%H:%M:%S.%fZ'. Likewise, in Java, one can use
+         the Joda Time's [`ISODateTimeFormat.dateTime()`](
+         http://joda-time.sourceforge.net/apidocs/org/joda/time/format/ISODateTimeFormat.html#dateTime()
+         ) to obtain a formatter capable of generating timestamps in this format.
+  responses:
+    BadRequest:
+      description: Invalid request parameters or validation failure (`invalid_argument`). May include `google.rpc.BadRequest` field violations in `details`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/connect.error'
+    Forbidden:
+      description: Invalid username or TOTP code (`permission_denied`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/connect.error'
+    InternalServerError:
+      description: Unexpected internal server error (`internal`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/connect.error'
+    NotFound:
+      description: Requested user or resource was not found (`not_found`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/connect.error'
+    Unauthorized:
+      description: Missing `Deltaforceapi-Gateway-Username` or `Deltaforceapi-Gateway-Totp-Code` header (`unauthenticated`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/connect.error'
+  securitySchemes:
+    Deltaforceapi-Gateway-Totp-Code:
+      type: apiKey
+      description: Current 6-digit TOTP code generated from the user's TOTP secret.
+      name: Deltaforceapi-Gateway-Totp-Code
+      in: header
+    Deltaforceapi-Gateway-Username:
+      type: apiKey
+      description: Registered account username.
+      name: Deltaforceapi-Gateway-Username
+      in: header
+security: []
+tags:
+  - name: Users
+    description: User account enrollment and deletion.
+  - name: API Keys
+    description: Create, list, and revoke API keys for accessing the Global API and Garena API.
+  - name: deltaforceapi.gateway.AuthService
+    description: |-
+      AuthService facilitates user registration, account deletion, and API key
+       lifecycle management.

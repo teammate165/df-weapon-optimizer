@@ -1,0 +1,51 @@
+---
+name: deltaforce-api
+description: Query DeltaForceAPI (api.deltaforceapi.com) for live Delta Force data. Use when the user mentions DeltaForceAPI or deltaforceapi.com, wants to decode a weapon build sharing code, or needs item, attachment-slot, auction price, player, match, map or season data from it.
+---
+
+# DeltaForceAPI
+
+Every call goes through `scripts/dfapi.py`; it sends the browser User-Agent the site's Cloudflare rules require and reads the key from `DF_API_KEY`.
+
+```
+python .claude/skills/deltaforce-api/scripts/dfapi.py <Method> '<json body>' [--all] [--pick a.b,c] [--out FILE] [--full]
+```
+
+- **Read responses cheaply:** output is one-line JSON without `createdAt`/`updatedAt`. Pass `--pick` with the dotted paths you need (lists are mapped over), e.g. `GetItem '{"id":"<uuid>"}' --pick item.name,item.weaponPart.tunes.name`; a whole `GetItem` repeats stats and effects per game mode and is mostly noise. When you may need more fields later, add `--out <scratchpad file>` and pick from the saved file instead of calling again. `--full` prints the raw indented response, for showing the user.
+- **Run it from Bash**: PowerShell strips the quotes inside a JSON argument.
+- **Decoding a build:** `GetWeaponBuild` returns a tree of item and slot UUIDs plus tune values; resolve names with one `GetItem ... --pick item.name,item.weaponPart.tunes.id,item.weaponPart.tunes.name` per part. Tune values are raw settings in the tune's own range. Barrel tunes are missing from the barrel's `GetItem`; get them from the optimizer catalog (`tools/builder_server.py` `pack(weapon_id)['tunes']`), where parts match by English name (punctuation can differ: "Quick-Release" vs "Quick Release") and API slots map one-to-one onto catalog socket numbers.
+
+- **Key:** `DF_API_KEY` user environment variable, set by the user; the script also reads it from the Windows user environment when the terminal predates it. When the script reports it unset, stop and ask the user to set it. Keep the key and its id out of the repo and out of output.
+- **Look up a method's request and response** in `reference/api.yaml`: grep `/<Method>:` for the path, then `<Method>Request:` and `<Method>Response:` under `components`. Filter and orderBy fields each method supports are listed in its request schema's `filter`/`orderBy` descriptions. Done when every field you send appears in the request schema.
+- **List methods** take `filter` ([AIP-160](https://google.aip.dev/160), e.g. `type = "ITEM_TYPE_WEAPON" AND quality >= 3`), `orderBy`, `pageSize` (1–100), `pageToken`. `--all` follows `nextPageToken` and concatenates the list field.
+- **Language:** most requests take `"language": "LANGUAGE_EN"` (also `LANGUAGE_ZH_HANS`, `LANGUAGE_JA`, ...); English is the default.
+- **Stream\*** methods are Connect server-streams; the script handles unary calls only.
+- **Errors** are Connect JSON (`code`, `message`, `details[].debug.fieldViolations`): 400 bad field, 401 missing key, 403 bad or expired key, 429 rate limit.
+
+## Methods
+
+| Group | Methods |
+| --- | --- |
+| Items | `GetItem`, `ListItems` (filter `socket_host_id` / `socket_guest_id` finds which parts fit which slot) |
+| Weapon builds | `GetWeaponBuild` (one of `id`, `sharingCode`, `weaponBuildConfig`: decodes or encodes in-game sharing codes) |
+| Item auction | `GetItemAuctionPrice`, `GetItemAuctionPrices`, `GetItemAuctionPriceSeries`, `GetItemAuctionFees` |
+| Players | `GetPlayer`, `ListPlayers`, `RefreshPlayer`; stats `GetPlayer{Operation,Detonation,Warfare}Stats` and `...HistoricalStats`, `GetPlayerOperation{,Historical}StashValue`; matches `GetPlayer*Match`, `ListPlayer*Matches` |
+| Matches | `Get/List{Detonation,Operation,Warfare}Match(es)` |
+| World | `GetHero`, `ListHeroes`, `GetMap`, `ListMaps`, `GetMapGameMode`, `ListMapGameModes`, `GetSeason`, `GetSeasonCurrent`, `ListSeasons`, `GetWarfareMedal`, `ListWarfareMedals` |
+
+## API UUID ↔ catalog ID
+
+The API has no game item IDs; link its UUIDs to our catalog IDs (`18010000052`, `13020000629`, ...) in this order:
+
+1. **Verified:** table `deltaforceapi_ids` (`item_id`, `api_id`, `source`, `verified_at`) in `delta_force_weapons.sqlite`. A row is verified by the user in game or by a decoded build: the part matched by name within its own catalog socket, and its UUID agreed with the map. Add rows the same way from every build you decode (`INSERT OR REPLACE`, `source` = the sharing codes).
+2. **Map:** `reference/item_map.json` (`{"weapon"|"part": {catalog_id: {name, match, api: [{id, name}], note?}}}`), built 2026-12-15 from `ListItems --all`, covering 69 weapons and 584 player-selectable parts, one `api` id each. `match` says how: `exact` / `punctuation` (English name), `stats` (per-mode stat fingerprint unique among the closest names), `stats+name` (stat tie broken by name), `renamed` (MK47, M82). `(review)` marks the 9 weapon duplicates resolved to their one `auctionable` entry; CI-19 Leviathan → Newtype Hadal was confirmed in game. A `note` flags a trap, such as a same-named API entry that is not the part.
+
+API socket ids are global slot types (one "Barrel" id for every weapon), and no endpoint lists a weapon's compatible parts, so matching by slot can't tell parts apart. Match by stats instead: `GetItem` `weaponPart.stats[]` (`control`, `accuracy`, `handling`, `stability`, `rangeMultiplier` per `gameMode`) equals our `part_mode_stats` `DisplayAttrValues.3/.4/.5/.6` **summed over all effect entries** (a part can carry several, e.g. FFC control 6 + 4 = 10), `.2` `Addend` = `rangeDelta` and `.2` `Mult_A` = `rangeMultiplier`, with modes DETONATION=`bd`, OPERATIONS=`sol`, WARFARE=`mp`.
+
+The map is 100 KB: load it in Python and print only the entries you need. It has no rebuild script yet; it goes stale after a game update.
+
+## Data and keys
+
+- API data is a separate source from the dfttk catalog that feeds the optimizer; when the two disagree, report the difference rather than overwrite the catalog (dfttk is synced by the update-game-data skill).
+- **Spec changes:** `python .claude/skills/deltaforce-api/scripts/dfapi.py --refresh-spec` rewrites `reference/api.yaml` and `reference/auth.yaml` from the docs site. Run it when a method or field in use is missing from `reference/api.yaml`.
+- **Key management** (`AuthService`: `CreateApiKey`, `ListApiKeys`, `DeleteApiKey`; see `reference/auth.yaml`) needs the account's username and a current TOTP code from the user's secret. Ask the user before creating or revoking a key.
