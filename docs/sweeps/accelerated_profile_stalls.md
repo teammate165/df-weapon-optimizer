@@ -73,3 +73,5 @@ The fixes and their proofs are in [pruning_proofs.md](../optimization/pruning_pr
 |---|---|---|
 | SKS bd, locks, `vertical` 8 + `adsTime` 300 | open at 300 s and 1000 s | certified infeasible, 2 ms search |
 | SKS bd, locks, `vertical` 8 (benchmark "SKS vertical limited") | certified, 319 s (Min 246 s) | certified, under 1 s; identical builds |
+
+Follow-up the same day: an impossible-limit grid (each of the 14 detailed limits at 0 or 1e6, each of the 4 major minimums at 1000; M4A1, SKS, MP5, AN-94, M250, M1014) certified 107 of 108 cases at the root. M1014 `vertical` stayed open because its profile's all-zero automatic opening spans 0, and the bound included that chart although no M1014 build fires Auto. The bound now includes only the variants of reachable fire-mode sets. M1014 `vertical` 0.5 went from open at 10 s to certified infeasible at 1 node, and all 108 cases certify. Muzzle velocity's `overrideProduct` is still unbounded when a special-fire override changes velocity, but no part in the current data does.

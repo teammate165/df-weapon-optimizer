@@ -183,6 +183,22 @@ pub fn overrides<'a>(model: &'a Model, applied: &[String]) -> Vec<&'a Override> 
     out
 }
 
+/// Every supported-mode set a build may have: `fire_control` starts from the stock set and each applied override
+/// with modes replaces it, so the result is one of these (a superset: overrides that cannot apply are included).
+pub fn reachable_mode_sets(model: &Model) -> Vec<Vec<String>> {
+    let fc = &model.fire_control;
+    let stock = fc.profile.as_ref().and_then(|p| p.supported_modes.clone()).unwrap_or_else(|| fc.supported_modes.clone());
+    let mut sets = vec![stock];
+    for o in model.items.values().filter_map(|item| item.r#override.as_ref()) {
+        if let Some(m) = &o.supported_modes {
+            if !sets.contains(m) {
+                sets.push(m.clone());
+            }
+        }
+    }
+    sets
+}
+
 /// Calculator `n(pack, appliedParts, rateMultiplier, null, sdk)`.
 pub fn fire_control(model: &Model, applied: &[String], rate: f64, sdk: Option<&Sdk>) -> Result<FireControl, String> {
     let fc = &model.fire_control;

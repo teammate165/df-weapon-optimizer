@@ -516,13 +516,22 @@ impl Evaluator {
                 StatExpr::RecoilSpan { axis, stock_single_only, args } => {
                     let horizontal = axis == "x";
                     let pick = |points: Vec<(f64, f64)>| points.into_iter().map(|(ch, cv)| if horizontal { ch } else { cv }).collect();
-                    // Every chart `stats::recoil_span` may plot: the Single-only and automatic openings, and the
-                    // replot of a stock Single-only weapon made automatic (the fire modes are not tracked per box).
+                    // Every chart `stats::recoil_span` may plot for a reachable mode set: the Single-only opening, the
+                    // automatic one, and the replot of a stock Single-only weapon made automatic.
+                    let sets = crate::fire::reachable_mode_sets(&p.model);
+                    let single_only = |m: &Vec<String>| m.len() == 1 && m[0] == "Single";
+                    let auto = |m: &Vec<String>| m.iter().any(|x| x == "Auto");
                     let variants = profiles.iter().map(|id| p.model.recoil_profiles.get(id).map(|profile| {
-                        let mut charts: Vec<Vec<f64>> = [true, false].iter()
-                            .map(|&single| pick(chart::shot_coefficients(profile, single, SPAN_SHOTS))).collect();
                         let (use_single_opening, split_loop) = crate::stats::converted_plan(profile);
-                        if *stock_single_only && (use_single_opening || split_loop) {
+                        let converts = |m: &Vec<String>| *stock_single_only && auto(m) && (use_single_opening || split_loop);
+                        let mut charts: Vec<Vec<f64>> = Vec::new();
+                        if sets.iter().any(single_only) {
+                            charts.push(pick(chart::shot_coefficients(profile, true, SPAN_SHOTS)));
+                        }
+                        if sets.iter().any(|m| !single_only(m) && !converts(m)) {
+                            charts.push(pick(chart::shot_coefficients(profile, false, SPAN_SHOTS)));
+                        }
+                        if sets.iter().any(converts) {
                             let source = if horizontal && split_loop { crate::stats::split_horizontal_profile(profile) } else { profile.clone() };
                             charts.push(pick(chart::shot_coefficients(&source, use_single_opening, SPAN_SHOTS)));
                         }
