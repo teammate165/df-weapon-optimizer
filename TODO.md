@@ -7,7 +7,6 @@ A source-model match and a client measurement establish different things. Code i
 
 ## Now
 
-- [ ] **Code import + Garena prices**: deploy [Worker](cloudflare/dfapi-worker.js), set `DFAPI_WORKER`.
 - [ ] **Lowest Recoil kick score** (merged): [generator](docs/optimization/recoil_generator.md#kick-score-2026-12-07). Done when live.
 - [ ] **Custom objectives on the live site** (local only; [design](docs/superpowers/specs/2026-12-12-priority-objective-design.md)). Done when Pages matches local certificates.
 - [ ] **Retire Node Exact ordinary (phase 2)** once the WebAssembly solver runs live ([design](docs/superpowers/specs/2026-12-07-live-wasm-solver-design.md)).
