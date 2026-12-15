@@ -1,5 +1,5 @@
-import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './model/exact_ordinary_progress.mjs?v=58de20c41f0745ab';
-import {createExactOrdinaryPhase} from './model/exact_ordinary_phase.mjs?v=58de20c41f0745ab';
+import {exactOrdinaryProgress, exactOrdinaryShardProgress} from './model/exact_ordinary_progress.mjs?v=d61ab396fbd1b914';
+import {createExactOrdinaryPhase} from './model/exact_ordinary_phase.mjs?v=d61ab396fbd1b914';
 
 // Dedicated module workers require only ordinary static hosting and messages.
 export function searchWorkerCount({hardwareConcurrency=globalThis.navigator?.hardwareConcurrency,deviceMemory=globalThis.navigator?.deviceMemory}={}){
@@ -30,7 +30,7 @@ export function createStaticClient({workerCount=searchWorkerCount(),
   worker.terminate();workers.delete(worker);if(primary===worker)primary=null;
  };
  const spawn=()=>{
-  const worker=new Worker(new URL('./static-worker.js?v=58de20c41f0745ab',import.meta.url),{type:'module'});workers.add(worker);
+  const worker=new Worker(new URL('./static-worker.js?v=d61ab396fbd1b914',import.meta.url),{type:'module'});workers.add(worker);
   worker.onmessage=({data})=>{
    const task=pending.get(data.id);if(!task||task.worker!==worker)return;
    if(data.progress){task.onProgress?.(data.progress);return;}

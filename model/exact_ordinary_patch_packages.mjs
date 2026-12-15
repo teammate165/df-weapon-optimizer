@@ -2,7 +2,7 @@
 // (docs/optimization/pruning_proofs.md#patch-packages).
 //
 // A package is the assignment of pure patches (or nothing) to the candidate
-// block slots that hold no other item (`exact_ordinary_symmetry.mjs?v=58de20c41f0745ab`
+// block slots that hold no other item (`exact_ordinary_symmetry.mjs?v=d61ab396fbd1b914`
 // preparePatchBlock: same pure-patch definition, slots and `accepts` legality).
 // Pure patches write only safe-integer Addends to main and display attributes,
 // so a package changes the native state only through its per-target totals.
@@ -26,8 +26,8 @@
 //
 // Any condition the proofs need that does not hold disables the part (null).
 
-import {preparePatchBlock} from './exact_ordinary_symmetry.mjs?v=58de20c41f0745ab';
-import {ANY, HIGHER, IGNORE, LOWER, targetDirection} from './stat_directions.mjs?v=58de20c41f0745ab';
+import {preparePatchBlock} from './exact_ordinary_symmetry.mjs?v=d61ab396fbd1b914';
+import {ANY, HIGHER, IGNORE, LOWER, targetDirection} from './stat_directions.mjs?v=d61ab396fbd1b914';
 
 const safeIdentity = /^[0-9A-Za-z_./-]+$/;
 

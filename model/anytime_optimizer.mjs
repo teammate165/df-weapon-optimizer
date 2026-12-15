@@ -1,17 +1,17 @@
-import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs?v=58de20c41f0745ab';
-import {presets} from './optimizer_presets.mjs?v=58de20c41f0745ab';
-import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=58de20c41f0745ab';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=58de20c41f0745ab';
-import {fixedSlotSeed,retainsFixedSlots,completeRiserOptics,emptyRisers} from './optimizer_mounts.mjs?v=58de20c41f0745ab';
-import {configKey,tacticalChoice} from './exhaustive_attachment_gate.mjs?v=58de20c41f0745ab';
-import {compileMounts} from './scip_mount_model.mjs?v=58de20c41f0745ab';
-import {createMountSearch} from './mount_search.mjs?v=58de20c41f0745ab';
-import {createSharedStatEvaluator,createCalibrationStatEvaluator} from './shared_stats.mjs?v=58de20c41f0745ab';
-import {createBranchScoreBound} from './branch_score_bounds.mjs?v=58de20c41f0745ab';
-import {boundCannotBeat} from './scoring_bounds.mjs?v=58de20c41f0745ab';
-import {timedRecoil} from './timed_recoil.mjs?v=58de20c41f0745ab';
-import {createChoiceGroups} from './choice_groups.mjs?v=58de20c41f0745ab';
-import {partitionExactMounts,restrictExactMountPartition} from './exact_ordinary_partitions.mjs?v=58de20c41f0745ab';
+import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs?v=d61ab396fbd1b914';
+import {presets} from './optimizer_presets.mjs?v=d61ab396fbd1b914';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=d61ab396fbd1b914';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=d61ab396fbd1b914';
+import {fixedSlotSeed,retainsFixedSlots,completeRiserOptics,emptyRisers} from './optimizer_mounts.mjs?v=d61ab396fbd1b914';
+import {configKey,tacticalChoice} from './exhaustive_attachment_gate.mjs?v=d61ab396fbd1b914';
+import {compileMounts} from './scip_mount_model.mjs?v=d61ab396fbd1b914';
+import {createMountSearch} from './mount_search.mjs?v=d61ab396fbd1b914';
+import {createSharedStatEvaluator,createCalibrationStatEvaluator} from './shared_stats.mjs?v=d61ab396fbd1b914';
+import {createBranchScoreBound} from './branch_score_bounds.mjs?v=d61ab396fbd1b914';
+import {boundCannotBeat} from './scoring_bounds.mjs?v=d61ab396fbd1b914';
+import {timedRecoil} from './timed_recoil.mjs?v=d61ab396fbd1b914';
+import {createChoiceGroups} from './choice_groups.mjs?v=d61ab396fbd1b914';
+import {partitionExactMounts,restrictExactMountPartition} from './exact_ordinary_partitions.mjs?v=d61ab396fbd1b914';
 
 export const shortlistLimits=Object.freeze({ordinary:256,tactical_per_base:16,complete:512});
 
@@ -51,7 +51,7 @@ export class Shortlist {
 
 async function loadRuntime(directory){
  const [{pathToFileURL},path]=await Promise.all([import('node:url'),import('node:path')]);
- const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=58de20c41f0745ab'))),kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=58de20c41f0745ab'))),{t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=58de20c41f0745ab')));
+ const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=d61ab396fbd1b914'))),kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=d61ab396fbd1b914'))),{t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=d61ab396fbd1b914')));
  return {curves,kernel,calculate};
 }
 
