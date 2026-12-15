@@ -5,6 +5,7 @@ python tools/sync_dfttk_database.py [--database PATH]
 """
 import argparse
 import copy
+import functools
 import hashlib
 import json
 import sqlite3
@@ -103,6 +104,17 @@ CREATE VIEW IF NOT EXISTS weapon_library_stats AS
 M250_ID = '18040000003'
 MONOLITH_ID = 'local-m250-monolith-magazine'
 MONOLITH_NAME = 'HVK Monolith Magazine'
+# Seasonal parts gone from the game that DFTTK still lists (user-checked in game 2026-12-15). Packs keep them and
+# list them in `legacyItemIds`; requests leave them out unless they ask for legacy attachments (`without_legacy`).
+LEGACY_ITEMS = {
+    '13020000595', '13020000590', '13020000603', '13120000381', '13120000380', '13050000427',  # HVK kits
+    '13120000379',  # SVCH seasonal magazine
+}
+# Mounts DFTTK's option lists miss, each confirmed in game (DeltaForceAPI ListItemCompatibleParts flagged them;
+# tools/audit_slot_legality.py). (host item, socket number) -> parts added to that socket in every mode.
+COMPATIBILITY_ADDITIONS = {
+    ('18010000052', 11): ['13110000067'],  # AN-94 optic: White Phosphor Thermal Scope (2026-12-15)
+}
 # Rarity the DFTTK snapshot omits or gets wrong for player-selectable parts, as checked in game
 # ('紫' purple, '蓝' blue, '绿' green, '白' white, shown uncoloured). The Workshop colours tiles and orders part lists by it.
 RARITY_OVERRIDES = {
@@ -220,6 +232,32 @@ def firing_kick_profiles():
     return json.loads((ROOT / 'data/dfttk_firing_kick_profiles.json').read_text('utf-8'))['profiles']
 
 
+@functools.cache
+def donor_part(item_id):
+    """Pack data of a part from the first weapon pack that carries it: entry, effects, tunes with their curves, display."""
+    for entry in load('manifest.json')['weaponPacks'].values():
+        donor = assemble(entry)
+        if item_id in donor['parts']:
+            part = donor['parts'][item_id]
+            tunes = {t: donor['tunes'][t] for t in part.get('tuneIds') or []}
+            curves = {f['curveId']: donor['curves'][f['curveId']] for t in tunes.values() for f in t['functions']}
+            return json.dumps(dict(part=part, effects=donor['effectsByItemId'].get(item_id), tunes=tunes, curves=curves,
+                                   display=donor['display']['objects'].get(item_id)))
+    raise ValueError(f'No weapon pack carries {item_id}')
+
+
+def add_part_from_donor(weapon, item_id):
+    """A compatibility addition whose data this pack lacks takes it from another weapon's pack."""
+    data = json.loads(donor_part(item_id))  # a fresh copy each time: packs are mutated later
+    weapon['parts'][item_id] = data['part']
+    if data['effects'] is not None:
+        weapon['effectsByItemId'][item_id] = data['effects']
+    weapon['tunes'].update(data['tunes'])
+    weapon['curves'].update(data['curves'])
+    if data['display'] is not None:
+        weapon['display']['objects'][item_id] = data['display']
+
+
 def apply_local_overlays(weapon_id, weapon):
     """Mutates and returns `weapon`, a fresh `assemble` result."""
     profiles = firing_kick_profiles()
@@ -244,11 +282,31 @@ def apply_local_overlays(weapon_id, weapon):
                     ], 'modes': ['bd']},
                 ]
                 break
+    for (host, socket_id), items in COMPATIBILITY_ADDITIONS.items():
+        for socket in weapon['assembly']['socketProviders'].get(host, {}).get('sockets', []):
+            if socket['socketId'] == socket_id:
+                socket['optionItemIds'] += [item for item in items if item not in socket['optionItemIds']]
+                for item in items:
+                    if item not in weapon['parts']:
+                        add_part_from_donor(weapon, item)
+    weapon['legacyItemIds'] = sorted({item for provider in weapon['assembly']['socketProviders'].values()
+                                      for socket in provider['sockets'] for item in socket['optionItemIds']} & LEGACY_ITEMS)
     objects = weapon['display']['objects']
     for item_id, rarity in RARITY_OVERRIDES.items():
         if item_id in objects:
             objects[item_id]['rarityId'] = rarity
     return weapon
+
+
+def without_legacy(weapon):
+    """A copy of a pack whose sockets no longer offer its legacy items (builder/static-worker.js mirrors this)."""
+    legacy = set(weapon.get('legacyItemIds', []))
+    if not legacy:
+        return weapon
+    providers = {host: {**provider, 'sockets': [{**s, 'optionItemIds': [i for i in s['optionItemIds'] if i not in legacy]}
+                                                 for s in provider['sockets']]}
+                 for host, provider in weapon['assembly']['socketProviders'].items()}
+    return {**weapon, 'assembly': {**weapon['assembly'], 'socketProviders': providers}}
 
 
 def synchronize(database, artifacts_root=None):

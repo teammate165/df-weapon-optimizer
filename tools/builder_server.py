@@ -20,7 +20,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from sync_dfttk_database import MONOLITH_ID, MONOLITH_NAME, ROOT, apply_local_overlays, assemble, load
+from sync_dfttk_database import LEGACY_ITEMS, MONOLITH_ID, MONOLITH_NAME, ROOT, apply_local_overlays, assemble, load, without_legacy
 from prepare_project_runtime import prepare
 
 REFERENCE = ROOT / '.scratch/calibration-check'
@@ -48,7 +48,7 @@ def catalog():
     # User-observed in-game costs for the locally cataloged attachment.
     shop['partCosts'][MONOLITH_ID] = 200
     prices[MONOLITH_ID] = 34_600
-    return dict(weapons=weapons, names=names, slots=slots, shop=shop, prices=prices, provenance=dict(data_version=MANIFEST['dataVersion'], runtime_version=MANIFEST['version'], price_sources=sources, model_policies={'laser_bonus_stacking': 'strongest_per_stat_v1'}, global_verified=False))
+    return dict(weapons=weapons, names=names, slots=slots, shop=shop, prices=prices, legacy=sorted(LEGACY_ITEMS), provenance=dict(data_version=MANIFEST['dataVersion'], runtime_version=MANIFEST['version'], price_sources=sources, model_policies={'laser_bonus_stacking': 'strongest_per_stat_v1'}, global_verified=False))
 
 
 # Streamed Accelerated (local) runs by the page's run id, so POST /api/stop can reach the bridge's stdin.
@@ -86,7 +86,8 @@ def execute(action, request, on_progress=None):
     data = catalog()
     if action == 'optimize' and request['mode'] == 'bd':
         request['budgets'] = [data['shop']['weapons'][request['weapon_id']]['gunsmithLimit']]
-    payload = dict(action=action, request=request, pack=pack(request['weapon_id']), **{k: data[k] for k in ('shop', 'prices', 'provenance')})
+    weapon = pack(request['weapon_id']) if request.pop('allow_legacy', False) is True else without_legacy(pack(request['weapon_id']))
+    payload = dict(action=action, request=request, pack=weapon, **{k: data[k] for k in ('shop', 'prices', 'provenance')})
     if on_progress is not None:
         payload['stream_progress'] = True
     with tempfile.TemporaryDirectory(prefix='df-builder-') as directory:

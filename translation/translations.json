@@ -2255,7 +2255,7 @@
     "notes": "Official wiki exact-ID match (13160000007); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accFunctional/13160000007; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
   "part:13160000008": {
-    "english": "Practical Weapon Light‏‏‎‏",
+    "english": "Practical Weapon Light",
     "status": "provisional",
     "notes": "Official wiki exact-ID match (13160000008); https://www.playdeltaforce.com/act/officialwiki/en/#/accessory/accFunctional/13160000008; retrieved 2026-11-12T08:42:42.323093+00:00. English and Traditional Chinese share objectID; local Simplified Chinese preserved. Not verified in Global client."
   },
@@ -3238,5 +3238,35 @@
     "english": "HVK Speed Magazine",
     "status": "verified",
     "notes": ""
+  },
+  "part:13120000379": {
+    "english": "SVCH Swiftwind Dual Mag",
+    "status": "provisional",
+    "notes": "DeltaForceAPI item name, 2026-12-15"
+  },
+  "part:13020000590": {
+    "english": "HVK Chainsaw Kit",
+    "status": "provisional",
+    "notes": "DeltaForceAPI item name, 2026-12-15"
+  },
+  "part:13020000595": {
+    "english": "HVK Combat Kit",
+    "status": "provisional",
+    "notes": "DeltaForceAPI item name, 2026-12-15"
+  },
+  "part:13020000603": {
+    "english": "HVK Binary Trigger Kit",
+    "status": "provisional",
+    "notes": "DeltaForceAPI item name, 2026-12-15"
+  },
+  "part:13550000002": {
+    "english": "12 Gauge Slug AP-20",
+    "status": "provisional",
+    "notes": "DeltaForceAPI item name, 2026-12-15"
+  },
+  "part:13030000220": {
+    "english": "PKM General Machine Gun Bullpup Kit Rear Grip Void",
+    "status": "provisional",
+    "notes": "DeltaForceAPI item name, 2026-12-15"
   }
 }

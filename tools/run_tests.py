@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = '.scratch/calibration-check'
 
 NODE = [
-    'agility_optimizer', 'bounded_gate', 'branch_native_ranges', 'branch_screening', 'choice_groups',
+    'agility_optimizer', 'bounded_gate', 'build_code', 'dfapi_worker', 'branch_native_ranges', 'branch_screening', 'choice_groups',
     'deterministic-recoil-norm', 'exact_ordinary_workers', 'exhaustive_attachment_gate',
     'exhaustive_screening_study', 'full-ordinary-search-pruning', 'generate_run', 'integer_addend_fold',
     'native_chart_intervals',

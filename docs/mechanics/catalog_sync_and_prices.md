@@ -42,6 +42,10 @@ Firing-kick profiles are now in every weapon pack (`handling.firingKickProfiles`
 - **201 downloaded source files:** SHA-256 checked, stored in SQLite (`dfttk_raw_files`) and cached under `data/dfttk/`.
 - Compatibility tables retained: 88 weapon profiles, 1,162 parts, 1,186 normalized profiles, and 102 mechanism curves.
 
+### 2026-12-15 legacy attachments (local overlay)
+
+Seasonal parts gone from the game (user-checked in game 2026-12-15) that DFTTK still lists: the six HVK kits (`13020000595`, `13020000590`, `13020000603`, `13120000381`, `13120000380`, `13050000427`) and the SVCH seasonal magazine `13120000379`. `sync_dfttk_database.py` `LEGACY_ITEMS` lists them in each pack's `legacyItemIds`; requests leave them out (`without_legacy`, mirrored in `builder/static-worker.js`) unless `allow_legacy` is set, which the builder's **Legacy** toggle sets. Affected weapons: ASh-12, MP7, M249, QJB 201, SVCH, 93R, Compound Bow. Certificates for those weapons can change with the toggle off and were not re-proven.
+
 ### SQLite tables and views
 
 | Table/view | Purpose |
@@ -72,6 +76,7 @@ Compatibility normalizers are vendored from upstream `AVA-2568/delta-gun-tierlis
 - Run `python tools/update_operation_prices.py` to refresh the local SQLite catalog from Orzice equipment pages (matches exact official object IDs, preserves unavailable/unmatched records, archives pages/backup/log under `data/operation_prices/<UTC timestamp>/`).
 - Supports comma-separated numbers, `NumQfw` templates, and decimal `万` values; unrecognized and zero values remain unavailable (`null`).
 - Validation: `python -m unittest discover -s tests -p test_operation_prices.py`.
+- **Live Garena prices (site only, 2026-12-15):** the Worker (`cloudflare/dfapi-worker.js`, deployed by `cloudflare/deploy.mjs`) fetches DeltaForceAPI `GetItemAuctionPrice` `priceReference` for the map's `priced` items daily at 05:00 UTC+7; `builder/static-worker.js` lays them over these prices. Not auctionable (AWM M-Lok Kit, Warfare ammo, Compound Bow) and `NOT_PRICED` items keep the SQLite price. Local solver runs and sweeps still use SQLite.
 
 ## Garena / client data-fetching assessment
 

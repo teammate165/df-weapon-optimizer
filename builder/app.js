@@ -2,6 +2,7 @@ import {createGenerateRun, slotState} from './generate-run.mjs';
 import {createClient} from './deployment.js';
 import {imageLoaded,prepareImageCache} from './image-loading.js';
 import {createSavedBuildStore,savedScoringNote} from './saved-builds.js';
+import {decodeBuildCode,parseBuildCode} from './build-code.js';
 import {slotIcons} from './assets/slot-icons.js';
 import {portraits} from './assets/portraits.js';
 import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js';
@@ -37,7 +38,8 @@ const slotName=slot=>sockets[displaySocket(slot)]??labels[category(slot)]??categ
 const selectedSlot=()=>state.model?.build.slots.find(s=>s.slotPath===state.slot);
 const mounted=path=>state.model?.build.mounted.find(m=>m.slotPath===path);
 const equippedId=()=>mounted(state.slot)?.source==='equipped'?mounted(state.slot).itemId:'';
-const request=()=>({weapon_id:$('weapon').value,mode:$('mode').value,config:state.config,tunes:state.tunes,shot_count:Number($('shots').value)});
+const request=()=>({weapon_id:$('weapon').value,mode:$('mode').value,config:state.config,tunes:state.tunes,shot_count:Number($('shots').value),...legacyFlag()});
+const legacyFlag=()=>$('allow-legacy').checked?{allow_legacy:true}:{};
 const equippedRequest=()=>({...request(),...state.appliedObjective});
 const viewed=()=>state.preview?.model??(state.tab==='optimizer'?state.solutionPreview?.model:null)??state.model;
 const showStatResponse=createStatResponseView({load:r=>api('evaluate',r),getContext:()=>{const model=viewed();return{weapon_id:model.stats.weaponId,weapon_name:state.catalog.weapons.find(w=>w.id===model.stats.weaponId)?.name??model.stats.weaponId,mode:model.stats.mode,config:model.build.config,tunes:model.tunes};}});
@@ -293,10 +295,10 @@ function cancelLiveCalibration(){calibrationRevision++;calibrationPending=null;}
 // Placement labels count source notches from neutral; requests retain source coordinates.
 function tuningDisplay(t,value){
  if(t.control.sliderType!=='Discrete')return fmt(value,3);
+ // Discrete sliders show their step from the neutral position, a plain number like the continuous ones.
  const index=t.values.findIndex(v=>Math.abs(v-value)<1e-6);
  const neutral=t.values.findIndex(v=>Math.abs(v-t.control.range.defaultValue)<1e-6);
- const slots=index-neutral;
- return `${slots>0?'+':''}${slots} ${Math.abs(slots)===1?'slot':'slots'}`;
+ return fmt(index-neutral,3);
 }
 function renderTuning(){
  const controls=state.model.controls,bySlot=new Map();
@@ -722,9 +724,14 @@ function renderSavedBuilds(){
 }
 async function loadSavedBuild(id){
  setBusy(true);$('saved-build-status').textContent='Loading saved build...';
- try{
-  const saved=savedBuilds.read(id),build=saved.build,model=await api('evaluate',build);
-  if(build.config.some(c=>!model.build.mounted.some(m=>m.slotPath===c.slotPath&&m.itemId===c.itemId))||Object.entries(build.tunes).some(([slot,values])=>Object.entries(values).some(([key,value])=>model.tunes[slot]?.[key]!==value)))throw Error('This build no longer matches the catalog. The saved copy was kept.');
+ try{const saved=savedBuilds.read(id);await applyBuild(saved.build,'This build no longer matches the catalog. The saved copy was kept.');status(`Loaded ${saved.name}.${savedScoringNote(saved.build)}`);}
+ catch(error){$('saved-build-status').textContent=error.message;}finally{setBusy(false);}
+}
+async function applyBuild(build,mismatch){
+  // Builds saved or shared before a seasonal part left the game still load, with legacy attachments allowed.
+  if(build.config.some(c=>state.catalog.legacy?.includes(c.itemId)))$('allow-legacy').checked=true;
+  const model=await api('evaluate',{...build,...legacyFlag()});
+  if(build.config.some(c=>!model.build.mounted.some(m=>m.slotPath===c.slotPath&&m.itemId===c.itemId))||Object.entries(build.tunes).some(([slot,values])=>Object.entries(values).some(([key,value])=>!(Math.abs(model.tunes[slot]?.[key]-value)<1e-6))))throw Error(mismatch);
   $('weapon').value=build.weapon_id;$('mode').value=build.mode;$('shots').value=build.shot_count;
   clearPreview();state.locks.clear();state.slot=null;adopt(model);
   state.appliedObjective=build.preset?objectiveRequest(build):null;
@@ -743,9 +750,29 @@ async function loadSavedBuild(id){
    foldSettings(true);
   }
   state.locks=new Set(build.locked_slots.filter(path=>model.build.slots.some(s=>s.slotPath===path)));
-  tab('builder');renderSlots();updateActions();pane('weapon');$('saved-builds-dialog').close();status(`Loaded ${saved.name}.${savedScoringNote(build)}`);
- }catch(error){$('saved-build-status').textContent=error.message;}finally{setBusy(false);}
+  tab('builder');renderSlots();updateActions();pane('weapon');$('saved-builds-dialog').close();
 }
+$('allow-legacy').onchange=()=>{
+ // Turning legacy attachments off removes any mounted legacy part and what hangs under it.
+ if(!$('allow-legacy').checked){
+  const legacy=new Set(state.catalog.legacy??[]),gone=state.config.filter(c=>legacy.has(c.itemId)).map(c=>c.slotPath);
+  const kept=c=>!gone.some(path=>c.slotPath===path||c.slotPath.startsWith(path+'/'));
+  state.config=state.config.filter(kept);state.tunes=Object.fromEntries(Object.entries(state.tunes).filter(([slotPath])=>kept({slotPath})));
+ }
+ evaluate();
+};
+$('open-import-code').onclick=()=>{$('import-code-status').textContent='';openDialog($('import-code-dialog'));$('import-code').focus();};
+$('import-code-form').onsubmit=async event=>{
+ event.preventDefault();setBusy(true);$('import-code-status').textContent='Decoding build code...';
+ try{
+  const {code,label,mode}=parseBuildCode($('import-code').value);
+  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json',location.href)});
+  await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},'The Workshop could not mount every part of this build.');
+  const modeName=$('mode').selectedOptions[0].textContent;
+  $('import-code-dialog').close();$('import-code').value='';
+  status(`Imported build code ${code} in ${modeName}.${label&&!mode?` The mode "${label}" was not recognised; the current mode was kept.`:''}`);
+ }catch(error){$('import-code-status').textContent=error.message;}finally{setBusy(false);}
+};
 $('open-saved-builds').onclick=()=>showSavedBuilds();
 $('save-build-form').onsubmit=event=>{
  event.preventDefault();

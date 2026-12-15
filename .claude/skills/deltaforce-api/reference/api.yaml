@@ -21,6 +21,12 @@ info:
 
     When paginating with `pageToken`, every other request field (except `pageSize`) must stay unchanged. An empty `nextPageToken` means there are no more pages.
 
+    ## Partial & Unreachable Results (AIP-217)
+    Endpoints that aggregate multiple upstream domains (such as `RefreshPlayer`) follow [AIP-217](https://google.aip.dev/217) to report partial success:
+    - When at least one requested scope succeeds while another fails or is unavailable for the player's region (for example, `PLAYER_REFRESH_SCOPE_MATCHES` on Garena), the response returns HTTP `200` with all succeeded data populated and lists the failed scope(s) in the unordered `unreachable` array.
+    - Only failed scopes release their sync leases, allowing clients to retry just the `unreachable` scopes without re-fetching succeeded domains.
+    - If every active requested scope fails due to an upstream error, the RPC returns the underlying Connect error.
+
     ## Errors
     Errors use the [Connect JSON error format](https://connectrpc.com/docs/protocol/#error-end-stream):
 
@@ -1662,6 +1668,60 @@ paths:
           $ref: '#/components/responses/InternalServerError'
       security:
         - Deltaforceapi-Gateway-Key: []
+  /deltaforceapi.gateway.ApiService/ListItemCompatibleParts:
+    post:
+      tags:
+        - Items
+        - deltaforceapi.gateway.ApiService
+      summary: ListItemCompatibleParts
+      description: Retrieves a paginated list of attachment items compatible with a host weapon or part.
+      operationId: deltaforceapi.gateway.ApiService.ListItemCompatibleParts
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+        - name: Deltaforceapi-Gateway-Key
+          in: header
+          description: API key prefixed with `sk_live_` created via AuthService.CreateApiKey.
+          required: true
+          explode: false
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/deltaforceapi.gateway.list_item_compatible_parts.ListItemCompatiblePartsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/deltaforceapi.gateway.list_item_compatible_parts.ListItemCompatiblePartsResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+      security:
+        - Deltaforceapi-Gateway-Key: []
   /deltaforceapi.gateway.ApiService/ListItems:
     post:
       tags:
@@ -2263,8 +2323,9 @@ paths:
         - deltaforceapi.gateway.ApiService
       summary: RefreshPlayer
       description: |-
-        Refreshes a player's live profile synchronously via the task service and
-         schedules background stats and match ingestion.
+        Synchronously refreshes selected player data scopes (profile, stats, and
+         matches), returning the freshly synced data inline and reporting any
+         unreachable or failed scopes via AIP-217.
       operationId: deltaforceapi.gateway.ApiService.RefreshPlayer
       parameters:
         - name: Connect-Protocol-Version
@@ -4863,6 +4924,70 @@ components:
       title: ListHeroesResponse
       additionalProperties: false
       description: Response containing a paginated list of playable hero characters.
+    deltaforceapi.gateway.list_item_compatible_parts.ListItemCompatiblePartsRequest:
+      type: object
+      properties:
+        itemId:
+          type: string
+          title: item_id
+          format: uuid
+          description: Unique identifier (UUID) of the host weapon or weapon part.
+        socketId:
+          type: string
+          title: socket_id
+          format: uuid
+          description: Optional unique identifier (UUID) of the hosted socket to filter by.
+          nullable: true
+        pageToken:
+          type: string
+          title: page_token
+          maxLength: 512
+          description: AIP-158 page token from a previous response.
+          nullable: true
+        filter:
+          type: string
+          title: filter
+          maxLength: 4096
+          description: AIP-160 filter expression applied to compatible items.
+          nullable: true
+        orderBy:
+          type: string
+          title: order_by
+          maxLength: 255
+          description: AIP-132 ordering expression applied to compatible items.
+          nullable: true
+        pageSize:
+          type: integer
+          title: page_size
+          maximum: 100
+          minimum: 1
+          format: int32
+          description: Maximum number of compatible items to return (1..100).
+          nullable: true
+        language:
+          title: language
+          description: Target localization language for item fields.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.Language'
+      title: ListItemCompatiblePartsRequest
+      additionalProperties: false
+      description: ListItemCompatiblePartsRequest lists attachments compatible with a host item.
+    deltaforceapi.gateway.list_item_compatible_parts.ListItemCompatiblePartsResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.Item'
+          title: items
+          description: Compatible attachment items for the requested host item and socket.
+        nextPageToken:
+          type: string
+          title: next_page_token
+          description: Keyset pagination token for fetching the next page.
+      title: ListItemCompatiblePartsResponse
+      additionalProperties: false
+      description: ListItemCompatiblePartsResponse returns paginated compatible attachment items.
     deltaforceapi.gateway.list_items.ListItemsRequest:
       type: object
       properties:
@@ -5962,21 +6087,85 @@ components:
           title: id
           pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
           description: Unique identifier (UUID) of the player to refresh.
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.PlayerRefreshScope'
+          title: scopes
+          description: |-
+            Specific data domains to refresh. When empty, no sync is triggered and an
+             empty response is returned.
       title: RefreshPlayerRequest
       additionalProperties: false
-      description: |-
-        RefreshPlayerRequest requests an immediate live profile refresh for a player
-         and schedules background stats and match ingestion.
+      description: RefreshPlayerRequest requests a live refresh of selected player data domains.
     deltaforceapi.gateway.refresh_player.RefreshPlayerResponse:
       type: object
       properties:
         player:
           title: player
-          description: Refreshed player resource.
+          description: Refreshed player profile (present when PROFILE scope succeeds).
           $ref: '#/components/schemas/deltaforceapi.gateway.resources.Player'
+        operationStash:
+          title: operation_stash
+          description: Latest Operation mode stash snapshot (present when STATS scope succeeds).
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.PlayerOperationStash'
+        operationStats:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.PlayerOperationStats'
+          title: operation_stats
+          description: Latest Operation mode stat snapshots (present when STATS scope succeeds).
+        warfareStats:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.PlayerWarfareStats'
+          title: warfare_stats
+          description: Latest Warfare mode stat snapshots (present when STATS scope succeeds).
+        detonationStats:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.PlayerDetonationStatSnapshot'
+          title: detonation_stats
+          description: Latest Detonation mode stat snapshots (present when STATS scope succeeds).
+        operationMatches:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.OperationMatch'
+          title: operation_matches
+          description: Newly ingested Operation matches (present when MATCHES scope succeeds).
+        warfareMatches:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.WarfareMatch'
+          title: warfare_matches
+          description: Newly ingested Warfare matches (present when MATCHES scope succeeds).
+        detonationMatches:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.DetonationMatch'
+          title: detonation_matches
+          description: Newly ingested Detonation matches (present when MATCHES scope succeeds).
+        unreachable:
+          type: array
+          items:
+            type: string
+            externalDocs:
+              description: 'AIP-217: Unreachable Resources'
+              url: https://google.aip.dev/217
+          title: unreachable
+          description: |-
+            Requested scopes that could not be refreshed due to upstream errors,
+             quota exhaustion, or regional unavailability (AIP-217).
+             Entries use canonical PlayerRefreshScope enum names (e.g.
+             "PLAYER_REFRESH_SCOPE_MATCHES").
+          externalDocs:
+            description: 'AIP-217: Unreachable Resources'
+            url: https://google.aip.dev/217
       title: RefreshPlayerResponse
       additionalProperties: false
-      description: RefreshPlayerResponse returns the synchronously refreshed player record.
+      description: |-
+        RefreshPlayerResponse returns the synchronously refreshed player data and
+         any scopes that could not be reached (AIP-217).
     deltaforceapi.gateway.resources.AccountType:
       type: string
       title: AccountType
@@ -6360,6 +6549,10 @@ components:
               type: boolean
               title: auctionable
               description: Indicates whether this item is auctionable on the market.
+            deprecated:
+              type: boolean
+              title: deprecated
+              description: Indicates whether the item is discontinued or an internal duplicate.
             iconUrl:
               type: string
               title: icon_url
@@ -7673,6 +7866,15 @@ components:
       title: PlayerOperationStats
       additionalProperties: false
       description: Granular match participation, combat, teamwork, scoring, and asset progression stats.
+    deltaforceapi.gateway.resources.PlayerRefreshScope:
+      type: string
+      title: PlayerRefreshScope
+      enum:
+        - PLAYER_REFRESH_SCOPE_UNSPECIFIED
+        - PLAYER_REFRESH_SCOPE_PROFILE
+        - PLAYER_REFRESH_SCOPE_STATS
+        - PLAYER_REFRESH_SCOPE_MATCHES
+      description: PlayerRefreshScope identifies an individual player data domain to refresh.
     deltaforceapi.gateway.resources.PlayerWarfareStats:
       type: object
       properties:
@@ -8462,7 +8664,7 @@ components:
           type: integer
           title: number
           format: int32
-          description: Quantity count of the item.
+          description: Quantity count of the item. Defaults to 1 when omitted or zero.
         tunes:
           type: array
           items:
@@ -8524,6 +8726,22 @@ components:
     deltaforceapi.gateway.resources.WeaponPartStats:
       type: object
       properties:
+        rangeDelta:
+          type: number
+          title: range_delta
+          format: double
+          description: Signed flat range modifier delta in meters.
+        rangeMultiplier:
+          type: number
+          title: range_multiplier
+          format: double
+          description: Signed range percentage multiplier delta.
+        rangeOverride:
+          type: number
+          title: range_override
+          format: double
+          description: Optional absolute range override in meters.
+          nullable: true
         control:
           type: number
           title: control
@@ -8544,28 +8762,55 @@ components:
           title: stability
           format: double
           description: Signed stability modifier delta.
-        rangeDelta:
+        fireRateIntervalMultiplier:
           type: number
-          title: range_delta
+          title: fire_rate_interval_multiplier
           format: double
-          description: Signed flat range modifier delta in meters.
-        rangeMultiplier:
+          description: Signed fire interval multiplier delta (negative increases fire rate RPM).
+        reloadTimeMultiplier:
           type: number
-          title: range_multiplier
+          title: reload_time_multiplier
           format: double
-          description: Signed range percentage multiplier delta.
-        rangeOverride:
+          description: Signed reload time multiplier delta (negative speeds up reload).
+        reloadTimeOverride:
           type: number
-          title: range_override
+          title: reload_time_override
           format: double
-          description: Optional absolute range override in meters.
+          description: Optional absolute tactical reload time override in seconds.
           nullable: true
+        emptyReloadTimeOverride:
+          type: number
+          title: empty_reload_time_override
+          format: double
+          description: Optional absolute empty reload time override in seconds.
+          nullable: true
+        adsTimeMultiplier:
+          type: number
+          title: ads_time_multiplier
+          format: double
+          description: Signed ADS transition time multiplier delta (negative speeds up ADS).
+        adsMovementSpeedDelta:
+          type: number
+          title: ads_movement_speed_delta
+          format: double
+          description: Signed movement speed delta while aiming down sights.
         effects:
           type: array
           items:
             $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponPartEffect'
           title: effects
           description: Localized pros and cons displayed for this attachment.
+        clipCapacityOverride:
+          type: integer
+          title: clip_capacity_override
+          format: int32
+          description: Optional absolute magazine clip capacity override.
+          nullable: true
+        clipCapacityDelta:
+          type: integer
+          title: clip_capacity_delta
+          format: int32
+          description: Signed additive magazine clip capacity delta.
         gameMode:
           title: game_mode
           description: Game mode to which these attachment statistics apply.

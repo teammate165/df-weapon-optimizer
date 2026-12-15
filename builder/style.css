@@ -280,6 +280,17 @@ h3 {
   font-size: 11px;
   padding: 8px;
 }
+.part-tools #part-search {
+  flex: 1;
+}
+.legacy-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
 .part-tools button {
   font-size: 10px;
 }
@@ -2120,7 +2131,7 @@ dialog>input {
   margin: 0;
   padding: 6px;
 }
-#saved-builds-dialog {
+#saved-builds-dialog, #import-code-dialog {
   width: 620px;
   height: fit-content;
   max-height: 90dvh;
@@ -2128,10 +2139,10 @@ dialog>input {
   padding: 16px;
   overflow: auto;
 }
-#saved-builds-dialog .helper {
+#saved-builds-dialog .helper, #import-code-dialog .helper {
   line-height: 1.5;
 }
-#save-build-form label {
+#save-build-form label, #import-code-form label {
   display: block;
   color: var(--muted);
   font-size: 11px;

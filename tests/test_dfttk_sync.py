@@ -77,5 +77,26 @@ class DfttkSyncTests(unittest.TestCase):
         self.assertFalse((ROOT / '.scratch' / 'must-not-create.sqlite').exists())
 
 
+class LegacyItemTests(unittest.TestCase):
+    def test_legacy_items_are_listed_and_left_out_unless_asked(self):
+        manifest = sync.load('manifest.json')
+        weapon_id = '18040000004'  # QJB 201: offers the HVK Windrage Feed Kit
+        pack = sync.apply_local_overlays(weapon_id, sync.assemble(manifest['weaponPacks'][weapon_id]))
+        offered = lambda p: {i for v in p['assembly']['socketProviders'].values() for s in v['sockets'] for i in s['optionItemIds']}
+        self.assertEqual(pack['legacyItemIds'], ['13120000380'])
+        self.assertIn('13120000380', offered(pack))
+        self.assertNotIn('13120000380', offered(sync.without_legacy(pack)))
+        self.assertIn('13120000380', offered(pack), 'the cached pack itself is not changed')
+
+    def test_compatibility_additions_bring_their_part_data(self):
+        manifest = sync.load('manifest.json')
+        pack = sync.apply_local_overlays('18010000052', sync.assemble(manifest['weaponPacks']['18010000052']))
+        optic = next(s for s in pack['assembly']['socketProviders']['18010000052']['sockets'] if s['socketId'] == 11)
+        self.assertIn('13110000067', optic['optionItemIds'])  # AN-94: White Phosphor Thermal Scope, from the M4 pack
+        part = pack['parts']['13110000067']
+        self.assertTrue(all(t in pack['tunes'] for t in part['tuneIds']))
+        self.assertTrue(all(f['curveId'] in pack['curves'] for t in part['tuneIds'] for f in pack['tunes'][t]['functions']))
+
+
 if __name__ == '__main__':
     unittest.main()
