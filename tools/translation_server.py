@@ -1,4 +1,5 @@
-"""Dependency-free local translation editor. Run: python tools/translation_server.py"""
+"""Dependency-free local translation editor. Run: python tools/translation_server.py
+`--untranslated` lists weapons and selectable parts whose shown name is still Chinese, instead of serving."""
 import json
 import sqlite3
 import shutil
@@ -137,6 +138,20 @@ class Handler(BaseHTTPRequestHandler):
             self.reply({'error': str(exc)}, 400)
 
 
+def untranslated():
+    """Weapons and selectable parts whose shown name still has Chinese or invisible characters."""
+    import re
+    bad = re.compile('[\u3400-\u9fff\u200b-\u200f\u202a-\u202e]')
+    names = load_translations()
+    return [(item['key'], item['detail'], names.get(item['key'], {}).get('english') or item['name'])
+            for item in ITEMS if item['selectable'] and bad.search(names.get(item['key'], {}).get('english') or item['name'])]
+
+
 if __name__ == '__main__':
+    import sys
+    if '--untranslated' in sys.argv:  # python tools/translation_server.py --untranslated
+        rows = untranslated()
+        print('\n'.join(f'{key}\t{detail}\t{name!r}' for key, detail, name in rows) or 'none', f'\n{len(rows)} untranslated')
+        sys.exit()
     print('Translation editor: http://127.0.0.1:8765', flush=True)
     HTTPServer(('127.0.0.1', 8765), Handler).serve_forever()

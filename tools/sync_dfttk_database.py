@@ -115,6 +115,12 @@ LEGACY_ITEMS = {
 COMPATIBILITY_ADDITIONS = {
     ('18010000052', 11): ['13110000067'],  # AN-94 optic: White Phosphor Thermal Scope (2026-12-15)
 }
+# Sockets whose options narrow in some modes, as published: (host item, socket number) -> {mode: the only parts allowed}.
+MODE_RESTRICTIONS = {
+    ('13050000424', 8): {'bd': {  # AN-94 default barrel foregrip, published Detonation list
+        '13140000021', '13140000023', '13140000025', '13140000026', '13140000029', '13140000032',
+        '13140000033', '13140000035', '13140000037', '13140000038', '13140000040', '13140000043'}},
+}
 # Rarity the DFTTK snapshot omits or gets wrong for player-selectable parts, as checked in game
 # ('紫' purple, '蓝' blue, '绿' green, '白' white, shown uncoloured). The Workshop colours tiles and orders part lists by it.
 RARITY_OVERRIDES = {
@@ -265,22 +271,13 @@ def apply_local_overlays(weapon_id, weapon):
         weapon['firingKickProfile'] = profiles[weapon_id]
     if weapon_id == M250_ID:
         add_m250_monolith(weapon)
-    if weapon_id == '18010000052':
-        # Preserve the published AN-94 default-barrel foregrip compatibility in BD.
-        sockets = weapon['assembly']['socketProviders']['13050000424']['sockets']
-        bd_foregrips = {
-            '13140000021', '13140000023', '13140000025', '13140000026',
-            '13140000029', '13140000032', '13140000033', '13140000035',
-            '13140000037', '13140000038', '13140000040', '13140000043',
-        }
+    for (host, socket_id), allowed in MODE_RESTRICTIONS.items():
+        sockets = weapon['assembly']['socketProviders'].get(host, {}).get('sockets', [])
         for index, socket in enumerate(sockets):
-            if socket['socketId'] == 8 and 'modes' not in socket:
-                sockets[index:index + 1] = [
-                    {**socket, 'modes': ['sol', 'mp']},
-                    {**socket, 'optionItemIds': [
-                        item for item in socket['optionItemIds'] if item in bd_foregrips
-                    ], 'modes': ['bd']},
-                ]
+            if socket['socketId'] == socket_id and 'modes' not in socket:
+                sockets[index:index + 1] = [{**socket, 'modes': [m for m in ('sol', 'mp', 'bd') if m not in allowed]}] + [
+                    {**socket, 'optionItemIds': [item for item in socket['optionItemIds'] if item in items], 'modes': [mode]}
+                    for mode, items in allowed.items()]
                 break
     for (host, socket_id), items in COMPATIBILITY_ADDITIONS.items():
         for socket in weapon['assembly']['socketProviders'].get(host, {}).get('sockets', []):

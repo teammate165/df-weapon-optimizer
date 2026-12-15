@@ -25,7 +25,7 @@ Finish the deploy once asked. Unrelated dirty files are not a reason to stop: co
    python .scratch/src-$sha/tools/build_github_pages.py --release --output .scratch/pages-release-$sha
    ```
    Done when `release.json` shows `"source"` = the full `source` SHA and `"dirty": false`.
-4. **Review the diff for drift.** `git -C .scratch/pages-release-$sha status --short` and `diff --stat`. Expected: files touched by the source commits since the last deploy, plus site-wide asset-version token changes. Any *removed or reverted* live behaviour (a deleted feature, an option disappearing) means `main` holds work that never reached `source`: port it to `source` first, then rebuild. Done when every changed file maps to a source change.
+4. **Review the diff for drift.** `python tools/diff_release.py .scratch/pages-release-$sha` lists the changes beyond `?v=` version tokens, catalog names, and pack parts and socket options added or removed. Expected: files touched by the source commits since the last deploy, plus site-wide asset-version token changes. Any *removed or reverted* live behaviour (a deleted feature, an option disappearing) means `main` holds work that never reached `source`: port it to `source` first, then rebuild. Done when every changed file maps to a source change.
 5. **Preview and test the export** on a free port (the preview server fixes the `.mjs` MIME type that breaks `python -m http.server` on Windows):
    ```powershell
    python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # background

@@ -59,7 +59,7 @@ const metadata = {
     {type: 'secret_text', name: 'DF_API_KEY', text: apiKey},
     {type: 'ratelimit', name: 'BUILD_LIMIT', namespace_id: '1001', simple: {limit: 10, period: 60}},
   ],
-  observability: {enabled: false},
+  observability: {enabled: true, head_sampling_rate: 1},
 };
 const form = new FormData();
 form.append('metadata', new Blob([JSON.stringify(metadata)], {type: 'application/json'}));

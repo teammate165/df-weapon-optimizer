@@ -14,7 +14,8 @@ Also enforces the hard word limit on the always-loaded agent instructions (CLAUD
 detail belongs in .claude/reference/, reached by a pointer line.
 
 Two more guardrails:
-- Per-weapon special cases: maintained tools/ code may not name a weapon id (an 11-digit '18...' literal),
+- Per-weapon special cases: maintained tools/ JS may not name a weapon id (an 11-digit '18...' literal), nor
+  tools/ Python compare against one,
   because fixes are global (AGENTS.md). Builder UI art (builder/) is exempt. KNOWN_WEAPON_CASES lists the
   cases that mirror the pinned calculator's own weapon-id rules; never add our own.
 - TODO.md budget: at most TODO_BUDGET bytes. While it is over budget, a commit may not make it larger.
@@ -45,6 +46,10 @@ WEAPON_ID = re.compile(r'''['"]18\d{9}['"]''')
 KNOWN_WEAPON_CASES = {
     ('tools/scip_mount_model.mjs', "(pack.baseWeaponId??pack.weaponId)==='18020000046'"),
 }
+# Python tools name weapon ids in data tables and fixtures; only branching on one (== / !=) is a special case.
+# Overlay rules keyed by a weapon belong in a data table (sync_dfttk_database.py COMPATIBILITY_ADDITIONS).
+WEAPON_BRANCH = re.compile(r'''[!=]=\s*['"]18\d{9}['"]|['"]18\d{9}['"]\s*[!=]=''')
+PY_WEAPON_EXEMPT = {'tools/sync_weapon_layers.py', 'tools/generate_stat_curves.py', 'tools/check_syntax.py'}  # art folders, sample plot, this list
 
 
 def maintained(path):
@@ -102,10 +107,11 @@ def read(name, staged):
 def weapon_case_errors(names, staged):
     errors = []
     for name in names:
-        if not (name.startswith('tools/') and name.endswith(('.js', '.mjs', '.cjs'))):
+        python = name.endswith('.py') and name.startswith('tools/') and name not in PY_WEAPON_EXEMPT
+        if not (python or name.startswith('tools/') and name.endswith(('.js', '.mjs', '.cjs'))):
             continue
         for number, line in enumerate(read(name, staged).splitlines(), 1):
-            if WEAPON_ID.search(line) and not any(name == known and text in line
+            if (WEAPON_BRANCH if python else WEAPON_ID).search(line) and not any(name == known and text in line
                                                    for known, text in KNOWN_WEAPON_CASES):
                 errors.append(f'{name}:{number}: names a weapon id; derive the condition from pack data '
                               '(fixes are global, AGENTS.md)')

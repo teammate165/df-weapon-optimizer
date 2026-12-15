@@ -1,0 +1,63 @@
+{
+  "_note": "English names for DFTTK ammo (catalog/ammo.json) whose names are Chinese; from DeltaForceAPI ListItems, 2026-12-16. Not read by any tool yet.",
+  "37160400002": {
+    "chinese": "PD12双头弹",
+    "english": "12.7x55mm PD12"
+  },
+  "37220000001": {
+    "chinese": "9号霰射“鼠蛋”",
+    "english": ".357 Magnum Snake Shot"
+  },
+  "37250000001": {
+    "chinese": "8.5毫米鹿弹",
+    "english": "12 Gauge 8.5mm Buckshot"
+  },
+  "37250000002": {
+    "chinese": "独头RIP",
+    "english": "12 Gauge Slug RIP"
+  },
+  "37250100001": {
+    "chinese": "7毫米鹿弹",
+    "english": "12 Gauge 7mm Buckshot"
+  },
+  "37250200002": {
+    "chinese": "独头GT",
+    "english": "12 Gauge Slug GT"
+  },
+  "37250300001": {
+    "chinese": "箭型弹",
+    "english": "12 Gauge Flechette"
+  },
+  "37250300002": {
+    "chinese": "独头FTX",
+    "english": "12 Gauge Slug FTX"
+  },
+  "37250400002": {
+    "chinese": "独头AP-20",
+    "english": "12 Gauge Slug AP-20"
+  },
+  "37250400003": {
+    "chinese": "12 Gauge 龙息弹",
+    "english": "12 Gauge Dragon's Breath"
+  },
+  "37250400004": {
+    "chinese": "独头APX",
+    "english": "12 Gauge Slug APX"
+  },
+  "37270300001": {
+    "chinese": "玻纤柳叶箭矢",
+    "english": "Fiberglass Willow Arrow"
+  },
+  "37270400001": {
+    "chinese": "碳纤维刺骨箭矢",
+    "english": "Carbon Fiber Bone-Piercer Arrow"
+  },
+  "37270500001": {
+    "chinese": "碳纤维穿甲箭矢",
+    "english": "Carbon Fiber Armor-Piercing Arrow"
+  },
+  "37270500002": {
+    "chinese": "碳纤维散射箭矢",
+    "english": "Carbon Fiber Scatter Arrow"
+  }
+}

@@ -42,7 +42,13 @@ The API has no game item IDs; link its UUIDs to our catalog IDs (`18010000052`, 
 
 API socket ids are global slot types (one "Barrel" id for every weapon), so matching by slot can't tell parts apart. `ListItemCompatibleParts` is type-level too: it lists every part whose slot type matches, including ones the game refuses on that host (in-game checks 2026-12-15: 5 of 6 listed parts the catalog lacked do not fit, e.g. handguard panels on rails, a PEQ-2 on a muzzle, OLIGHT lights on rails). Trust it only to rule parts out; a part it lists that our catalog lacks needs an in-game check (`tools/audit_slot_legality.py`). Match by stats instead: `GetItem` `weaponPart.stats[]` (`control`, `accuracy`, `handling`, `stability`, `rangeMultiplier` per `gameMode`) equals our `part_mode_stats` `DisplayAttrValues.3/.4/.5/.6` **summed over all effect entries** (a part can carry several, e.g. FFC control 6 + 4 = 10), `.2` `Addend` = `rangeDelta` and `.2` `Mult_A` = `rangeMultiplier`, with modes DETONATION=`bd`, OPERATIONS=`sol`, WARFARE=`mp`.
 
-The map is 100 KB: load it in Python and print only the entries you need. It has no rebuild script yet; it goes stale after a game update.
+The map is 100 KB: load it in Python and print only the entries you need. It goes stale after a game update.
+
+## Site integration
+
+- `tools/build_deltaforceapi_map.py` builds `data/deltaforceapi_map.json` (API item, slot and tune ids -> catalog) from `item_map.json` and the packs; `tests/test_deltaforceapi_map.py` fails when it no longer matches the catalog.
+- `tools/audit_slot_legality.py` compares catalog slot options with `ListItemCompatibleParts` (cached in `.scratch/slot-legality/`).
+- The site never holds the key: the `dfwo-api` Cloudflare Worker (`cloudflare/dfapi-worker.js`, deployed by `cloudflare/deploy.mjs`) decodes codes at `POST /build` and serves the daily Garena prices at `GET /prices.json`.
 
 ## Data and keys
 

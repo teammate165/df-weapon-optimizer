@@ -10,16 +10,8 @@ import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
 
 const map=JSON.parse(fs.readFileSync('data/deltaforceapi_map.json'));
-const decoded={itemId:'01a097d8-3ad1-7480-82bb-5eb422016cc8',guests:[
- {itemId:'01a1cdde-af93-7b83-8beb-e6fffcd93028',socketId:'019f7881-8a54-701f-bd1a-a3e79aab91b1',
-  tunes:[{tuneId:'019f7881-8a65-73da-beec-4ed89b060c57',value:10},{tuneId:'019f7881-8a65-7333-9b26-85d8444dc350',value:50}],
-  guests:[{itemId:'019f7881-8bb4-7d3b-8623-41778cdad3ad',socketId:'019f7881-8a54-7aa0-ac32-e0439caf83c4'}]},
- {itemId:'019f7881-8b83-7dc8-82bc-8d23bc0555c2',socketId:'019f7881-8a54-7e1a-8118-e2c851b90e33',
-  tunes:[{tuneId:'019f7881-8a65-7385-83f6-c2aefa64f677',value:20},{tuneId:'019f7881-8a64-7f88-8c68-89d81479020b'}]},
- {itemId:'019f7881-8d5e-7111-950d-be804e823511',socketId:'019f7881-8a55-70a0-9d74-623727335110',
-  tunes:[{tuneId:'019f7881-8a65-7a69-92ca-2b96e0dacadc',value:100},{tuneId:'019f7881-8a65-728b-9fe2-d82b7fd8c13b',value:50}]},
- {itemId:'019f7881-8d9a-78c2-9e62-efdf054c7f64',socketId:'019f7881-8a53-7c5f-9af2-cf1931c8efcf',
-  tunes:[{tuneId:'019f7881-8a65-786e-928b-286940deb9f3',value:0},{tuneId:'019f7881-8a65-7772-8791-1b652d031537',value:0}]}]};
+// GetWeaponBuild's weaponBuildConfig for 6M6JFB407BHG7VECLTQNF, as the Worker's /build returns it.
+const decoded=JSON.parse(fs.readFileSync('tests/fixtures/an94_build_code.json')).weaponBuildConfig;
 
 // Full codes as the game copies them: localized mode labels, hyphens in weapon names, no fixed length.
 for(const [text,mode] of [

@@ -170,6 +170,39 @@ const tileLayout = () => {
     await page.keyboard.press('Escape');
     checks.push('Exact ordinary result saves to the cookie library');
 
+    // Build-code import (the Worker's /build is stubbed with a recorded reply) and the Legacy toggle,
+    // on a page whose live prices fail to load, so the built-in prices stand in.
+    const fixture = require('./fixtures/an94_build_code.json');
+    const shared = await browser.newPage({viewport: {width: 1440, height: 900}});
+    shared.on('pageerror', e => errors.push(e.message));
+    await shared.route('**/prices.json', route => route.abort());
+    await shared.route('**/build', route => route.fulfill({contentType: 'application/json', headers: {'access-control-allow-origin': '*'},
+      body: JSON.stringify({weaponBuildConfig: fixture.weaponBuildConfig})}));
+    await shared.goto(url, {waitUntil: 'domcontentloaded'}); await ready(shared);
+    await shared.click('#open-import-code');
+    await shared.fill('#import-code', `AN-94 Assault Rifle-Detonation-${fixture.code}`);
+    await shared.click('#import-code-form button[type=submit]');
+    await shared.waitForFunction(() => !document.querySelector('#import-code-dialog').open, null, {timeout: 60000});
+    await ready(shared);
+    assert.equal(await shared.inputValue('#mode'), 'bd', 'the code\'s mode label picks the mode');
+    assert.equal(await shared.textContent('#weapon-name'), 'AN-94 Assault Rifle');
+    assert.match(await shared.textContent('#status'), new RegExp(`^Imported build code ${fixture.code} in Detonation`));
+    checks.push('build-code import: full code text, mode from its label, prices.json fallback');
+
+    await shared.selectOption('#mode', 'sol'); await ready(shared);
+    await shared.click('#choose-weapon'); await shared.click('[data-weapon="18040000004"]');
+    await shared.waitForFunction(() => document.querySelector('#weapon-name').textContent.startsWith('QJB')); await ready(shared);
+    const magazines = async () => { await shared.click('[data-slot="5"]'); return shared.$$eval('#parts-list [data-part]', cards => cards.map(c => c.dataset.part)); };
+    assert(!(await magazines()).includes('13120000380'), 'legacy HVK Windrage hidden by default');
+    await shared.check('#allow-legacy'); await ready(shared);
+    assert((await magazines()).includes('13120000380'), 'Legacy shows the HVK Windrage');
+    await shared.dblclick('[data-part="13120000380"]'); await ready(shared);
+    await shared.uncheck('#allow-legacy'); await ready(shared);
+    assert(!(await magazines()).includes('13120000380'), 'unticking Legacy hides it again');
+    assert.equal(await shared.$eval('[data-slot="5"]', tile => tile.textContent.includes('Windrage')), false, 'unticking Legacy unmounts it');
+    await shared.close();
+    checks.push('Legacy toggle: hidden by default, shown, unmounted when unticked');
+
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({passed: true, url, checks}, null, 2));
   } finally {
