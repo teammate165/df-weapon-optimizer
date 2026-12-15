@@ -48,7 +48,7 @@ The map is 100 KB: load it in Python and print only the entries you need. It goe
 
 - `tools/build_deltaforceapi_map.py` builds `data/deltaforceapi_map.json` (API item, slot and tune ids -> catalog) from `item_map.json` and the packs; `tests/test_deltaforceapi_map.py` fails when it no longer matches the catalog.
 - `tools/audit_slot_legality.py` compares catalog slot options with `ListItemCompatibleParts` (cached in `.scratch/slot-legality/`).
-- The site never holds the key: the `dfwo-api` Cloudflare Worker (`cloudflare/dfapi-worker.js`, deployed by `cloudflare/deploy.mjs`) decodes codes at `POST /build` and serves the daily Garena prices at `GET /prices.json`.
+- The site never holds the key: the `dfwo-api` Cloudflare Worker (`cloudflare/dfapi-worker.js`, deployed by `cloudflare/deploy.mjs`) decodes codes at `POST /build` and serves the daily Garena prices at `GET /prices.json`. Check a price run or failed imports with `GET /status.json` (last finished run, failed items with reasons) and `node cloudflare/logs.mjs [--minutes N]`.
 
 ## Data and keys
 

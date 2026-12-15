@@ -9,7 +9,8 @@
 // Deploy: node cloudflare/deploy.mjs (bindings PRICES KV, ALLOWED_ORIGINS, MAP_URL, DF_API_KEY secret, BUILD_LIMIT
 // rate limit, and the nightly cron are all set there).
 //
-// Logs: one JSON line per event (Workers Logs, enabled by deploy.mjs). Build codes and client IPs stay out of them.
+// Logs: one JSON line per event (Workers Logs, enabled by deploy.mjs; read with node cloudflare/logs.mjs). Build codes
+// and client IPs stay out of them.
 
 const API = 'https://api.deltaforceapi.com/deltaforceapi.gateway.ApiService/';
 const BATCH = 45;  // Under the free plan's 50 subrequests, leaving room for the map fetch.
