@@ -27,4 +27,4 @@ Static preview build: `python tools/build_github_pages.py --output .scratch/prev
 
 ## Done when
 
-The page has finished loading in a real browser: weapon model loaded, no console errors (Playwright from `.scratch/browser-qa/node_modules`, or `node tests/github_pages.cjs` with `STATIC_SITE_URL`). Then give the user the link. An HTTP 200 alone does not count. Tell the user to hard-refresh (Ctrl+F5) when re-opening an old tab.
+The page has finished loading in a real browser: weapon model loaded, no console errors (Playwright from `.scratch/browser-qa/node_modules`, or `node tests/github_pages.cjs` with `STATIC_SITE_URL`). Build probes on `tests/site_check.cjs`: `openWorkshop` (loads the page and collects errors as they happen), `selectWeapon`, `openSlotWith`, `workshopReady`. Then give the user the link. An HTTP 200 alone does not count. Tell the user to hard-refresh (Ctrl+F5) when re-opening an old tab.

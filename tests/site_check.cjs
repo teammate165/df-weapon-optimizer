@@ -9,3 +9,43 @@ exports.requireSite = async url => {
   throw Error(`Site not reachable at ${url} (${problem}). Serve the export with ` +
     '`python tools/serve_github_pages_preview.py --directory .scratch --port 8770` and set STATIC_SITE_URL.');
 };
+
+// Workshop page helpers for browser tests and ad hoc probes. openWorkshop logs page errors and console errors into
+// `errors` as they happen, so a probe that crashes midway still has them; print or assert them at the end.
+const workshopReady = page => page.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false' &&
+  document.querySelector('.slot-tile') && document.querySelector('#stats .stat-overview'), null, {timeout: 120000});
+exports.workshopReady = workshopReady;
+
+exports.openWorkshop = async (browser, url, viewport = {width: 1440, height: 900}) => {
+  await exports.requireSite(url);
+  const page = await browser.newPage({viewport}), errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.goto(url, {waitUntil: 'domcontentloaded'});
+  await workshopReady(page);
+  return {page, errors};
+};
+
+// Switch weapon and mode the way the weapon picker does, and wait for the stats pane to show the new build.
+exports.selectWeapon = async (page, weaponId, mode) => {
+  const before = await page.evaluate(() => ({weapon: document.getElementById('weapon').value,
+    mode: document.getElementById('mode').value, stats: document.getElementById('stats').innerHTML}));
+  if (before.weapon === weaponId && (!mode || before.mode === mode)) return;
+  await page.evaluate(([id, m]) => {
+    document.getElementById('weapon').value = id;
+    const select = document.getElementById('mode');
+    if (m) select.value = m;
+    select.dispatchEvent(new Event('change'));
+  }, [weaponId, mode]);
+  await page.waitForFunction(old => document.body.getAttribute('aria-busy') === 'false' &&
+    document.getElementById('stats').innerHTML !== old, before.stats, {timeout: 120000});
+};
+
+// Select the first socket whose part list offers `partId`; returns its slot path.
+exports.openSlotWith = async (page, partId) => {
+  for (const slot of await page.$$eval('[data-slot]', tiles => tiles.map(tile => tile.dataset.slot))) {
+    await page.click(`[data-slot="${slot}"]`);
+    if (await page.waitForSelector(`#parts-list [data-part="${partId}"]`, {timeout: 1500}).catch(() => null)) return slot;
+  }
+  throw Error(`No socket offers part ${partId}`);
+};

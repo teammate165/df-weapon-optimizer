@@ -96,10 +96,12 @@ for(const mode of ['sol','mp','bd'])for(const mount of [
  const evaluated=await executeModel({...input,action:'evaluate',request:{mode,config:[mount],compare_slot:mount.slotPath}},modules);
  const row=evaluated.comparisons.find(row=>row.itemId===mount.itemId);
  assert.equal(row.tactical.included,false);
- // evaluate adds detailed recoil, camera-shake and damage stats (tools/builder_model.mjs) on top of the calculator result; compare the rest.
- const {adsHorizontalSpan,adsVerticalSpan,gunStabilityHorizontalRms,gunStabilityVerticalRms,randomKickHorizontal,randomKickVertical,springKickHorizontal,springKickVertical,...recoil}=evaluated.stats.current.recoil;
- const {adsCameraShakeVertical,adsCameraShakeHorizontal,hipCameraShakeVertical,hipCameraShakeHorizontal,...stability}=evaluated.stats.current.stability;
- const {damage,armorDamage,pellets,...weaponStats}=evaluated.stats.current.weaponStats;
- assert.deepEqual({...evaluated.stats.current,recoil,stability,weaponStats},calculate(pack,{mode,resolvedLoadout:build,tacticalEffective:false,tunes:evaluated.tunes,preservePrecision:true,trajectoryShotCount:20}).current);
+ // evaluate adds its own stats (detailed recoil, camera shake, damage) on top of the calculator result; compare every
+ // field the calculator returns, so adding a model stat never breaks this check.
+ const expected=calculate(pack,{mode,resolvedLoadout:build,tacticalEffective:false,tunes:evaluated.tunes,preservePrecision:true,trajectoryShotCount:20}).current;
+ const plain=value=>value&&typeof value==='object'&&!Array.isArray(value);
+ const calculatorFields=Object.fromEntries(Object.entries(expected).map(([key,value])=>[key,plain(value)&&plain(evaluated.stats.current[key])
+  ?Object.fromEntries(Object.keys(value).map(field=>[field,evaluated.stats.current[key][field]])):evaluated.stats.current[key]]));
+ assert.deepEqual(calculatorFields,expected);
 }
 console.log('Bipods default OFF: both optimizer presets and totals exclude deployed bonuses in all modes');

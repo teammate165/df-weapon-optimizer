@@ -2,12 +2,10 @@
 // served by tools/serve_github_pages_preview.py; set STATIC_SITE_URL.
 //   node tests/builder_ui_browser.cjs
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
-const {requireSite}=require('./site_check.cjs');
+const {requireSite,workshopReady:ready}=require('./site_check.cjs');
 const assert = require('node:assert/strict');
 
 const url = process.env.STATIC_SITE_URL || 'http://127.0.0.1:8770/github-pages-site/';
-const ready = page => page.waitForFunction(() =>
-  document.body.getAttribute('aria-busy') === 'false' && document.querySelector('.slot-tile'), null, {timeout: 120000});
 
 // Every visible socket tile sits inside the workbench and no two tiles overlap.
 const tileLayout = () => {

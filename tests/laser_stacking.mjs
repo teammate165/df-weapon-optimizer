@@ -4,7 +4,11 @@ import {executeModel} from '../tools/builder_model.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
-const pack=JSON.parse(fs.readFileSync('.scratch/audit-pack.json'));
+// Lasers on three M4A1 rails: at most one enabled bonus, whichever laser IDs are mixed.
+//   node tests/laser_stacking.mjs <export>/data [--optimizer]
+const data=process.argv.slice(2).find(a=>!a.startsWith('--'));
+if(!data)throw Error('Pass <export>/data');
+const pack=JSON.parse(fs.readFileSync(`${data}/weapons/18010000001.json`));
 const modules={curves,kernel,calculate};
 const input={pack,shop:{hiddenItemIds:[],partCosts:{},weapons:{}},prices:{}};
 for(const mode of ['bd','sol','mp']) {

@@ -2,7 +2,12 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {unpackLayers,resolveLayerPoses,layerDirectory} from '../builder/weapon-layers.js';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
-const input=JSON.parse(fs.readFileSync('.scratch/horizontal-recoil/all-base-packs.json'));
+// Every weapon's default layer metadata resolves; with the pinned DFTTK reference present
+// (.scratch/laser-portrait/reference-assembly.mjs), mount graphs also match it exactly.
+//   node tests/weapon_layers.mjs <export>/data
+const data=process.argv[2];
+if(!data)throw Error('Pass <export>/data');
+const input={weapons:JSON.parse(fs.readFileSync(`${data}/catalog.json`)).weapons.map(({id})=>({pack:JSON.parse(fs.readFileSync(`${data}/weapons/${id}.json`))}))};
 let checked=0,missing=0;
 for(const {pack} of input.weapons) {
  const build=curves.o(pack,[],'bd');
@@ -15,7 +20,8 @@ for(const {pack} of input.weapons) {
 assert.equal(missing,0,'All weapon layer metadata must be present');
 assert.equal(checked,69);
 console.log(`${checked} base weapon assemblies resolve`);
-// Compare complex default and replacement mount graphs to the pinned source implementation.
+// Compare complex default and replacement mount graphs to the pinned source implementation, when it is present.
+if(!fs.existsSync('.scratch/laser-portrait/reference-assembly.mjs')){console.log('DFTTK reference assembly not present: parity skipped');process.exit(0);}
 const reference=await import('../.scratch/laser-portrait/reference-assembly.mjs');
 let parity=0,sourceUnsupported=0;const exclusions=[];
 for(const {pack} of input.weapons) {

@@ -19,6 +19,9 @@ Two more guardrails:
   because fixes are global (AGENTS.md). Builder UI art (builder/) is exempt. KNOWN_WEAPON_CASES lists the
   cases that mirror the pinned calculator's own weapon-id rules; never add our own.
 - TODO.md budget: at most TODO_BUDGET bytes. While it is over budget, a commit may not make it larger.
+- Registered tests: every tests/*.mjs, *.cjs and *.py is named in tools/run_tests.py or listed in
+  UNLISTED_TESTS (helpers and files another test runs), so no test silently never runs. Retire one into
+  tests/archive/.
 
     python tools/check_syntax.py            # every maintained file
     python tools/check_syntax.py --staged   # only files staged for commit (the pre-commit hook)
@@ -130,6 +133,27 @@ def todo_budget_errors(staged):
     return []
 
 
+# Test files tools/run_tests.py does not name, and why: a shared helper, or run by the listed test.
+UNLISTED_TESTS = {
+    'site_check.cjs': 'helper shared by the browser tests',
+    'special_effects.mjs': 'run by test_special_effects.py',
+    'timed_recoil.mjs': 'run by test_recoil_generator.py',
+}
+
+
+def unregistered_test_errors(staged):
+    if staged:
+        listing = subprocess.run(['git', 'ls-files', '--cached', 'tests'], cwd=ROOT, capture_output=True, text=True).stdout.split()
+        files = [Path(name) for name in listing]
+    else:
+        files = [path.relative_to(ROOT) for path in (ROOT / 'tests').iterdir()]
+    runner = read('tools/run_tests.py', staged)
+    return [f'{path.as_posix()}: not run by tools/run_tests.py; add it to a test list there, list it in '
+            'UNLISTED_TESTS (tools/check_syntax.py) with the test that runs it, or move it to tests/archive/'
+            for path in files if len(path.parts) == 2 and path.suffix in ('.mjs', '.cjs', '.py')
+            and path.name not in UNLISTED_TESTS and f"'{path.stem}'" not in runner]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--staged', action='store_true', help='check only staged files')
@@ -139,14 +163,15 @@ def main():
         imports = pool.submit(import_errors, args.staged)
         errors = [error for error in pool.map(check, names) if error]
         imports_failed, imports_report = imports.result()
-    limit_errors = word_limit_errors() + weapon_case_errors(names, args.staged) + todo_budget_errors(args.staged)
+    limit_errors = (word_limit_errors() + weapon_case_errors(names, args.staged) + todo_budget_errors(args.staged)
+                    + unregistered_test_errors(args.staged))
     for error in errors:
         print(error, file=sys.stderr)
     for error in limit_errors:
         print(error, file=sys.stderr)
     print(f'syntax: {len(names) - len(errors)} of {len(names)} files ok')
     print(imports_report, file=sys.stderr if imports_failed else sys.stdout)
-    print(f'word limit, weapon ids, TODO budget: {"ok" if not limit_errors else f"{len(limit_errors)} errors"}')
+    print(f'word limit, weapon ids, TODO budget, registered tests: {"ok" if not limit_errors else f"{len(limit_errors)} errors"}')
     sys.exit(1 if errors or limit_errors or imports_failed else 0)
 
 

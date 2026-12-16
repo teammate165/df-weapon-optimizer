@@ -13,7 +13,8 @@ const definitions={
  '4':[['hip','Standing hip spread','°','lower','waist','hipSpreadDeg'],['maximum','Maximum hip spread','°','lower','waist','maxSpreadDeg'],['moving','Moving hip spread','°','lower','waist','legend','moving']],
 };
 // Registry stats (units) a main-stat curve adds, keyed 'detailed:<id>', and the × ratio series each set replaces, as
-// on the stats cards. Replaced series stay in the response, flagged `replaced`, for the reference checks.
+// on the stats cards. Replaced series stay in the response, flagged `replaced`: tests/test_builder_server.py pins the
+// ratio series (keys, order, values) to the saved references in data/stat_curves/responses.json.
 const registrySeries={
  '3':[[['horizontal','vertical'],['horizontal','vertical']],
   [['randomKickHorizontal','randomKickVertical','springKickHorizontal','springKickVertical'],['random_kick','spring_kick']]],

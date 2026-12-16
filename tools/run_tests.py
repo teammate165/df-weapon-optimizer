@@ -47,7 +47,8 @@ NODE_WITH_ARGS = {'calibration_reference': [RUNTIME]}
 NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
 NODE_DATA = ['exact_ordinary_bounds', 'exact_ordinary_stat_checks', 'exact_ordinary_choice_groups', 'exact_ordinary_mount_bounds',
              'scoring_fast_paths', 'exact_ordinary_native_oracle', 'exact_ordinary_awp_handling',
-             'detailed_stat_limit_order', 'detailed_stat_registry', 'stat_response_curves', 'coordinate_cross_check', 'stat_directions',
+             'detailed_stat_limit_order', 'detailed_stat_registry', 'stat_response_curves',
+             'horizontal_speed', 'kick_preset', 'kick_score', 'laser_stacking', 'weapon_layers', 'coordinate_cross_check', 'stat_directions',
              'accelerated_core']
 # Accelerated solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
 ACCELERATED = 'accelerated_scoring'

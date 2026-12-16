@@ -18,6 +18,12 @@
 - `tools/builder_server.py` `pack(weapon_id)` / `catalog()` assemble per-weapon packs from the pinned DFTTK snapshot (`tools/sync_dfttk_database.py`, `tools/vendor/delta_gun_tierlist/`) plus SQLite prices and translations.
 - Local overlays: parts missing upstream, such as the M250 Monolith Magazine, compatibility fixes, rarities and firing-kick profiles are applied by `sync_dfttk_database.py` `apply_local_overlays` (catalog names and prices stay in `catalog()`). Scripts that model the Workshop's weapons use it; raw upstream audits call `assemble` alone.
 - The Pages export serializes the same packs to `data/weapons/<id>.json` + `data/catalog.json`, so any overlay must also hold up in the export.
+- Where weapon data lives (snapshot in `data/dfttk/`). Before deciding which parts change a stat, search the raw combat packs: the served pack omits their profiles.
+  - Build pack (`packs/build*`, what `assemble` returns and the site serves): parts, effects, tunes, curves, `combat.bulletProfiles`.
+  - Combat pack (`packs/combat/weapons/<id>.json`): damage, attacker and ammo profiles, plus the part effects that swap them (`AttackerValueId.DefaultDamageId`, `BulletFlyingId`). `apply_local_overlays` copies `damageProfiles` in.
+  - `catalog/weapons.json` `combatSummaryByMode`: base damage, pellets, falloff segments, effective range per mode (overlaid as `damageByMode`).
+  - The calculator (`calculate(...).current`) reports no damage; it resolves swapped profiles into `references.*ProfileId`. `tools/builder_model.mjs` `addWeaponDamage` turns those into the damage stats.
+  - Camera shake comes from DeltaForceAPI (`data/deltaforceapi_camera_shake.json`), not DFTTK.
 - Modes: `bd` Detonation, `sol` Operations, `mp` Warfare (unpriced, Max only).
 
 **Exact ordinary (staged).**

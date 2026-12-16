@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import {join} from 'node:path';
 import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from '../tools/horizontal_speed.mjs';
 import {presets} from '../tools/optimizer_presets.mjs';
+import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
@@ -71,10 +72,10 @@ for(const {pack} of input.weapons)for(const mode of ['bd','sol','mp']) {
   } else if(c.pattern_model.includes('-trigger-')){
     burst++;
     assert.equal(c.horizontal_speed,undefined);
-    assert.deepEqual(preset.weights,{pattern:0.4,camera:0.2,kick:0.4});
+    assert.deepEqual(preset.weights,defaultRecoilWeights);
     assert.deepEqual(preset.objectiveNames,['ads_recoil','handling']);
-    assert(preset.score({...c,camera:c.camera*2})>100);
-    assert(preset.score({...c,kick:c.kick*2})>100);
+    // Every weighted term raises the loss when it doubles (default weights: kick only since 2026-12-07).
+    for(const term of ['camera','kick'])if(preset.weights[term]>0&&c[term]>0)assert(preset.score({...c,[term]:c[term]*2})>100,term);
     assert(preset.objectives({...c,ads_seconds:c.ads_seconds/2})[1]<100);
     const path=timedRecoil(pack,resolve([]),{},{mode},{curves,kernel,calculate},{abstractProfile:true});
     const single=path.fire_control.selectedFireMode==='Single';
