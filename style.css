@@ -13,6 +13,7 @@
   --accent: #b7ed72;
   --red: #ffa48d;
   --keep: #7cc4f2;
+  --amber: #f0c674;
   --field: #10171c;
   --chart-grid: #26323a;
   --chart-reference: #71818c;
@@ -3078,7 +3079,7 @@ header {
   height: auto;
   min-height: 78px;
   display: grid;
-  grid-template-columns: repeat(4,minmax(0,1fr));
+  grid-template-columns: repeat(5,minmax(0,1fr));
   gap: 8px;
   padding: 12px 0;
   align-items: center;
@@ -3834,6 +3835,136 @@ header {
 .custom-objective-rank {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* Compact stat cards (app.js statSection; layout in stat-definitions.js cardSections): sections of label/value
+   lines and axis grids (both dl, so the card's dl font sizes apply). Reference values are on hover; changed values use the accent (better) or red (worse). */
+.stat-section {
+  margin-top: 8px;
+}
+.stat-section h4 {
+  color: var(--muted);
+  font: 500 11px 'IBM Plex Sans',sans-serif;
+  border-bottom: 1px solid var(--line);
+  margin: 0 0 4px;
+  padding-bottom: 2px;
+}
+.stat-section h4 small {
+  font-size: 10px;
+}
+.stat-overview dl.stat-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin: 0;
+}
+/* Substat sizes: the original card font, a step larger. These selectors outrank the older `.stat-overview dl`
+   sizes on purpose. */
+.stat-overview dl.stat-line,
+.stat-overview dl.stat-axes {
+  font-size: 11px;
+  line-height: 1.35;
+}
+.stat-overview .stat-section dt {
+  color: var(--muted);
+}
+.stat-overview .stat-section dd small {
+  font-size: 10px;
+  color: var(--muted);
+}
+.stat-line > div {
+  display: flex;
+  gap: 3px;
+  align-items: baseline;
+  min-width: 0;
+}
+.stat-line dd small {
+  margin-left: 1px;
+}
+.stat-overview dl.stat-axes {
+  display: grid;
+  grid-template-columns: max-content repeat(var(--axes),max-content);
+  gap: 1px 14px;
+  margin: 0;
+}
+.stat-axes > div {
+  display: contents;
+}
+.stat-axes dd {
+  text-align: right;
+}
+.stat-axes-head span {
+  color: var(--muted);
+  text-align: right;
+}
+.stat-line .better dd,
+.stat-axes dd.better {
+  color: var(--accent);
+}
+.stat-line .worse dd,
+.stat-axes dd.worse {
+  color: var(--red);
+}
+@media(min-width:1700px) {
+  .stat-overview dl.stat-line,
+  .stat-overview dl.stat-axes {
+    font-size: 12px;
+  }
+  .stat-section h4 {
+    font-size: 12px;
+  }
+}
+@media(max-width:1100px) and (min-width:761px) {
+  .stat-overview dl.stat-line,
+  .stat-overview dl.stat-axes {
+    font-size: 10px;
+  }
+}
+/* Narrow cards (narrow desktop and phones): axis headers shrink to their initial (H / V); the full word stays on hover. */
+@media(max-width:1100px) {
+  .stat-overview dl.stat-axes {
+    column-gap: 8px;
+  }
+  .stat-axes-head span[data-short] {
+    font-size: 0;
+  }
+  .stat-axes-head span[data-short]::after {
+    content: attr(data-short);
+    font-size: 11px;
+  }
+}
+
+/* Header loadout actions: one colour each, outlined like every off button (Reset is destructive, so red). */
+.loadout-controls #reset {
+  --action: var(--red);
+}
+.loadout-controls #open-import-code {
+  --action: var(--accent);
+}
+.loadout-controls #open-saved-builds {
+  --action: var(--amber);
+}
+.loadout-controls :is(#reset,#open-import-code,#open-saved-builds) {
+  border-color: color-mix(in srgb,var(--action) 55%,transparent);
+  color: var(--action);
+}
+.loadout-controls :is(#reset,#open-import-code,#open-saved-builds):hover {
+  border-color: var(--action);
+  background: color-mix(in srgb,var(--action) 14%,transparent);
+}
+
+/* Response-curve buttons beside the damage figure and each calibration slider (stat-response-view.js). */
+.parts-pane #tactical #damage-curve {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  min-height: 16px;
+  font-size: 9px;
+  vertical-align: middle;
+  margin-left: 2px;
+}
+.tune-group .tune {
+  grid-template-columns: minmax(70px,1fr) minmax(60px,1.5fr) 32px 26px;
 }
 
 .default-slot-icon,.slot-tile.active .default-slot-icon{background-color:transparent;opacity:.8}

@@ -5,7 +5,7 @@
 // Each entry:
 //   label, unit       display.
 //   direction         'max': the limit is an upper bound (value <= limit); 'min': a lower bound.
-//   path              where the calculator's attribute result (`attributes.mjs?v=d61ab396fbd1b914` `current`) shows the value; the
+//   path              where the calculator's attribute result (`attributes.mjs?v=45848ed07f39300c` `current`) shows the value; the
 //                     builder's stat display reads it there.
 //   value             how the value is computed from a build's native kernel state, as an expression (below).
 //                     tests/detailed_stat_registry.mjs checks it bit for bit against `path` on every weapon.
@@ -29,8 +29,8 @@
 //                                 (the calculator's normalization of `current` by `base`).
 //   ['overrideProduct', field]    the product of (1 + baseStatModifiers[field]) over the applied special-fire
 //                                 overrides, in the kernel's order.
-//   ['gunStability', axis]        Gun Stability RMS (`tools/gun_stability.mjs?v=d61ab396fbd1b914`), 'horizontal' or 'vertical'.
-//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=d61ab396fbd1b914`), `scale`
+//   ['gunStability', axis]        Gun Stability RMS (`tools/gun_stability.mjs?v=45848ed07f39300c`), 'horizontal' or 'vertical'.
+//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=45848ed07f39300c`), `scale`
 //                                 being that axis' recoil value; the chart's profile and fire modes come from the
 //                                 build state. The builder's "20-shot ... recoil" rows show this value.
 //
@@ -63,6 +63,12 @@ const springKick = (spring, axis, scales) => {
   return ['mul', amplitude, scales.reduce((product, key) => ['mul', product, axisScale(key)],
     ['mul', springIntensity, gunKickScale(axis)])];
 };
+// Camera shake, in DeltaForceAPI's own units (tools/build_camera_shake_profiles.py): the weapon's mean band amplitude for
+// that phase and axis, times the build's shake factor. Parts carry no hip-specific shake target, so both phases use it.
+const cameraShake = (phase, axis, label) => ({label, unit: 'units', direction: 'max',
+  path: ['stability', phase + 'CameraShake' + (axis === 'pitch' ? 'Vertical' : 'Horizontal')],
+  value: ['mul', read('cameraShake', phase, axis, 'amplitude'), value(axis === 'pitch' ? 'GRecoil_VShake' : 'GRecoil_HShake', num(1))],
+  requires: ['cameraShakeProfile'], feeds: {stability: 'higher'}});
 const kickStat = (label, path, kick) => ({label, unit: 'units', direction: 'max', path: ['recoil', path], value: kick,
   requires: ['firingKickProfile'], feeds: {control: 'higher'}});
 
@@ -103,6 +109,10 @@ export const detailedStats = {
   movementSway: {label: 'ADS movement sway', unit: '×', direction: 'max', path: ['stability', 'moveStability'],
     value: value('AimMoveGunSway', ['or', read('behavior', 'movementScales', 'cameraScale'), num(1)]),
     feeds: {stability: 'higher'}},
+  adsCameraShakeVertical: cameraShake('ads', 'pitch', 'ADS vertical camera shake'),
+  adsCameraShakeHorizontal: cameraShake('ads', 'yaw', 'ADS horizontal camera shake'),
+  hipCameraShakeVertical: cameraShake('hip', 'pitch', 'Hip-fire vertical camera shake'),
+  hipCameraShakeHorizontal: cameraShake('hip', 'yaw', 'Hip-fire horizontal camera shake'),
   hipMaxSpread: {label: 'Maximum hip spread', unit: '°', direction: 'max', path: ['waist', 'maxSpreadDeg'],
     value: value('GSpread_Hip_Continuous', read('waistSpread', 'maximumSpreadDegrees', 'horizontal')),
     feeds: {accuracy: 'higher'}},
@@ -117,10 +127,10 @@ for (const stat of Object.values(detailedStats)) {
 }
 
 // What each `requires` key means to a user (the builder names the missing data).
-export const detailedStatRequirements = {firingKickProfile: 'firing-kick data'};
+export const detailedStatRequirements = {firingKickProfile: 'firing-kick data', cameraShakeProfile: 'camera-shake data'};
 
 // Pack data an expression reads (`read`): a profile table chosen by one of the build's resolved references, or a
-// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=d61ab396fbd1b914` P).
+// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=45848ed07f39300c` P).
 export const detailedStatSources = {
   aiming: {reference: 'aimingProfileId', table: ['handling', 'aimingProfiles'], referenceTargets: {}},
   movement: {reference: 'movementProfileId', table: ['handling', 'movementProfiles'],
@@ -132,6 +142,7 @@ export const detailedStatSources = {
     referenceTargets: {bd: 'WaistShootSpreadId', sol: 'WaistShootSpreadId', mp: 'WaistShootSpreadId'}},
   weapon: {object: ['weapon']},
   firingKick: {object: ['firingKickProfile']},
+  cameraShake: {object: ['cameraShakeProfile']},
   // The ADS recoil profile (`recoilSpan` reads it from the state; mount bounds follow its replacements).
   adsRecoil: {reference: 'adsRecoilProfileId', table: ['handling', 'recoilProfiles'],
     referenceTargets: {bd: 'AimingId.RecoilId', sol: 'AimingId.RecoilId', mp: 'AimingId.RecoilId'}},

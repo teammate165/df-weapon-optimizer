@@ -1,11 +1,29 @@
-import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=d61ab396fbd1b914';
-import {generate} from './optimizer_engine.mjs?v=d61ab396fbd1b914';
-import {statResponse} from './builder_stat_response.mjs?v=d61ab396fbd1b914';
-import {statIds} from './optimizer_policy.mjs?v=d61ab396fbd1b914';
-import {presets} from './optimizer_presets.mjs?v=d61ab396fbd1b914';
-import {objectiveValues,validateObjective} from './custom_objective.mjs?v=d61ab396fbd1b914';
-import {addGunStability} from './gun_stability.mjs?v=d61ab396fbd1b914';
-import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs?v=d61ab396fbd1b914';
+import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=45848ed07f39300c';
+import {generate} from './optimizer_engine.mjs?v=45848ed07f39300c';
+import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=45848ed07f39300c';
+import {statIds} from './optimizer_policy.mjs?v=45848ed07f39300c';
+import {presets} from './optimizer_presets.mjs?v=45848ed07f39300c';
+import {objectiveValues,validateObjective} from './custom_objective.mjs?v=45848ed07f39300c';
+import {addGunStability} from './gun_stability.mjs?v=45848ed07f39300c';
+import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs?v=45848ed07f39300c';
+
+// Damage per shot (per pellet) and pellets, which the calculator does not report: the mode's base damage (or a
+// part's replacement damage profile) times the
+// damage multipliers of ammo bound to mounted parts (sync_dfttk_database.py weapon_damage).
+export function addWeaponDamage(pack, current, build, mode) {
+  const base = pack.damageByMode?.[mode];
+  if (!base) return;
+  // A part that replaces the damage profile (MK47 barrels) is resolved by the calculator into references.
+  const swapped = pack.combat?.damageProfiles?.[current.references?.damageProfileId];
+  let damage = swapped?.baseDamage ?? base.flesh, armorDamage = swapped?.baseArmorDamage ?? base.armor;
+  for (const {itemId} of build.mounted) {
+    const ammo = pack.parts[itemId]?.boundAmmoByMode?.[mode];
+    if (!ammo) continue;
+    damage *= ammo.damageMultiplier ?? 1;
+    armorDamage *= ammo.armorDamageMultiplier ?? 1;
+  }
+  Object.assign(current.weaponStats, {damage, armorDamage, pellets: base.pellets});
+}
 
 // The displayed 20-shot span and the replot of a converted Single-only weapon share tools/recoil_span.mjs with
 // the Horizontal/Vertical recoil limits, so the shown value is the limited value.
@@ -57,6 +75,8 @@ export async function executeModel(input,modules) {
   const equippedState=kernel.u(pack,build,{tacticalEffective:true,mode:r.mode,tunes});
   const {numeric,value}=equippedState;
   addDetailedValues(stats.current,pack,build,{mode:r.mode,tacticalEffective:true,tunes},{kernel,curves,calculate});
+  addWeaponDamage(pack,stats.current,build,r.mode);
+  addWeaponDamage(pack,stats.base,curves.o(pack,[],r.mode),r.mode);
   // The stock column of registry-only rows (weapon kick sizes).
   addDetailedValues(stats.base,pack,curves.o(pack,[],r.mode),{mode:r.mode,tunes:{}},{kernel,curves,calculate});
   plotConvertedRecoil(pack, stats, calculate.screeningChartContract, ()=>value);
@@ -87,9 +107,9 @@ export async function executeModel(input,modules) {
     }
   }
   let response_curve;
-  if(r.response_stat!==undefined){
-      response_curve=statResponse(pack,build,tunes,r.mode,r.response_stat,calculate,kernel);
-  }
+  if(r.response_stat!==undefined)response_curve=statResponse(pack,build,tunes,r.mode,r.response_stat,modules);
+  else if(r.response_tune!==undefined)response_curve=tuneResponse(pack,build,tunes,r.mode,r.response_tune,controls,modules);
+  else if(r.response_damage)response_curve=damageResponse(pack,stats.current);
   let comparisons;
   if(r.compare_slot!==undefined) {
     const slot=build.slots.find(s=>s.slotPath===r.compare_slot);
@@ -119,6 +139,7 @@ export async function executeModel(input,modules) {
         plotConvertedRecoil(pack,{base:stats.base,current},calculate.screeningChartContract,()=>resolveState().value);
         if(pack.firingKickProfile)addGunStability(pack,current,resolveState(),modules);
         addRecoilSpans(current.recoil);
+        addWeaponDamage(pack,current,candidate,r.mode);
         comparisons.push({itemId,available:true,stats:compact(current)});
       }catch(error){comparisons.push({itemId,available:false,reason:error.message});}
     }

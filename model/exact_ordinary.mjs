@@ -1,30 +1,30 @@
-import {createCalibrationStatEvaluator} from './shared_stats.mjs?v=d61ab396fbd1b914';
-import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=d61ab396fbd1b914';
-import {retainsFixedSlots} from './optimizer_mounts.mjs?v=d61ab396fbd1b914';
-import {compileMounts} from './scip_mount_model.mjs?v=d61ab396fbd1b914';
-import {createMountSearch} from './mount_search.mjs?v=d61ab396fbd1b914';
-import {createChoiceGroups} from './choice_groups.mjs?v=d61ab396fbd1b914';
-import {configKey} from './exhaustive_attachment_gate.mjs?v=d61ab396fbd1b914';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=d61ab396fbd1b914';
-import {presets} from './optimizer_presets.mjs?v=d61ab396fbd1b914';
-import {firingTimingChoices, firingTimingSlotOrder, timedRecoil} from './timed_recoil.mjs?v=d61ab396fbd1b914';
+import {createCalibrationStatEvaluator} from './shared_stats.mjs?v=45848ed07f39300c';
+import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=45848ed07f39300c';
+import {retainsFixedSlots} from './optimizer_mounts.mjs?v=45848ed07f39300c';
+import {compileMounts} from './scip_mount_model.mjs?v=45848ed07f39300c';
+import {createMountSearch} from './mount_search.mjs?v=45848ed07f39300c';
+import {createChoiceGroups} from './choice_groups.mjs?v=45848ed07f39300c';
+import {configKey} from './exhaustive_attachment_gate.mjs?v=45848ed07f39300c';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=45848ed07f39300c';
+import {presets} from './optimizer_presets.mjs?v=45848ed07f39300c';
+import {firingTimingChoices, firingTimingSlotOrder, timedRecoil} from './timed_recoil.mjs?v=45848ed07f39300c';
 import {createOrdinaryChartMemo, createOrdinaryControls, cutsSmallLegacyGrid, prepareOrdinaryBound,
   prepareOrdinaryStatBound, ordinaryConstrainedTuneTargets, restrictOrdinaryScoreRanges,
-  reduceOrdinaryStatControls} from './exact_ordinary_bounds.mjs?v=d61ab396fbd1b914';
-import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=d61ab396fbd1b914';
+  reduceOrdinaryStatControls} from './exact_ordinary_bounds.mjs?v=45848ed07f39300c';
+import {createExactOrdinaryMountBound} from './exact_ordinary_mount_bounds.mjs?v=45848ed07f39300c';
 import {compareOrdinaryRows, compareOrdinaryScores, createExactOrdinaryPhase,
-  ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=d61ab396fbd1b914';
+  ordinaryBalancedMerit} from './exact_ordinary_phase.mjs?v=45848ed07f39300c';
 import {partitionExactMounts, restrictExactMountPartition, exactMountPartitionContains,
   exactMountPartitionRestrictions, excludeRootOccupancyConflicts, exactComboChoices, partitionExactIdentities,
   validateExactMountPartitions, exactMountChoices, withExactPartitionChoices, splitExactPartition,
-  validateExactPartitionSplits} from './exact_ordinary_partitions.mjs?v=d61ab396fbd1b914';
-import {reuseEquivalentCoverSubtrees} from './exact_ordinary_subtrees.mjs?v=d61ab396fbd1b914';
-import {createPatchSymmetry} from './exact_ordinary_symmetry.mjs?v=d61ab396fbd1b914';
-import {createPatchPackages} from './exact_ordinary_patch_packages.mjs?v=d61ab396fbd1b914';
-import {packStatDirections, primaryObjectiveDirections, requestStatDirections} from './stat_directions.mjs?v=d61ab396fbd1b914';
-import {addDomainReduction, mergeDomainReductions, zeroRestrictions} from './exact_ordinary_domain.mjs?v=d61ab396fbd1b914';
-import {ordinaryPriorityTargetPattern} from './stat_targets.mjs?v=d61ab396fbd1b914';
-import {deterministicNorm, deterministicNormFloor} from '../optimization/deterministic-norm.mjs?v=d61ab396fbd1b914';
+  validateExactPartitionSplits} from './exact_ordinary_partitions.mjs?v=45848ed07f39300c';
+import {reuseEquivalentCoverSubtrees} from './exact_ordinary_subtrees.mjs?v=45848ed07f39300c';
+import {createPatchSymmetry} from './exact_ordinary_symmetry.mjs?v=45848ed07f39300c';
+import {createPatchPackages} from './exact_ordinary_patch_packages.mjs?v=45848ed07f39300c';
+import {packStatDirections, primaryObjectiveDirections, requestStatDirections} from './stat_directions.mjs?v=45848ed07f39300c';
+import {addDomainReduction, mergeDomainReductions, zeroRestrictions} from './exact_ordinary_domain.mjs?v=45848ed07f39300c';
+import {ordinaryPriorityTargetPattern} from './stat_targets.mjs?v=45848ed07f39300c';
+import {deterministicNorm, deterministicNormFloor} from '../optimization/deterministic-norm.mjs?v=45848ed07f39300c';
 
 const stronger = (a, b) => compareOrdinaryRows(a, b) < 0;
 

@@ -1,9 +1,9 @@
-import {executeModel} from './model/builder_model.mjs?v=d61ab396fbd1b914';
-import * as curves from './runtime/curves.mjs?v=d61ab396fbd1b914';
-import * as kernel from './runtime/kernel.mjs?v=d61ab396fbd1b914';
-import {t as calculate} from './runtime/attributes.mjs?v=d61ab396fbd1b914';
-import {sharedExactIncumbents} from './model/exact_ordinary_incumbents.mjs?v=d61ab396fbd1b914';
-import {DFAPI_WORKER} from './build-code.js?v=d61ab396fbd1b914';
+import {executeModel} from './model/builder_model.mjs?v=45848ed07f39300c';
+import * as curves from './runtime/curves.mjs?v=45848ed07f39300c';
+import * as kernel from './runtime/kernel.mjs?v=45848ed07f39300c';
+import {t as calculate} from './runtime/attributes.mjs?v=45848ed07f39300c';
+import {sharedExactIncumbents} from './model/exact_ordinary_incumbents.mjs?v=45848ed07f39300c';
+import {DFAPI_WORKER} from './build-code.js?v=45848ed07f39300c';
 const modules={curves,kernel,calculate};
 async function loadJSON(path) {
   const response=await fetch(new URL(path,import.meta.url));
@@ -27,9 +27,9 @@ function withoutLegacy(pack){
 // Operations prices refresh daily (Garena auction priceReference) through the Worker; the export's prices stay as
 // the fallback for any item it lacks or when it can't be reached.
 async function loadCatalog() {
-  const data=await loadJSON('./data/catalog.json?v=d61ab396fbd1b914');
+  const data=await loadJSON('./data/catalog.json?v=45848ed07f39300c');
   try {
-    const response=await fetch(`${DFAPI_WORKER}/prices.json?v=d61ab396fbd1b914`,{signal:AbortSignal.timeout(5000)});
+    const response=await fetch(`${DFAPI_WORKER}/prices.json?v=45848ed07f39300c`,{signal:AbortSignal.timeout(5000)});
     if(!response.ok)return data;
     const {updated_at,prices}=await response.json();
     for(const weapon of data.weapons)if(Number.isFinite(prices[weapon.id]))weapon.price=prices[weapon.id];
@@ -53,9 +53,9 @@ async function acceleratedSolve(input,runId){
   try{
     const {request,pack,shop,prices,provenance,onProgress}=input;
     const [wasm,core,{buildAcceleratedModel},{defaultRecoilWeights},{ignoredStatLimits}]=await Promise.all([
-      import('./accelerated-wasm.mjs?v=d61ab396fbd1b914'),import('./model/accelerated_core.mjs?v=d61ab396fbd1b914'),import('./model/accelerated_model.mjs?v=d61ab396fbd1b914'),
-      import('./optimizer_weights.mjs?v=d61ab396fbd1b914'),import('./model/detailed_stat_values.mjs?v=d61ab396fbd1b914')]);
-    acceleratedModule??=wasm.compileAcceleratedWasm(new URL('./accelerated.wasm?v=d61ab396fbd1b914',import.meta.url))
+      import('./accelerated-wasm.mjs?v=45848ed07f39300c'),import('./model/accelerated_core.mjs?v=45848ed07f39300c'),import('./model/accelerated_model.mjs?v=45848ed07f39300c'),
+      import('./optimizer_weights.mjs?v=45848ed07f39300c'),import('./model/detailed_stat_values.mjs?v=45848ed07f39300c')]);
+    acceleratedModule??=wasm.compileAcceleratedWasm(new URL('./accelerated.wasm?v=45848ed07f39300c',import.meta.url))
       .catch(error=>{throw Error(`WebAssembly did not load: ${error.message}`);});
     const module=await acceleratedModule;
     const {mode}=request;
@@ -97,7 +97,7 @@ self.onmessage=({data})=>{
     if(!catalog.weapons.some(w=>w.id===request.weapon_id))throw Error('Unknown weapon');
     if(!['bd','mp','sol'].includes(request.mode))throw Error('Unknown mode');
     if(!Number.isInteger(request.shot_count??20)||(request.shot_count??20)<2||(request.shot_count??20)>200)throw Error('Shot count must be 2–200');
-    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=d61ab396fbd1b914`));
+    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=45848ed07f39300c`));
     const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-start','exact-ordinary-advance','exact-ordinary-gpu-starts','exact-ordinary-tail-plan','exact-ordinary-tail-merge'].includes(action);
     if(ordinarySearch&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const searching=action==='optimize'||action==='accelerated-solve';
@@ -107,7 +107,7 @@ self.onmessage=({data})=>{
     let result;
     if(ordinarySearch){
       input.portableLegacyNorm=true;
-      const exact=await import('./model/exact_ordinary.mjs?v=d61ab396fbd1b914');
+      const exact=await import('./model/exact_ordinary.mjs?v=45848ed07f39300c');
       if(action==='exact-ordinary-plan')result=exact.planExactOrdinaryPartitions(input,modules,{
         workers:data.workerCount,jobs:data.jobCount,staged:request.search_method==='exact_ordinary_staged'});
       else if(action==='exact-ordinary-tail-plan')result=exact.planExactOrdinaryTail(input,modules,data.partition,data.helpers);
@@ -117,7 +117,7 @@ self.onmessage=({data})=>{
         if(!navigator.gpu)result={byPartition:new Map(),report:{status:'fallback',candidates:0,shortlisted:0,reason:'Hardware acceleration is unavailable'}};
         else{
           const [{rankGpuStarts},{openGpuPatternScorer}]=await Promise.all([
-            import('./model/ordinary_gpu_rank.mjs?v=d61ab396fbd1b914'),import('./model/ordinary_gpu_pattern.mjs?v=d61ab396fbd1b914')]);
+            import('./model/ordinary_gpu_rank.mjs?v=45848ed07f39300c'),import('./model/ordinary_gpu_pattern.mjs?v=45848ed07f39300c')]);
           result=await rankGpuStarts(input,modules,data.plan,data.deadline,()=>openGpuPatternScorer(navigator.gpu));
         }
       }
