@@ -73,11 +73,11 @@ const tileLayout = () => {
     assert.deepEqual(labels.filter(label => /[a-z][A-Z]|_/.test(label)), [], 'stat labels come from the registry, not raw keys');
     checks.push('stats pane labels');
 
-    // Header and About: one About entry point with the three source links; no tab tag.
+    // Header and About: one About entry point with the four source links; no tab tag.
     assert.equal(await page.$('header .source-link'), null);
     assert.equal(await page.textContent('#optimizer-tab'), '02 Optimizer');
     const links = await page.$$eval('#source-notes-dialog .about-links a', anchors => anchors.map(a => a.href));
-    assert.deepEqual(links, ['https://dfttk.com/demolition/builder', 'https://github.com/AVA-2568/delta-gun-tierlist', 'https://github.com/teammate165/df-weapon-optimizer']);
+    assert.deepEqual(links, ['https://dfttk.com/demolition/builder', 'https://github.com/AVA-2568/delta-gun-tierlist', 'https://deltaforceapi.com/', 'https://github.com/teammate165/df-weapon-optimizer']);
     checks.push('About links and header');
 
     // Picking a slot puts the cursor in the search box; Enter previews the top match.

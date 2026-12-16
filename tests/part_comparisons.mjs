@@ -20,4 +20,9 @@ assert.deepEqual(statChanges(kick(1,0.183),kick(0.774,0.142)).map(c=>c.path),['r
 const legacy=statChanges(kick(1),kick(0.774));
 assert.deepEqual(legacy.map(c=>c.path),['recoil.fireWeaponStability','recoil.gunKickHorizontal']);
 assert(legacy.every(c=>!/Gun Stability/.test(c.label)),JSON.stringify(legacy.map(c=>c.label)));
+// Camera shake amplitudes (DeltaForceAPI) replace the Camera Stability ratio when both snapshots have them; weapons
+// without API data (AN-94) keep the ratio.
+const shake=(ratio,ads)=>({stability:{fireCameraStability:ratio,...(ads===undefined?{}:{adsCameraShakeVertical:ads,adsCameraShakeHorizontal:0.27,hipCameraShakeVertical:0.6,hipCameraShakeHorizontal:0.27})}});
+assert.deepEqual(statChanges(shake(1,0.645),shake(0.84,0.542)).map(c=>c.path),['stability.adsCameraShakeVertical']);
+assert.deepEqual(statChanges(shake(1),shake(0.84)).map(c=>c.path),['stability.fireCameraStability']);
 console.log('Matching recoil modes merge; distinct source values remain separate; kick axes yield to unit rows.');

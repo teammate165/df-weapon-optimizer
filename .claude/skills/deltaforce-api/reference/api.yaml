@@ -444,6 +444,122 @@ paths:
           $ref: '#/components/responses/InternalServerError'
       security:
         - Deltaforceapi-Gateway-Key: []
+  /deltaforceapi.gateway.ApiService/GetItemWeapon:
+    post:
+      tags:
+        - Items
+        - deltaforceapi.gateway.ApiService
+      summary: GetItemWeapon
+      description: |-
+        Retrieves full weapon specifications, sockets, conflicts, base stats, and
+         detailed mechanics for a single weapon item and game mode.
+      operationId: deltaforceapi.gateway.ApiService.GetItemWeapon
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+        - name: Deltaforceapi-Gateway-Key
+          in: header
+          description: API key prefixed with `sk_live_` created via AuthService.CreateApiKey.
+          required: true
+          explode: false
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/deltaforceapi.gateway.get_item_weapon.GetItemWeaponRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/deltaforceapi.gateway.get_item_weapon.GetItemWeaponResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+      security:
+        - Deltaforceapi-Gateway-Key: []
+  /deltaforceapi.gateway.ApiService/GetItemWeaponPart:
+    post:
+      tags:
+        - Items
+        - deltaforceapi.gateway.ApiService
+      summary: GetItemWeaponPart
+      description: |-
+        Retrieves full weapon part specifications, sockets, tunes, major stats, and
+         detailed combat sub-stats for a single weapon part item and game mode.
+      operationId: deltaforceapi.gateway.ApiService.GetItemWeaponPart
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+        - name: Deltaforceapi-Gateway-Key
+          in: header
+          description: API key prefixed with `sk_live_` created via AuthService.CreateApiKey.
+          required: true
+          explode: false
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/deltaforceapi.gateway.get_item_weapon_part.GetItemWeaponPartRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/deltaforceapi.gateway.get_item_weapon_part.GetItemWeaponPartResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+      security:
+        - Deltaforceapi-Gateway-Key: []
   /deltaforceapi.gateway.ApiService/GetMap:
     post:
       tags:
@@ -3821,6 +3937,122 @@ components:
       title: GetItemAuctionPricesResponse
       additionalProperties: false
       description: Returns a paginated list of historical prices for an item on the auction market.
+    deltaforceapi.gateway.get_item_weapon.GetItemWeaponRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+          format: uuid
+          description: Unique UUID of the weapon item.
+        language:
+          title: language
+          description: Target localization language for names, sockets, and tunes.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.Language'
+        gameMode:
+          title: game_mode
+          description: Game mode to fetch weapon statistics and mechanics for (required).
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.GameMode'
+      title: GetItemWeaponRequest
+      additionalProperties: false
+      description: Request to fetch full weapon specifications and mechanics for an item.
+    deltaforceapi.gateway.get_item_weapon.GetItemWeaponResponse:
+      type: object
+      properties:
+        item:
+          title: item
+          description: Core item catalog metadata (including gunsmith_hidden).
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.Item'
+        stats:
+          title: stats
+          description: Base weapon statistics for the requested game mode.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponStats'
+        detailedStats:
+          title: detailed_stats
+          description: Detailed firing schedule, recoil profiles, gun-kick, shake, and spread.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponDetailedStats'
+        tunes:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.Tune'
+          title: tunes
+          description: Tunable properties supported by this weapon.
+        socketHosts:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.Socket'
+          title: socket_hosts
+          description: Attachment sockets hosted by this weapon.
+        conflicts:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.ItemConflict'
+          title: conflicts
+          description: Mutual exclusion conflict rules scoped to this weapon.
+      title: GetItemWeaponResponse
+      additionalProperties: false
+      description: Response containing full weapon specifications, sockets, conflicts, and mechanics.
+    deltaforceapi.gateway.get_item_weapon_part.GetItemWeaponPartRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+          format: uuid
+          description: Unique UUID of the weapon part item.
+        language:
+          title: language
+          description: Target localization language for names, sockets, tunes, and effects.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.Language'
+        gameMode:
+          title: game_mode
+          description: Game mode to fetch weapon part statistics and sub-stats for (required).
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.GameMode'
+      title: GetItemWeaponPartRequest
+      additionalProperties: false
+      description: Request to fetch full weapon part specifications and sub-stats for an item.
+    deltaforceapi.gateway.get_item_weapon_part.GetItemWeaponPartResponse:
+      type: object
+      properties:
+        item:
+          title: item
+          description: Core item catalog metadata (including gunsmith_hidden).
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.Item'
+        stats:
+          title: stats
+          description: Major weapon part statistics and effects for the requested game mode.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponPartStats'
+        detailedStats:
+          title: detailed_stats
+          description: Detailed combat sub-stat modifiers for the requested game mode.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponPartDetailedStats'
+        tunes:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.Tune'
+          title: tunes
+          description: Tunable properties supported by this weapon part.
+        socketHosts:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.Socket'
+          title: socket_hosts
+          description: Attachment sockets hosted by this weapon part.
+        socketGuests:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.Socket'
+          title: socket_guests
+          description: Attachment socket types that this weapon part fits into.
+      title: GetItemWeaponPartResponse
+      additionalProperties: false
+      description: Response containing full weapon part specifications, sockets, tunes, and sub-stats.
     deltaforceapi.gateway.get_map.GetMapRequest:
       type: object
       properties:
@@ -4735,6 +4967,14 @@ components:
             $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponStats'
           title: effective_stats
           description: Computed per-mode effective weapon statistics after applying attachments.
+        status:
+          title: status
+          description: Current validity status of the build parts in gunsmith.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponBuildStatus'
+        expired:
+          type: boolean
+          title: expired
+          description: True when the build references hidden/expired parts and is no longer refreshed.
       title: GetWeaponBuildResponse
       additionalProperties: false
       description: Response containing the matched build configuration details and price.
@@ -6499,107 +6739,73 @@ components:
       description: Operational class or faction affiliation of a hero character.
     deltaforceapi.gateway.resources.Item:
       type: object
-      allOf:
-        - properties:
-            id:
-              type: string
-              title: id
-              format: uuid
-              description: Unique identifier (UUID) of the item.
-            name:
-              type: string
-              title: name
-              description: Localized human-readable name of the item.
-            shortName:
-              type: string
-              title: short_name
-              description: Localized short name of the item.
-            description:
-              type: string
-              title: description
-              description: Localized description of the item.
-            shortDescription:
-              type: string
-              title: short_description
-              description: Localized short description of the item.
-            type:
-              title: type
-              description: Primary category type of the item (e.g., weapon, gear, attachment, etc.).
-              $ref: '#/components/schemas/deltaforceapi.gateway.resources.ItemType'
-            typeSub:
-              title: type_sub
-              description: Specific sub-type of the item.
-              $ref: '#/components/schemas/deltaforceapi.gateway.resources.ItemTypeSub'
-            quality:
-              type: integer
-              title: quality
-              format: int32
-              description: Quality tier/level of the item.
-            width:
-              type: integer
-              title: width
-              format: int32
-              description: Width in stash inventory grid.
-            height:
-              type: integer
-              title: height
-              format: int32
-              description: Height in stash inventory grid.
-            auctionable:
-              type: boolean
-              title: auctionable
-              description: Indicates whether this item is auctionable on the market.
-            deprecated:
-              type: boolean
-              title: deprecated
-              description: Indicates whether the item is discontinued or an internal duplicate.
-            iconUrl:
-              type: string
-              title: icon_url
-              description: Absolute URL to the item icon image.
-            conflicts:
-              type: array
-              items:
-                $ref: '#/components/schemas/deltaforceapi.gateway.resources.ItemConflict'
-              title: conflicts
-              description: Conflict rules associated with this item if it is a base weapon.
-            createdAt:
-              title: created_at
-              description: Timestamp when the item was first registered in the system.
-              $ref: '#/components/schemas/google.protobuf.Timestamp'
-            updatedAt:
-              title: updated_at
-              description: Timestamp when the item was last updated.
-              $ref: '#/components/schemas/google.protobuf.Timestamp'
-        - oneOf:
-            - type: object
-              properties:
-                weapon:
-                  title: weapon
-                  description: Weapon-specific details.
-                  nullable: true
-                  $ref: '#/components/schemas/deltaforceapi.gateway.resources.ItemTypeWeapon'
-              title: weapon
-              required:
-                - weapon
-            - type: object
-              properties:
-                weaponPart:
-                  title: weapon_part
-                  description: Weapon part / attachment-specific details.
-                  nullable: true
-                  $ref: '#/components/schemas/deltaforceapi.gateway.resources.ItemTypeWeaponPart'
-              title: weapon_part
-              required:
-                - weaponPart
-            - not:
-                anyOf:
-                  - required:
-                      - weapon
-                  - required:
-                      - weaponPart
-      unevaluatedProperties: false
+      properties:
+        id:
+          type: string
+          title: id
+          format: uuid
+          description: Unique identifier (UUID) of the item.
+        name:
+          type: string
+          title: name
+          description: Localized human-readable name of the item.
+        shortName:
+          type: string
+          title: short_name
+          description: Localized short name of the item.
+        description:
+          type: string
+          title: description
+          description: Localized description of the item.
+        shortDescription:
+          type: string
+          title: short_description
+          description: Localized short description of the item.
+        iconUrl:
+          type: string
+          title: icon_url
+          description: Absolute URL to the item icon image.
+        quality:
+          type: integer
+          title: quality
+          format: int32
+          description: Quality tier/level of the item.
+        width:
+          type: integer
+          title: width
+          format: int32
+          description: Width in stash inventory grid.
+        height:
+          type: integer
+          title: height
+          format: int32
+          description: Height in stash inventory grid.
+        type:
+          title: type
+          description: Primary category type of the item.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.ItemType'
+        typeSub:
+          title: type_sub
+          description: Specific sub-type of the item.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.ItemTypeSub'
+        auctionable:
+          type: boolean
+          title: auctionable
+          description: Indicates whether this item is auctionable on the market.
+        gunsmithHidden:
+          type: boolean
+          title: gunsmith_hidden
+          description: Indicates whether this item is hidden from the in-game gunsmith.
+        createdAt:
+          title: created_at
+          description: Timestamp when the item was first registered in the system.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        updatedAt:
+          title: updated_at
+          description: Timestamp when the item was last updated.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
       title: Item
+      additionalProperties: false
       description: An item available in the game system.
     deltaforceapi.gateway.resources.ItemAuctionPrice:
       type: object
@@ -6834,66 +7040,6 @@ components:
         - ITEM_TYPE_SUB_PART_SHOTGUN_SLUG
         - ITEM_TYPE_SUB_PART_ENHANCED_BOLT
       description: Specific category sub-type of an item.
-    deltaforceapi.gateway.resources.ItemTypeWeapon:
-      type: object
-      properties:
-        tunes:
-          type: array
-          items:
-            $ref: '#/components/schemas/deltaforceapi.gateway.resources.Tune'
-          title: tunes
-          description: Collection of tunable properties supported by this weapon.
-        socketHosts:
-          type: array
-          items:
-            $ref: '#/components/schemas/deltaforceapi.gateway.resources.Socket'
-          title: socket_hosts
-          description: Collection of slots/hosts that this weapon provides.
-        socketGuests:
-          type: array
-          items:
-            $ref: '#/components/schemas/deltaforceapi.gateway.resources.Socket'
-          title: socket_guests
-          description: Collection of attachment socket types that this weapon fits into.
-        stats:
-          type: array
-          items:
-            $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponStats'
-          title: stats
-          description: Base weapon performance statistics broken down by game mode.
-      title: ItemTypeWeapon
-      additionalProperties: false
-      description: Additional weapon-specific characteristics.
-    deltaforceapi.gateway.resources.ItemTypeWeaponPart:
-      type: object
-      properties:
-        tunes:
-          type: array
-          items:
-            $ref: '#/components/schemas/deltaforceapi.gateway.resources.Tune'
-          title: tunes
-          description: Collection of tunable properties supported by this weapon part.
-        socketHosts:
-          type: array
-          items:
-            $ref: '#/components/schemas/deltaforceapi.gateway.resources.Socket'
-          title: socket_hosts
-          description: Collection of slots/hosts that this weapon part provides.
-        socketGuests:
-          type: array
-          items:
-            $ref: '#/components/schemas/deltaforceapi.gateway.resources.Socket'
-          title: socket_guests
-          description: Collection of attachment socket types that this weapon part fits into.
-        stats:
-          type: array
-          items:
-            $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponPartStats'
-          title: stats
-          description: Attachment stat modifiers and pros/cons broken down by game mode.
-      title: ItemTypeWeaponPart
-      additionalProperties: false
-      description: Additional weapon part / attachment specific characteristics.
     deltaforceapi.gateway.resources.Language:
       type: string
       title: Language
@@ -8680,6 +8826,16 @@ components:
       title: WeaponBuildSlot
       additionalProperties: false
       description: Represents a nested slot containing fitted attachments and tunings.
+    deltaforceapi.gateway.resources.WeaponBuildStatus:
+      type: string
+      title: WeaponBuildStatus
+      enum:
+        - WEAPON_BUILD_STATUS_UNSPECIFIED
+        - WEAPON_BUILD_STATUS_VALID
+        - WEAPON_BUILD_STATUS_INVALID_PARTS
+      description: |-
+        WeaponBuildStatus indicates whether all parts in a stored build remain valid
+         in the current game gunsmith.
     deltaforceapi.gateway.resources.WeaponBuildTune:
       type: object
       properties:
@@ -8696,6 +8852,267 @@ components:
       title: WeaponBuildTune
       additionalProperties: false
       description: Represents an individual tuning calibration.
+    deltaforceapi.gateway.resources.WeaponDetailedStats:
+      type: object
+      properties:
+        firingSchedule:
+          title: firing_schedule
+          description: Firing mode and cadence schedule.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponFiringSchedule'
+        adsRecoil:
+          title: ads_recoil
+          description: ADS recoil pattern, spring gun-kick, and camera shake profile.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponRecoilProfile'
+        hipRecoil:
+          title: hip_recoil
+          description: Hip-fire (waist shoot) recoil pattern, spring gun-kick, and camera shake profile.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponRecoilProfile'
+        adsSpread:
+          title: ads_spread
+          description: ADS bullet spread parameters.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponSpreadProfile'
+        hipSpread:
+          title: hip_spread
+          description: Hip-fire bullet spread parameters.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponSpreadProfile'
+        handling:
+          title: handling
+          description: Equip, ADS transition, and handling timings.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponHandlingStats'
+        gameMode:
+          title: game_mode
+          description: Game mode to which these detailed mechanics apply.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.GameMode'
+      title: WeaponDetailedStats
+      additionalProperties: false
+      description: Detailed weapon mechanics for a specific game mode.
+    deltaforceapi.gateway.resources.WeaponFiringSchedule:
+      type: object
+      properties:
+        defaultFireMode:
+          type: string
+          title: default_fire_mode
+          description: Default firing mode identifier (e.g., Auto, Single, Burst).
+        fireIntervalSeconds:
+          type: number
+          title: fire_interval_seconds
+          format: double
+          description: Base time interval between shots in seconds (RPM = 60 / fire_interval_seconds).
+        fireDelaySeconds:
+          type: number
+          title: fire_delay_seconds
+          format: double
+          description: Pre-fire trigger or open-bolt delay before the first shot in seconds.
+        burstFireIntervalSeconds:
+          type: number
+          title: burst_fire_interval_seconds
+          format: double
+          description: Interval between shots inside a single burst in seconds.
+        burstCooldownSeconds:
+          type: number
+          title: burst_cooldown_seconds
+          format: double
+          description: Cooldown duration after a burst finishes before the next burst in seconds.
+        singleFireBurstWindowSeconds:
+          type: number
+          title: single_fire_burst_window_seconds
+          format: double
+          description: Input window for chaining single-fire bursts in seconds.
+        supportedFireModes:
+          type: array
+          items:
+            type: string
+          title: supported_fire_modes
+          description: All supported firing modes for this weapon.
+        burstBulletCount:
+          type: integer
+          title: burst_bullet_count
+          format: int32
+          description: Number of rounds fired per burst trigger pull.
+        variableFireRateEnabled:
+          type: boolean
+          title: variable_fire_rate_enabled
+          description: Indicates whether variable (ramping) fire rate is enabled.
+      title: WeaponFiringSchedule
+      additionalProperties: false
+      description: Firing mode and cadence schedule of a weapon.
+    deltaforceapi.gateway.resources.WeaponHandlingStats:
+      type: object
+      properties:
+        equipTimeSeconds:
+          type: number
+          title: equip_time_seconds
+          format: double
+          description: Standard equip duration in seconds.
+        unequipTimeSeconds:
+          type: number
+          title: unequip_time_seconds
+          format: double
+          description: Standard unequip duration in seconds.
+        fastEquipTimeSeconds:
+          type: number
+          title: fast_equip_time_seconds
+          format: double
+          description: Fast equip duration in seconds.
+        fastUnequipTimeSeconds:
+          type: number
+          title: fast_unequip_time_seconds
+          format: double
+          description: Fast unequip duration in seconds.
+        sprintToFireSpeed:
+          type: number
+          title: sprint_to_fire_speed
+          format: double
+          description: Sprint-to-fire transition speed factor.
+        superSprintToFireSpeed:
+          type: number
+          title: super_sprint_to_fire_speed
+          format: double
+          description: Tactical (super) sprint-to-fire transition speed factor.
+        aimOnTimeSeconds:
+          type: number
+          title: aim_on_time_seconds
+          format: double
+          description: ADS enter animation duration in seconds.
+        aimOffTimeSeconds:
+          type: number
+          title: aim_off_time_seconds
+          format: double
+          description: ADS exit animation duration in seconds.
+        zoomRate:
+          type: number
+          title: zoom_rate
+          format: double
+          description: Base iron-sight zoom multiplier.
+        changeClipMode:
+          type: integer
+          title: change_clip_mode
+          format: int32
+          description: Reload clip mode enum code (0 = magazine, 1 = shell-by-shell, etc.).
+      title: WeaponHandlingStats
+      additionalProperties: false
+      description: Weapon equip, ADS transition, and reload mode handling timings.
+    deltaforceapi.gateway.resources.WeaponPartDetailedStats:
+      type: object
+      properties:
+        recoilHMultA:
+          type: number
+          title: recoil_h_mult_a
+          format: double
+          description: Additive horizontal recoil multiplier (Mult_A).
+        recoilVMultA:
+          type: number
+          title: recoil_v_mult_a
+          format: double
+          description: Additive vertical recoil multiplier (Mult_A).
+        recoilHMultC:
+          type: number
+          title: recoil_h_mult_c
+          format: double
+          description: Multiplicative horizontal recoil scalar (Mult_C; 1.0 = no change).
+        recoilVMultC:
+          type: number
+          title: recoil_v_mult_c
+          format: double
+          description: Multiplicative vertical recoil scalar (Mult_C; 1.0 = no change).
+        recoilHShakeMultC:
+          type: number
+          title: recoil_h_shake_mult_c
+          format: double
+          description: Multiplicative horizontal camera recoil shake scalar (Mult_C; 1.0 = no change).
+        recoilVShakeMultC:
+          type: number
+          title: recoil_v_shake_mult_c
+          format: double
+          description: Multiplicative vertical camera recoil shake scalar (Mult_C; 1.0 = no change).
+        recoilHSingleOrBurstMultA:
+          type: number
+          title: recoil_h_single_or_burst_mult_a
+          format: double
+          description: Additive horizontal recoil multiplier for single/burst fire (Mult_A).
+        recoilVSingleOrBurstMultA:
+          type: number
+          title: recoil_v_single_or_burst_mult_a
+          format: double
+          description: Additive vertical recoil multiplier for single/burst fire (Mult_A).
+        gunkickRandomMultC:
+          type: number
+          title: gunkick_random_mult_c
+          format: double
+          description: Multiplicative random weapon gun-kick scalar (Mult_C; 1.0 = no change).
+        gunkickSpringMultC:
+          type: number
+          title: gunkick_spring_mult_c
+          format: double
+          description: Multiplicative spring weapon gun-kick scalar (Mult_C; 1.0 = no change).
+        gunkickHMultC:
+          type: number
+          title: gunkick_h_mult_c
+          format: double
+          description: Multiplicative horizontal gun-kick scalar (Mult_C; 1.0 = no change).
+        gunkickVMultC:
+          type: number
+          title: gunkick_v_mult_c
+          format: double
+          description: Multiplicative vertical gun-kick scalar (Mult_C; 1.0 = no change).
+        adsSpreadMultA:
+          type: number
+          title: ads_spread_mult_a
+          format: double
+          description: Additive ADS bullet spread multiplier (Mult_A).
+        standBreathFactorMultC:
+          type: number
+          title: stand_breath_factor_mult_c
+          format: double
+          description: Multiplicative standing hold-breath sway scalar (Mult_C; 1.0 = no change).
+        crouchBreathFactorMultC:
+          type: number
+          title: crouch_breath_factor_mult_c
+          format: double
+          description: Multiplicative crouched hold-breath sway scalar (Mult_C; 1.0 = no change).
+        proneBreathFactorMultC:
+          type: number
+          title: prone_breath_factor_mult_c
+          format: double
+          description: Multiplicative prone hold-breath sway scalar (Mult_C; 1.0 = no change).
+        cameraSwayBeHitMultA:
+          type: number
+          title: camera_sway_be_hit_mult_a
+          format: double
+          description: Additive camera flinch sway multiplier when hit (Mult_A).
+        shotDistanceMultC:
+          type: number
+          title: shot_distance_mult_c
+          format: double
+          description: Multiplicative shot distance scalar (Mult_C; 1.0 = no change).
+        bulletOnlyRangeMultA:
+          type: number
+          title: bullet_only_range_mult_a
+          format: double
+          description: Additive bullet-only range multiplier (Mult_A).
+        overrideDefaultFireMode:
+          type: string
+          title: override_default_fire_mode
+          description: Optional default firing mode override (empty when unchanged).
+        overrideFireDelaySeconds:
+          type: number
+          title: override_fire_delay_seconds
+          format: double
+          description: Optional pre-fire delay override in seconds.
+          nullable: true
+        addedFireModes:
+          type: array
+          items:
+            type: string
+          title: added_fire_modes
+          description: Additional firing modes unlocked by this part.
+        gameMode:
+          title: game_mode
+          description: Game mode to which these detailed sub-stats apply.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.GameMode'
+      title: WeaponPartDetailedStats
+      additionalProperties: false
+      description: Detailed combat sub-stat modifiers for a weapon part in a specific game mode.
     deltaforceapi.gateway.resources.WeaponPartEffect:
       type: object
       properties:
@@ -8818,6 +9235,284 @@ components:
       title: WeaponPartStats
       additionalProperties: false
       description: WeaponPartStats represents attachment stat modifiers and effects for a game mode.
+    deltaforceapi.gateway.resources.WeaponRecoilPattern:
+      type: object
+      properties:
+        horizontalRandomMin:
+          type: number
+          title: horizontal_random_min
+          format: double
+          description: Minimum random horizontal recoil offset per shot.
+        horizontalRandomMax:
+          type: number
+          title: horizontal_random_max
+          format: double
+          description: Maximum random horizontal recoil offset per shot.
+        verticalRandomMin:
+          type: number
+          title: vertical_random_min
+          format: double
+          description: Minimum random vertical recoil offset per shot.
+        verticalRandomMax:
+          type: number
+          title: vertical_random_max
+          format: double
+          description: Maximum random vertical recoil offset per shot.
+        horizontalScale:
+          type: number
+          title: horizontal_scale
+          format: double
+          description: Multiplier applied to horizontal recoil steps.
+        verticalScale:
+          type: number
+          title: vertical_scale
+          format: double
+          description: Multiplier applied to vertical recoil steps.
+        horizontalRecoils:
+          type: array
+          items:
+            type: number
+            format: double
+          title: horizontal_recoils
+          description: Ordered per-shot horizontal recoil values in degrees.
+        verticalRecoils:
+          type: array
+          items:
+            type: number
+            format: double
+          title: vertical_recoils
+          description: Ordered per-shot vertical recoil values in degrees.
+      title: WeaponRecoilPattern
+      additionalProperties: false
+      description: Per-shot recoil step sequence and random bounds for a firing phase.
+    deltaforceapi.gateway.resources.WeaponRecoilProfile:
+      type: object
+      properties:
+        recoilEaseTime:
+          type: number
+          title: recoil_ease_time
+          format: double
+          description: Recoil recovery ease duration in seconds.
+        singleOrBurstResetTime:
+          type: number
+          title: single_or_burst_reset_time
+          format: double
+          description: Reset tolerance window for single or burst recoil in seconds.
+        sideAimingRecoilHFactor:
+          type: number
+          title: side_aiming_recoil_h_factor
+          format: double
+          description: Horizontal recoil multiplier while side-aiming (canting).
+        sideAimingRecoilVFactor:
+          type: number
+          title: side_aiming_recoil_v_factor
+          format: double
+          description: Vertical recoil multiplier while side-aiming (canting).
+        sideAimingShakeHFactor:
+          type: number
+          title: side_aiming_shake_h_factor
+          format: double
+          description: Horizontal camera shake multiplier while side-aiming.
+        sideAimingShakeVFactor:
+          type: number
+          title: side_aiming_shake_v_factor
+          format: double
+          description: Vertical camera shake multiplier while side-aiming.
+        continueShoot:
+          title: continue_shoot
+          description: Initial per-shot recoil pattern during continuous fire.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponRecoilPattern'
+        continueShootLoop:
+          title: continue_shoot_loop
+          description: Looping per-shot recoil pattern after continue_shoot ends.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponRecoilPattern'
+        singleOrBurstShoot:
+          title: single_or_burst_shoot
+          description: Per-shot recoil pattern for single-shot or burst firing.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponRecoilPattern'
+        springGunKick:
+          title: spring_gun_kick
+          description: Weapon model spring gun-kick parameters.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponSpringGunKick'
+        cameraShakePitch:
+          title: camera_shake_pitch
+          description: Pitch-axis camera recoil shake parameters.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponRecoilShake'
+        cameraShakeYaw:
+          title: camera_shake_yaw
+          description: Yaw-axis camera recoil shake parameters.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponRecoilShake'
+      title: WeaponRecoilProfile
+      additionalProperties: false
+      description: Complete recoil, weapon spring kick, and camera shake profile.
+    deltaforceapi.gateway.resources.WeaponRecoilShake:
+      type: object
+      properties:
+        wholeAmplitude:
+          type: number
+          title: whole_amplitude
+          format: double
+          description: Overall camera shake amplitude scalar.
+        frequency:
+          type: number
+          title: frequency
+          format: double
+          description: Oscillation frequency of camera shake.
+        shiftMin:
+          type: number
+          title: shift_min
+          format: double
+          description: Minimum angular shift per oscillation.
+        shiftMax:
+          type: number
+          title: shift_max
+          format: double
+          description: Maximum angular shift per oscillation.
+        inFireDampingRatio:
+          type: number
+          title: in_fire_damping_ratio
+          format: double
+          description: Damping ratio applied while firing continuously.
+        afterFireCycleTime:
+          type: number
+          title: after_fire_cycle_time
+          format: double
+          description: Recovery cycle duration after firing stops in seconds.
+        afterFireDampingRatio:
+          type: number
+          title: after_fire_damping_ratio
+          format: double
+          description: Damping ratio applied after firing stops.
+        amplitudeMin:
+          type: array
+          items:
+            type: number
+            format: double
+          title: amplitude_min
+          description: Per-band minimum shake amplitudes.
+        amplitudeMax:
+          type: array
+          items:
+            type: number
+            format: double
+          title: amplitude_max
+          description: Per-band maximum shake amplitudes.
+        percent:
+          type: array
+          items:
+            type: number
+            format: double
+          title: percent
+          description: Probability weights for each shake amplitude band.
+      title: WeaponRecoilShake
+      additionalProperties: false
+      description: Camera recoil shake parameters along a single axis (pitch or yaw).
+    deltaforceapi.gateway.resources.WeaponSpreadProfile:
+      type: object
+      properties:
+        spreadMax:
+          type: number
+          title: spread_max
+          format: double
+          description: Maximum base spread angle.
+        spreadMaxFinal:
+          type: number
+          title: spread_max_final
+          format: double
+          description: Final hard-capped spread angle under sustained fire.
+        spreadRecoverSpeed:
+          type: number
+          title: spread_recover_speed
+          format: double
+          description: Base spread recovery speed per second.
+        fireSpreadFactor:
+          type: number
+          title: fire_spread_factor
+          format: double
+          description: Spread growth factor applied per shot fired.
+        fireSpreadRecoverSpeed:
+          type: number
+          title: fire_spread_recover_speed
+          format: double
+          description: Spread recovery speed after firing stops.
+      title: WeaponSpreadProfile
+      additionalProperties: false
+      description: Bullet dispersion (spread) parameters for ADS or hip-fire.
+    deltaforceapi.gateway.resources.WeaponSpringGunKick:
+      type: object
+      properties:
+        springYawMin:
+          type: number
+          title: spring_yaw_min
+          format: double
+          description: Minimum yaw kick angle.
+        springYawMax:
+          type: number
+          title: spring_yaw_max
+          format: double
+          description: Maximum yaw kick angle.
+        springYawDelta:
+          type: number
+          title: spring_yaw_delta
+          format: double
+          description: Per-shot yaw kick delta.
+        springYawMaxDelta:
+          type: number
+          title: spring_yaw_max_delta
+          format: double
+          description: Maximum cumulative yaw kick delta.
+        springPitchMin:
+          type: number
+          title: spring_pitch_min
+          format: double
+          description: Minimum pitch kick angle.
+        springPitchMax:
+          type: number
+          title: spring_pitch_max
+          format: double
+          description: Maximum pitch kick angle.
+        springPitchDelta:
+          type: number
+          title: spring_pitch_delta
+          format: double
+          description: Per-shot pitch kick delta.
+        springPitchMaxDelta:
+          type: number
+          title: spring_pitch_max_delta
+          format: double
+          description: Maximum cumulative pitch kick delta.
+        springTime:
+          type: number
+          title: spring_time
+          format: double
+          description: Spring oscillation period during firing in seconds.
+        springRatio:
+          type: number
+          title: spring_ratio
+          format: double
+          description: Spring damping ratio during firing.
+        recoverStartTime:
+          type: number
+          title: recover_start_time
+          format: double
+          description: Delay before spring recovery begins in seconds.
+        recoverSpringTime:
+          type: number
+          title: recover_spring_time
+          format: double
+          description: Spring oscillation period during recovery in seconds.
+        recoverSpringRatio:
+          type: number
+          title: recover_spring_ratio
+          format: double
+          description: Spring damping ratio during recovery.
+        enabled:
+          type: boolean
+          title: enabled
+          description: Indicates whether spring gun-kick is active on this recoil profile.
+      title: WeaponSpringGunKick
+      additionalProperties: false
+      description: Spring-damper weapon model angular kick parameters.
     deltaforceapi.gateway.resources.WeaponStats:
       type: object
       properties:

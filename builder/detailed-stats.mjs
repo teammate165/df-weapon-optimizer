@@ -63,6 +63,12 @@ const springKick = (spring, axis, scales) => {
   return ['mul', amplitude, scales.reduce((product, key) => ['mul', product, axisScale(key)],
     ['mul', springIntensity, gunKickScale(axis)])];
 };
+// Camera shake, in DeltaForceAPI's own units (tools/build_camera_shake_profiles.py): the weapon's mean band amplitude for
+// that phase and axis, times the build's shake factor. Parts carry no hip-specific shake target, so both phases use it.
+const cameraShake = (phase, axis, label) => ({label, unit: 'units', direction: 'max',
+  path: ['stability', phase + 'CameraShake' + (axis === 'pitch' ? 'Vertical' : 'Horizontal')],
+  value: ['mul', read('cameraShake', phase, axis, 'amplitude'), value(axis === 'pitch' ? 'GRecoil_VShake' : 'GRecoil_HShake', num(1))],
+  requires: ['cameraShakeProfile'], feeds: {stability: 'higher'}});
 const kickStat = (label, path, kick) => ({label, unit: 'units', direction: 'max', path: ['recoil', path], value: kick,
   requires: ['firingKickProfile'], feeds: {control: 'higher'}});
 
@@ -103,6 +109,10 @@ export const detailedStats = {
   movementSway: {label: 'ADS movement sway', unit: '×', direction: 'max', path: ['stability', 'moveStability'],
     value: value('AimMoveGunSway', ['or', read('behavior', 'movementScales', 'cameraScale'), num(1)]),
     feeds: {stability: 'higher'}},
+  adsCameraShakeVertical: cameraShake('ads', 'pitch', 'ADS vertical camera shake'),
+  adsCameraShakeHorizontal: cameraShake('ads', 'yaw', 'ADS horizontal camera shake'),
+  hipCameraShakeVertical: cameraShake('hip', 'pitch', 'Hip-fire vertical camera shake'),
+  hipCameraShakeHorizontal: cameraShake('hip', 'yaw', 'Hip-fire horizontal camera shake'),
   hipMaxSpread: {label: 'Maximum hip spread', unit: '°', direction: 'max', path: ['waist', 'maxSpreadDeg'],
     value: value('GSpread_Hip_Continuous', read('waistSpread', 'maximumSpreadDegrees', 'horizontal')),
     feeds: {accuracy: 'higher'}},
@@ -117,7 +127,7 @@ for (const stat of Object.values(detailedStats)) {
 }
 
 // What each `requires` key means to a user (the builder names the missing data).
-export const detailedStatRequirements = {firingKickProfile: 'firing-kick data'};
+export const detailedStatRequirements = {firingKickProfile: 'firing-kick data', cameraShakeProfile: 'camera-shake data'};
 
 // Pack data an expression reads (`read`): a profile table chosen by one of the build's resolved references, or a
 // fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs` P).
@@ -132,6 +142,7 @@ export const detailedStatSources = {
     referenceTargets: {bd: 'WaistShootSpreadId', sol: 'WaistShootSpreadId', mp: 'WaistShootSpreadId'}},
   weapon: {object: ['weapon']},
   firingKick: {object: ['firingKickProfile']},
+  cameraShake: {object: ['cameraShakeProfile']},
   // The ADS recoil profile (`recoilSpan` reads it from the state; mount bounds follow its replacements).
   adsRecoil: {reference: 'adsRecoilProfileId', table: ['handling', 'recoilProfiles'],
     referenceTargets: {bd: 'AimingId.RecoilId', sol: 'AimingId.RecoilId', mp: 'AimingId.RecoilId'}},

@@ -6,7 +6,7 @@ import {decodeBuildCode,parseBuildCode} from './build-code.js';
 import {slotIcons} from './assets/slot-icons.js';
 import {portraits} from './assets/portraits.js';
 import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js';
-import {majorStatGroups,recoilSpanMetrics,detailRows,statLabel} from './stat-definitions.js';
+import {majorStatGroups,recoilSpanMetrics,cardSections,statLabel} from './stat-definitions.js';
 import {createStatResponseView} from './stat-response-view.js';
 import {createRecoilChart} from './recoil-chart.js';
 import {createWeaponImage} from './weapon-layers.js';
@@ -42,7 +42,7 @@ const request=()=>({weapon_id:$('weapon').value,mode:$('mode').value,config:stat
 const legacyFlag=()=>$('allow-legacy').checked?{allow_legacy:true}:{};
 const equippedRequest=()=>({...request(),...state.appliedObjective});
 const viewed=()=>state.preview?.model??(state.tab==='optimizer'?state.solutionPreview?.model:null)??state.model;
-const showStatResponse=createStatResponseView({load:r=>api('evaluate',r),getContext:()=>{const model=viewed();return{weapon_id:model.stats.weaponId,weapon_name:state.catalog.weapons.find(w=>w.id===model.stats.weaponId)?.name??model.stats.weaponId,mode:model.stats.mode,config:model.build.config,tunes:model.tunes};}});
+const showStatResponse=createStatResponseView({load:r=>api('evaluate',r),getContext:()=>{const model=viewed();return{weapon_id:model.stats.weaponId,weapon_name:state.catalog.weapons.find(w=>w.id===model.stats.weaponId)?.name??model.stats.weaponId,mode:model.stats.mode,config:model.build.config,tunes:model.tunes,base:model.stats.base,current:model.stats.current};}});
 function status(message,error=false){$('status').textContent=message;$('status').title=message;$('status').classList.toggle('error',error);}
 const api=createClient();
 const {defaultTimeLimit,hardwareAcceleration}=api.capabilities;
@@ -166,7 +166,9 @@ function renderParts(){
  const costs=$('mode').value==='bd'?state.catalog.shop.partCosts:state.catalog.prices;
  const tiers={'红':5,'橙':5,'金':5,'紫':4,'蓝':3,'绿':2};
  const tier=id=>tiers[state.model.display?.[id]?.rarityId]??0;
- const filtered=ids.filter(id=>!query||(id?name(id)+' '+id:'default none').toLowerCase().includes(query)).sort((a,b)=>Number(b===equippedId())-Number(a===equippedId())||tier(b)-tier(a)||(costs[a]??Infinity)-(costs[b]??Infinity)||name(a).localeCompare(name(b)));
+ // The equipped part first, then the default (bundled or none), then the rest.
+ const rank=id=>id===equippedId()?2:id===''?1:0;
+ const filtered=ids.filter(id=>!query||(id?name(id)+' '+id:'default none').toLowerCase().includes(query)).sort((a,b)=>rank(b)-rank(a)||tier(b)-tier(a)||(costs[a]??Infinity)-(costs[b]??Infinity)||name(a).localeCompare(name(b)));
  $('part-count').textContent=`${filtered.length} / ${ids.length}`;
  const previousScroll=$('parts-list').scrollTop;
  $('parts-list').innerHTML=filtered.map(id=>`<button class="part-card ${id===equippedId()?'equipped':''} ${forbiddenParts.has(id)?'excluded':''} ${id===(state.preview?.id??equippedId())?'selected':''}" data-part="${esc(id)}" aria-pressed="${id===(state.preview?.id??equippedId())}" title="${esc(id?name(id)+' · '+id:'Restore default / remove selection')}">${portrait(id,slotName(slot),slot.socketId)}<span class="part-copy"><span class="part-name">${id?esc(name(id)):slot.defaultItemId?'Default (bundled)':'No attachment'}</span><span class="part-changes" data-part-changes="${esc(id)}">Comparing stats...</span><small><span>${esc(costText(id))}</span>${id===equippedId()?'<b>EQUIPPED</b>':''}</small></span></button>`).join('')||'<p class="helper">No matching attachments.</p>';
@@ -309,8 +311,10 @@ function renderTuning(){
  $('tuning').innerHTML=[...bySlot].map(([path,list])=>`<section class="tune-group ${path===state.slot?'selected-tune-group':''}"><h3>${esc(name(list[0].itemId))}<small>Socket ${esc(path)}</small></h3>${[...list].reverse().map(t=>{
   const raw=t.control.labels.mainLocId.replace('authoring:',''),label=tuningNames[raw]??raw;
   const value=state.tunes[t.slotPath]?.[t.id]??t.value,index=t.values.findIndex(v=>Math.abs(v-value)<1e-6);
-  return `<label class="tune"><span>${esc(label)}<small>${tuningDisplay(t,t.values[0])} to ${tuningDisplay(t,t.values.at(-1))}</small></span><input type="range" data-tune="${esc(t.id)}" data-tune-slot="${esc(t.slotPath)}" min="0" max="${t.values.length-1}" value="${index}" step="1" aria-label="${esc(name(t.itemId)+' '+label)}"><output>${tuningDisplay(t,value)}</output></label>`;
+  return `<label class="tune"><span>${esc(label)}<small>${tuningDisplay(t,t.values[0])} to ${tuningDisplay(t,t.values.at(-1))}</small></span><input type="range" data-tune="${esc(t.id)}" data-tune-slot="${esc(t.slotPath)}" min="0" max="${t.values.length-1}" value="${index}" step="1" aria-label="${esc(name(t.itemId)+' '+label)}"><output>${tuningDisplay(t,value)}</output><button type="button" class="stat-info" data-tune-curve="${esc(t.id)}" data-tune-slot="${esc(t.slotPath)}" data-tune-title="${esc(name(t.itemId)+' '+label.toLowerCase())}" aria-label="${esc(label)} response curve" title="${esc(label)} response curve">i</button></label>`;
  }).join('')}</section>`).join('');
+ $('tuning').querySelectorAll('[data-tune-curve]').forEach(button=>button.onclick=event=>{event.preventDefault();
+  showStatResponse({response_tune:{slot:button.dataset.tuneSlot,id:button.dataset.tuneCurve},title:button.dataset.tuneTitle});});
  $('tuning').querySelectorAll('input').forEach(input=>{
   const t=controls.find(c=>c.id===input.dataset.tune&&c.slotPath===input.dataset.tuneSlot);
   input.oninput=()=>{const value=t.values[Number(input.value)];input.nextElementSibling.textContent=tuningDisplay(t,value);(state.tunes[t.slotPath]??={})[t.id]=value;clearPreview();
@@ -337,9 +341,24 @@ function renderCalibrationSummary(){
  const unitKicks=['randomKickHorizontal','randomKickVertical'].every(key=>Number.isFinite(current.recoil[key])&&Number.isFinite(base.recoil[key]));
  const metrics=[...majorStatGroups.map(g=>[g.title,current.panel[g.key],base.panel[g.key]]),row('handling.adsTimeMs'),
   row(Number.isFinite(current.recoil[recoilSpanMetrics[1][0]])&&Number.isFinite(base.recoil[recoilSpanMetrics[1][0]])?recoilSpan:'recoil.autoVertical'),
-  row('stability.fireCameraStability'),
+  // ADS vertical camera shake (DeltaForceAPI amplitude) where the weapon has it, else the Camera Stability ratio.
+  row([current,base].every(s=>Number.isFinite(s.stability.adsCameraShakeVertical))?'stability.adsCameraShakeVertical':'stability.fireCameraStability'),
   ...(unitKicks?[row('recoil.randomKickHorizontal'),row('recoil.randomKickVertical')]:[row('recoil.fireWeaponStability')])];
  $('calibration-stats').innerHTML=metrics.map(([label,value,baseline])=>`<span>${esc(label)}<strong>${fmt(value,3)}<small>${value-baseline>0?'+':''}${fmt(value-baseline,3)}</small></strong></span>`).join('');
+}
+// One compact card section (stat-definitions.js cardSections): a heading with the shared unit, then a line of
+// label/value pairs or an axis grid. Changes vs the reference build are coloured; the reference value is on hover.
+const unitSuffix=unit=>unit&&unit!=='pts'&&unit!=='units'?unit:'';
+function statCell(item,tag){
+ if(!item)return tag==='cell'?'<dd></dd>':'';
+ const hover=esc(`${item.title}: ${fmt(item.value,3)} (default ${fmt(item.baseline,3)})`),cls=item.change?` class="${item.change}"`:'';
+ return tag==='cell'?`<dd${cls} title="${hover}">${fmt(item.value,3)}</dd>`:`<div${cls} title="${hover}"><dt>${esc(item.label)}</dt><dd>${fmt(item.value,3)}${item.unit&&!item.sectionUnit&&unitSuffix(item.unit)?`<small>${esc(item.unit)}</small>`:''}</dd></div>`;
+}
+function statSection(section){
+ const unit=unitSuffix(section.unit),heading=`<h4>${esc(section.title)}${unit?` <small>(${esc(unit)})</small>`:''}</h4>`;
+ // A dl laid out as a grid, so it takes the card's dl font sizes at every breakpoint; cells carry their full label on hover.
+ if(section.kind==='grid')return `<section class="stat-section">${heading}<dl class="stat-axes" style="--axes:${section.columns.length}"><div class="stat-axes-head" aria-hidden="true"><span></span>${section.columns.map(c=>`<span title="${esc(c)}" data-short="${esc(c[0].toUpperCase())}">${esc(c)}</span>`).join('')}</div>${section.rows.map(row=>`<div><dt>${esc(row.label)}</dt>${row.cells.map(c=>statCell(c,'cell')).join('')}</div>`).join('')}</dl></section>`;
+ return `<section class="stat-section">${heading}<dl class="stat-line">${section.items.map(item=>statCell({...item,sectionUnit:section.unit},'div')).join('')}</dl></section>`;
 }
 function renderStats(){
  if(!state.model)return;renderSlots();const {base,current}=viewed().stats,eq=state.model.stats.current;
@@ -348,12 +367,14 @@ function renderStats(){
  $('stats-context').textContent=state.preview?'PREVIEW / DELTAS VS EQUIPPED':state.tab==='optimizer'&&state.solutionPreviewLoading?'LOADING SOLUTION PREVIEW':state.tab==='optimizer'&&state.solutionPreview?'SOLUTION PREVIEW / '+state.solutionPreview.label.toUpperCase()+' / DELTAS VS DEFAULT':'EQUIPPED / DELTAS VS DEFAULT';
  $('stats').innerHTML=majorStatGroups.map(group=>{
   const {title,key}=group,value=current.panel[key],diff=value-(state.preview?eq:base).panel[key];
-  const rows=detailRows(group,current,base);
-  return `<article class="stat-overview" data-stat="${key}"><div class="overview-title"><div class="overview-name"><h3>${title}</h3><button class="stat-info" data-response="${group.attribute}" aria-label="${title} response curve" title="${title} response curve">i</button></div><strong>${fmt(value,0)}<span class="delta ${diff<0?'negative':''}">${diff>0?'+':''}${fmt(diff,0)}</span></strong></div><div class="meter"><i style="width:${Math.max(0,Math.min(100,value))}%"></i></div><dl>${rows.map(row=>`<dt title="${esc(row.label)}">${esc(row.label)}</dt><dd>${fmt(row.value,3)} <small>/ ${fmt(row.baseline,3)}</small></dd>`).join('')}</dl></article>`;
+  const sections=cardSections(group,current,base);
+  return `<article class="stat-overview" data-stat="${key}"><div class="overview-title"><div class="overview-name"><h3>${title}</h3><button class="stat-info" data-response="${group.attribute}" aria-label="${title} response curve" title="${title} response curve">i</button></div><strong>${fmt(value,0)}<span class="delta ${diff<0?'negative':''}">${diff>0?'+':''}${fmt(diff,0)}</span></strong></div><div class="meter"><i style="width:${Math.max(0,Math.min(100,value))}%"></i></div>${sections.map(statSection).join('')}</article>`;
  }).join('');
- document.querySelectorAll('[data-response]').forEach(button=>button.onclick=()=>showStatResponse(button.dataset.response));
+ document.querySelectorAll('[data-response]').forEach(button=>button.onclick=()=>showStatResponse({response_stat:button.dataset.response}));
  $('preview-summary').hidden=!state.preview;if(state.preview)$('preview-summary').textContent='Preview only - Equip to apply';
- $('tactical').innerHTML=[['FIRE RATE',current.weaponStats.fireRateRpm,'rpm'],['VELOCITY',current.weaponStats.muzzleVelocityMps,'m/s'],['MAGAZINE',current.weaponStats.magazineCapacity,'rounds'],['RANGE',current.weaponStats.validDamageRangeMeters,'m']].map(([label,v,unit])=>`<span>${label}<strong>${fmt(v,0)} <small>${unit}</small></strong></span>`).join('');
+ const ws=current.weaponStats,pellets=ws.pellets>1?`×${ws.pellets}`:'';
+ $('tactical').innerHTML=`<span title="Damage${pellets?' per pellet':''} ${fmt(ws.damage,1)} · armor damage ${fmt(ws.armorDamage,1)}">DAMAGE <button type="button" class="stat-info" id="damage-curve" aria-label="Damage over distance" title="Damage over distance">i</button><strong>${fmt(ws.damage,1)}${pellets} <small>${pellets?'pellets':'per shot'}</small></strong></span>`+[['FIRE RATE',current.weaponStats.fireRateRpm,'rpm'],['VELOCITY',current.weaponStats.muzzleVelocityMps,'m/s'],['MAGAZINE',current.weaponStats.magazineCapacity,'rounds'],['RANGE',current.weaponStats.validDamageRangeMeters,'m']].map(([label,v,unit])=>`<span>${label}<strong>${fmt(v,0)} <small>${unit}</small></strong></span>`).join('');
+ $('damage-curve').onclick=()=>showStatResponse({response_damage:true});
 }
 $('open-calibration').onclick=()=>{clearPreview();renderStats();drawGraph();renderTuning();openDialog($('calibration-dialog'));};
 const recoilChart=createRecoilChart({svg:$('graph'),distanceInput:$('mannequin-distance'),distanceOutput:$('mannequin-distance-value')});

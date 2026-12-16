@@ -40,13 +40,14 @@ NODE = [
     'exhaustive_screening_study', 'full-ordinary-search-pruning', 'generate_run', 'integer_addend_fold',
     'native_chart_intervals',
     'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'saved_builds',
-    'scoring_bounds', 'screening_ranking_workers', 'shared_gate', 'shared_stats', 'subtree_counting',
+    'scoring_bounds', 'screening_ranking_workers', 'shared_gate', 'shared_stats', 'stat_card_layout', 'subtree_counting',
+    'weapon_damage',
 ]
 NODE_WITH_ARGS = {'calibration_reference': [RUNTIME]}
 NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
 NODE_DATA = ['exact_ordinary_bounds', 'exact_ordinary_stat_checks', 'exact_ordinary_choice_groups', 'exact_ordinary_mount_bounds',
              'scoring_fast_paths', 'exact_ordinary_native_oracle', 'exact_ordinary_awp_handling',
-             'detailed_stat_limit_order', 'detailed_stat_registry', 'coordinate_cross_check', 'stat_directions',
+             'detailed_stat_limit_order', 'detailed_stat_registry', 'stat_response_curves', 'coordinate_cross_check', 'stat_directions',
              'accelerated_core']
 # Accelerated solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
 ACCELERATED = 'accelerated_scoring'
@@ -63,7 +64,7 @@ ACCELERATED_EXP_BINARY = ROOT / 'solver/target/release' / ('exp_check.exe' if sy
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_accelerated_ctrl_c', 'test_run_sweep',
-          'test_run_tests_changed', 'test_deltaforceapi_map']
+          'test_run_tests_changed', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage']
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.

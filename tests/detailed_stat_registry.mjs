@@ -145,5 +145,25 @@ for (const file of readdirSync(join(data, 'weapons')).filter(f => f.endsWith('.j
   }
 }
 assert(builds > 0 && values > 0);
+
+// Camera shake (DeltaForceAPI amplitudes x the build's shake factor): M4A1 stock ADS pitch 0.645, and the FFC muzzle
+// brake's folded factor; AN-94 has no API profile, so its four camera-shake stats are ignored.
+{
+  const m4 = JSON.parse(readFileSync(join(data, 'weapons', '18010000001.json'), 'utf8'));
+  const stock = detailedStatValues(m4, 'sol', curves.o(m4, [], 'sol'), {}, modules);
+  assert.equal(stock.adsCameraShakeVertical, m4.cameraShakeProfile.ads.pitch.amplitude);
+  assert(Math.abs(stock.adsCameraShakeVertical - 0.645) < 1e-12);
+  const muzzle = curves.o(m4, [], 'sol').slots.find(slot => slot.options.includes('13130000224'));
+  const ffc = curves.o(m4, [{slotPath: muzzle.slotPath, itemId: '13130000224'}], 'sol');
+  const withFfc = detailedStatValues(m4, 'sol', ffc, {}, modules);
+  // The FFC's x0.84 plus its Stability +3 through the attribute curve: the kernel's folded factor, 0.6195.
+  const factor = kernel.u(m4, ffc, {mode: 'sol', tacticalEffective: true, tunes: {}}).value('GRecoil_HShake', 1);
+  assert(Math.abs(factor - 0.6195) < 1e-12, `FFC shake factor ${factor}`);
+  assert.equal(withFfc.hipCameraShakeHorizontal, m4.cameraShakeProfile.hip.yaw.amplitude * factor);
+  const an94 = JSON.parse(readFileSync(join(data, 'weapons', '18010000052.json'), 'utf8'));
+  for (const id of ['adsCameraShakeVertical', 'adsCameraShakeHorizontal', 'hipCameraShakeVertical', 'hipCameraShakeHorizontal']) {
+    assert(ignoredStatIds(an94).includes(id), `AN-94 ignores ${id}`);
+  }
+}
 console.log(`detailed-stat registry: ${ids.length} stats, ${weapons} weapons x 3 modes, ${builds} builds, ` +
   `${values} calculator values bit-identical`);

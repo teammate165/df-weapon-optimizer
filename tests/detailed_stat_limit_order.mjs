@@ -24,7 +24,8 @@ for (const weapon of ['18010000052', '18010000017', '18010000038']) {
     const build = curves.o(pack, [], mode);
     const state = kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}});
     const evaluate = (limits, withState) =>
-      createDetailedStatEvaluator(pack, mode, limits, modules)(build, {}, withState ? state : undefined).detailedValues;
+      // A set of only ignored limits (no data on this pack, e.g. AN-94 camera shake) has no evaluator: no values.
+      createDetailedStatEvaluator(pack, mode, limits, modules)?.(build, {}, withState ? state : undefined).detailedValues ?? {};
     for (const withState of [false, true]) {
       const solo = Object.fromEntries(ids.map(id => [id, evaluate({[id]: 1}, withState)[id]]));
       for (const order of [ids, [...ids].reverse()]) {

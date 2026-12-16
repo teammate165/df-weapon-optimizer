@@ -214,6 +214,10 @@ def add_m250_monolith(weapon):
         ]
         for mode, stats in stats_by_mode.items()
     }
+    # DeltaForceAPI clipCapacityOverride (2026-12-16); it reports none in Detonation, where the stock 125 stays.
+    for mode, rounds in (('sol', 75), ('mp', 150)):
+        weapon['effectsByItemId'][MONOLITH_ID][mode].append(dict(
+            operation='StaticAttributeReplace', target='GMagCapacity', modifier='Initial', value=rounds, scope='NONE'))
 
     peak_rpm = 626
     stock_interval = weapon['weapon']['fireControl']['fireIntervalSeconds']
@@ -236,6 +240,21 @@ def add_m250_monolith(weapon):
 @lru_cache(maxsize=1)
 def firing_kick_profiles():
     return json.loads((ROOT / 'data/dfttk_firing_kick_profiles.json').read_text('utf-8'))['profiles']
+
+
+@lru_cache(maxsize=1)
+def camera_shake_profiles():
+    # DeltaForceAPI camera shake (tools/build_camera_shake_profiles.py); its own file because dfttk carries none.
+    return json.loads((ROOT / 'data/deltaforceapi_camera_shake.json').read_text('utf-8'))['profiles']
+
+
+@lru_cache(maxsize=1)
+def weapon_damage():
+    # Base damage per shot (per pellet) and pellet count, per mode: the calculator reports none, so packs carry it.
+    return {wid: {mode: {'flesh': summary['baseFleshDamage'], 'armor': summary['baseArmorDamage'],
+                         'pellets': summary.get('projectileCount') or 1}
+                  for mode, summary in weapon['combatSummaryByMode'].items()}
+            for wid, weapon in load('catalog/weapons.json')['objects'].items()}
 
 
 @functools.cache
@@ -269,6 +288,14 @@ def apply_local_overlays(weapon_id, weapon):
     profiles = firing_kick_profiles()
     if weapon_id in profiles:
         weapon['firingKickProfile'] = profiles[weapon_id]
+    if weapon_id in weapon_damage():
+        weapon['damageByMode'] = weapon_damage()[weapon_id]
+        # Parts can replace the damage profile (AttackerValueId.DefaultDamageId, e.g. MK47 barrels); the build pack
+        # omits the profiles, so copy them from the combat pack.
+        combat = load(load('manifest.json')['weaponPacks'][weapon_id]['combat'])['combat']
+        weapon['combat']['damageProfiles'] = combat.get('damageProfiles', {})
+    if weapon_id in camera_shake_profiles():
+        weapon['cameraShakeProfile'] = camera_shake_profiles()[weapon_id]
     if weapon_id == M250_ID:
         add_m250_monolith(weapon)
     for (host, socket_id), allowed in MODE_RESTRICTIONS.items():
