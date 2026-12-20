@@ -27,7 +27,7 @@ python tools/client_table.py rows WeaponAttributeTable --mode bd --merged --wher
 
 `--mode mp|bd` reads the Warfare or Detonation redirect copy; `--merged` adds the RecDataSet and operator CombinationTables variants (AN-94, RM277 and SVCH rows live only there). A `--where` field the table lacks stops with the table's field list.
 
-Print only the fields you need. Assets that are not in the JSON export (curves, blueprints): `~/df-gamedata/exporter/bin/Release/net10.0/dfx.exe list <regex>` then `dfx json <regex> <outdir>` (curves are already in `~/df-gamedata/monolith/curves`).
+Print only the fields you need. Assets that are not in the JSON export (curves, blueprints): `~/df-gamedata/exporter/bin/Release/net10.0/dfx.exe list <regex>` then `dfx json <regex> <outdir>` (curves are already in `~/df-gamedata/monolith/curves`). English names: `.locres` files need `dfx raw` (see `tools/import_client_names.py`); the version 1.103.37119.20 copies are in the export's `Content/Localization`.
 
 ## Where things are
 

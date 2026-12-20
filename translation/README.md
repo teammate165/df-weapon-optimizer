@@ -16,4 +16,6 @@ The server listens only on this computer. Names are blank initially; no automati
 
 Attachment rows show readable slot labels and catalog weapon compatibility. Filter by weapon and slot to locate an item. Shared items appear once by item ID, across all profiles and weapons; expand the compatibility list to see every associated weapon. These are imported socket options, not a guarantee that every complete build is legal. Weapon records that also occur in the parts table are presented only as weapons. Original IDs and source paths remain available under Item ID & source.
 
+Every name is verified against the game client's Global English localization (2026-12-20): `python tools/import_client_names.py` lists names that differ from the client, and `--apply` adopts the client names (the file header says how to export the `.locres` files). Run it after each game update.
+
 Official wiki matching evidence and bilingual references are kept in `data/official_accessory_names.json` and `docs/translation/official_wiki_accessory_matching.md`; reference blocks and source links are omitted from desk rows. Imported names remain provisional. Reproduce matching with `python tools/match_official_accessories.py` (preview), or add `--apply` to fill missing names.

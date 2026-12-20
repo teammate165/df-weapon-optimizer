@@ -17,10 +17,6 @@ Research phase (2026-12-20): work happens on the local Accelerated solver; the l
 - [ ] **Accelerated Custom: open stall classes** (2026-12-20): hip spread lower on M4A1/AKM, M4A1 shake (unpinned exact ties on the rail slots), and two-sided stat-limit bands (each pin tunes every limit). Done when each certifies within 10 s with unchanged certificates. [Stall log](docs/sweeps/accelerated_profile_stalls.md#2026-12-20-custom-exact-ties-and-tie-break-entries-fixed-in-part)
 - [ ] **Worktree and subagent workflow (retro 2026-12-04).** Open, items 4–7: `snapshot_code --from <commit>`; sequential timing rule; starts-file guard; teardown in every spec. Done when each fix in [the retro](docs/workflow_retro_2026-12-04.md) is in place.
 
-## Modeling & catalog
-
-- [ ] **Translate weapon and attachment names into English.** Match by ID to the client's string tables where possible, keep original names, flag provisional translations and preserve source IDs; default/internal components are out of scope. 69/69 weapons and 578/583 attachments done; five names and Global verification remain. [Translation desk](translation/README.md)
-
 ## Client validation (Global/Garena)
 
 - [ ] **Validate perceived recoil metrics and weights in the client.** Repeatable ADS comparisons for horizontal and vertical recoil, camera shake and sight kick, recording stance, FOV, distance and cadence. Test sustained Auto and repeated trigger pulls, validate component scales and the 40/20/40 default weights, and publish stock rankings with component scores. Keep source timing distinct from measured client behavior. [Draft score](docs/recoil/perceived_recoil_score.md) · [Timed paths](docs/recoil/timed_recoil_paths.md) · [Burst capture](docs/optimization/problem_definition.md#burst-cadence-and-recoil-recovery-capture)
@@ -34,6 +30,7 @@ Research phase (2026-12-20): work happens on the local Accelerated solver; the l
 
 ## Done
 
+- [x] English names for all 69 weapons and 585 attachments, verified against the client's Global `en` localization (2026-12-20; `tools/import_client_names.py`, 51 corrected). [Translation desk](translation/README.md)
 - [x] Kick stats follow part firing-animation swaps; Gun Stability RMS retired, a simulation and not client data (2026-12-20). `FireShakerID` swaps change only the gun model's roll jitter and are not modeled. [Proof](docs/optimization/pruning_proofs.md#firing-animation-rows-and-the-gun-kick-form-2026-12-20)
 - [x] Detailed-stat limits in optimizer runs; client row swaps confirmed carried (2026-12-20); CI-19 wrong-Max fix and 47-weapon patch re-sweep (2026-12-03). [Log](docs/archive/project_todo_history.md#2026-12-20-todo-cleanup)
 - [x] Draggable DFTTK mannequin with DFTTK distance ratio. [Scale](docs/recoil/mannequin_scale.md)
