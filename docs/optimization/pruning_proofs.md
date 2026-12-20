@@ -1469,3 +1469,21 @@ Parts can select another `WeaponFiringAnimTable` row (`WeaponAppearanceTable.Fir
   - Mount-bound fixtures run under both kick models (`tests/exact_ordinary_mount_bounds.mjs`).
   - The native oracle passes, and fails when the bound is inflated ×1.5.
   - AKM and M4A1 Detonation certificates are identical to Accelerated: Node 117 s and 206 s with 3 workers.
+
+## Accelerated solver: random recoil in the pattern (2026-12-20)
+
+Random recoil enters the Lowest Recoil pattern as the user's chosen model ([decision](../recoil/random_recoil.md#decision-2026-12-20)). Code: `tools/sync_dfttk_database.py` `fold_random_drift`, `tools/timed_recoil.mjs` `randomMultipliers`, `tools/optimizer_presets.mjs`, `scorer.rs` `components`.
+
+- **Mean drift** is folded into each section's pattern values when the pack is assembled. Every chart reader, the bounds included, reads the folded values, so no bound changes.
+- **Multiplier.** The chart pattern becomes `vertical·m_v + tier·(horizontal·m_h)` and the trigger pattern `mx·m_h + my·m_v − ny·m_v`. Here `m = sqrt(1 + Σσ²/Σp²)` per axis and per ADS recoil profile, exported as numbers (model schema 8, `random`). The existing lower bounds still hold:
+  - every `m ≥ 1` exactly (`sqrt` is monotone and `sqrt(1) = 1`);
+  - the span terms are ≥ 0;
+  - a float product `x·m` with `x ≥ 0` and `m ≥ 1` is ≥ `x` (rounding is monotone and `x` is representable);
+  - so each pattern is at least its unmultiplied value, which the chart, affine and trigger bounds already bound from below.
+
+  The pattern cap and the normalized loss read the same components, and the stock baseline carries the stock profile's `m`.
+- **Not done:** taking the smallest `m` among a box's reachable profiles would tighten the bound. It is not needed for soundness.
+- **Evidence:**
+  - the oracle's Accelerated fixtures match brute force under the new score;
+  - `tests/accelerated_scoring.mjs` gives bit-identical JS and Rust results on ASh-12, M16A4, QJB 201 and QCQ171;
+  - in the benchmark, kick-only, camera-only and Custom gun-kick cases keep identical certificates, and the pattern-weighted cases changed and were re-accepted.

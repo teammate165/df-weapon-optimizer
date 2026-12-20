@@ -53,7 +53,8 @@ def recoil_section(section, empty_values):
            'horizontalScale': section['HorizontalScale'], 'verticalScale': section['VerticalScale']}
     if not out['horizontalValues'] and not out['verticalValues'] and not empty_values:
         del out['horizontalValues'], out['verticalValues']
-    # Per-shot random recoil on top of the pattern (dfttk drops it; the solver does not model it yet).
+    # Per-shot random recoil on top of the pattern (dfttk drops it). Packs fold its mean into the values
+    # (sync_dfttk_database.py fold_random_drift); its width sets the scorer's multiplier (timed_recoil.mjs).
     for axis in ('horizontal', 'vertical'):
         span = section[f'{axis.title()}RandomRecoil']
         out[f'{axis}Random'] = [span['MinValue'], span['MaxValue']]

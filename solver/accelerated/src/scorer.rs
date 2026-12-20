@@ -243,7 +243,8 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
             }
             let speed = chart::fastest_horizontal_speed(&points)?;
             horizontal_speed = Some(speed);
-            vertical + chart::speed_multiplier(speed)? * horizontal
+            let [mh, mv] = profile.random;
+            vertical * mv + chart::speed_multiplier(speed)? * (horizontal * mh)
         }
         "trigger" => {
             if m.pattern.chart == Some(true) {
@@ -254,7 +255,8 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
                 let mx = jsmath::max(0.0, jsmath::max_of(trace.iter().map(|q| q.0.abs())));
                 let my = jsmath::max(0.0, jsmath::max_of(trace.iter().map(|q| q.1)));
                 let ny = jsmath::min(0.0, jsmath::min_of(trace.iter().map(|q| q.1)));
-                mx + my - ny
+                let [mh, mv] = profile.random;
+                mx * mh + my * mv - ny * mv
             } else {
                 jsmath::hypot(h, v)
             }

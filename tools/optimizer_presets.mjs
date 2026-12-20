@@ -1,4 +1,4 @@
-import {createTriggerPattern,timedRecoil} from './timed_recoil.mjs';
+import {createTriggerPattern,randomMultipliers,timedRecoil} from './timed_recoil.mjs';
 import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs';
 import {createRecoilScreeningBound} from './scoring_bounds.mjs';
 import {defaultRecoilWeights,defaultAgilityWeights,legacyRecoilWeights,validateWeights} from '../builder/optimizer_weights.mjs';
@@ -87,6 +87,15 @@ export const presets = {
         };
       };
 
+      // Random recoil's multiplier [H, V] per ADS recoil profile (tools/timed_recoil.mjs randomMultipliers); 1 without a chart.
+      const chartMultipliers=new Map();
+      const randomMultiplier=id=>{
+        if(triggerPattern)return triggerPattern.randomMultiplier(id);
+        const profile=pack.handling.recoilProfiles?.[id];
+        if(!chartPattern||!profile)return [1,1];
+        if(!chartMultipliers.has(id))chartMultipliers.set(id,randomMultipliers(profile,20));
+        return chartMultipliers.get(id);
+      };
       const preparedPatterns = new WeakMap();
       const raw = (build,tunes,s=kernel.u(pack,build,{tacticalEffective:true,mode,tunes}),preparedChart=null) => {
         const single=r.firing==='spam';
@@ -107,12 +116,13 @@ export const presets = {
           const horizontal=Math.max(...xs.map(Math.abs)),vertical=Math.max(...ys)-Math.min(...ys);
           if(!Number.isFinite(horizontal)||!Number.isFinite(vertical))throw Error('Invalid recoil scoring trajectory');
           const peak=fastestHorizontalSpeed(points);
-          pattern=horizontalPatternLoss(vertical,horizontal,peak.speed);
+          const [mh,mv]=randomMultiplier(s.references.adsRecoilProfileId);
+          pattern=horizontalPatternLoss(vertical*mv,horizontal*mh,peak.speed);
           diagnostics={pattern_model:patternModel,horizontal_distance:horizontal,
             horizontal_span:Math.max(...xs)-Math.min(...xs),vertical_excursion:vertical,
             horizontal_speed:peak.speed,horizontal_multiplier:horizontalSpeedMultiplier(peak.speed),
             horizontal_speed_window_ms:200,horizontal_speed_start_ms:peak.start_ms,
-            horizontal_speed_end_ms:peak.end_ms,pattern_shots:20};
+            horizontal_speed_end_ms:peak.end_ms,pattern_shots:20,random_multiplier:[mh,mv]};
           if(prepared)preparedPatterns.set(prepared,{...diagnostics,pattern});
         }else pattern=norm(recoil('H'),recoil('V'));
         return {...diagnostics,pattern,...otherComponents(s)};
@@ -134,7 +144,7 @@ export const presets = {
       const score=components=>100*weightedSum(components)/normalizer;
       const objectives=c=>[score(c),handlingLoss(c,baseline)];
       const screeningBound=recoilNorm?undefined:createRecoilScreeningBound({pack,request:r,kernel,curves,calculate,raw,score,objectives,chartPattern,kickOf:s=>otherComponents(s).kick});
-      return {raw,score,baseline,weights,norm,normVersion,triggerPattern,screeningBound,otherComponents,kickCoefficients:kickParams,stateReuse:{raw},branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline,absolute:terms.filter(([key])=>absolute(key)).map(([key])=>key),normalizer},calibrationPriorities:[['GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunkickRandom','GGunkickSpring'],['GAiming_ADSTime','GSprintToFireTime']],objectives,
+      return {raw,score,baseline,weights,norm,normVersion,triggerPattern,randomMultiplier,screeningBound,otherComponents,kickCoefficients:kickParams,stateReuse:{raw},branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline,absolute:terms.filter(([key])=>absolute(key)).map(([key])=>key),normalizer},calibrationPriorities:[['GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunkickRandom','GGunkickSpring'],['GAiming_ADSTime','GSprintToFireTime']],objectives,
         objectiveNames:['ads_recoil','handling'],allowTargets:true,
         limitations:triggerPattern?[triggerPattern.kind.endsWith('-chart-v1')
           ?'The pattern uses native post-shot displacements for one trigger pull, with no horizontal-speed tier or between-trigger recovery.'

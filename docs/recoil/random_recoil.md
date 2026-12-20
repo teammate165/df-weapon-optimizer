@@ -1,6 +1,6 @@
 # Per-shot random recoil (client data, 2026-12-20)
 
-Every client recoil row (`WeaponRecoilTable`) adds a random range per shot on top of the fixed pattern, per section (`SingleOrBurstShootRecoil`, `ContinueShootRecoil`, `ContinueShootRecoilLoop`) and axis (`HorizontalRandomRecoil`, `VerticalRandomRecoil`, `MinValue`/`MaxValue`). A few rows give per-shot lists instead (`*RandomRecoils.RandomValuesStr_Min/_Max`). dfttk drops all of it. The packs now carry it (`horizontalRandom`, `verticalRandom`, `*RandomPerShot` in each recoil section, `tools/import_client_rows.py`); the solver does not use it.
+Every client recoil row (`WeaponRecoilTable`) adds a random range per shot on top of the fixed pattern, per section (`SingleOrBurstShootRecoil`, `ContinueShootRecoil`, `ContinueShootRecoilLoop`) and axis (`HorizontalRandomRecoil`, `VerticalRandomRecoil`, `MinValue`/`MaxValue`). A few rows give per-shot lists instead (`*RandomRecoils.RandomValuesStr_Min/_Max`). dfttk drops all of it. The packs carry it (`horizontalRandom`, `verticalRandom`, `*RandomPerShot` in each recoil section, `tools/import_client_rows.py`). Since 2026-12-20 the score models it ([built](#built-2026-12-20)).
 
 Measurement script and table: `.scratch/random-recoil/measure.py`, `measure.json` (local). Client 1.103.37119.20.
 
@@ -54,3 +54,31 @@ When it is built:
 - **Scope:** the JS scorer (`tools/timed_recoil.mjs`, `tools/recoil_span.mjs`), the model export (`tools/accelerated_model.mjs`) and the Rust pattern scoring and bounds, with a proof in `pruning_proofs.md`.
 
 Earlier recommendation: option 2, with only its mean part first (it changes only ASh-12, M16A4, QJB 201 and QCQ171 builds). Add the spread weight after an in-game check shows how the control stats scale the random part.
+
+## Built (2026-12-20)
+
+- **Mean drift:** `tools/sync_dfttk_database.py` `fold_random_drift` adds each section's mean to its pattern values when packs are assembled. So the chart, the 20-shot span limits, Custom pattern objectives, the bounds and the builder's chart all include the drift. The section scale applies to the drift as it does to the pattern (inferred).
+- **Multiplier:** `tools/timed_recoil.mjs` `randomMultipliers(profile, shots, single)` gives [m_h, m_v] per ADS recoil profile. σ² is the width² / 12 of the shot's section range times the section scale. The chart pattern (20 shots) and the trigger pattern (its shots) multiply their horizontal and vertical terms by m. Rust reads the numbers from the model (`random`, schema 8).
+  - Examples: ASh-12 m_h 1.39 (Tomahawk barrel 1.17) and m_v 1.003.
+  - The span limits and the legacy multiplier pattern take no multiplier.
+- **Soundness:** m ≥ 1, so the existing pattern bounds still hold ([proof](../optimization/pruning_proofs.md#accelerated-solver-random-recoil-in-the-pattern-2026-12-20)).
+- **Left out:** the per-shot lists (`*RandomPerShot`, 2 sections) and drift in sections with no pattern values.
+- **`[0, 1]` ranges count** like any other: an in-game check showed QSZ-92G's is real ([check](#placeholder-ranges)).
+
+## Placeholder ranges
+
+The data made `[0, 1]` look like older rows' fill value:
+- it sits on almost every axis of every section of the rows that have it, including sections those weapons never fire;
+- newer rows with the same horizontal design use `[0, 0]`.
+
+For a while, packs treated it as `[0, 0]`.
+
+**In-game check (2026-12-20, user)** refuted that. Setup: firing range, ADS, no attachments, pairs of fast shots without touching the mouse, about 10 pairs per gun.
+
+| | Horizontal | Vertical |
+|---|---|---|
+| QSZ-92G (`[0, 1]` on both axes; pattern 1 right, 3 up) | always right, **amount varies** | **varies** |
+| Desert Eagle (horizontal `[-1, 1]` on a 0 pattern; vertical `[0, 0]`) | always left, **same amount every time** | steady |
+
+- **QSZ-92G:** its vertical kick varied while the Desert Eagle's stayed steady, so the variation is not spread. QSZ-92G's `[0, 1]` range is real on both axes, and the rule was removed. `[0, 1]` ranges count as data like every other range.
+- **Open, Desert Eagle:** a fixed leftward push, and no visible ±1 noise. Its recoil row (17041, the same in every mode) has no horizontal pattern, so the push comes from outside the row, probably gun kick. Why its symmetric range shows no noise is unexplained. If symmetric ranges generally have no effect in game, the multiplier overstates them.

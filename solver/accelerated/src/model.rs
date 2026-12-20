@@ -1,8 +1,8 @@
-//! The model written by `tools/accelerated_model.mjs` (schema 7). Parsed with `serde_json` `float_roundtrip`.
+//! The model written by `tools/accelerated_model.mjs` (schema 8). Parsed with `serde_json` `float_roundtrip`.
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 7;
+pub const SCHEMA: u32 = 8;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -143,24 +143,35 @@ pub struct BaseTargets {
 }
 
 #[derive(Deserialize, Debug, Default, Clone)]
+/// One `WeaponRecoilTable` section; the serde names are the client's fields (as are the other renamed fields below).
 pub struct Phase {
+    #[serde(rename = "HorizontalRecoils")]
     pub horizontal: Option<Vec<Option<f64>>>,
+    #[serde(rename = "VerticalRecoils")]
     pub vertical: Option<Vec<Option<f64>>>,
+    #[serde(rename = "HorizontalScale")]
     pub horizontal_scale: Option<f64>,
+    #[serde(rename = "VerticalScale")]
     pub vertical_scale: Option<f64>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct RecoilProfile {
+    #[serde(rename = "ContinueShootRecoil")]
     pub continuous: Option<Phase>,
+    #[serde(rename = "SingleOrBurstShootRecoil")]
     pub single: Option<Phase>,
+    #[serde(rename = "ContinueShootRecoilLoop")]
     pub r#loop: Option<Phase>,
+    /// Random recoil's pattern multiplier [H, V] (`tools/timed_recoil.mjs` `randomMultipliers`; 1 without a chart).
+    pub random: [f64; 2],
 }
 
 #[derive(Deserialize, Debug)]
 pub struct Fallbacks {
     pub kick_random: f64,
     pub kick_spring: f64,
+    #[serde(rename = "SprintToFireSpeed")]
     pub sprint_to_fire: f64,
 }
 
@@ -175,20 +186,31 @@ pub struct WeaponFireProfile {
 
 #[derive(Deserialize, Debug)]
 pub struct Sdk {
-    pub fire_rate_mode_burst: bool,
+    #[serde(rename = "FireRateMode")]
+    pub fire_rate_mode: Option<String>,
+    #[serde(rename = "FireInterval")]
     pub fire_interval: Option<f64>,
+    #[serde(rename = "FireCD")]
     pub fire_cd: Option<f64>,
+    #[serde(rename = "FireDelayTime")]
     pub fire_delay_time: Option<f64>,
+    #[serde(rename = "ChamberTime")]
     pub chamber_time: Option<f64>,
+    #[serde(rename = "BurstFireBulletCount")]
     pub burst_count: Option<f64>,
+    #[serde(rename = "BurstFireCD")]
     pub burst_fire_cd: Option<f64>,
+    #[serde(rename = "BurstFireInterval")]
     pub burst_fire_interval: Option<f64>,
+    #[serde(rename = "AutoFireSingleInterval")]
     pub auto_fire_single_interval: Option<f64>,
 }
 
 #[derive(Deserialize, Debug)]
 pub struct FireControl {
+    #[serde(rename = "SuppportFireModes")]
     pub supported_modes: Vec<String>,
+    #[serde(rename = "FireInterval")]
     pub fire_interval_seconds: f64,
     pub burst_count: Option<f64>,
     pub profile: Option<WeaponFireProfile>,
@@ -365,6 +387,8 @@ pub struct Model {
     pub base_targets: BaseTargets,
     pub references: HashMap<String, Option<String>>,
     pub recoil_profiles: HashMap<String, RecoilProfile>,
+    /// Each aiming profile's `AimingOnAnimTime`.
+    #[serde(rename = "AimingOnAnimTime")]
     pub aiming_ads_seconds: HashMap<String, Option<f64>>,
     pub profile_ids: HashMap<String, Vec<String>>,
     pub fallbacks: Fallbacks,

@@ -57,7 +57,9 @@ class GeneratorTests(unittest.TestCase):
             self.assertEqual(c['horizontal_multiplier'], multiplier)
             distance = max(abs(p['x']) for p in points)
             self.assertAlmostEqual(c['horizontal_distance'], distance)
-            self.assertAlmostEqual(c['pattern'], vertical + multiplier * distance)
+            mh, mv = c['random_multiplier']  # random recoil (docs/recoil/random_recoil.md#decision-2026-12-20)
+            self.assertGreaterEqual(min(mh, mv), 1)
+            self.assertAlmostEqual(c['pattern'], vertical * mv + multiplier * distance * mh)
             # Kick is absolute (squared against the felt level), pattern and camera relative to stock; with kick weighted
             # the sum is divided by its stock value, otherwise by the weight total.
             weighted = lambda comp: sum(w * comp[k] / (1 if k == 'kick' else result['baseline'][k]) for k, w in result['weights'].items() if w)

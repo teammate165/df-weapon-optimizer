@@ -22,7 +22,10 @@ import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDet
 // Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs`).
 // Schema 6: `kick_score`, the Lowest Recoil kick coefficients (`tools/kick_score.mjs`); kick is absolute in the loss.
 // Schema 7: Gun Stability RMS retired (no firing-kick profile); `row_read`, pack data by firing-animation row.
-export const ACCELERATED_MODEL_SCHEMA = 7;
+// Schema 8: each recoil profile's `random`, random recoil's pattern multiplier [H, V] (the scorer's `randomMultiplier`);
+// fields the game client supplies carry its names (WeaponRecoilTable sections, WeaponAttributeTable timing fields,
+// AimingOnAnimTime), mapped here from the pack's dfttk layout. Fields with no client source keep their names.
+export const ACCELERATED_MODEL_SCHEMA = 8;
 
 export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
@@ -232,10 +235,11 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
 
   const recoilProfile = profile => {
     const phase = p => p && {
-      horizontal: p.horizontalValues ? p.horizontalValues.map(finiteOrNull) : null,
-      vertical: p.verticalValues ? p.verticalValues.map(finiteOrNull) : null,
-      horizontal_scale: finiteOrNull(p.horizontalScale), vertical_scale: finiteOrNull(p.verticalScale)};
-    return {continuous: phase(profile.continuousFire), single: phase(profile.singleShot), loop: phase(profile.loop)};
+      HorizontalRecoils: p.horizontalValues ? p.horizontalValues.map(finiteOrNull) : null,
+      VerticalRecoils: p.verticalValues ? p.verticalValues.map(finiteOrNull) : null,
+      HorizontalScale: finiteOrNull(p.horizontalScale), VerticalScale: finiteOrNull(p.verticalScale)};
+    return {ContinueShootRecoil: phase(profile.continuousFire), SingleOrBurstShootRecoil: phase(profile.singleShot),
+      ContinueShootRecoilLoop: phase(profile.loop)};
   };
 
   // Scoring protocol, fixed per weapon and request (the preset decides it once from the stock build).
@@ -248,19 +252,19 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
   const special = pack.combat?.specialFire ?? {}, profile = special.weaponProfile;
   const sdk = weapon.fireControl.sdkTiming;
   const fireControl = {
-    supported_modes: [...weapon.fireControl.supportedModes ?? []],
-    fire_interval_seconds: weapon.fireControl.fireIntervalSeconds,
+    SuppportFireModes: [...weapon.fireControl.supportedModes ?? []],
+    FireInterval: weapon.fireControl.fireIntervalSeconds,
     burst_count: numberOrNull(weapon.fireControl.burstCount),
     profile: profile ? {supported_modes: profile.supportedModes ? [...profile.supportedModes] : null,
       rules: Array.isArray(profile.fireScheduleRules) ? profile.fireScheduleRules.map(exportRule) : [],
       schedule_status: profile.scheduleStatus || null, trigger_delay_ms: Number(profile.triggerDelayMs) || 0,
       display_fire_rate_rpm: numberOrNull(profile.displayFireRateRpm)} : null,
     unmodeled_weapon: Boolean(special.explicitlyUnmodeled?.weapon),
-    sdk: sdk ? {fire_rate_mode_burst: sdk.fireRateMode === 'Burst', fire_interval: numberOrNull(sdk.fireInterval),
-      fire_cd: numberOrNull(sdk.fireCd), fire_delay_time: numberOrNull(sdk.fireDelayTime),
-      chamber_time: numberOrNull(sdk.chamberTime), burst_count: numberOrNull(sdk.burstCount),
-      burst_fire_cd: numberOrNull(sdk.burstFireCd), burst_fire_interval: numberOrNull(sdk.burstFireInterval),
-      auto_fire_single_interval: numberOrNull(sdk.autoFireSingleInterval)} : null,
+    sdk: sdk ? {FireRateMode: typeof sdk.fireRateMode === 'string' ? sdk.fireRateMode : null,
+      FireInterval: numberOrNull(sdk.fireInterval), FireCD: numberOrNull(sdk.fireCd),
+      FireDelayTime: numberOrNull(sdk.fireDelayTime), ChamberTime: numberOrNull(sdk.chamberTime),
+      BurstFireBulletCount: numberOrNull(sdk.burstCount), BurstFireCD: numberOrNull(sdk.burstFireCd),
+      BurstFireInterval: numberOrNull(sdk.burstFireInterval), AutoFireSingleInterval: numberOrNull(sdk.autoFireSingleInterval)} : null,
   };
   function exportOverride(override) {
     return {requires: (override.requiresItemIds ?? []).map(String),
@@ -285,7 +289,7 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
   }
 
   const recoilProfiles = {};
-  for (const [id, p] of Object.entries(handling.recoilProfiles ?? {})) recoilProfiles[id] = recoilProfile(p);
+  for (const [id, p] of Object.entries(handling.recoilProfiles ?? {})) recoilProfiles[id] = {...recoilProfile(p), random: scorer.randomMultiplier(id)};
 
   // Exact ordinary's automatic-search policy (excluded accessory sockets, the bipod grip), applied as
   // `prepareExactOrdinary` does, so the Accelerated solver answers the same question.
@@ -313,12 +317,12 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
     mappings, base_targets: baseTargets,
     references: Object.fromEntries(REFERENCE_KEYS.map(key => [key, baseReferences[key] ?? null])),
     recoil_profiles: recoilProfiles,
-    aiming_ads_seconds: Object.fromEntries(Object.entries(handling.aimingProfiles ?? {}).map(([id, p]) => [id, finiteOrNull(p.adsOnTimeSeconds)])),
+    AimingOnAnimTime: Object.fromEntries(Object.entries(handling.aimingProfiles ?? {}).map(([id, p]) => [id, finiteOrNull(p.adsOnTimeSeconds)])),
     profile_ids: Object.fromEntries([['bullet', pack.combat?.bulletProfiles], ['movement', handling.movementProfiles],
       ['aiming', handling.aimingProfiles], ['spread', handling.spreadProfiles], ['recoil', handling.recoilProfiles]]
       .map(([name, table]) => [name, Object.keys(table ?? {})])),
     fallbacks: {kick_random: behavior?.kickScales?.randomKickScale ?? 1, kick_spring: behavior?.kickScales?.springKickScale ?? 1,
-      sprint_to_fire: weapon.timings.sprintToFireSeconds},
+      SprintToFireSpeed: weapon.timings.sprintToFireSeconds},
     fire_control: fireControl, pattern, baseline: scorer.baseline, mounts,
     // Lowest Recoil kick (`tools/kick_score.mjs` `kickScore`): Rust repeats its operation order bit for bit.
     kick_score: scorer.kickCoefficients,

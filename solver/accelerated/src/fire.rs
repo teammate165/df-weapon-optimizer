@@ -153,7 +153,7 @@ pub struct Sdk {
 pub fn sdk_timing(p: &Prepared, state: &State) -> Option<Sdk> {
     let sdk = p.model.fire_control.sdk.as_ref()?;
     let raw = |v: Option<f64>| v.unwrap_or(f64::NAN);
-    let mode = state.value(p.t.fire_rate_mode, Some(if sdk.fire_rate_mode_burst { 1.0 } else { 0.0 }));
+    let mode = state.value(p.t.fire_rate_mode, Some(if sdk.fire_rate_mode.as_deref() == Some("Burst") { 1.0 } else { 0.0 }));
     Some(Sdk {
         burst: mode == 1.0,
         fire_interval: state.value(p.t.fire_interval, Some(raw(sdk.fire_interval))),

@@ -313,6 +313,23 @@ def apply_client_rows(weapon):
         for pid in weapon[section].get(table, {}):
             if pid in rows:
                 weapon[section][table][pid] = json.loads(json.dumps(rows[pid]))  # packs are mutated later
+                if family == 'recoil':
+                    fold_random_drift(weapon[section][table][pid])
+
+
+def fold_random_drift(profile):
+    """Random recoil's mean drift (docs/recoil/random_recoil.md#decision-2026-12-20): each shot's pattern value gains its
+    section's mean (min+max)/2, so every chart reader (calculator, bounds, Rust) sees it. The range stays as imported;
+    its width sets the scorer's multiplier. Uniform ranges are inferred.
+    shortcut: per-shot random lists (2 rows) and sections with no pattern values are left out; model them once an
+    in-game check shows whether per-shot lists replace or add to the range."""
+    for section in ('singleShot', 'continuousFire', 'loop'):
+        part = profile.get(section) or {}
+        for axis in ('horizontal', 'vertical'):
+            low, high = part.get(f'{axis}Random', (0, 0))
+            drift = (low + high) / 2
+            if drift and part.get(f'{axis}Values'):
+                part[f'{axis}Values'] = [value + drift for value in part[f'{axis}Values']]
 
 
 @lru_cache(maxsize=1)

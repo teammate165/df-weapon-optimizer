@@ -101,7 +101,8 @@ function projectedCurrent(pack, state, count, kernel, calculate) {
   };
 }
 
-export function sourceChartCoefficients(profile, count, axis, single = false) {
+// `width`: each shot's random range width (max - min) instead of its pattern value, times the same section scale.
+export function sourceChartCoefficients(profile, count, axis, single = false, width = false) {
   const continuous = profile.continuousFire;
   const active = continuous?.horizontalValues?.length || continuous?.verticalValues?.length;
   const opening = single && profile.singleShot ? profile.singleShot : active ? continuous : {...profile.singleShot,
@@ -116,9 +117,22 @@ export function sourceChartCoefficients(profile, count, axis, single = false) {
     const repeating = index >= openingCount && repeat.length > 0;
     const values = repeating ? repeat : initial;
     const at = repeating ? (index - openingCount) % loopCount : index;
-    const coefficient = (values[at] ?? values.at(-1) ?? 0) * ((repeating ? loop : opening)?.[scale] || 1);
+    const section = repeating ? loop : opening;
+    const [low = 0, high = 0] = width ? section?.[axis + 'Random'] ?? [] : [];
+    const coefficient = (width ? high - low : values[at] ?? values.at(-1) ?? 0) * (section?.[scale] || 1);
     if (!Number.isFinite(coefficient)) throw Error('Nonfinite chart coefficient');
     return coefficient;
+  });
+}
+
+// Random recoil's multiplier per axis [horizontal, vertical] (docs/recoil/random_recoil.md#decision-2026-12-20):
+// m = sqrt(1 + mean(σ²) / mean(p²)), p each shot's scaled pattern value, σ² = width² / 12 (a uniform range, inferred).
+// m >= 1 exactly (sqrt is monotone), so pattern lower bounds that leave it out stay sound.
+export function randomMultipliers(profile, count, single = false) {
+  return ['horizontal', 'vertical'].map(axis => {
+    const squares = width => sourceChartCoefficients(profile, count, axis, single, width).reduce((sum, x) => sum + x * x, 0);
+    const pattern = squares(false);
+    return pattern > 0 ? Math.sqrt(1 + squares(true) / 12 / pattern) : 1;
   });
 }
 
@@ -151,15 +165,24 @@ export function createTriggerPattern(pack, stockState, fireControl, calculate, k
     }
     return Number.isFinite(floor) ? floor : 0;
   }
+  const multipliers = new Map();
+  const randomMultiplier = id => {
+    if (!usesChart || !profiles[id]) return [1, 1];
+    if (!multipliers.has(id)) multipliers.set(id, randomMultipliers(profiles[id], shots, single));
+    return multipliers.get(id);
+  };
   return {
     kind: (single ? 'single' : 'burst') + (usesChart ? '-trigger-chart-v1' : '-trigger-multiplier-v1'),
     shots: Number.isInteger(shots) && shots > 0 ? shots : null,
+    randomMultiplier,
     score(state) {
       const horizontal = state.value('GRecoil_H', 1), vertical = state.value('GRecoil_V', 1);
       if (!usesChart) return norm(horizontal, vertical);
-      const points = trajectory(profiles[state.references.adsRecoilProfileId], horizontal, vertical);
-      return Math.max(0, ...points.map(({x}) => Math.abs(x))) +
-        Math.max(0, ...points.map(({y}) => y)) - Math.min(0, ...points.map(({y}) => y));
+      const id = state.references.adsRecoilProfileId, [mh, mv] = randomMultiplier(id);
+      const points = trajectory(profiles[id], horizontal, vertical);
+      // At m = 1 this is (mx + my) - ny bit for bit.
+      return Math.max(0, ...points.map(({x}) => Math.abs(x))) * mh +
+        Math.max(0, ...points.map(({y}) => y)) * mv - Math.min(0, ...points.map(({y}) => y)) * mv;
     },
     lower(profileId, horizontal, vertical) {
       if (!usesChart) {
