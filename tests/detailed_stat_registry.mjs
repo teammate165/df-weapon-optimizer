@@ -13,6 +13,7 @@ import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
 import {convertedRecoilPlan, convertedRecoilPoints, pointSpan} from '../tools/recoil_span.mjs';
+import {removeBestSockets, selections, statWeapon} from './oracle_stat_fixtures.mjs';
 
 assert(Object.values(detailedStats).every(stat => stat.hidden === undefined || stat.hidden === true));
 
@@ -39,6 +40,17 @@ for (const [id, stat] of Object.entries(detailedStats)) {
     else if (!['num', 'overrideProduct'].includes(e[0])) e.slice(1).forEach(walk);
   };
   walk(stat.value);
+}
+
+// Each stat must move on its oracle remove-the-best sockets (tests/oracle_stat_fixtures.mjs), or the oracle fails
+// late without naming the cause.
+for (const id of Object.keys(detailedStats)) {
+  const {id: weapon} = statWeapon(id), sockets = removeBestSockets[id] ?? removeBestSockets.default;
+  const pack = JSON.parse(readFileSync(join(data, 'weapons', weapon + '.json'), 'utf8'));
+  const seen = new Set([...selections(sockets)].map(config =>
+    detailedStatValues(pack, 'bd', curves.o(pack, config, 'bd'), {}, modules, undefined, [id])[id]));
+  assert(seen.size > 1, `${id} is constant (${[...seen]}) on its oracle sockets ${JSON.stringify(sockets)} of ${weapon}: ` +
+    'add an entry to removeBestSockets in tests/oracle_stat_fixtures.mjs (test candidates with PROBE_REMOVE_BEST, see there)');
 }
 
 function mulberry32(s) {

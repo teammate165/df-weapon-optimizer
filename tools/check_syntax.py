@@ -136,6 +136,7 @@ def todo_budget_errors(staged):
 # Test files tools/run_tests.py does not name, and why: a shared helper, or run by the listed test.
 UNLISTED_TESTS = {
     'site_check.cjs': 'helper shared by the browser tests',
+    'oracle_stat_fixtures.mjs': 'fixture data shared by exact_ordinary_native_oracle and detailed_stat_registry',
     'special_effects.mjs': 'run by test_special_effects.py',
     'timed_recoil.mjs': 'run by test_recoil_generator.py',
 }

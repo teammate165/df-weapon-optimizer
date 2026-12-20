@@ -11,7 +11,12 @@ description: Look up or import Delta Force game-client data (the first source of
 2. **dfttk, then the AVA delta-gun-tierlist repo** (`~/df-gamedata/delta-gun-tierlist`): only for what the client lacks, chiefly native-code arithmetic (stacking, curve evaluation, recoil charts). Say which one a value came from.
 3. **DeltaForceAPI**: live server only: market prices, build-code decode and import. Never for stats or rules.
 
-A rule the client tables cannot show (native code) is **inferred**: mark it in code, docs and TODO, and list it for an in-game check. Never read or decompile `DeltaForceClient.exe` or extract keys.
+A rule is **inferred** only after all three sources come back empty; name each one searched in the write-up:
+1. **Tables:** `client_table.py fields` / `find`.
+2. **UI scripts:** `client_table.py lua <regex>`. `LuaSource/DFM/Business/Module/ItemDetailModule` shows how the detail screen computes and rounds stats.
+3. **AVA's verification anchors:** official in-game values, e.g. muzzle velocities (`grep -rn 核验锚点 ~/df-gamedata/delta-gun-tierlist/src`).
+
+Mark an inferred rule in code, docs and TODO, and list it for an in-game check. Never read or decompile `DeltaForceClient.exe` or extract keys.
 
 ## Query cheaply
 
@@ -34,6 +39,7 @@ python tools/client_table.py rows VoidPartsTable --merged --count SocketId
 python tools/client_table.py find 13540000003 --in WeaponPart    # table, row key and field of every hit
 python tools/client_table.py refs 18010000001 --mode bd          # row ids behind a weapon's (or part's) profiles
 python tools/client_table.py name 18010000001 13540000003        # English names (client localization)
+python tools/client_table.py lua BreathRange --in ItemDetailModule  # strings around each hit in the UI scripts
 ```
 
 In scripts:
@@ -68,6 +74,11 @@ Keys as `client_table.py` names them: under `DataTables/`, or the `R13N/Common/{
 | Recoil, spread, bullet | `R13N/Common/PC/WeaponBase/WeaponRecoilTable`, `WeaponBase/WeaponSpreadTable`, `WeaponBase/WeaponBulletTable` |
 | Base prices | `ItemPriceTable` (not market prices) |
 | Mode overrides | `RedirectDataTables/BP` (Detonation), `/MP` (Warfare) |
+| Which attributes a rule key modifies | `WeaponDisplay/PartsFunctionGroupDataTable` (e.g. `BehitGunSway` → `CameraSwayBeHitScale`) |
+| Stock, default and forced mounts | `WeaponPart/VoidPartsTable` (+ RecDataSet variants), `RecFunctionTable.DefaultPreset` |
+| Socket options, Detonation shop | `PartsDataTable.RuleId` → `WeaponPart/PartsRuleTable`; `CompetitiveArmoryTable` |
+| Breath sway | `WeaponAppearanceTable.HoldBreathId` → `WeaponAppearance/WeaponHoldBreathTable` |
+| How a stat is displayed | `LuaSource/DFM/Business/Module/ItemDetailModule` (`client_table.py lua`) |
 | Which scenes load a table | `DataTableConfig/DataTableAssetInfo` `UseScene` bits: 4 lobby/Gunsmith, 8 Operations match, 16 Warfare match, 128 Detonation match (inferred from folder names) |
 
 Mode keys in our data: `sol` Operations, `mp` Warfare, `bd` Detonation.

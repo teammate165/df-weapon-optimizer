@@ -56,4 +56,6 @@ A run over 2 min writes its output to a log, runs in the background and is watch
 
 On Windows a windowless proof process runs on efficiency cores only (about half speed). Exact ordinary pools therefore raise their process to above-normal priority by default, which keeps them on performance cores; `$env:DF_PROOF_PRIORITY='normal'` before `run_sweep.py run` or `builder_server.py` opts out (e.g. while gaming). For the Workshop's Accelerated (local) method, `$env:DF_ACCELERATED_THREADS='8'` before `builder_server.py` caps the Rust solver's threads (default: one per logical CPU) ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).
 
+Scripted edits across several docs (TODO, handoff, mechanics write-ups) go through `tools/doc_edit.py` (`edit`, `replace_line`): each match must be unique, else nothing is written.
+
 `tests/README.md` maps tests and lists browser tests (`*.cjs`, Playwright from `.scratch/browser-qa/node_modules`, `STATIC_SITE_URL`).

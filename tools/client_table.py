@@ -7,6 +7,7 @@
   python tools/client_table.py find <text> [--in <table-substring>] [--limit 40]   table, row key and field of each hit
   python tools/client_table.py refs <weaponId|partItemId> [--mode sol|mp|bd]   client rows behind its pack profiles
   python tools/client_table.py name <itemId> [...]                 English names from the client localization
+  python tools/client_table.py lua <regex> [--in <path-substring>]  readable strings around each hit in the UI scripts
 
 In scripts: `from client_table import table; rows = table('VoidPartsTable', merged=True)` (one call, no path setup).
 
@@ -177,7 +178,7 @@ def short(value, width=160):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=['tables', 'fields', 'schema', 'rows', 'find', 'refs', 'name'])
+    parser.add_argument('command', choices=['tables', 'fields', 'schema', 'rows', 'find', 'refs', 'name', 'lua'])
     parser.add_argument('target', nargs='+')
     parser.add_argument('--where', action='append', default=[])
     parser.add_argument('--fields')
@@ -195,6 +196,24 @@ def main():
             print(item, name(item))
         return
     args.target = args.target[0]
+    if args.command == 'lua':
+        # LuaSource is compiled Lua 5.3: names, table paths and format strings survive as readable runs.
+        pattern, shown = re.compile(args.target, re.I), 0
+        for path in sorted((export_root() / 'LuaSource').rglob('*.lua')):
+            rel = path.relative_to(export_root()).as_posix()
+            if args.within and args.within.lower() not in rel.lower():
+                continue
+            strings = [s.decode('ascii') for s in re.findall(rb'[\x20-\x7e]{3,}', path.read_bytes())]
+            hits = [i for i, s in enumerate(strings) if pattern.search(s)]
+            if not hits:
+                continue
+            print(f'== {rel} ({len(hits)} hits)')
+            for i in hits[:3]:
+                print('  ' + short(' | '.join(strings[max(0, i - 8):i + 12]), 600))
+            shown += 1
+            if shown >= (args.limit or 8):
+                break
+        return
     sys.stdout.reconfigure(encoding='utf-8')
     root = export_root()
     paths = table_paths(root)
@@ -204,12 +223,23 @@ def main():
         return
     if args.command == 'fields':
         pattern, prefix = re.compile(args.target, re.I), MODE_PREFIX[args.mode]
+        found = collections.defaultdict(list)  # folder -> [(table, rows, matching fields)]
         for name, (count, names) in sorted(field_index(paths).items()):
             if not name.startswith(prefix) or (not prefix and name.startswith('RedirectDataTables/')):
                 continue  # one mode's copies only (--mode)
             hits = [k for k in names if pattern.search(k)]
             if hits:
-                print(name, count, ','.join(hits[:10]))
+                found[name.rpartition('/')[0]].append((name, count, ','.join(hits[:10])))
+        lines = []
+        for folder, tables in found.items():
+            if len(tables) > 3:  # per-weapon sibling tables (e.g. WeaponAdditiveAnimTable/*): one line
+                lines.append(f'{folder}/* {len(tables)} tables, e.g. {tables[0][0].rpartition("/")[2]}: {tables[0][2]}')
+            else:
+                lines += [f'{n} {c} {h}' for n, c, h in tables]
+        for line in lines[:args.limit or 40]:
+            print(line)
+        if len(lines) > (args.limit or 40):
+            print(f'# {len(lines) - (args.limit or 40)} more lines (--limit)', file=sys.stderr)
         return
     if args.command == 'schema':
         name = resolve(paths, args.target, args.mode)

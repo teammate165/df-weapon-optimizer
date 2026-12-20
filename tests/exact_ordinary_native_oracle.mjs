@@ -17,6 +17,7 @@ import { createMountSearch } from '../tools/mount_search.mjs';
 import { timedRecoil } from '../tools/timed_recoil.mjs';
 import { presets } from '../tools/optimizer_presets.mjs';
 import { detailedStats, detailedValue } from '../builder/detailed-stats.mjs';
+import { removeBestSockets, selections, statWeapon } from './oracle_stat_fixtures.mjs';
 import { addDetailedValues, detailedStatValues } from '../tools/detailed_stat_values.mjs';
 import { createExactOrdinaryPhase, ordinaryBalancedMerit, ordinaryConfigKey,
   ordinaryTunesKey } from '../tools/exact_ordinary_phase.mjs';
@@ -160,20 +161,6 @@ function positions(control) {
 
 // These fixtures expose only the explicit independent sockets listed below. All
 // combinations are replayed through the native mount resolver before scoring.
-function* selections(sockets, depth = 0, config = []) {
-  if (depth === sockets.length) {
-    yield config.slice();
-    return;
-  }
-  const [slotPath, ...choices] = sockets[depth];
-  yield* selections(sockets, depth + 1, config);
-  for (const itemId of choices) {
-    config.push({ slotPath, itemId });
-    yield* selections(sockets, depth + 1, config);
-    config.pop();
-  }
-}
-
 function* tuneGrid(controls) {
   // Each control's positions once, not once per prefix of the enumeration.
   const axes = controls.map(({ path, id, control }) => ({ path, id, values: positions(control) }));
@@ -269,26 +256,6 @@ function verifyCertificate(result) {
   if (solver.infeasible) assert(!results.some(row => row.status === 'best_found'));
 }
 
-// Socket sets for the remove-the-best fixtures: the default one, unless the optimum there already has the most extreme
-// value of the constrained quantity.
-const removeBestSockets = {
-  // Found with PROBE_REMOVE_BEST='<sockets JSON>' (prints whether each constraint can remove the optimum there).
-  default: [['1', '13030000109', '13030000111'], ['2', '13020000347', '13020000173'], ['5', '13120000030', '13120000234']],
-  // More Stability lowers recoil on most parts: this grip pair trades it the other way (110: +4, 234: +6, worse loss).
-  'floor:stability': [['3', '13040000110', '13040000234']],
-  // No default-set part changes fire rate; the Silent Suppressor lowers it (and kick), so a kick-led optimum takes it.
-  fireRate: [['2', '13020000347'], ['2/6', '13130000169', '13130000155']],
-  // Gun kick moves only on the compensators: the horizontal and vertical ones, so each axis has a lower build.
-  gunKickHorizontal: [['2', '13020000347'], ['2/6', '13130000167', '13130000168']],
-  gunKickVertical: [['2', '13020000347'], ['2/6', '13130000167', '13130000168']],
-  // Hit sway: only the AR grip patch moves the gun's (+50%), and it moves the camera's on top of Stability.
-  hitGunSway: [['1', '13030000191'], ['1/30', '13540000003']],
-  hitCameraSway: [['1', '13030000191'], ['1/30', '13540000003']],
-  // M1014 (rifles have no ADS spread): the -5% GSpread_ADS barrel and muzzles against their plain alternatives.
-  adsSpread: [['2', '13020000452', '13020000453'], ['2/6', '13130000184', '13130000189']],
-  ...(process.env.PROBE_REMOVE_BEST && { default: JSON.parse(process.env.PROBE_REMOVE_BEST) }),
-};
-
 const fixtures = [
   {
     id: '18010000037', mode: 'bd', budget: 800,
@@ -313,8 +280,7 @@ const fixtures = [
     .map(metric => {
       const [slotPath, itemId] = ['velocity', 'adsSpeed'].includes(metric) ? ['2', '13020000347']
         : metric === 'movementSway' ? ['1', '13030000109'] : ['3', '13040000104'];
-      // ADS spread is 0 on rifles (only shotgun ADS spread rows have an area), so its fixture is the M1014.
-      const [id, budget] = metric === 'adsSpread' ? ['18030000001', 600] : ['18010000001', 800];
+      const {id, budget} = statWeapon(metric);
       return {id, mode: 'bd', budget, sockets: [[slotPath, itemId]],
         fixed: [{slotPath, itemId}], stat_limits: {[metric]: 0}, deriveLimit: metric, feasible: true};
     }),
@@ -465,7 +431,7 @@ const fixtures = [
   // floor and the pattern cap sits just past the unconstrained optimum's value, so the certified builds must differ
   // from it and still match the exhaustive optimum.
   ...[...Object.keys(detailedStats), ...Object.keys(targets).map(key => 'floor:' + key), 'pattern'].map(metric => ({
-    ...(metric === 'adsSpread' ? {id: '18030000001', budget: 600} : {id: '18010000001', budget: 800}), mode: 'bd',
+    ...statWeapon(metric), mode: 'bd',
     sockets: removeBestSockets[metric] ?? removeBestSockets.default,
     ...(detailedStats[metric] ? { stat_limits: {} } : {}), removeBest: metric, feasible: true,
   })),
