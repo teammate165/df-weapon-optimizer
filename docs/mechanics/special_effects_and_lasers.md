@@ -30,8 +30,8 @@ Open calculator/modeling gaps:
 | Area | Finding / affected IDs |
 | --- | --- |
 | Deployed bipods (required exclusion) | 10 conditional items: `13140000038`, `13170000004`, `13170000005`, `13170000008`, `13170000002`, `13050000325`, `13170000011`, `13170000003`, `13170000001`, `13170000013`. |
-| Shotgun ADS spread | `GSpread_ADS` is stored on `13020000453`, `13130000189`, `13130000190`, `13020000448`, `13020000451`, `13040000135`, `13130000216`, but the attribute calculator returns base ADS spread without reading that modifier. |
-| Incoming-hit sway | `CameraSwayBeHitScale` / `GunSwayBeHitscale` on `13540000003`, `13050000370`, `13050000334`; current hit-sway output reads `BehitGunSway` instead. |
+| Shotgun ADS spread | Fixed 2026-12-20: registry stat `adsSpread` applies `GSpread_ADS` (`13020000453`, `13130000189`, `13130000190`, `13020000448`, `13020000451`, `13040000135`, `13130000216`) to the ADS spread row ([client groups](game_client_weapon_mechanics.md#hit-sway-and-ads-spread-2026-12-20)). |
+| Incoming-hit sway | Fixed 2026-12-20: `hitCameraSway` and `hitGunSway` read the client's two attributes, so `13540000003`, `13050000370` and `13050000334` count. |
 | Unconsumed numeric targets | Supersprint-to-fire (`13020000355`), velocity-only range (`13020000572`), bow charge (`13470000002`), optic zoom (`13370000001`), crouch/prone breath factors. |
 | Combat profile/shot behavior | Head multiplier (`13020000173`), attacker damage-profile replacements, projectile/ammo/hit-count changes (`13020000603`). |
 | Weapon timing | Weapon `18030000006` reports `legacySourceHasNoSinglePumpSchedule` (unmodeled). |

@@ -49,7 +49,9 @@ export const statDefinitions = [
   define('stability.breathRangeDeg', 'Breath sway', '°', -1),
   define('stability.holdBreathSeconds', 'Hold breath', 's', 1),
   define('stability.holdBreathRecoilScale', 'Held recoil', '×', -1),
-  define('stability.beHitScale', 'Hit sway', '×', -1),
+  // Hit sway as the client's two attributes (builder/detailed-stats.mjs hitCameraSway, hitGunSway).
+  define('stability.hitCameraSway', 'Hit camera sway', '×', -1),
+  define('stability.hitGunSway', 'Hit gun sway', '×', -1),
   define('stability.moveStability', 'Movement sway multiplier', '×', -1),
   // Camera shake amplitudes (DeltaForceAPI units): shown in place of the Camera Stability ratio when present.
   define('stability.adsCameraShakeVertical', 'ADS vertical camera shake', 'units', -1),
@@ -62,7 +64,8 @@ export const statDefinitions = [
   define('stability.breathLegend.unstable', 'Unstable breath sway', '°', -1),
   define('waist.hipSpreadDeg', 'Hip spread', '°', -1),
   define('waist.maxSpreadDeg', 'Maximum hip spread', '°', -1),
-  define('waist.aimSpreadDeg', 'ADS spread', '°', -1),
+  // ADS spread with GSpread_ADS applied (builder/detailed-stats.mjs adsSpread); the calculator's aimSpreadDeg omits it.
+  define('waist.adsSpreadDeg', 'ADS spread', '°', -1),
   define('waist.aimMaxSpreadDeg', 'Maximum ADS spread', '°', -1),
   define('waist.uiFactor', 'UI scaling', '×', 0),
   define('waist.legend.moving', 'Moving spread', '°', -1),
@@ -115,8 +118,8 @@ export function statRowPlan(a, b) {
     ['waist.legend.max', 'waist.maxSpreadDeg']]) {
     if (close(valueAt(a, duplicate), valueAt(a, stat)) && close(valueAt(b, duplicate), valueAt(b, stat))) hidden.add(duplicate);
   }
-  if (valueAt(a, 'waist.aimSpreadDeg') === 0 && valueAt(b, 'waist.aimSpreadDeg') === 0) {
-    hidden.add('waist.aimSpreadDeg');
+  if (valueAt(a, 'waist.adsSpreadDeg') === 0 && valueAt(b, 'waist.adsSpreadDeg') === 0) {
+    hidden.add('waist.adsSpreadDeg');
     hidden.add('waist.aimMaxSpreadDeg');
   }
   for (const axis of ['Vertical', 'Horizontal']) {
@@ -170,12 +173,12 @@ const cardLayout = {
       [['ADS', ['stability.adsCameraShakeHorizontal', 'stability.adsCameraShakeVertical']],
         ['hip', ['stability.hipCameraShakeHorizontal', 'stability.hipCameraShakeVertical']]]),
     line('Camera Stability', '×', [['stability.fireCameraStability', 'factor']]),
-    line('Sway', '×', [['stability.beHitScale', 'hit'], ['stability.moveStability', 'movement']]),
+    line('Sway', '×', [['stability.hitCameraSway', 'hit camera'], ['stability.hitGunSway', 'hit gun'], ['stability.moveStability', 'movement']]),
   ],
   waist: [
     line('Hip spread', '°', [['waist.hipSpreadDeg', 'idle'], ['waist.legend.moving', 'moving'], ['waist.maxSpreadDeg', 'max'],
       ['waist.legend.idle', 'legend idle'], ['waist.legend.max', 'legend max']]),
-    line('ADS spread', '°', [['waist.aimSpreadDeg', 'base'], ['waist.aimMaxSpreadDeg', 'max']]),
+    line('ADS spread', '°', [['waist.adsSpreadDeg', 'base'], ['waist.aimMaxSpreadDeg', 'max']]),
     line('UI scaling', '×', [['waist.uiFactor', 'factor']]),
   ],
 };

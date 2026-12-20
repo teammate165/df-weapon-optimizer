@@ -112,10 +112,21 @@ export const detailedStats = {
   movementSway: {label: 'ADS movement sway', unit: '×', direction: 'max', path: ['stability', 'moveStability'],
     value: value('AimMoveGunSway', ['or', read('behavior', 'movementScales', 'cameraScale'), num(1)]),
     feeds: {stability: 'higher'}},
+  // Sway when hit, in the client's two attributes (WeaponDisplay/PartsFunctionGroupDataTable): the Stability curve
+  // (`BehitGunSway`) and part ops on `CameraSwayBeHitScale` (folded into that target by the pack build) scale the camera;
+  // only part ops on `GunSwayBeHitscale` scale the gun.
+  hitCameraSway: {label: 'Hit camera sway', unit: '×', direction: 'max', path: ['stability', 'hitCameraSway'],
+    value: value('BehitGunSway', read('weapon', 'sway', 'cameraSwayBeHitScale')), feeds: {stability: 'higher'}},
+  hitGunSway: {label: 'Hit gun sway', unit: '×', direction: 'max', path: ['stability', 'hitGunSway'],
+    value: value('GunSwayBeHitscale', read('weapon', 'sway', 'gunSwayBeHitScale')), feeds: {}},
   adsCameraShakeVertical: cameraShake('ads', 'pitch', 'ADS vertical camera shake'),
   adsCameraShakeHorizontal: cameraShake('ads', 'yaw', 'ADS horizontal camera shake'),
   hipCameraShakeVertical: cameraShake('hip', 'pitch', 'Hip-fire vertical camera shake'),
   hipCameraShakeHorizontal: cameraShake('hip', 'yaw', 'Hip-fire horizontal camera shake'),
+  // ADS spread: `GSpread_ADS` scales the ADS spread row's AreaSize (and its continuous-fire growth, which packs do not
+  // carry); the calculator's `waist.aimSpreadDeg` shows the row unscaled. Shotgun parts and Range points move it.
+  adsSpread: {label: 'ADS spread', unit: '°', direction: 'max', path: ['waist', 'adsSpreadDeg'],
+    value: value('GSpread_ADS', read('adsSpread', 'baseSpreadDegrees', 'horizontal')), feeds: {range: 'lower'}},
   hipMaxSpread: {label: 'Maximum hip spread', unit: '°', direction: 'max', path: ['waist', 'maxSpreadDeg'],
     value: value('GSpread_Hip_Continuous', read('waistSpread', 'maximumSpreadDegrees', 'horizontal')),
     feeds: {accuracy: 'higher'}},
@@ -143,6 +154,8 @@ export const detailedStatSources = {
   behavior: {weaponReference: 'weaponBehaviorProfileId', table: ['handling', 'weaponBehaviorProfiles']},
   waistSpread: {reference: 'waistSpreadProfileId', table: ['handling', 'spreadProfiles'],
     referenceTargets: {bd: 'WaistShootSpreadId', sol: 'WaistShootSpreadId', mp: 'WaistShootSpreadId'}},
+  adsSpread: {reference: 'adsSpreadProfileId', table: ['handling', 'spreadProfiles'],
+    referenceTargets: {bd: 'AimingId.SpreadId', sol: 'AimingId.SpreadId', mp: 'AimingId.SpreadId'}},
   weapon: {object: ['weapon']},
   // The build's firing-kick row: the weapon's own profile, or the client row a part swaps in
   // (`firingKickRows`, tools/import_client_firing_anim.py), by the build's firing-animation id.

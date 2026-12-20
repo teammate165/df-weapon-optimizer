@@ -18,7 +18,7 @@ Read first: `.claude/skills/client-data/SKILL.md` and the TODO.md item "Adopt cl
 
 The rest of the adoption item is model work, not data import. Each item needs a user decision first:
 
-1. **Special-effect targets the stat kernel ignores:** shotgun `GSpread_ADS` (7 parts) and hit-sway `GunSwayBeHitscale`/`CameraSwayBeHitScale` (3 parts). How they combine natively is inferred.
+1. **Done:** hit sway (camera and gun) and shotgun ADS spread follow the client's attribute groups. Open: the kernel ignores the main-stat X/Y factors on direct rule targets.
 2. **FS-12 pump state** (`TacticalEffective`): no model evaluates the state.
 3. **Random recoil:** the model is chosen (mean drift plus a multiplier, [write-up](recoil/random_recoil.md#decision-2026-12-20)) and deferred while Lowest Recoil is kick only.
 4. **Done:** compatibility, default and forced mounts, and the Detonation shop come from the client (`tools/import_client_gunsmith.py`).

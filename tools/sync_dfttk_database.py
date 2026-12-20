@@ -257,7 +257,9 @@ def client_part_effects():
 
 
 # Client target names that dfttk spells differently.
-CLIENT_TARGET_ALIASES = {'SprintToFireSpeed': 'GSprintToFireTime'}
+# `CameraSwayBeHitScale` is the only key of the client's `BehitGunSway` group (WeaponDisplay/PartsFunctionGroupDataTable),
+# so its direct part ops modify the same attribute as the Stability curve's: one target folds them as the game does.
+CLIENT_TARGET_ALIASES = {'SprintToFireSpeed': 'GSprintToFireTime', 'CameraSwayBeHitScale': 'BehitGunSway'}
 
 
 def apply_client_part_effects(weapon):
@@ -268,6 +270,12 @@ def apply_client_part_effects(weapon):
     (item, mode) pairs."""
     effects = weapon['effectsByItemId']
     numeric = lambda op: isinstance(op.get('value'), (int, float)) and not isinstance(op.get('value'), bool)
+    alias = lambda t: CLIENT_TARGET_ALIASES.get(t, t)
+    for modes in effects.values():  # dfttk's own ops use the client names too
+        for ops in modes.values():
+            for op in ops or []:
+                if numeric(op):
+                    op['target'] = alias(op['target'])
     known = {op['target'] for modes in effects.values() for ops in modes.values() for op in ops or [] if numeric(op)}
     known.discard('WeaponAppearanceTable.FiringAnimId')
     client, changed = client_part_effects(), []
@@ -277,8 +285,8 @@ def apply_client_part_effects(weapon):
             if theirs is None or ops is None:
                 continue
             kept = [op for op in ops if not (numeric(op) and op['target'] in known)]
-            taken = [dict(operation=o, target=CLIENT_TARGET_ALIASES.get(t, t), modifier=m, value=v, scope=sc)
-                     for o, t, m, v, sc in theirs if CLIENT_TARGET_ALIASES.get(t, t) in known]
+            taken = [dict(operation=o, target=alias(t), modifier=m, value=v, scope=sc)
+                     for o, t, m, v, sc in theirs if alias(t) in known]
             new = kept + taken
             key = lambda op: (op['operation'], op['target'], op['modifier'], round(float(op['value']), 9) if numeric(op) else str(op['value']), op['scope'])
             if sorted(map(key, new)) != sorted(map(key, ops)):

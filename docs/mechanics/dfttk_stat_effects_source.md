@@ -109,7 +109,7 @@ Stability effective points (`WeaponMainAttribute.MainAttrValues.6`) map to all s
 | Breath sway range | Base breath degrees × `GBreathScale`, then outer `WeaponAppearanceTable.HoldBreathId.StandBreathFactor` | Grip-weight calibration changes `GBreathScale` without Stability points, bundled with recoil H/V. Tactical bipod has outer factor `0.2`, subject to scope caveat below. |
 | Hold-breath duration | `(100 / drainPerSecond) / GBreathTime` | Separate target consumed; no direct attachment/tune effect found in audited packs. Main Stability changes this with other mapped details. No demonstrated isolated duration control. |
 | Recoil while holding breath | Profile `heldRecoilScale * GBreathRecoil` | Consumed as a separate detailed output; no direct attachment/tune effect found. Public recoil trajectories do not apply it. No demonstrated isolated held-recoil intervention. |
-| Hit sway | Base `gunSwayBeHitScale * BehitGunSway` | Consumed; no direct attachment/tune effect found. Main Stability remains a bundled route. |
+| Hit sway | Superseded 2026-12-20: see [hit sway and ADS spread](game_client_weapon_mechanics.md#hit-sway-and-ads-spread-2026-12-20) | dfttk scaled the gun base by `BehitGunSway`, which the client applies to camera sway. |
 | Movement sway | `AimMoveGunSway` → `moveStability` and raw `gsMovementCameraScale` | Grip-thickness calibration directly changes it without Stability points, but trades ADS time. |
 | Firing camera horizontal / vertical shake | `GRecoil_HShake`, `GRecoil_VShake`; public `fireCameraStability = (H + V) / 2` | Bastion/Sandstorm directly address separate axes without Stability points, bundled with same-axis recoil/kick. The mean hides which axis changed. |
 
@@ -137,7 +137,7 @@ Source: calibration inventory definitions `authoring:part:<item>:tune:<slider>`,
 
 The full target-name scan also found declarations outside the consumed keys in the tables:
 
-- Grip patch `13540000003`, original name **AR轻薄握把片**, directly emits `GunSwayBeHitscale Mult_A +0.5` and `CameraSwayBeHitScale Mult_A +0.5`. These are not the public hit-sway target `BehitGunSway`. The preserved calculator reads the weapon's base gun-hit sway multiplied by `BehitGunSway`; it does not read either of those direct named buckets. Thus hit response has separately addressed catalog effects, but they are not demonstrated adjustments of the current displayed hit-sway metric. Do not conclude the actual game ignores them.
+- Grip patch `13540000003`, original name **AR轻薄握把片**, emits `GunSwayBeHitscale Mult_A +0.5` and `CameraSwayBeHitScale Mult_A +0.5`. Since 2026-12-20 both count: see [hit sway and ADS spread](game_client_weapon_mechanics.md#hit-sway-and-ads-spread-2026-12-20).
 - AKM barrel `13020000355` also declares `SuperSprintToFireSpeed Initial 0.11` in Warfare. The preserved public consumer reads `GSprintToFireTime` and has no separate super-sprint output/consumer. Do not extend the observed ordinary sprint-to-fire result to a verified super-sprint mechanic.
 - Bipod `13140000038` declares crouch/prone breath-factor targets alongside standing. The public breath result consumes standing only; the declarations and tactical activation limitation do not establish displayed stance-specific effects.
 

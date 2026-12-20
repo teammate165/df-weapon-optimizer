@@ -9,7 +9,7 @@ const items = sections => sections.flatMap(s => s.kind === 'grid' ? s.rows.flatM
 const paths = sections => items(sections).map(i => i.path);
 
 const stability = (hip, extra = {}) => ({stability: {breathRangeDeg: 0.4, holdBreathSeconds: 20, holdBreathRecoilScale: 0.95,
-  beHitScale: 0.8, moveStability: 1, fireCameraStability: 1, breathLegend: {normal: 0.4, held: 0.06, unstable: 0.8},
+  hitCameraSway: 0.8, hitGunSway: 0.8, moveStability: 1, fireCameraStability: 1, breathLegend: {normal: 0.4, held: 0.06, unstable: 0.8},
   adsCameraShakeVertical: 0.645, adsCameraShakeHorizontal: 0.27, hipCameraShakeVertical: hip, hipCameraShakeHorizontal: 0.27, ...extra}});
 
 // Breath sway's duplicate legend row collapses; Camera Stability yields to the amplitudes.
@@ -32,11 +32,11 @@ assert.equal(split.rows[1].cells[1].change, 'better');
 assert.equal(split.rows[0].cells[0].change, null);
 
 // Accuracy: duplicate legend rows collapse, and ADS spread hides when it is 0 in both snapshots.
-const waist = (aim) => ({waist: {hipSpreadDeg: 2.2, maxSpreadDeg: 5.6, aimSpreadDeg: aim, aimMaxSpreadDeg: 180, uiFactor: 0.56,
+const waist = (aim) => ({waist: {hipSpreadDeg: 2.2, maxSpreadDeg: 5.6, adsSpreadDeg: aim, aimMaxSpreadDeg: 180, uiFactor: 0.56,
   legend: {moving: 2.8, idle: 2.2, max: 5.6}}});
 const accuracy = paths(cardSections(group('waist'), waist(0), waist(0)));
 assert.deepEqual(accuracy, ['waist.hipSpreadDeg', 'waist.legend.moving', 'waist.maxSpreadDeg', 'waist.uiFactor']);
-assert(paths(cardSections(group('waist'), waist(0.5), waist(0))).includes('waist.aimSpreadDeg'));
+assert(paths(cardSections(group('waist'), waist(0.5), waist(0))).includes('waist.adsSpreadDeg'));
 
 // Nothing visible is dropped: on a snapshot where every defined stat is 1, each card places exactly the rows the
 // shared row plan shows (detailRows).

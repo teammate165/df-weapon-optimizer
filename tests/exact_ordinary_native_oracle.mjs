@@ -281,6 +281,11 @@ const removeBestSockets = {
   // Gun kick moves only on the compensators: the horizontal and vertical ones, so each axis has a lower build.
   gunKickHorizontal: [['2', '13020000347'], ['2/6', '13130000167', '13130000168']],
   gunKickVertical: [['2', '13020000347'], ['2/6', '13130000167', '13130000168']],
+  // Hit sway: only the AR grip patch moves the gun's (+50%), and it moves the camera's on top of Stability.
+  hitGunSway: [['1', '13030000191'], ['1/30', '13540000003']],
+  hitCameraSway: [['1', '13030000191'], ['1/30', '13540000003']],
+  // M1014 (rifles have no ADS spread): the -5% GSpread_ADS barrel and muzzles against their plain alternatives.
+  adsSpread: [['2', '13020000452', '13020000453'], ['2/6', '13130000184', '13130000189']],
   ...(process.env.PROBE_REMOVE_BEST && { default: JSON.parse(process.env.PROBE_REMOVE_BEST) }),
 };
 
@@ -308,7 +313,9 @@ const fixtures = [
     .map(metric => {
       const [slotPath, itemId] = ['velocity', 'adsSpeed'].includes(metric) ? ['2', '13020000347']
         : metric === 'movementSway' ? ['1', '13030000109'] : ['3', '13040000104'];
-      return {id: '18010000001', mode: 'bd', budget: 800, sockets: [[slotPath, itemId]],
+      // ADS spread is 0 on rifles (only shotgun ADS spread rows have an area), so its fixture is the M1014.
+      const [id, budget] = metric === 'adsSpread' ? ['18030000001', 600] : ['18010000001', 800];
+      return {id, mode: 'bd', budget, sockets: [[slotPath, itemId]],
         fixed: [{slotPath, itemId}], stat_limits: {[metric]: 0}, deriveLimit: metric, feasible: true};
     }),
   ...Object.keys(targets).map(stat => ({
@@ -458,7 +465,7 @@ const fixtures = [
   // floor and the pattern cap sits just past the unconstrained optimum's value, so the certified builds must differ
   // from it and still match the exhaustive optimum.
   ...[...Object.keys(detailedStats), ...Object.keys(targets).map(key => 'floor:' + key), 'pattern'].map(metric => ({
-    id: '18010000001', mode: 'bd', budget: 800,
+    ...(metric === 'adsSpread' ? {id: '18030000001', budget: 600} : {id: '18010000001', budget: 800}), mode: 'bd',
     sockets: removeBestSockets[metric] ?? removeBestSockets.default,
     ...(detailedStats[metric] ? { stat_limits: {} } : {}), removeBest: metric, feasible: true,
   })),

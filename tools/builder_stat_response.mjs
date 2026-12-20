@@ -18,7 +18,8 @@ const definitions={
 const registrySeries={
  '3':[[['horizontal','vertical'],['horizontal','vertical']],
   [['randomKickHorizontal','randomKickVertical','springKickHorizontal','springKickVertical'],['random_kick','spring_kick']]],
- '6':[[['adsCameraShakeVertical','adsCameraShakeHorizontal','hipCameraShakeVertical','hipCameraShakeHorizontal'],['camera']]],
+ '6':[[['adsCameraShakeVertical','adsCameraShakeHorizontal','hipCameraShakeVertical','hipCameraShakeHorizontal'],['camera']],
+  [['hitCameraSway'],['hit']]],
 };
 const better=id=>detailedStats[id].direction==='max'?'lower':'higher';
 const titles={'3':'Control','4':'Accuracy','5':'Handling','6':'Stability'};

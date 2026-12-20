@@ -220,6 +220,19 @@ Of 728 weapon and part profiles, 723 were identical:
     - The hidden PSG-1 HVK barrel kit `13020000627` forces two parts.
   - **Portraits:** a filler mount the portrait catalog has no layer for (the AN-94 void muzzle) shows its host's picture (`builder/weapon-layers.js`).
 
+<a id="hit-sway-and-ads-spread-2026-12-20"></a>
+**Hit sway and ADS spread (2026-12-20).** `WeaponDisplay/PartsFunctionGroupDataTable` lists the attributes each rule key modifies.
+- `BehitGunSway`, the Stability curve's target, modifies only `CameraSwayBeHitScale`.
+  - Part ops on `CameraSwayBeHitScale` therefore fold into the `BehitGunSway` target (`CLIENT_TARGET_ALIASES`), and the kernel sums their Mult_A with the curve's.
+  - Registry stat `hitCameraSway` = weapon `cameraSwayBeHitScale` × that bucket.
+  - `GunSwayBeHitscale` is a separate attribute that only part ops move: `hitGunSway` = weapon `gunSwayBeHitScale` × its bucket.
+  - dfttk's single "hit sway" scaled the gun base by the camera curve. The Stability card now shows camera and gun.
+  - Examples: the SR-25 handguard `13050000370` (−80%) gives 0.16 for both. The AR grip patch on an M4A1 gives gun 1.2 and camera 0.904.
+- `GSpread_ADS` modifies the ADS spread row: `AreaSize` and the three `AreaShootSpreadLongDelta*` growth terms. Packs do not carry the growth terms.
+  - Registry stat `adsSpread` = the row's `baseSpreadDegrees.horizontal` × the `GSpread_ADS` bucket. The calculator's `waist.aimSpreadDeg` stays unscaled; maximum ADS spread (`SpreadMax`) is not in the group.
+  - Only shotgun rows have an area (rifles are 0). Example: the M1014 with barrel `13020000453` and muzzle `13130000189` goes from 0.45° to 0.405°.
+- **Open (kernel rule, all direct targets):** the kernel applies Range ops to `GSpread_ADS` unchanged, as it does for `GBullet_Velocity`. `WeaponMainAttributeTable` gives each direct rule key factors X and Y (`GSpread_ADS` 0.67/10, velocity 1.5/10) that the kernel ignores.
+
 **Main-stat curves and calibration (audited 2026-12-20).** Both are already client-identical, so nothing is imported:
 - `tools/audit_client_curves.py`: all 3,726 weapon × main stat × rule target × mode curves match `WeaponMainAttributeTable` (the weapon's own row, else the default) and its `FloatCurve` assets, mapping types included. Detonation reads `FloatCurve`, as dfttk does (the open in-game check above).
 - `tools/audit_client_tunes.py`: all 691 part tunes match `TunePartFunctionTable` through each part's `TuneIds`: slider type, range, rule targets, modifiers and `PartTuneCurve` curves.
