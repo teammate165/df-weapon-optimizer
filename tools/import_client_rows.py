@@ -6,7 +6,7 @@ Each pack profile is named by dfttk (`authoring:weapon:<id>:hipRecoil`, `authori
 Its client row comes from the weapon's attribute row (WeaponAttributeTable, mode redirects BP = Detonation,
 MP = Warfare) or from the part's row-swap op (data/client_part_effects.json has only numeric ops, so this reads the
 swap values here). Ammo profiles (`authoring:ammo:<itemId>:<kind>`) read the ammo's AmmoDataTable row. Families: recoil, spread,
-aiming, bullet. Writes data/client_rows.json {source, profiles: {family: {profileId: row}}} in
+aiming, bullet, damage. Writes data/client_rows.json {source, profiles: {family: {profileId: row}}} in
 pack form; `tools/sync_dfttk_database.py` `apply_client_rows` puts them in place of dfttk's.
 """
 import argparse
@@ -104,13 +104,26 @@ def bullet_profile(row, like):
             'chartDistancesCm': row['AttenShowDistances']}
 
 
+HITBOXES = {'head': 'HeadDamageRate', 'upperChest': 'ThoraxUpperDamageRate', 'lowerChest': 'ThoraxDamageRate',
+            'upperArm': 'ArmUpperDamageRate', 'lowerArm': 'ArmDamageRate', 'thigh': 'LegUpperDamageRate',
+            'lowerLeg': 'LegDamageRate'}
+
+
+def damage_profile(row, like):
+    return {'baseDamage': row['Damage'], 'baseArmorDamage': row['ArmorDamage'], 'basePenetrationLevel': row['PenetrateLevel'],
+            'hitboxMultipliers': {k: row[f] for k, f in HITBOXES.items()}}
+
+
 # family: (pack section, pack table, client table, its key, converter)
 FAMILIES = {
     'recoil': ('handling', 'recoilProfiles', 'WeaponRecoilTable', 'RecoilId', recoil_profile),
     'spread': ('handling', 'spreadProfiles', 'WeaponSpreadTable', 'SpreadId', spread_profile),
     'aiming': ('handling', 'aimingProfiles', 'WeaponAimingTable', 'AimingId', aiming_profile),
     'bullet': ('combat', 'bulletProfiles', 'WeaponBulletTable', 'BulletId', bullet_profile),
+    'damage': ('combat', 'damageProfiles', 'DamagePointValue', 'AttackerValueId', damage_profile),
 }
+# AttackerValueTable: the damage row per mode (matched against dfttk: Operations default, Warfare 01, Detonation 02).
+MODE_DAMAGE = {'sol': 'DefaultDamageId', 'mp': 'DamageIdGameMode01', 'bd': 'DamageIdGameMode02'}
 # Profile kind -> (weapon attribute field, or a (field, aiming field) pair; part row-swap target)
 KINDS = {
     'hipRecoil': ('WaistShootRecoilId', 'WaistShootRecoilId'),
@@ -130,6 +143,7 @@ class Client:
         self.attributes = {mode: merged(paths, 'WeaponAttributeTable', 'RecId', mode) for mode in MODE_PREFIX}
         self.tables = {family: merged(paths, table, key) for family, (_, _, table, key, _) in FAMILIES.items()}
         self.ammo = merged(paths, 'AmmoDataTable', 'ItemId')
+        self.attackers = merged(paths, 'AttackerValueTable', 'AttackerValueId')
         self.swaps = collections.defaultdict(dict)  # (item, mode) -> {target: row id}
         for item, modes in client_effects(content).items():
             for mode, ops in modes.items():
@@ -143,6 +157,8 @@ class Client:
         parts = profile_id.split(':')
         if parts[1] == 'ammo':
             return (self.ammo.get(int(parts[2])) or {}).get(AMMO.get(parts[-1])) or None
+        if parts[-1] == 'damage':
+            return self.damage_row(parts)
         if parts[-1] not in KINDS:
             return None
         field, swap = KINDS[parts[-1]]
@@ -159,6 +175,19 @@ class Client:
             return self.swaps.get((parts[2], parts[3]), {}).get(swap)
         return None
 
+
+    def damage_row(self, parts):
+        """`authoring:weapon:<id>:<mode>:damage` or `authoring:part:<item>:<mode>:damage` -> DamagePointValue row id."""
+        mode, field = parts[3], MODE_DAMAGE[parts[3]]
+        if parts[1] == 'weapon':
+            attr = self.attributes[mode].get(int(parts[2]))
+            return attr and self.attackers.get(attr['AttackerValueId'], {}).get(field)
+        swaps = self.swaps.get((parts[2], mode), {})
+        if f'AttackerValueId.{field}' in swaps:
+            return swaps[f'AttackerValueId.{field}']
+        # A whole attacker row swapped in, or (for a few parts) a damage row id written to the same field.
+        row = swaps.get('AttackerValueId')
+        return self.attackers[row][field] if row in self.attackers else row
 
     def refs(self, item, mode):
         """(kind, row id, table) for each profile kind of a weapon, or the row swaps of a part, in one mode."""

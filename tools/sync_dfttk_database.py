@@ -295,7 +295,8 @@ def client_rows():
 
 
 CLIENT_ROW_TABLES = {'recoil': ('handling', 'recoilProfiles'), 'spread': ('handling', 'spreadProfiles'),
-                     'aiming': ('handling', 'aimingProfiles'), 'bullet': ('combat', 'bulletProfiles')}
+                     'aiming': ('handling', 'aimingProfiles'), 'bullet': ('combat', 'bulletProfiles'),
+                     'damage': ('combat', 'damageProfiles')}
 
 
 def apply_client_rows(weapon):
@@ -351,7 +352,6 @@ def add_part_from_donor(weapon, item_id):
 def apply_local_overlays(weapon_id, weapon):
     """Mutates and returns `weapon`, a fresh `assemble` result."""
     apply_client_part_effects(weapon)
-    apply_client_rows(weapon)
     profiles = firing_kick_profiles()
     if weapon_id in profiles:
         weapon['firingKickProfile'] = profiles[weapon_id]
@@ -366,11 +366,18 @@ def apply_local_overlays(weapon_id, weapon):
                 value=row, scope='NONE')]
             weapon.setdefault('firingKickRows', {})[str(row)] = anim['rows'][str(row)]
     if weapon_id in weapon_damage():
-        weapon['damageByMode'] = weapon_damage()[weapon_id]
+        weapon['damageByMode'] = {mode: dict(v) for mode, v in weapon_damage()[weapon_id].items()}
         # Parts can replace the damage profile (AttackerValueId.DefaultDamageId, e.g. MK47 barrels); the build pack
         # omits the profiles, so copy them from the combat pack.
         combat = load(load('manifest.json')['weaponPacks'][weapon_id]['combat'])['combat']
         weapon['combat']['damageProfiles'] = combat.get('damageProfiles', {})
+    # After the damage profiles are copied in, so the client's rows replace dfttk's there too.
+    apply_client_rows(weapon)
+    rows = client_rows()['damage']
+    for mode, summary in weapon.get('damageByMode', {}).items():
+        # Flesh and armor damage per shot from the client's weapon damage row; the pellet count stays dfttk's.
+        if (row := rows.get(f'authoring:weapon:{weapon_id}:{mode}:damage')):
+            summary.update(flesh=row['baseDamage'], armor=row['baseArmorDamage'])
     if weapon_id in camera_shake_profiles():
         weapon['cameraShakeProfile'] = camera_shake_profiles()[weapon_id]
     if weapon_id == M250_ID:

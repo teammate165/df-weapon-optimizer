@@ -172,7 +172,15 @@ Of 728 weapon and part profiles, 723 were identical:
 - **Aiming:** 69/69 identical.
 - **Bullet:** 239/239 identical. Row 31703 has one falloff distance and no rate; we read it as no falloff, as dfttk does.
 
-Ammo profiles (21 spread, 3 bullet) hang off `AmmoDataTable` and are not resolved yet. Nearly every recoil row also has a per-shot random range (`HorizontalRandomRecoil`, `VerticalRandomRecoil`; M4A1 continuous fire ±0.2 H, ±0.4 V) that dfttk drops and the solver does not model.
+**Ammo rows (adopted 2026-12-20).** An ammo profile `authoring:ammo:<itemId>:<kind>` reads the ammo's `WeaponPart/AmmoDataTable` row (keyed by `ItemId`): `AimShootSpreadId` for ADS spread, `WaistShootSpreadId` for hip spread, `WeaponBulletId` for bullet rows. All 21 spread and 3 bullet profiles are identical to dfttk.
+
+**Damage rows (adopted 2026-12-20).** A weapon's `AttackerValueId` points to `Damage/AttackerValueTable`, whose per-mode id points to a `Damage/DamagePointValue` row (keyed by `AttackerValueId`). Matched against dfttk: `DefaultDamageId` is Operations, `DamageIdGameMode01` Warfare, `DamageIdGameMode02` Detonation. Parts swap either that per-mode id (`AttackerValueId.DamageIdGameMode02`) or the whole attacker row (`AttackerValueId`); a few parts write a damage row id into `AttackerValueId` directly. `damageByMode` flesh and armor damage now come from the weapon's row too; the pellet count stays dfttk's. 255 of 257 profiles are identical. The 2 differences are hitbox multipliers, with one client row for each id and no operator combination row:
+- FS-12 `18030000006` Detonation (row 330006): client lower chest 1.0 and limbs 0.6; dfttk 0.9 and 0.4.
+- Compound Bow `18150000001` Warfare (row 215001): client thigh 0.7; dfttk 0.9.
+
+`13020000173` overrides only `DamagePointId.HeadDamageRate` (a numeric op, not a row swap).
+
+Nearly every recoil row also has a per-shot random range; the packs carry it and the solver does not model it ([random recoil](../recoil/random_recoil.md)).
 
 **Attribute limit table (open).** `WeaponBase/WeaponAttributeLimitTable` has 14 weapon rows. AKM's row has `VerticalRecoil` −0.6 and `HorizontalRecoil` −0.4; the other 13 have −0.5 and −0.4. All 14 also have `RecoilReroundScale` 0.5, `KeepFireStability` 0.6, `WaistBaseSpreadReduction` −0.6 and `KeepFireAccuracy` 0.6. `DataTableAssetInfo` gives it `UseScene` 152. Reading the bits from the mode folders (inferred): 8 is Operations, 16 Warfare and 128 Detonation in a match, and 4 the lobby and Gunsmith. So the table loads in matches only, like throwable damage. If these are limits on total part reduction, they bind: our AKM Detonation pattern-only Max build has `GRecoil_V` −0.82 and `GRecoil_H` −0.47 against stock. We do not model the table. An in-match AKM recording against the model settles it.
 
