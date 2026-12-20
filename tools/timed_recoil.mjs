@@ -118,7 +118,9 @@ export function sourceChartCoefficients(profile, count, axis, single = false, wi
     const values = repeating ? repeat : initial;
     const at = repeating ? (index - openingCount) % loopCount : index;
     const section = repeating ? loop : opening;
-    const [low = 0, high = 0] = width ? section?.[axis + 'Random'] ?? [] : [];
+    // A per-shot range replaces the section range for its shot (inferred; docs/recoil/random_recoil.md#per-shot-ranges).
+    const [lows = [], highs = []] = section?.[axis + 'RandomPerShot'] ?? [];
+    const [low = 0, high = 0] = !width ? [] : at < lows.length ? [lows[at], highs[at]] : section?.[axis + 'Random'] ?? [];
     const coefficient = (width ? high - low : values[at] ?? values.at(-1) ?? 0) * (section?.[scale] || 1);
     if (!Number.isFinite(coefficient)) throw Error('Nonfinite chart coefficient');
     return coefficient;

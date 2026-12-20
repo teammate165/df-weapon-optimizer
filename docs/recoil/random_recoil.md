@@ -110,6 +110,13 @@ Candidates for the leftward push:
 - **The model stands:** mean drift plus the multiplier, and `[0, 1]` ranges count.
 - **Open, Desert Eagle:** a fixed leftward offset with no visible ±1 variation. It shares gun kick 103 (a small leftward yaw) with the .357, so whatever explains it is specific to the Desert Eagle.
 
-**Unread per-shot lists:** `*RandomRecoils.RandomValues` (`{MinValue, MaxValue}`; `tools/import_client_rows.py` reads only the `RandomValuesStr_Min/_Max` layout, 13 sections).
-- Every list has exactly one entry. It equals the section range in 1,069 axis-sections and differs in 37, always narrower (for example ±0.1 against ±0.2, or `[0, 1.5]` against `[0, 2]`).
-- Whether the entry replaces the range on shot 1 or adds to it is native (inferred either way), so the lists stay out of the model.
+## Per-shot ranges
+
+`*RandomRecoils` holds per-shot ranges in two layouts: `RandomValues` (`{MinValue, MaxValue}`) and `RandomValuesStr_Min/_Max`. They agree in the 6 sections where both are filled.
+- Every list has exactly one entry. It equals the section range in 1,069 axis-sections and differs in 37, narrower or wider: ±0.1 against ±0.2 on automatic rows, and ±2 or ±6 on single-fire marksman rows.
+- **Rule (inferred, 2026-12-20, user's choice):** a per-shot entry replaces the section range for its shot. That is what a per-shot override field filled by the editor with a copy of the default looks like. If entries were added on top, the copies would double the noise on almost every weapon.
+- `tools/import_client_rows.py` stores a list (`*RandomPerShot`, `[lows, highs]`) only where it differs from the range. `fold_random_drift` and `randomMultipliers` read shot i's range from it.
+- **Effect:**
+  - automatic rows: the multiplier moves by 0.2% or less (one shot of 20);
+  - single-fire marksman rows: up to +150% on the horizontal multiplier (one-shot scoring, and the entry is that shot);
+  - the drift follows the list's mean (SVD shot 1: centred ±2 instead of `[-1, 0]`).

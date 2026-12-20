@@ -55,13 +55,18 @@ def recoil_section(section, empty_values):
         del out['horizontalValues'], out['verticalValues']
     # Per-shot random recoil on top of the pattern (dfttk drops it). Packs fold its mean into the values
     # (sync_dfttk_database.py fold_random_drift); its width sets the scorer's multiplier (timed_recoil.mjs).
+    # Inferred: a per-shot entry replaces the section range for its shot (docs/recoil/random_recoil.md#per-shot-ranges).
     for axis in ('horizontal', 'vertical'):
         span = section[f'{axis.title()}RandomRecoil']
         out[f'{axis}Random'] = [span['MinValue'], span['MaxValue']]
+        # Per-shot ranges, shot i of the section: the structured list, else the string layout (they agree where both are
+        # filled). Kept only where they differ from the section range: 1,069 of 1,106 entries are copies of it.
         shots = section[f'{axis.title()}RandomRecoils']
-        low, high = values(shots['RandomValuesStr_Min']), values(shots['RandomValuesStr_Max'])
-        if any(low) or any(high):
-            out[f'{axis}RandomPerShot'] = [low, high]
+        listed = [(v.get('MinValue', 0.0), v.get('MaxValue', 0.0)) for v in shots.get('RandomValues', [])]
+        if not any(low or high for low, high in listed):
+            listed = list(zip(values(shots['RandomValuesStr_Min']), values(shots['RandomValuesStr_Max'])))
+        if any(pair != tuple(out[f'{axis}Random']) for pair in listed if any(pair)):
+            out[f'{axis}RandomPerShot'] = [[low for low, _ in listed], [high for _, high in listed]]
     return out
 
 
