@@ -1,7 +1,7 @@
 """Compact queries over the game-client table export (the first source of truth; .claude/skills/client-data).
 
   python tools/client_table.py tables <name-substring>            list matching tables with row counts
-  python tools/client_table.py fields <regex>                      tables whose rows have a matching field name
+  python tools/client_table.py fields <regex>                      tables whose rows have a matching field name (cached in .scratch)
   python tools/client_table.py schema <table>                      each field: type, distinct values, samples
   python tools/client_table.py rows <table> [--where F=V|F~V ...] [--fields a,b.c] [--count F] [--full] [--limit 20]
   python tools/client_table.py find <text> [--in <table-substring>] [--limit 40]   table, row key and field of each hit
@@ -138,6 +138,32 @@ def hit_field(value, needle, at=''):
     return None
 
 
+FIELD_CACHE = Path(__file__).resolve().parents[1] / '.scratch' / 'client_table_fields.json'
+
+
+def field_index(paths):
+    """{table: [row count, first row's field names]}, cached in .scratch per file (size, mtime): parsing every
+    table takes ~9 s, a cache hit well under one."""
+    try:
+        cache = json.loads(FIELD_CACHE.read_text('utf-8'))
+    except (OSError, ValueError):
+        cache = {}
+    out, dirty = {}, False
+    for name, path in paths.items():
+        stat = path.stat()
+        stamp = [str(path), stat.st_size, stat.st_mtime_ns]
+        entry = cache.get(name)
+        if not entry or entry[0] != stamp:
+            rows = load_rows(path)
+            row = next(iter(rows.values()), None)
+            entry, dirty = [stamp, len(rows), list(row) if isinstance(row, dict) else []], True
+        out[name] = entry
+    if dirty:
+        FIELD_CACHE.parent.mkdir(exist_ok=True)
+        FIELD_CACHE.write_text(json.dumps(out), 'utf-8')
+    return {name: entry[1:] for name, entry in out.items()}
+
+
 def dig(row, dotted):
     for key in dotted.split('.'):
         row = row.get(key) if isinstance(row, dict) else (row[int(key)] if isinstance(row, list) and key.isdigit() and int(key) < len(row) else None)
@@ -178,14 +204,12 @@ def main():
         return
     if args.command == 'fields':
         pattern, prefix = re.compile(args.target, re.I), MODE_PREFIX[args.mode]
-        for name, path in sorted(paths.items()):
+        for name, (count, names) in sorted(field_index(paths).items()):
             if not name.startswith(prefix) or (not prefix and name.startswith('RedirectDataTables/')):
                 continue  # one mode's copies only (--mode)
-            rows = load_rows(path)
-            row = next(iter(rows.values()), None)
-            hits = [k for k in row if pattern.search(k)] if isinstance(row, dict) else []
+            hits = [k for k in names if pattern.search(k)]
             if hits:
-                print(name, len(rows), ','.join(hits[:10]))
+                print(name, count, ','.join(hits[:10]))
         return
     if args.command == 'schema':
         name = resolve(paths, args.target, args.mode)
