@@ -20,7 +20,9 @@ description: Generate one or more optimizer builds for in-game testing and give 
 3. **Verify.** POST each returned build to `/api/evaluate` and confirm it meets every floor and limit. Save the request, result and evaluation to `.scratch/<task-name>/<weapon-id>.json`.
 4. **Write the instructions** as a table per build variant (Max / Balanced / Min):
    - Slot → part name (English)
-   - Calibration slider values
+   - Calibration slider values as the game shows them: a discrete slider (position, stock pad) in notches from its
+     centre, e.g. "position −5 of ±8", as the builder's `tuningDisplay` does; never the raw 0–100 request value
+     (centre 50). The notch count depends on the host the part sits on (an AKM foregrip rail follows the barrel).
    - Gunsmith points / cost used
    - Laser on/off where it matters
 

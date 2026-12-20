@@ -1,12 +1,524 @@
-# Recoil isolation builds for in-game testing (2026-12-20)
+# Recoil isolation builds for in-game testing (2026-12-20, rerun 2026-12-21)
 
 Which builds move **one** recoil element at a time, so a player can feel what each element does? This note answers it for
-the AKM (`18010000006`) and M4A1 (`18010000001`) in Operations. Each element was pushed to its highest and lowest value
+the AKM (`18010000006`) and M4A1 (`18010000001`) in Operations, and since the 2026-12-21 rerun for the whole
+Operations arsenal (next two sections). Each element was pushed to its highest and lowest value
 with the Accelerated solver's Custom objective, with and without a band that holds every other element near stock.
 Grouping the stats that always move together (next section) makes four elements isolatable. The tables show exactly how
 far every element moved, so a test can account for what leaks.
 
-## Summary
+## Summary (2026-12-21 rerun: current model, whole Operations arsenal)
+
+- **Rerun on the current model** (random recoil in the pattern, kick following firing-animation swaps, camera shake
+  from the client). The coupling measurement is unchanged, so the four groups stand: pattern size, pattern shape
+  (horizontal against vertical), kick and camera shake. Fire rate and gun kick still cannot be isolated.
+- **Every group now has a test on 50 to 58 of the 60 Operations weapons with kick stats** (solved builds, ±5% band,
+  10 s each; the AKM and M4A1 also got 60 s). The 9 skipped weapons have no kick stats in the model: SV-98, R93, M700,
+  AWM, M870, QSZ-92G, .357 Revolver, Desert Eagle and Compound Bow.
+- **Cheap A/B tests exist** (one to three parts on stock, no solver), but they move less: pattern up to +16%, kick
+  up to +16% / −32%, shake up to +28% / −88%. Pattern shape (H against V) has no useful swap; use the solved builds.
+- **Cleanest single test: SR9, PSG-1 Precision Trigger + Silent Suppressor:** kick −32%, every other stat 0%,
+  because the trigger cancels the suppressor's fire-rate drop.
+- AKM at 60 s: 6 of 8 certified (pattern H vs V down newly certified, 36 s). M4A1 at 60 s: kick down and shake up
+  still find no build; other weapons cover those tests (below).
+
+## Which tests to run (2026-12-21)
+
+Compare against the stock weapon, same stance, distance and cadence; full-auto ADS for pattern, kick and shake
+(semi-auto for the SR9 and other semi-only weapons). Bold cells are the element pushed; every other cell is leakage.
+
+**Reading the sliders:** position-type sliders (discrete, with notches) are given as the game shows them: notches
+from the centre, e.g. `position -5 of ±8`. Weight and thickness are the game's own values. The foregrip rail, and so
+its notch count, follows the barrel. The 2026-12-20 sections further down still give raw model values (0–100, centre
+50): subtract 50 and divide by the notch spacing.
+
+### Part swaps on stock (no solver)
+
+One part, or a part on its host, alone or with one slider at its end, or two of these on different slots, measured
+against stock. Pairs were screened by adding their log effects, then the top 12 per weapon and test were re-scored
+exactly (`objectiveValues`) and checked against the model's mount constraints. Kept when the pushed stat moves more
+than 8% and every other stat stays within ±5%. Best three weapons per test (one entry per weapon):
+
+| Test | Weapon | Parts (on stock) | Pattern V | Pattern H | Kick | Shake | Fire rate | Price |
+|---|---|---|---|---|---|---|---|---|
+| Pattern up | M249 Light Machine Gun | Practical Light Stock (weight -50) + Competition Hand Stop (weight -20) | +16% | +16% | 0% | 0% | 0% | 28,609 |
+| Pattern up | AR-57 Assault Rifle | 416 Practical Rear Grip (weight -50) + Practical Light Stock (weight -50) | +12% | +12% | 0% | 0% | 0% | 7,072 |
+| Pattern up | K416 Assault Rifle | Hurricane D-1 Rear Grip (weight -50) + Practical Light Stock (weight -50) | +12% | +12% | 0% | 0% | 0% | 17,741 |
+| Pattern down | MP5 Submachine Gun | G3 Stable Stock (thickness -50) + MP5SD SpecOps Integrally Suppressed Barrel + Resonant MK III Grip (weight 20) | -48% | -10% | -5% | 0% | 0% | 109,741 |
+| Pattern down | SR9 Marksman Rifle | G3 Enhanced Long Barrel Combo (weight -50) + Dawn Angled Flashlight Grip (weight 20) | -46% | -20% | -3% | 0% | 0% | 72,069 |
+| Pattern down | AKS-74 Assault Rifle | AK Stable Rear Grip (weight 50) + AKS-74 Lower Rail Handguard + X25U Angled Combat Grip (position +2 of ±2) | -38% | -38% | -5% | +2% | 0% | 61,731 |
+| Pattern V only up | SR9 Marksman Rifle | Folding Grip (position -5 of ±5) | +16% | +4% | 0% | 0% | 0% | 10,801 |
+| Pattern V only up | M82 Sniper Rifle | M7 Stable Rear Grip (weight -50) + Competition Hand Stop (weight -20) | +10% | 0% | 0% | 0% | 0% | 28,626 |
+| Pattern V only down | MP5 Submachine Gun | Practical Light Stock (position -3 of ±3) + MP5SD SpecOps Integrally Suppressed Barrel + Resonant MK III Grip (weight 20) | -43% | -1% | -1% | 0% | 0% | 96,200 |
+| Pattern V only down | SR9 Marksman Rifle | G3 Guard Standard Barrel Combo (weight -50) + Resonant MK III Grip (weight 20) | -42% | +1% | 0% | 0% | 0% | 86,840 |
+| Pattern V only down | M82 Sniper Rifle | AR Heavy Tower Grip (weight 50) + X25U Angled Combat Grip (position +2 of ±2) | -31% | 0% | -1% | +4% | 0% | 64,767 |
+| Pattern H only down | SR9 Marksman Rifle | G3 Guard Standard Barrel Combo (weight -50) + Folding Grip (position +5 of ±5) | -3% | -13% | 0% | 0% | 0% | 46,207 |
+| Pattern H only down | MP5 Submachine Gun | MP5SD SpecOps Integrally Suppressed Barrel + Folding Grip (position +2 of ±2) + Multi-Purpose Tactical Riser + Micro Sight Riser | -4% | -15% | +3% | -1% | 0% | 102,605 |
+| Kick up | SR9 Marksman Rifle | Competition Hand Stop (weight 20) + Multi-Purpose Tactical Riser + Micro Sight Riser | +2% | +2% | +16% | 0% | 0% | 75,647 |
+| Kick up | M82 Sniper Rifle | M7 Stable Rear Grip (weight 50) + Crocodile Barrel Combo (weight -50) | 0% | 0% | +12% | 0% | 0% | 32,395 |
+| Kick up | AK-12 Assault Rifle | AK Polymer Stock (thickness -50) + Multi-Purpose Tactical Riser + Micro Sight Riser | -2% | -2% | +12% | -1% | 0% | 54,113 |
+| Kick down | SR9 Marksman Rifle | PSG-1 Precision Trigger + Silent Suppressor | 0% | 0% | -32% | 0% | 0% | 169,678 |
+| Kick down | QJB201 Light Machine Gun | Invasion Core Stock (weight -50) + Competition Hand Stop (weight -20) | -2% | -2% | -12% | 0% | 0% | 48,409 |
+| Kick down | 93R | M9 Black Balanced Rear Grip + 93R Long Range Ultra-Long Barrel + Purifica Pistol Suppressor | 0% | 0% | -9% | 0% | 0% | 29,323 |
+| Shake up | SVCH Marksman Rifle | Lightning Rail Stock (weight -50) + SVCH Precision Short Barrel + Resonant Sniper Rifle Suppressor | -2% | -2% | -3% | +28% | 0% | 176,298 |
+| Shake up | SVD Sniper Rifle | SVD Grip Adapter + Lightning Rail Stock + Resonant Sniper Rifle Suppressor | 0% | 0% | 0% | +23% | 0% | 162,875 |
+| Shake up | PSG-1 Marksman Rifle | Lightning Rail Stock + Resonant Sniper Rifle Suppressor | 0% | 0% | 0% | +23% | 0% | 154,960 |
+| Shake down | Thompson Submachine Gun | Recon 1.5/5 Adjustable Scope + Thompson Adv. Frame System + Thompson Light Arc Stock | 0% | 0% | 0% | -88% | 0% | 205,429 |
+| Shake down | SVCH Marksman Rifle | MRGS Skeleton Stock + SVCH Integral Handguard + EC Universal Front Hand Stop | 0% | 0% | 0% | -86% | 0% | 150,726 |
+| Shake down | SVD Sniper Rifle | SVD Grip Adapter + 416 Stable Stock (position +3 of ±3) + SVD Rail Handguard + EC Universal Front Hand Stop | 0% | 0% | -4% | -88% | 0% | 117,611 |
+
+Price is the Operations price of the parts added. Coverage: pattern up 42 weapons, pattern down 57, kick up 40,
+kick down 41, shake up 54, shake down 56, pattern V only 2 to 3, pattern H only 2 (down)
+and 0 (up). Script and full list: `.scratch/recoil-isolation/v2/arsenal2.mjs`, `arsenal2-sol.json` (local).
+
+### Solved builds across the arsenal
+
+Custom objective on the group's lead stat, the other groups banded to stock ±5% (as in the grouped section below),
+10 s per solve. *Certified* means the solver proved the value; *best found* has a gap.
+
+| Test | Weapons with a build | Certified | Largest (* = certified) |
+|---|---|---|---|
+| Pattern up | 58 | 55 | CAR-15 +78%, SR-25 +71%*, M4A1 +68%*, QCQ171 +54%*, AKM +51%*, SCAR-H +49%* |
+| Pattern down | 57 | 54 | M4A1 -72%*, AKM -70%*, MK4 -67%*, PTR-32 -66%*, SMG-45 -66%*, PSG-1 -66%* |
+| Pattern H vs V up | 54 | 18 | M16A4 +132%, SR-25 +69%, CAR-15 +58%, M4A1 +58%*, K416 +58%*, AKM +58%* |
+| Pattern H vs V down | 56 | 15 | SVCH -63%, AKM -53%*, AS Val -17%*, M1014 Shotgun -16%*, QBZ95-1 -16%*, UZI -16%* |
+| Kick up | 57 | 43 | SR-25 +52%, SMG-45 +47%*, Vityaz +47%*, PSG-1 +47%*, M4A1 +47%*, AKM +47%* |
+| Kick down | 53 | 52 | QJB201 -59%*, QCQ171 -51%*, PSG-1 -49%*, SR-25 -49%*, SR9 -44%*, M249 -40%* |
+| Shake up | 50 | 18 | QCQ171 +58%, AKM +41%, SCAR-H +41%, Vityaz +41%, PKM +41%, M250 +41% |
+| Shake down | 51 | 28 | M4A1 -92%, K416 -92%, M7 -92%, SCAR-H -92%*, K437 -92%*, KC-17 -92%* |
+
+Picked for variety (one weapon per test, certified where a near-best certified build exists):
+
+**SR-25 Marksman Rifle: Pattern up** (certified, price 153,827)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| **+71%** | **+55%** | -5% | 0% | 0% | +4% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | Marksman D-2 Rear Grip | weight -50 |
+| barrel | SR-25 Instant Short Barrel | weight -44 |
+| muzzle | Silent Suppressor |  |
+| stock | M4 Recoil Buffer Tube | thickness -50, weight -50 |
+| handguard | SR-25 Dominator Handguard |  |
+| foregrip | Folding Grip | position -2 of ±2 |
+
+**MK4 Submachine Gun: Pattern down** (certified, price 240,523)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| **-67%** | **-32%** | -4% | -1% | -1% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | Phantom Rear Grip | weight 50 |
+| muzzle | Cobweb Titanium Muzzle Brake |  |
+| stock | M16A4 Stable Stock | thickness -10, weight 50 |
+| stock | Universal Cheek Pad | thickness -10, weight 50 |
+| foregrip | Resonant MK III Grip | weight 20 |
+| functional | Ranger Handguard Panel |  |
+| scope | Multi-Purpose Tactical Riser |  |
+| scope | Micro Sight Riser |  |
+
+**K416 Assault Rifle: Pattern H vs V up** (certified, price 186,151)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| +1% | **+58%** | +5% | -5% | -5% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | Hurricane D-1 Rear Grip | weight -50 |
+| barrel | K416 SpecOps Short Barrel Combo | weight 36 |
+| muzzle | Spiral Fire Flash Hider |  |
+| stock | M4 Recoil Buffer Tube | thickness 50, weight -50 |
+| foregrip | Resonant MK III Grip | weight -20 |
+| scope | Adv. Thermal Fusion Holographic Sight |  |
+
+**AKM Assault Rifle: Pattern H vs V down** (certified, price 73,839)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -5% | **-53%** | +5% | +2% | +2% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| barrel | AKM Performance Barrel Combo | weight -10 |
+| stock | AK Skeleton Stock | thickness -1, weight -44 |
+
+**SMG-45 Submachine Gun: Kick up** (certified, price 153,961)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| +5% | +5% | **+47%** | -1% | -1% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | Marksman D-2 Rear Grip | weight 41 |
+| barrel | SMG-45 Fission Long Barrel | weight -50 |
+| stock | SMG-45 End Cap | thickness -50, weight 50 |
+| foregrip | Angled Hand Stop | weight 20 |
+| scope | Multi-Purpose Tactical Riser |  |
+| scope | Micro Sight Riser |  |
+
+**QJB201 Light Machine Gun: Kick down** (certified, price 260,813)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -5% | -5% | **-59%** | -3% | -3% | -5% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | Vanguard Newtype Grip | weight -24 |
+| muzzle | Silent Suppressor |  |
+| stock | Lightning Rail Stock | thickness 50, weight -50 |
+| foregrip | Resonant MKII Foregrip | weight -20 |
+| functional | QJB201 Newtype Rapid Gas Block |  |
+
+**QCQ171 Submachine Gun: Shake up** (best found, price 233,078)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -5% | -5% | -5% | **+58%** | **+58%** | -5% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| muzzle | Silent Suppressor |  |
+| stock | Shadow Buffer Tube Stock | position -3 of ±3, weight -43 |
+| foregrip | X25U Angled Combat Grip | position -2 of ±2 |
+| functional | Hornet Handguard Panel |  |
+| functional | Practical Weapon Light |  |
+| scope | Multi-Purpose Tactical Riser |  |
+| scope | Micro Sight Riser |  |
+| functional | QCQ171 Newtype Rapid Bolt |  |
+
+**SCAR-H Battle Rifle: Shake down** (certified, price 180,103)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| +5% | +5% | -4% | **-92%** | **-92%** | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | Marksman D-2 Rear Grip | weight 28 |
+| muzzle | Spiral Fire Flash Hider |  |
+| stock | Cardinal Stable Stock | stockPadPosition -2 of ±2 |
+| foregrip | EC Universal Front Hand Stop | weight 20 |
+| functional | KC Hound Handguard Panel |  |
+| functional | KC Hound Handguard Panel |  |
+| functional | KC Hound Handguard Panel |  |
+| scope | Recon 1.5/5 Adjustable Scope |  |
+
+**M16A4 Assault Rifle: Pattern H vs V up** (best found, price 147,608)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -4% | **+132%** | +5% | +4% | +4% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | Marksman D-2 Rear Grip | weight -50 |
+| barrel | AR SpecOps Integrally Suppressed Combo | weight -10 |
+| stock | M4 Recoil Buffer Tube | thickness 11, weight -50 |
+| foregrip | Resonant MK III Grip | weight -20 |
+| functional | DD Python Handguard Panel |  |
+
+**SVCH Marksman Rifle: Pattern H vs V down** (best found, price 240,467)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -5% | **-63%** | -5% | -1% | -1% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | SVCH Windshade Lightweight Grip | weight 10 |
+| barrel | SVCH Carbon Fiber Long Barrel | weight -41 |
+| muzzle | Titanium Contest Muzzle Brake |  |
+| stock | Practical Light Stock | position -3 of ±3, weight 47 |
+| handguard | SVCH Assault Short Handguard |  |
+| foregrip | X25U Angled Combat Grip |  |
+| functional | KC Hound Handguard Panel |  |
+| functional | KC Hound Handguard Panel |  |
+| scope | Multi-Purpose Tactical Riser |  |
+| scope | Micro Sight Riser |  |
+
+### AKM test set with the VMX Frameless Sight (use this one)
+
+Every build ends in the VMX Frameless Sight, alone or on top of a riser stack, so the sight picture is a red dot
+throughout. The VMX alone changes no recoil stat, so fire the stock comparison with the VMX mounted. Each test was
+solved (30 s) with the scope slot locked to each of six chains (the VMX alone; on the Micro, Multi-Purpose or MEO
+Micro riser; on Multi-Purpose + Micro; on Multi-Purpose + MEO) and the chain with the largest move is kept. With the
+VMX alone on every build the moves are: pattern +49% / −66%, shape +54% / −53%, kick +36% / −35%, shake +30% / −88%.
+Script: `.scratch/recoil-isolation/v2/run5.mjs` (`FIXED`, `TAG`); picker `pick_vmx.mjs`.
+
+**AKM Assault Rifle: Pattern up** (certified, price 295,360)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| **+51%** | **+51%** | +4% | -3% | -3% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Skeleton Grip | weight -50 |
+| barrel | AKM Practical Standard Barrel Combo | weight -10 |
+| muzzle | DTK Muzzle Brake |  |
+| stock | AK End Cap | thickness -10, weight -50 |
+| foregrip | EC Universal Front Hand Stop | weight -20 |
+| scope | Micro Sight Riser |  |
+| scope | VMX Frameless Sight |  |
+
+**AKM Assault Rifle: Pattern down** (certified, price 242,206)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| **-70%** | **-35%** | -5% | -1% | -1% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Stable Rear Grip | weight 50 |
+| barrel | AKM Practical Long Barrel Combo | weight -41 |
+| muzzle | Steel Muzzle Brake |  |
+| stock | 416 Light Stock | position -4 of ±4, weight 50 |
+| foregrip | Resonant MK III Grip | weight 20 |
+| functional | KC Hound Handguard Panel |  |
+| scope | Multi-Purpose Tactical Riser |  |
+| scope | Micro Sight Riser |  |
+| scope | VMX Frameless Sight |  |
+
+**AKM Assault Rifle: Pattern H vs V up** (certified, price 277,972)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -2% | **+54%** | +5% | -2% | -2% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Skeleton Grip | weight -50 |
+| barrel | AKM Practical Standard Barrel Combo | weight -1 |
+| muzzle | Spiral Fire Flash Hider |  |
+| stock | AK End Cap | thickness 50, weight -50 |
+| foregrip | Resonant MK III Grip | weight -20 |
+| scope | VMX Frameless Sight |  |
+
+**AKM Assault Rifle: Pattern H vs V down** (certified, price 136,688)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -5% | **-53%** | +5% | +2% | +2% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| barrel | AKM Performance Barrel Combo | weight -10 |
+| stock | AK Skeleton Stock | thickness -1, weight -44 |
+| scope | VMX Frameless Sight |  |
+
+**AKM Assault Rifle: Kick up** (certified, price 200,299)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| +5% | +5% | **+47%** | -1% | -1% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Marksman Rear Grip | weight 41 |
+| barrel | AKM Transcendent Long Barrel Combo | weight -50 |
+| stock | AK End Cap | thickness -50, weight 50 |
+| foregrip | Angled Hand Stop | weight 20 |
+| functional | KC Hound Handguard Panel |  |
+| scope | Multi-Purpose Tactical Riser |  |
+| scope | Micro Sight Riser |  |
+| scope | VMX Frameless Sight |  |
+
+**AKM Assault Rifle: Kick down** (certified, price 212,489)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -5% | -5% | **-35%** | -1% | -1% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Practical Rear Grip | weight -48 |
+| barrel | AKM Practical Standard Barrel Combo | weight 50 |
+| muzzle | DTK Muzzle Brake |  |
+| stock | Lightning Rail Stock | thickness 50, weight -50 |
+| foregrip | Resonant MKII Foregrip | weight -20 |
+| scope | VMX Frameless Sight |  |
+
+**AKM Assault Rifle: Shake up** (best found, price 243,181; the solver's build also had a Practical Weapon Light,
+which has no stat effects in any mode and is dropped here: every stat is identical without it)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -5% | -5% | +2% | **+41%** | **+41%** | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Practical Rear Grip | weight -50 |
+| barrel | AKM Practical Standard Barrel Combo | weight -10 |
+| muzzle | Practical Flash Hider |  |
+| stock | Lightning Rail Stock | thickness -10, weight -50 |
+| foregrip | Phantom Vertical Foregrip | position -3 of ±3 |
+| scope | Multi-Purpose Tactical Riser |  |
+| scope | Micro Sight Riser |  |
+| scope | VMX Frameless Sight |  |
+
+**AKM Assault Rifle: Shake down** (certified, price 269,458)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -4% | -4% | -5% | **-91%** | **-91%** | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Heavy Tower Grip | weight -10 |
+| rearGrip | Stable Grip Base |  |
+| barrel | AKM Beaver Long Barrel Combo | weight -49 |
+| muzzle | AK Bravefire Suppressor |  |
+| stock | AK End Cap | thickness -50, weight -10 |
+| foregrip | CR Prism Hand Stop | position -2 of ±2 |
+| functional | KC Hound Handguard Panel |  |
+| functional | KC Hound Handguard Panel |  |
+| functional | KC Hound Handguard Panel |  |
+| scope | Multi-Purpose Tactical Riser |  |
+| scope | MEO Micro Sight Riser |  |
+| scope | VMX Frameless Sight |  |
+
+### AKM test set without a sight lock (superseded)
+
+All eight tests on one gun, with whatever scope-slot part the solver picked. Same builds as the 2026-12-20 set except shake up, which changed
+under the current model.
+
+**AKM Assault Rifle: Pattern up** (certified, price 175,766)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| **+51%** | **+51%** | +5% | -4% | -4% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Heavy Tower Grip | weight -50 |
+| barrel | AKM Practical Standard Barrel Combo | weight -10 |
+| muzzle | DTK Muzzle Brake |  |
+| stock | AK End Cap | thickness 32, weight -50 |
+| foregrip | Angled Hand Stop | weight -20 |
+| scope | Multi-Purpose Tactical Riser |  |
+| scope | Micro Sight Riser |  |
+
+**AKM Assault Rifle: Pattern down** (certified, price 179,357)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| **-70%** | **-35%** | -5% | -1% | -1% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Stable Rear Grip | weight 50 |
+| barrel | AKM Practical Long Barrel Combo | weight -41 |
+| muzzle | Steel Muzzle Brake |  |
+| stock | 416 Light Stock | position -4 of ±4, weight 50 |
+| foregrip | Resonant MK III Grip | weight 20 |
+| functional | KC Hound Handguard Panel |  |
+| scope | Multi-Purpose Tactical Riser |  |
+| scope | Micro Sight Riser |  |
+
+**AKM Assault Rifle: Pattern H vs V up** (certified, price 179,198)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| +1% | **+58%** | +5% | -5% | -5% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Practical Rear Grip | weight -50 |
+| barrel | AKM Practical Standard Barrel Combo | weight 36 |
+| muzzle | Spiral Fire Flash Hider |  |
+| stock | AK End Cap | thickness 50, weight -50 |
+| foregrip | Resonant MK III Grip | weight -20 |
+| scope | Adv. Thermal Fusion Holographic Sight |  |
+
+**AKM Assault Rifle: Pattern H vs V down** (certified, price 73,839)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -5% | **-53%** | +5% | +2% | +2% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| barrel | AKM Performance Barrel Combo | weight -10 |
+| stock | AK Skeleton Stock | thickness -1, weight -44 |
+
+**AKM Assault Rifle: Kick up** (certified, price 137,450)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| +5% | +5% | **+47%** | -1% | -1% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Marksman Rear Grip | weight 41 |
+| barrel | AKM Transcendent Long Barrel Combo | weight -50 |
+| stock | AK End Cap | thickness -50, weight 50 |
+| foregrip | Angled Hand Stop | weight 20 |
+| functional | KC Hound Handguard Panel |  |
+| scope | Multi-Purpose Tactical Riser |  |
+| scope | Micro Sight Riser |  |
+
+**AKM Assault Rifle: Kick down** (certified, price 149,640)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -5% | -5% | **-35%** | -1% | -1% | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Practical Rear Grip | weight -48 |
+| barrel | AKM Practical Standard Barrel Combo | weight 50 |
+| muzzle | DTK Muzzle Brake |  |
+| stock | Lightning Rail Stock | thickness 50, weight -50 |
+| foregrip | Resonant MKII Foregrip | weight -20 |
+
+**AKM Assault Rifle: Shake up** (best found, price 244,593)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| -5% | -5% | +5% | **+41%** | **+41%** | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Skeleton Grip | weight -17 |
+| barrel | AKM Beaver Barrel Combo | weight 31 |
+| muzzle | Practical Flash Hider |  |
+| stock | AK End Cap | thickness 50, weight -50 |
+| foregrip | X25U Angled Combat Grip | position -2 of ±2 |
+| functional | Hornet Handguard Panel |  |
+| scope | Multi-Purpose Tactical Riser |  |
+| scope | Micro Sight Riser |  |
+
+**AKM Assault Rifle: Shake down** (best found, price 231,550)
+
+| Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
+|---|---|---|---|---|---|---|---|
+| +5% | +5% | -5% | **-91%** | **-91%** | 0% | 0% | 0% |
+
+| Slot | Part | Calibration |
+|---|---|---|
+| rearGrip | AK Heavy Tower Grip | weight -10 |
+| rearGrip | Stable Grip Base |  |
+| barrel | AKM Transcendent Long Barrel Combo | weight -50 |
+| muzzle | Practical Suppressor |  |
+| stock | AK End Cap | thickness -50, weight -10 |
+| foregrip | CR Prism Hand Stop | position -5 of ±8 |
+| functional | KC Hound Handguard Panel |  |
+| functional | KC Hound Handguard Panel |  |
+| functional | KC Hound Handguard Panel |  |
+| functional | KC Hound Handguard Panel |  |
+| scope | Recon 1.5/5 Adjustable Scope |  |
+
+Script: `.scratch/recoil-isolation/v2/run4.mjs` (the grouped script below, new output folder); results in
+`.scratch/recoil-isolation/v2/<weapon>-sol-grouped-0.05/` (local).
+
+## Summary (2026-12-20, AKM and M4A1)
 
 - **The 11 recoil stats reduce to four elements that can be isolated: pattern size, pattern shape (horizontal against
   vertical), kick and camera shake.** Measured over every part and slider extreme (below), the four kick stats always
@@ -58,7 +570,7 @@ Two solver fixes came out of this work (2026-12-20, [stall report](../sweeps/acc
 Custom 20-shot span entries no longer treat kick-only sliders as loss inputs, which took lowest vertical pattern from no
 build in 120 s to certified in 12 ms.
 
-## Which builds to test
+## Which builds to test (2026-12-20, AKM and M4A1)
 
 Compare each against the stock weapon (no attachments), same stance, distance and cadence; full-auto ADS for pattern,
 kick and shake. Bold cells are the element being pushed; every other cell is leakage.
@@ -91,7 +603,7 @@ Moves that change one element only exist for pattern (94 on the AKM, such as rea
 (19, such as the MRGS Skeleton Stock at −52%) and kick (60, such as the barrels' weight sliders at ±4%). Splitting
 pattern V from H takes combinations, such as a barrel (the AKM Performance Barrel Combo cuts H 59% and V 16%).
 
-## Grouped isolation (Operations, ±5% band)
+## Grouped isolation (Operations, ±5% band, 2026-12-20 model)
 
 The objective is one stat of the group. The band holds every stat outside the group within ±5% of stock: the pattern
 V and H, kick (spring V), shake V and H, fire rate and both gun-kick scales. Stats inside the group are left free.
