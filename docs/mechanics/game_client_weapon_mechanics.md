@@ -205,9 +205,20 @@ Of 728 weapon and part profiles, 723 were identical:
   - Tier `ArmGroup` and `GunsmithLimit` come from `CompetitiveArmoryTable`. The weapon price is the weapon's own `PartsDataTable.BlastingGunsmithCost`; `BombDefusalItemTable.ItemPrice` is a different, higher number.
   - 69 of 69 weapons and 2,537 of 2,542 part costs match. Four parts the client lacks keep dfttk's cost (none is player-selectable); Dragon's Breath `13550000001` is 0 in the client, 200 in dfttk.
   - `IsHiddenInGunsmith_BombDefusal` matches dfttk's 3 hidden items.
-- **Not imported:** the 281 always-mounted defaults and the forced mounts in `assembly.coupling` stay dfttk's.
-  - 135 of 192 forced mounts match `WeaponDisplay/WeaponExtraModelTable` (barrel → handguard model). The rest are kit conversions such as the PKM Bullpup Kit.
-  - Defaults have no single client table. Gun desc presets (`GunDescTable`, for example `10010000122` for the M4A1) hold them, but nothing links a weapon to its stock preset.
+- **Default and forced mounts (`assembly.coupling`):** from `VoidPartsTable` (every variant, including `WeaponDataSet/RecDataSet/AN94`). Each row is (weapon `RecId`, socket, filler item): the void part shown in the socket when nothing else is there.
+  - A row without a condition is a stock part (`always`, `default`).
+  - A row with condition `ItemIds` applies while one of those parts is mounted. It is `default` when that part owns the target socket: its own stock sub-part, e.g. a HAMR scope's mini sight in socket 40. It is `forced` when the socket is a sibling: a barrel's handguard, or a kit's parts. That split matches all 291 of dfttk's conditional rules.
+  - **Stock builds:** the always rules equal each weapon's stock preset (`RecFunctionTable.DefaultPreset` → `GunDescTable`) on 68 of 69 weapons. Warfare's clear preset and Detonation's preset are the same tree. `MPDefaultPreset` is a Warfare starter loadout, not the stock build.
+  - **Totals:** 571 of 578 rules were identical; after the import 574 are.
+  - **AN-94 changes** (its own void table):
+    - Its void muzzle `13130000238` is stock, so the stock preset `10010003903` matches.
+    - Handguard `13050000424` is forced by the void barrel, not always mounted. Barrels 628/629 force their own handguards.
+    - The HAMR mini sight default applies as on other weapons.
+    - Certificates did not change.
+  - **Left out:** three rules whose parts no pack carries:
+    - The Monolith forces the void barrel `13020000626` into socket 72. That void barrel has no stats and the stock barrel's 24 muzzles, which the Monolith overlay already reproduces.
+    - The hidden PSG-1 HVK barrel kit `13020000627` forces two parts.
+  - **Portraits:** a filler mount the portrait catalog has no layer for (the AN-94 void muzzle) shows its host's picture (`builder/weapon-layers.js`).
 
 **Main-stat curves and calibration (audited 2026-12-20).** Both are already client-identical, so nothing is imported:
 - `tools/audit_client_curves.py`: all 3,726 weapon × main stat × rule target × mode curves match `WeaponMainAttributeTable` (the weapon's own row, else the default) and its `FloatCurve` assets, mapping types included. Detonation reads `FloatCurve`, as dfttk does (the open in-game check above).

@@ -46,7 +46,8 @@ export function resolveLayerPoses(catalog,mounted) {
  const root={itemId:catalog.weaponId,parent:null,socket:null,adapter:'EAdapterItemType::Receiver',path:''};
  const nodes=[root],byPath=new Map([['',root]]),extras=[];
  const owns=(node,socket)=>catalog.items[node.itemId]?.sockets.includes(socket);
- const sorted=mounted.filter(m=>String(m.socketId)!=='73'&&m.slotPath!=='73').toSorted((a,b)=>a.slotPath.split('/').length-b.slotPath.split('/').length||a.slotPath.localeCompare(b.slotPath,'en',{numeric:true}));
+ // A stock or forced filler the catalog draws no layer for (e.g. the AN-94's void muzzle) shows its host's picture.
+ const sorted=mounted.filter(m=>String(m.socketId)!=='73'&&m.slotPath!=='73'&&(m.source==='equipped'||catalog.items[m.itemId])).toSorted((a,b)=>a.slotPath.split('/').length-b.slotPath.split('/').length||a.slotPath.localeCompare(b.slotPath,'en',{numeric:true}));
  for(const mount of sorted) {
   const parent=byPath.get(mount.slotPath.includes('/')?mount.slotPath.slice(0,mount.slotPath.lastIndexOf('/')):'');
   const socket=catalog.sockets[mount.socketId];

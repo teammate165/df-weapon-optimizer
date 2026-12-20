@@ -384,7 +384,7 @@ def carried_by_some_pack(item_id):
 
 
 def apply_client_assembly(weapon):
-    """Each provider's socket options and each part's extra occupancy become the client's.
+    """Each provider's socket options, its coupling rules and each part's extra occupancy become the client's.
 
     Every part with client sockets provides them (dfttk gives none to e.g. the AN-94's default barrel and magazine).
     A client option this pack has no data for takes it from another weapon's pack; one no pack carries (a part newer
@@ -423,6 +423,25 @@ def apply_client_assembly(weapon):
     for host in created:
         if not providers[host]['sockets']:
             del providers[host]
+    # Coupling: the client's void-part rules. Matching dfttk rules keep their place; a rule whose condition parts this
+    # pack lacks can never apply and is dropped.
+    key = lambda r: json.dumps([r['condition']['type'], sorted(r['condition'].get('itemIds', [])), r['targetSocketId'],
+                                r['mountedItemId'], r['mountPolicy']])
+    for host, coupling in weapon['assembly']['coupling'].items():
+        theirs = {key(r): r for r in client['coupling'].get(host, [])}
+        rules = [r for r in coupling['rules'] if key(r) in theirs]
+        kept = {key(r) for r in rules}
+        for k, rule in theirs.items():
+            if k in kept or not all(i in weapon['parts'] for i in rule['condition'].get('itemIds', [])):
+                continue
+            item = rule['mountedItemId']
+            if item not in weapon['parts'] and carried_by_some_pack(item):
+                add_part_from_donor(weapon, item)
+            if item in weapon['parts']:
+                rules.append(json.loads(json.dumps(rule)))
+            else:
+                missing.append((host, rule['targetSocketId'], item))
+        coupling['rules'] = rules
     occupancy = weapon['assembly']['extraOccupancy']
     for item in weapon['parts']:
         if item in client['extraOccupancy']:

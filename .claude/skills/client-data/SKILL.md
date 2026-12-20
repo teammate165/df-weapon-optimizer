@@ -56,7 +56,7 @@ Mode keys in our data: `sol` Operations, `mp` Warfare, `bd` Detonation.
   - `import_client_part_effects.py`: numeric part and weapon ops; `audit_client_part_effects.py` compares every op.
   - `import_client_rows.py`: recoil, spread, aiming and bullet profiles. `--audit-only` compares them without writing; add a family to its `FAMILIES` table.
   - `import_client_firing_anim.py`: firing-animation rows.
-  - `import_client_gunsmith.py`: socket options, extra occupancy and the Detonation shop. `--audit-only` compares them with the export and dfttk.
+  - `import_client_gunsmith.py`: socket options, default and forced mounts, extra occupancy and the Detonation shop. `--audit-only` compares them with the export and dfttk.
 - After an import: rebuild the export (`python tools/build_github_pages.py --output .scratch/github-pages-site`), run `python tools/run_tests.py --changed`, and `node tools/verify_accelerated.mjs --data .scratch/github-pages-site/data` when solver inputs moved. Record the finding in `docs/mechanics/game_client_weapon_mechanics.md`.
 
 Done when every value used names its source (client table and row, or the fallback and why), and inferred rules are marked and listed in TODO.md's in-game checks item.

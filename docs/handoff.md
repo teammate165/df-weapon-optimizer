@@ -21,7 +21,7 @@ The rest of the adoption item is model work, not data import. Each item needs a 
 1. **Special-effect targets the stat kernel ignores:** shotgun `GSpread_ADS` (7 parts) and hit-sway `GunSwayBeHitscale`/`CameraSwayBeHitScale` (3 parts). How they combine natively is inferred.
 2. **FS-12 pump state** (`TacticalEffective`): no model evaluates the state.
 3. **Random recoil:** the model is chosen (mean drift plus a multiplier, [write-up](recoil/random_recoil.md#decision-2026-12-20)) and deferred while Lowest Recoil is kick only.
-4. **Default and forced kit mounts** (`assembly.coupling`) still come from dfttk. Socket options, extra occupancy and the Detonation shop now come from the client (`tools/import_client_gunsmith.py`). No single client table holds the defaults: see the mechanics doc.
+4. **Done:** compatibility, default and forced mounts, and the Detonation shop come from the client (`tools/import_client_gunsmith.py`).
 5. **Refactor the solver model onto the client fields.**
 
 ## Evidence

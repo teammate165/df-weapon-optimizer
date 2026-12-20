@@ -25,7 +25,7 @@
   - The calculator (`calculate(...).current`) reports no damage; it resolves swapped profiles into `references.*ProfileId`. `tools/builder_model.mjs` `addWeaponDamage` turns those into the damage stats.
   - Camera shake comes from each weapon's client recoil rows (`cameraShake` in `data/client_rows.json`), not DFTTK.
   - Weapon fields (fire control, ammo, timings, base stats) come from the client's attribute row (`data/client_weapons.json`, `tools/import_client_weapons.py`).
-  - Socket options, extra occupancy and the Detonation shop (tiers, gunsmith limits, prices, part costs) come from the client (`data/client_gunsmith.json`, `tools/import_client_gunsmith.py`). Default and forced mounts (`assembly.coupling`) stay DFTTK's.
+  - Socket options, extra occupancy and the Detonation shop (tiers, gunsmith limits, prices, part costs) come from the client (`data/client_gunsmith.json`, `tools/import_client_gunsmith.py`), and so do default and forced mounts (`assembly.coupling`, from `VoidPartsTable`).
 - Modes: `bd` Detonation, `sol` Operations, `mp` Warfare (unpriced, Max only).
 
 **Exact ordinary (staged).**
