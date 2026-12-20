@@ -159,7 +159,7 @@ def main():
               'The selected 200 ms window retains this limitation; other windows remain sensitivity checks. Longer windows can hide genuine short directional kicks. '
               'The selected maximum retains brief events that P90 can downweight and may therefore remain sensitive to a sharp one-direction kick. '
               'Keep raw travel and origin-distance diagnostics. This metric lacks perceptual/client validation.', '']
-    (ROOT / 'docs/recoil/horizontal_window_speed_trial.md').write_text('\n'.join(lines), encoding='utf-8')
+    (ROOT / 'docs/recoil/horizontal_window_speed_trial.md').write_text('\n'.join(lines), encoding='utf-8', newline='\n')
     (ROOT / 'data/horizontal_window_speed.json').write_text(json.dumps(dict(
         data_version=source['data_version'], shot_count=20, windows_ms=WINDOWS, percentile=.9,
         selected_window_ms=SELECTED_WINDOW_MS,
@@ -168,7 +168,7 @@ def main():
         selected_statistic='maximum', selected_units='source-model units/second',
         maximum_method='exact piecewise-linear breakpoints; no P90 normalization',
         interpolation='piecewise linear', sampling_step_ms=1, max_half_step_difference=max_grid_difference,
-        global_verified=False, rows=rows), indent=2) + '\n', encoding='utf-8')
+        global_verified=False, rows=rows), indent=2) + '\n', encoding='utf-8', newline='\n')
     print(f'Window trial: {len(ranked)} weapons; max finer-grid difference {max_grid_difference:.6f}')
     print('\n'.join(lines[-22:]).encode('ascii', errors='replace').decode('ascii'))
 

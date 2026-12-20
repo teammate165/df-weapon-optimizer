@@ -8,7 +8,7 @@ import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
 import {timedRecoil} from '../tools/timed_recoil.mjs';
-const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,`${a} != ${b}`);
+const near=(a,b,why='')=>assert.ok(Math.abs(a-b)<1e-9,`${a} != ${b}${why}`);
 for(const [speed,m] of [[0,1],[3,1],[3+1e-9,4],[4,4],[4+1e-9,6],[5,6],[5+1e-9,10]])assert.equal(horizontalSpeedMultiplier(speed),m);
 for(const s of [-1,NaN,Infinity])assert.throws(()=>horizontalSpeedMultiplier(s));
 const pulse=[{time_ms:0,x:0},{time_ms:200.25,x:0},{time_ms:400.25,x:2},{time_ms:600.5,x:2}];
@@ -48,11 +48,12 @@ for(let trial=0;trial<2000;trial++){
   assert.deepEqual(fastestHorizontalSpeed(points,window),referenceSpeed(points,window));
 }
 
+const stale=(weapon,mode)=>`: stale data/horizontal_recoil.json snapshot for ${weapon} ${mode}; run python tools/calculate_horizontal_recoil.py`;
 const source=JSON.parse(fs.readFileSync(new URL('../data/horizontal_recoil.json',import.meta.url)));
 const audit=JSON.parse(fs.readFileSync(new URL('../data/horizontal_window_speed.json',import.meta.url)));
 for(const r of source.rows)if(r.windows['20'].points){
   const p=fastestHorizontalSpeed(r.windows['20'].points);
-  near(p.speed,audit.rows.find(a=>a.weapon_id===r.weapon_id&&a.mode===r.mode).metrics.windows['200'].fastest_speed);
+  near(p.speed,audit.rows.find(a=>a.weapon_id===r.weapon_id&&a.mode===r.mode).metrics.windows['200'].fastest_speed,stale(r.weapon_id,r.mode));
 }
 const data=process.argv[2];
 const read=name=>JSON.parse(fs.readFileSync(join(data,name)));
@@ -68,7 +69,7 @@ for(const {pack} of input.weapons)for(const mode of ['bd','sol','mp']) {
     const expected=source.rows.find(r=>r.weapon_id===pack.weaponId&&r.mode===mode);
     const points=expected?.windows['20']?.points ??
       timedRecoil(pack,resolve([]),{},{mode,shot_count:20},{curves,kernel,calculate},{abstractProfile:true}).points;
-    near(c.horizontal_speed,fastestHorizontalSpeed(points).speed);
+    near(c.horizontal_speed,fastestHorizontalSpeed(points).speed,expected?stale(pack.weaponId,mode):'');
   } else if(c.pattern_model.includes('-trigger-')){
     burst++;
     assert.equal(c.horizontal_speed,undefined);

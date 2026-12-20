@@ -21,7 +21,11 @@ Never `cat` a table: they run to megabytes. Use `tools/client_table.py` (export 
 python tools/client_table.py tables Recoil                       # which tables, row counts
 python tools/client_table.py rows WeaponAttributeLimitTable --where RecId=18010000006 --fields VerticalRecoil,HorizontalRecoil
 python tools/client_table.py find 13020000357 --in WeaponPart    # table + row key of every hit
+python tools/client_table.py refs 18010000001 --mode bd          # row ids behind a weapon's (or part's) profiles
+python tools/client_table.py rows WeaponAttributeTable --mode bd --merged --where RecId=18050000033
 ```
+
+`--mode mp|bd` reads the Warfare or Detonation redirect copy; `--merged` adds the RecDataSet and operator CombinationTables variants (AN-94, RM277 and SVCH rows live only there). A `--where` field the table lacks stops with the table's field list.
 
 Print only the fields you need. Assets that are not in the JSON export (curves, blueprints): `~/df-gamedata/exporter/bin/Release/net10.0/dfx.exe list <regex>` then `dfx json <regex> <outdir>` (curves are already in `~/df-gamedata/monolith/curves`).
 
@@ -52,7 +56,6 @@ Mode keys in our data: `sol` Operations, `mp` Warfare, `bd` Detonation.
   - `import_client_part_effects.py`: numeric part and weapon ops; `audit_client_part_effects.py` compares every op.
   - `import_client_rows.py`: recoil, spread, aiming and bullet profiles. `--audit-only` compares them without writing; add a family to its `FAMILIES` table.
   - `import_client_firing_anim.py`: firing-animation rows.
-- After an importer changes base patterns, run `python tools/calculate_horizontal_recoil.py` (from `tools/`) to refresh the stored horizontal snapshots.
 - After an import: rebuild the export (`python tools/build_github_pages.py --output .scratch/github-pages-site`), run `python tools/run_tests.py --changed`, and `node tools/verify_accelerated.mjs --data .scratch/github-pages-site/data` when solver inputs moved. Record the finding in `docs/mechanics/game_client_weapon_mechanics.md`.
 
 Done when every value used names its source (client table and row, or the fallback and why), and inferred rules are marked and listed in TODO.md's in-game checks item.

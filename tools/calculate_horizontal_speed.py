@@ -68,11 +68,11 @@ def main():
             lines.append(f"- {row['name']} (`{row['weapon_id']}`): {row['reason']}.")
     lines += ['', 'Validation: 20 points per available path, strictly increasing source timestamps, finite speeds, '
               'cross-mode equality, and a reversal example whose net drift is zero but travel speed is positive.', '']
-    (ROOT / 'docs/recoil/horizontal_recoil_speed.md').write_text('\n'.join(lines), encoding='utf-8')
+    (ROOT / 'docs/recoil/horizontal_recoil_speed.md').write_text('\n'.join(lines), encoding='utf-8', newline='\n')
     (ROOT / 'data/horizontal_recoil_speed.json').write_text(json.dumps(dict(
         data_version=source['data_version'], shot_count=20,
         definition='sum(abs(delta_x)) / first-to-last shot seconds; first impulse excluded',
-        units='source-model units/second', global_verified=False, threshold=None, rows=rows), indent=2) + '\n', encoding='utf-8')
+        units='source-model units/second', global_verified=False, threshold=None, rows=rows), indent=2) + '\n', encoding='utf-8', newline='\n')
     for row in ranked[:10]:
         print(f"{row['name']}: {row['metrics']['horizontal_travel_speed']:.4f}")
 

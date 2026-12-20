@@ -17,32 +17,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_client_part_effects import client_effects  # noqa: E402
-from client_table import export_root, load_rows, table_paths  # noqa: E402
+from client_table import CONFLICTS, MODE_PREFIX, export_root, merged, table_paths  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-# Mode redirects: BP = Detonation, MP = Warfare; the unprefixed tables are Operations.
-MODE_PREFIX = {'sol': '', 'mp': 'RedirectDataTables/MP/DataTables/', 'bd': 'RedirectDataTables/BP/DataTables/'}
-CONFLICTS = []
 
-
-def merged(paths, name, key, prefix=''):
-    """Every table named `name` or `name_<suffix>` (WeaponBase, RecDataSet, CombinationTables), keyed by `key`.
-
-    The WeaponBase/R13N table comes first; a later table only fills ids it lacks, and a differing duplicate is
-    recorded in CONFLICTS."""
-    names = sorted((p for p in paths if p.startswith(prefix) and (p.split('/')[-1] == name or p.split('/')[-1].startswith(name + '_'))
-                    and (prefix or not p.startswith('RedirectDataTables/'))),
-                   key=lambda p: ('WeaponBase/' not in p, p))
-    out = {}
-    for path in names:
-        for row in load_rows(paths[path]).values():
-            k = row.get(key)
-            if k in out:
-                if out[k] != row:
-                    CONFLICTS.append((name, k, path))
-                continue
-            out[k] = row
-    return out
 
 
 MALFORMED = []  # client tokens that are not plain numbers, such as '3`.7' and '1.3-'
@@ -128,7 +106,7 @@ KINDS = {
 class Client:
     def __init__(self, content):
         paths = table_paths(content)
-        self.attributes = {mode: merged(paths, 'WeaponAttributeTable', 'RecId', prefix) for mode, prefix in MODE_PREFIX.items()}
+        self.attributes = {mode: merged(paths, 'WeaponAttributeTable', 'RecId', mode) for mode in MODE_PREFIX}
         self.tables = {family: merged(paths, table, key) for family, (_, _, table, key, _) in FAMILIES.items()}
         self.swaps = collections.defaultdict(dict)  # (item, mode) -> {target: row id}
         for item, modes in client_effects(content).items():
@@ -156,6 +134,29 @@ class Client:
         if parts[1] == 'part':
             return self.swaps.get((parts[2], parts[3]), {}).get(swap)
         return None
+
+
+    def refs(self, item, mode):
+        """(kind, row id, table) for each profile kind of a weapon, or the row swaps of a part, in one mode."""
+        attr = self.attributes[mode].get(int(item))
+        if attr is not None:
+            for kind, (field, _) in KINDS.items():
+                family = next(f for f, k in FAMILY_OF.items() if kind in k)
+                row = self.row_id(f'authoring:weapon:{item}:{mode}:{kind}' if kind == 'bullet' else f'authoring:weapon:{item}:{kind}')
+                yield kind, row, FAMILIES[family][2], 'found' if row in self.tables[family] else 'missing'
+            for field, value in attr.items():
+                if field.endswith('Id') and field != 'RecId' and value:
+                    yield field, value, 'WeaponAttributeTable field', ''
+            return
+        swaps = self.swaps.get((item, mode))
+        if not swaps:
+            yield item, None, f'no weapon attribute row or unscoped part row swap in {mode}', ''
+        for target, row in sorted((swaps or {}).items()):
+            yield target, row, 'part row swap', ''
+
+
+FAMILY_OF = {'recoil': ('hipRecoil', 'adsRecoil'), 'spread': ('hipSpread', 'adsSpread'), 'aiming': ('aiming',),
+             'bullet': ('bullet',)}
 
 
 def close(a, b):
