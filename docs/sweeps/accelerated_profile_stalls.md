@@ -75,3 +75,44 @@ The fixes and their proofs are in [pruning_proofs.md](../optimization/pruning_pr
 | SKS bd, locks, `vertical` 8 (benchmark "SKS vertical limited") | certified, 319 s (Min 246 s) | certified, under 1 s; identical builds |
 
 Follow-up the same day: an impossible-limit grid (each of the 14 detailed limits at 0 or 1e6, each of the 4 major minimums at 1000; M4A1, SKS, MP5, AN-94, M250, M1014) certified 107 of 108 cases at the root. M1014 `vertical` stayed open because its profile's all-zero automatic opening spans 0, and the bound included that chart although no M1014 build fires Auto. The bound now includes only the variants of reachable fire-mode sets. M1014 `vertical` 0.5 went from open at 10 s to certified infeasible at 1 node, and all 108 cases certify. Muzzle velocity's `overrideProduct` is still unbounded when a special-fire override changes velocity, but no part in the current data does.
+
+## 2026-12-20: Custom recoil-span entries tuned unread sliders (fixed)
+
+- **Report:** recoil isolation research, Custom objective `[vertical lower]`, M4A1 Operations. No build in 120 s; Lowest Recoil on the same weapon certifies in 91 ms. `ACCEL_WHY`: every kept node `no incumbent`, `proposals` 0, 165 of 193 pinned tunings deferred. Stack samples: `tune::best_tuning::recurse`.
+- **Cause:** `core_loss_targets` counted every recoil input (pattern, the six kick inputs, both camera-shake inputs) as an input of any entry that reads a 20-shot span (`reads_recoil`). A span reads only its own scale, the schedule (`uses_timing`) and the profile (reference flags). Kick-only sliders (`thickness`, some `position`) therefore became loss controls: their 101 positions tie on the span, the tie record overflowed, and each layout's tuning walked the plateau.
+- **Fix:** a span entry adds pattern H and V; a Gun Stability entry adds the kick inputs; no entry adds camera shake. Two smaller changes in the same pass: a pinned node proposes its completion even when its tie record overflowed (`search.rs`), and a pin whose tie record overflowed skips children that can only tie (`tune.rs`; the pin keeps only the exact loss).
+
+| Case (Operations, one entry, 10 s) | Before | After |
+|---|---|---|
+| M4A1 vertical lower | no build | certified 12 ms |
+| AKM vertical lower | no build | certified 12 ms |
+| M4A1 / AKM / MP5 / CI-19 horizontal higher | open | certified 2.5 s / 29 ms / 75 ms / 3.8 s |
+| MP5, CI-19 vertical lower | certified 575 ms, 884 ms | certified 9 ms, 13 ms; same loss, parts and price, sliders the span does not read left at default (tie) |
+
+Gate: `verify_accelerated` 13/13; `diff_accelerated` 36/36 identical; a Custom grid of 4 weapons × 6 single-entry objectives, Operations, lost nothing. New benchmark: "M4A1 Operations Custom vertical". Still open at 10 s: Gun Stability lower, camera shake higher, hip spread on M4A1 and AKM, and any second priority entry that every slider writes (for example `adsTime` as a tie-break).
+
+## 2026-12-20: Custom exact ties and tie-break entries (fixed in part)
+
+- **Report:** the open cases of the section above. Single-entry Custom on stats with few distinct values (gun kick, fire rate): the value is proven at once, then 3.3M nodes are kept as exact ties (AKM lowest horizontal gun kick, no certificate in 10 s). Any second entry, for example ADS time as a tie-break: no build in 10 s.
+- **Causes, and fixes, in order:**
+  1. *A pinned node's tail bound was widened below its exact key.* The pin knows the exact loss, but the node's tail still started at `0.7743999…` against the incumbent's `0.7744`, so no tie was ever dropped. `Pin::Exact` now carries the primary's key and lifts the tail's first entry to it (`search.rs`, `Tail::lift_first`).
+  2. *Every entry's inputs were loss inputs.* With an ADS-time tie-break, each ADS slider became a loss control, and its 101 positions tied on the primary: 31k loss leaves per layout, 126 of 151 pins deferred. Later entries' inputs are now Handling inputs (`tail_targets`), tuned after the loss as Lowest Recoil tunes Handling. Simply dropping them from the loss inputs is wrong: their sliders were then never tuned, and the oracle caught a worse ADS time (233 instead of 224).
+  3. *Tie-break tuning walked every tied tuning.* ADS time is a whole number of ms, so thousands of tunings tie on the whole tail, and `tunes_key` decides among them. `tail_tuning` (`tune.rs`) finds the best tail first, then walks in key order and stops at the first tuning that reaches it. Its bound needed the same first-entry lift as in 1: 3 s per layout became milliseconds.
+  4. *ADS parts were decided last.* Influence counts the loss only, so parts that move only ADS time came last and tied nodes kept a loose ADS bound. At equal loss influence, slots now order by their effect on the first tie-break (`slot_tail_influence`).
+
+| Case (10 s) | Before | After |
+|---|---|---|
+| AKM Operations, gun kick H lower | open, 3.3M nodes | certified 3 ms |
+| AKM / M4A1 / MP5 / CI-19 Operations, fire rate lower | open | certified 2–4 ms |
+| AKM Operations, gun kick H lower, then ADS time | no build | certified 1.5 s |
+| AKM Operations, vertical lower, then ADS time | no build | certified 21 ms |
+| MP5 Operations, hip spread lower, then ADS time | open | certified 79 ms |
+
+Gate: `verify_accelerated` 13/13; `diff_accelerated` 36/36 identical (×0.95). Custom grid, control `44d4d89` vs new, 4 weapons × 16 objectives (8 single entries, each also with an ADS-time tie-break) × Operations and Detonation, 10 s each: 78 open→certified, 17 identical, 0 lost, 27 open in both. 6 differ, all `vertical lower`, all the tie described in the section above (same loss, parts and price; the sliders vertical does not read are left at default). New benchmark: "AKM Operations Custom gun kick then ADS time".
+
+Still open at 10 s:
+- **Gun Stability (vertical RMS) lower:** every weapon, both modes, with or without a tie-break.
+- **Hip spread lower:** M4A1 and AKM.
+- **M4A1 vertical camera shake:** stalls even with one entry. The kept nodes are unpinned (`loss< unpinned`, `open loss slot` on the six rail slots 4/17–4/35) and their bound sits about 3e-14 below the optimum: exact ties that only a pin can drop, and the rail slots are decided last.
+- **Fire rate, then ADS time:** on M4A1 and CI-19.
+- **Two-sided bands** (the isolation research's ±5% on every other element): pinned tunings take the time (190 s summed in 8 s, 40 deferrals, 430 pins). Under stat limits, every limit input is a loss input for pinning, so each pin's tuning searches 18 limits at once. This needs its own design, not a pruning patch.

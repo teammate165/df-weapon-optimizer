@@ -321,6 +321,9 @@ fn solve(args: &[String]) -> Result<i32, String> {
         // At equal influence, groups that can change the loss go first: a node pins (exact loss, so loss ties fall to
         // the Handling tiebreak) only once every such group is decided. M4A1 camera-only, 2026-12-07.
         let touches: Vec<bool> = (0..n).map(|g| bounder.decision_touches_loss(g)).collect();
+        // Then, for a Custom list, slots that loosen the first tiebreak most (AKM lowest gun kick, then ADS time: the
+        // ADS parts went last, so tied nodes kept a loose ADS bound).
+        let tail_inf: Vec<f64> = (0..n).map(|g| if objective.custom { bounder.slot_tail_influence(&prepared, g) } else { 0.0 }).collect();
         let index: HashMap<&str, usize> = legality.groups.iter().enumerate().map(|(i, g)| (g.path.as_str(), i)).collect();
         let parent = |g: usize| -> Option<usize> {
             let path = &legality.groups[g].path;
@@ -349,7 +352,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         while order.len() < n {
             let next = (0..n)
                 .filter(|&g| !placed[g] && parents[g].is_none_or(|q| placed[q]))
-                .max_by(|&a, &b| influence[a].total_cmp(&influence[b]).then(touches[a].cmp(&touches[b])).then(b.cmp(&a)))
+                .max_by(|&a, &b| influence[a].total_cmp(&influence[b]).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a)))
                 .unwrap();
             placed[next] = true;
             order.push(next);
@@ -358,7 +361,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
                 let start = order.len() - 1;
                 while let Some(g) = (0..n)
                     .filter(|&g| !placed[g] && under(g, next) && parents[g].is_none_or(|q| placed[q]))
-                    .max_by(|&a, &b| influence[a].total_cmp(&influence[b]).then(touches[a].cmp(&touches[b])).then(b.cmp(&a)))
+                    .max_by(|&a, &b| influence[a].total_cmp(&influence[b]).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a)))
                 {
                     placed[g] = true;
                     order.push(g);

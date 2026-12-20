@@ -597,8 +597,13 @@ impl Bounder {
                 v.extend(router.timing.iter().copied());
                 v
             };
-            // Custom lists have no handling tiebreak: their entries' inputs are loss inputs.
-            let handling_targets: Vec<u32> = if eval.objective.custom { Vec::new() } else { vec![t.ads_time, t.sprint_to_fire] };
+            // Custom lists break ties by their later entries: those inputs play Handling's part (tuned after the loss
+            // is fixed). As loss inputs, an ADS-time tiebreak made every ADS slider a loss control: 101^k tied tunings.
+            let handling_targets: Vec<u32> = if eval.objective.custom {
+                eval.tail_targets().iter().map(|&k| eval.target_ids[k]).collect()
+            } else {
+                vec![t.ads_time, t.sprint_to_fire]
+            };
             for control in controls.iter().filter(|c| c.present && c.enabled) {
                 let functions: Vec<_> = control_functions_layered(p, control)
                     .into_iter()
@@ -971,6 +976,28 @@ impl Bounder {
                     let c = &self.tables[g][k].cells[r];
                     let b = self.eval.bound_unlimited(p, &c.to_box(&self.weapon, unknown(), self.relevant_mains)).map_or(f64::NAN, |b| b.loss);
                     best = best.max(base - b);
+                }
+            }
+        }
+        best
+    }
+
+    /// As `slot_influence`, for the first tiebreak entry (the tail's second value; 0 when there is none). Orders
+    /// slots of equal loss influence: a Custom list's tiebreak is then bounded tightly early.
+    pub fn slot_tail_influence(&self, p: &Prepared, decision: usize) -> f64 {
+        let r = self.levels.count - 1;
+        let unknown = Sched::unknown;
+        let second = |c: &Contrib| self.eval.bound_unlimited(p, &c.to_box(&self.weapon, unknown(), self.relevant_mains)).and_then(|b| b.tail.values().get(1).copied());
+        let Some(base) = second(&Contrib::zero()) else { return 0.0 };
+        let mut best: f64 = 0.0;
+        for (g, row) in self.slots.iter().enumerate() {
+            for (k, (d, _)) in row.iter().enumerate() {
+                if *d == Some(decision) {
+                    if let Some(b) = second(&self.tables[g][k].cells[r]) {
+                        if (base - b).is_finite() {
+                            best = best.max(base - b);
+                        }
+                    }
                 }
             }
         }

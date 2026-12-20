@@ -828,3 +828,10 @@ Gun Stability is hidden from the builder since the kick score (2026-12-07); thes
 
 - Riser fixed-factor product sets, whole proofs: (loaded machine; Balanced slower on CI-19 and QJB 201 despite fewer nodes, attributed to load, unverified)
 - Computation audit: #11 `evaluateSingle` key merged too (−8 to −12% on Coordinate passes, identical outputs).
+
+## 2026-12-20 moved from TODO
+
+- [x] **Make certified builds deterministic on exact ties.** Done 2026-12-03: one comparator (`compareOrdinaryRows`) with canonical build keys; oracle tie fixture across jobs and shard orders. [Exact ties](docs/optimization/pruning_proofs.md#exact-ties)
+- [x] **Merge tactical/patch search into the ordinary attachment search in every engine.** Done 2026-12-03 in all three engines; equal or better results on five weapons ([quality table](docs/optimization/solver_performance.md#anytime-tacticalpatch-moves-merged-into-the-attachment-search-2026-12-03)).
+- [x] **Flatten the multipurpose riser (`13210000013`) into 8 structural classes** (decided 2026-12-03): tactical socket empty or filled × top socket empty, optic, riser, or riser + optic; items stay chosen inside each class. Not the 145 flat sub-builds. Native check (M4A1, CI-19, MP5): no option is stat-neutral; riser `13210000014` + optic looked strictly worse than the optic mounted directly on M4A1 (a dominance cut needs its own proof). Evaluated 2026-12-04 and **not adopted**: each class repeats the parent's walk (CI-19 p5 2.58M → 4.39M nodes, MP5 p18 57.9k → 135.8k, M4A1 p23 1.49M → 5.06M), and deciding sub-sockets early is slower too; no solver change, so no certificate changed ([evidence](docs/optimization/solver_performance.md#changes-and-measured-effect), [reasoning](docs/optimization/problem_definition.md#exact-search-partition-identity)).
+- [x] **Broaden Anytime Web Worker efficiency validation**: superseded 2026-12-06, Anytime retired (engine, static-site parallel workers and tests archived; requests without a method run Coordinate passes). [Archived guide](docs/archive/anytime_optimizer.md)

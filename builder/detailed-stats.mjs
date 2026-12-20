@@ -88,6 +88,17 @@ export const detailedStats = {
     value: ['recoilSpan', 'x', value('GRecoil_H', num(1))], feeds: {control: 'higher'}},
   vertical: {label: '20-shot vertical recoil', unit: 'units', direction: 'max', path: ['recoil', 'adsVerticalSpan'],
     value: ['recoilSpan', 'y', value('GRecoil_V', num(1))], feeds: {control: 'higher'}},
+  // Nominal fire rate, as the calculator's `weaponStats.fireRateRpm`: 60 / (fire interval × GRateOfFire), times the
+  // applied special-fire overrides' fire-rate factors. Variable fire-rate schedules (AN-94 opening) are not in it.
+  fireRate: {label: 'Fire rate', unit: 'RPM', direction: 'min', path: ['weaponStats', 'fireRateRpm'],
+    value: ['mul', ['div', num(60), ['mul', value('FireInterval', read('weapon', 'fireControl', 'fireIntervalSeconds')),
+      value('GRateOfFire', num(1))]], ['overrideProduct', 'fireRate']], feeds: {}},
+  // ADS gun-model kick scale per axis (GGunKick × GGunkick over the weapon's gun-kick reference), the factor the
+  // kick stats below carry; the calculator's `recoil.gunKickHorizontal`/`Vertical`.
+  gunKickHorizontal: {label: 'Horizontal gun kick scale', unit: '×', direction: 'max', path: ['recoil', 'gunKickHorizontal'],
+    value: gunKickScale('H'), feeds: {}},
+  gunKickVertical: {label: 'Vertical gun kick scale', unit: '×', direction: 'max', path: ['recoil', 'gunKickVertical'],
+    value: gunKickScale('V'), feeds: {}},
   randomKickHorizontal: kickStat('Horizontal random kick', 'randomKickHorizontal', randomKick('yaw', 'H', 'randomYaw')),
   randomKickVertical: kickStat('Vertical random kick', 'randomKickVertical', randomKick('pitch', 'V', 'randomPitch')),
   springKickHorizontal: kickStat('Horizontal spring kick', 'springKickHorizontal',

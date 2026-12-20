@@ -280,6 +280,11 @@ const removeBestSockets = {
   default: [['1', '13030000109', '13030000111'], ['2', '13020000347', '13020000173'], ['5', '13120000030', '13120000234']],
   // More Stability lowers recoil on most parts: this grip pair trades it the other way (110: +4, 234: +6, worse loss).
   'floor:stability': [['3', '13040000110', '13040000234']],
+  // No default-set part changes fire rate; the Silent Suppressor lowers it (and kick), so a kick-led optimum takes it.
+  fireRate: [['2', '13020000347'], ['2/6', '13130000169', '13130000155']],
+  // Gun kick moves only on the compensators: the horizontal and vertical ones, so each axis has a lower build.
+  gunKickHorizontal: [['2', '13020000347'], ['2/6', '13130000167', '13130000168']],
+  gunKickVertical: [['2', '13020000347'], ['2/6', '13130000167', '13130000168']],
   ...(process.env.PROBE_REMOVE_BEST && { default: JSON.parse(process.env.PROBE_REMOVE_BEST) }),
 };
 

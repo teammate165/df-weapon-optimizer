@@ -153,6 +153,14 @@ pub struct Evaluator {
     /// Custom: an entry reads the firing schedule or recoil (a 20-shot span or Gun Stability), which are not
     /// enclosed: every recoil input then counts as a loss input.
     obj_recoil: bool,
+    /// The primary Custom entry reads a 20-shot span (its loss inputs include pattern H and V).
+    obj_span: bool,
+    /// Targets later Custom entries read, and whether one reads a span or Gun Stability: tiebreak inputs.
+    tail_reads: Vec<u32>,
+    tail_span: bool,
+    tail_gun: bool,
+    /// A Custom entry reads Gun Stability (the kick inputs through the firing-kick RMS).
+    obj_gun: bool,
 }
 
 /// One Custom entry's enclosure: a compiled detailed-stat expression, or a main attribute (index into `mains`, base).
@@ -369,20 +377,34 @@ impl Evaluator {
         // Custom entries' reads take extra slots the same way.
         let mut obj_reads = Vec::new();
         let mut obj_recoil = false;
+        let mut obj_gun = false;
+        let mut obj_span = false;
         let obj_list: Vec<&crate::objective::Term> = if objective.custom {
             std::iter::once(&objective.primary).chain(&objective.tail).collect()
         } else {
             Vec::new()
         };
-        for term in &obj_list {
+        // The primary entry's reads are loss inputs; later entries' are tiebreak inputs (`tail_targets`), tuned after
+        // the loss is fixed like Lowest Recoil's Handling.
+        let mut tail_reads = Vec::new();
+        let (mut tail_span, mut tail_gun) = (false, false);
+        for (i, term) in obj_list.iter().enumerate() {
             let crate::objective::Term::Detailed { stat, .. } = term else { continue };
             let e = &m.detailed_stats[*stat].value;
             obj_recoil |= crate::objective::reads_recoil(e);
+            if i == 0 {
+                obj_span = crate::objective::reads_recoil(e);
+                obj_gun = crate::stats::reads_gun_stability(e);
+            } else {
+                tail_span |= crate::objective::reads_recoil(e);
+                tail_gun |= crate::stats::reads_gun_stability(e);
+            }
             let mut read = Vec::new();
             crate::stats::value_targets(e, &mut read);
             for target in read {
-                if !obj_reads.contains(&target) {
-                    obj_reads.push(target);
+                let list = if i == 0 { &mut obj_reads } else { &mut tail_reads };
+                if !list.contains(&target) {
+                    list.push(target);
                 }
                 if !target_ids.contains(&target) {
                     if next == SCORED {
@@ -600,6 +622,11 @@ impl Evaluator {
             obj_terms,
             obj_reads,
             obj_recoil,
+            obj_span,
+            obj_gun,
+            tail_reads,
+            tail_span,
+            tail_gun,
         })
     }
 
@@ -627,8 +654,15 @@ impl Evaluator {
             v.extend([H_SHAKE, V_SHAKE]);
         }
         if self.objective.custom {
-            if self.obj_recoil {
-                v.extend([H, V, KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V, H_SHAKE, V_SHAKE]);
+            // A span reads its own scale (in `obj_reads`), the schedule (`uses_timing`) and the profile (references);
+            // H and V stay as before. Gun Stability reads the kick inputs; nothing an entry reads is camera shake.
+            // Counting every recoil input made kick-only tunings loss controls of a vertical-span entry, so its
+            // tunings tied 101^k ways (M4A1 Operations lowest vertical: no row in 120 s).
+            if self.obj_span {
+                v.extend([H, V]);
+            }
+            if self.obj_gun {
+                v.extend([KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V]);
             }
             for &target in &self.obj_reads {
                 if let Some(slot) = self.target_ids.iter().position(|&id| id == target) {
@@ -641,6 +675,26 @@ impl Evaluator {
                         v.push(slot);
                     }
                 }
+            }
+        }
+        v
+    }
+
+    /// Custom: scored targets only later entries read (tiebreak inputs; the primary's are in `core_loss_targets`).
+    pub fn tail_targets(&self) -> Vec<usize> {
+        let mut v = Vec::new();
+        if self.tail_span {
+            v.extend([H, V]);
+        }
+        if self.tail_gun {
+            v.extend([KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V]);
+        }
+        for &target in &self.tail_reads {
+            if let Some(slot) = self.target_ids.iter().position(|&id| id == target) {
+                v.push(slot);
+            }
+            if let Some(&(_, slot)) = self.velocity_layers.iter().find(|(t, _)| *t == target) {
+                v.push(slot);
             }
         }
         v

@@ -46,11 +46,13 @@ Documents marked *generated* are written by a script; refresh them through that 
 
 ## Game mechanics and catalog
 
+- [Weapon mechanics from the game client](mechanics/game_client_weapon_mechanics.md): one trigger pull from the client's own tables (recoil, spread, kick, attachments), and what it confirms in our model
 - [Weapon calibration](mechanics/weapon_calibration.md) ([precision](mechanics/weapon_calibration.md#calibration-precision-and-optimization), [deployed source trace](mechanics/weapon_calibration.md#dfttk-calibration-deployed-source-trace))
 - [Catalog sync and prices](mechanics/catalog_sync_and_prices.md): database synchronization, Operations price refresh and Garena data-fetching assessment
 - [Special effects and lasers](mechanics/special_effects_and_lasers.md): laser stacking policy and special-effect coverage gaps
 - [DFTTK builder capabilities](mechanics/dfttk_builder_capabilities.md) and [main-stat effects](mechanics/dfttk_stat_effects_source.md)
 - [Minor stat relationships](mechanics/minor_stat_relationships.md): which detailed stats move together, trade off, or are fixed copies, measured over every single change and random builds on all weapons
+- [Recoil isolation builds](research/2026-12-20-recoil-isolation-builds.md): which recoil stats move together, and AKM and M4A1 builds that move one element (pattern size, pattern shape, kick, shake) with the rest within ±5%, for in-game testing
 - [Weapon stat response curves](mechanics/weapon_stat_response_curves.md) and the [interactive curves page](../data/stat_curves/index.html)
 - [Upstream repository map](delta_gun_tierlist_repo_map.md)
 

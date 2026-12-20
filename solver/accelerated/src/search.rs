@@ -44,8 +44,10 @@ use std::time::Instant;
 /// A pinned core's exact loss.
 #[derive(Clone)]
 enum Pin {
-    /// The loss, and the loss-optimal tunings of the core's loss controls when at most `TIE_CAP`.
-    Exact(f64, Option<std::sync::Arc<Ties>>),
+    /// The loss, the loss-optimal tunings of the core's loss controls when at most `TIE_CAP`, and (Custom, when the
+    /// tuning walked every loss-optimal tuning) the least first tail entry among them: the primary's raw key, which
+    /// reads only loss inputs, so every completion's is at least this.
+    Exact(f64, Option<std::sync::Arc<Ties>>, Option<f64>),
     /// The decided purchases cannot be scored (cannot fire): neither can any completion.
     Unscorable,
     /// Pinning failed for another reason: keep the plain bound.
@@ -902,9 +904,14 @@ impl<'a> Worker<'a> {
                 Pin::Unscorable => return None,
                 Pin::Failed | Pin::Deferred(_) => {}
                 Pin::Above(c) => loss = loss.max(next_up(c)),
-                Pin::Exact(v, t) => {
+                Pin::Exact(v, t, first) => {
                     loss = v;
                     pinned = true;
+                    // The node bound's widened tail sits just below the exact key, so exact ties stayed alive
+                    // whatever their price (AKM lowest gun kick: 3.3M nodes in 5 s).
+                    if let Some(x) = first {
+                        tail = tail.lift_first(x);
+                    }
                     if let Some(t) = t {
                         // Only loss-optimal tunings can be best: the handling bound under each, fixed.
                         let mut h: Option<Tail> = None;
@@ -943,7 +950,9 @@ impl<'a> Worker<'a> {
             open_costs: nb.costs.0.into_boxed_slice(),
             deferred,
         };
-        if tuned_here && node.ties.is_some() && node.depth < self.legality.groups.len() && self.opts.propose && self.view.alive(&node) {
+        // A pinned node whose loss-optimal tunings overflowed the tie record (ties None) still proposes: its full
+        // tuning is slower, but without it a run whose every pin overflows never gets an incumbent.
+        if tuned_here && node.pinned && node.depth < self.legality.groups.len() && self.opts.propose && self.view.alive(&node) {
             self.propose(&node);
         }
         Some(node)
@@ -1054,7 +1063,9 @@ impl<'a> Worker<'a> {
                         eprintln!("TIE MISMATCH recorded {:?} walked {:?}", norm(&ties), norm(&walked));
                     }
                 }
-                Pin::Exact(r.loss, ties.map(std::sync::Arc::new))
+                let first = (self.b.eval.objective.custom && !self.tune.ties_overflow && !self.tune.stopped)
+                    .then(|| r.tail.values()[0]);
+                Pin::Exact(r.loss, ties.map(std::sync::Arc::new), first)
             }
         }
     }

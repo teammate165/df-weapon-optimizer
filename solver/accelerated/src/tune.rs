@@ -304,6 +304,146 @@ fn restrict(
     Some((h, suffix))
 }
 
+/// Custom: the tiebreak-only controls `slots[start..]` under a fixed loss. Later entries are often integer valued
+/// (ADS time in ms), so many tunings tie on the whole tail and `tunes_key` decides: a best-first walk then visits
+/// every tied tuning (AKM lowest gun kick, then ADS time: 3 s per layout). Pass 1 finds the best tail with `>=`
+/// pruning; pass 2 walks the controls in `tunes_key` order (sorted path, then tune id; each position's key text
+/// with the separator that follows it) and stops at the first tuning that reaches that tail, the smallest key among
+/// them. The other controls are fixed here, so the row equals what the full walk keeps.
+#[allow(clippy::too_many_arguments)]
+fn tail_tuning(
+    start: usize,
+    acc: Contrib,
+    slots: &[Slot],
+    chosen: &mut [usize],
+    best: &mut Option<Row>,
+    stats: &mut TuneStats,
+    p: &Prepared,
+    b: &Bounder,
+    timing: &crate::boxeval::Sched,
+    mains: usize,
+    tunes_of: &dyn Fn(&[usize], usize) -> Tunes,
+    exact: &dyn Fn(&Tunes) -> Result<Option<(f64, Tail)>, String>,
+    config: &[(String, String)],
+    config_key: &str,
+    cost: f64,
+    loss: f64,
+) -> Result<(), String> {
+    let n = slots.len();
+    // Key order of the controls; a value is followed by `]` when it is its path's last tune id, else `,`.
+    let mut order: Vec<usize> = (start..n).collect();
+    order.sort_by(|&x, &y| (slots[x].path, slots[x].tune_id).cmp(&(slots[y].path, slots[y].tune_id)));
+    let last_of_path = |i: usize| !slots.iter().any(|o| o.path == slots[i].path && o.tune_id > slots[i].tune_id);
+    let keyed: Vec<Vec<usize>> = order
+        .iter()
+        .map(|&i| {
+            let sep = if last_of_path(i) { "]" } else { "," };
+            let mut ks = slots[i].positions.clone();
+            ks.sort_by_cached_key(|&k| js_number(slots[i].grid[k]) + sep);
+            ks
+        })
+        .collect();
+    let mut suffix = vec![Contrib::zero(); order.len() + 1];
+    for j in (0..order.len()).rev() {
+        suffix[j] = suffix[j + 1].plus(&slots[order[j]].hull);
+    }
+    // A child is worth visiting when its tail bound can still reach `want` (pass 1: beat it; pass 2: equal it).
+    struct Walk<'w> {
+        order: &'w [usize],
+        keyed: &'w [Vec<usize>],
+        suffix: &'w [Contrib],
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn walk(
+        j: usize,
+        acc: Contrib,
+        w: &Walk,
+        target: Option<&Tail>,
+        bt: &mut Option<Tail>,
+        slots: &[Slot],
+        chosen: &mut [usize],
+        stats: &mut TuneStats,
+        p: &Prepared,
+        b: &Bounder,
+        timing: &crate::boxeval::Sched,
+        mains: usize,
+        tunes_of: &dyn Fn(&[usize], usize) -> Tunes,
+        exact: &dyn Fn(&Tunes) -> Result<Option<(f64, Tail)>, String>,
+    ) -> Result<bool, String> {
+        if j == w.order.len() {
+            stats.leaves += 1;
+            let Some((_, tail)) = exact(&tunes_of(chosen, slots.len()))? else { return Ok(false) };
+            return Ok(match target {
+                Some(t) => tail.cmp_lex(t) == Ordering::Equal,
+                None => {
+                    if bt.as_ref().is_none_or(|x| tail.cmp_lex(x) == Ordering::Less) {
+                        *bt = Some(tail);
+                    }
+                    false
+                }
+            });
+        }
+        if stats.deadline.is_some_and(|d| std::time::Instant::now() >= d) || stats.stop.as_ref().is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed)) {
+            stats.stopped = true;
+        }
+        if stats.stopped {
+            return Ok(false);
+        }
+        let s = &slots[w.order[j]];
+        let mut children: Vec<(Tail, usize, Contrib)> = Vec::with_capacity(w.keyed[j].len());
+        for &k in &w.keyed[j] {
+            let next = acc.plus(&s.points[k]);
+            stats.bounds += 1;
+            let Some(bound) = b.eval.bound(p, &next.plus(&w.suffix[j + 1]).to_box(&b.weapon, timing.clone(), mains)) else { continue };
+            children.push((bound.tail, k, next));
+        }
+        if target.is_none() {
+            children.sort_by(|a, c| a.0.cmp_lex(&c.0));
+        }
+        for (tail_lb, k, next) in children {
+            // The loss is fixed here, so is the primary key: lift the bound's widened first entry to it.
+            let tail_lb = match target.or(bt.as_ref()) {
+                Some(t) => tail_lb.lift_first(t.values()[0]),
+                None => tail_lb,
+            };
+            let keep = match target {
+                Some(t) => tail_lb.cmp_lex(t) != Ordering::Greater,
+                None => bt.as_ref().is_none_or(|x| tail_lb.cmp_lex(x) == Ordering::Less),
+            };
+            if !keep {
+                continue;
+            }
+            chosen[w.order[j]] = k;
+            if walk(j + 1, next, w, target, bt, slots, chosen, stats, p, b, timing, mains, tunes_of, exact)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    let w = Walk { order: &order, keyed: &keyed, suffix: &suffix };
+    let mut bt: Option<Tail> = None;
+    walk(0, acc, &w, None, &mut bt, slots, chosen, stats, p, b, timing, mains, tunes_of, exact)?;
+    let Some(t) = bt else { return Ok(()) };
+    if stats.stopped {
+        return Ok(());
+    }
+    if let Some(bst) = best.as_ref() {
+        if loss > bst.loss || (loss == bst.loss && t.cmp_lex(&bst.tail) == Ordering::Greater) {
+            return Ok(());
+        }
+    }
+    if !walk(0, acc, &w, Some(&t), &mut None, slots, chosen, stats, p, b, timing, mains, tunes_of, exact)? {
+        return Err("tail tuning: no tuning reaches the best tail".into());
+    }
+    let tunes = tunes_of(chosen, slots.len());
+    let Some((loss, tail)) = exact(&tunes)? else { return Err("tail tuning: the best tuning has no score".into()) };
+    let row = Row { loss, tail, cost, config: config.to_vec(), tunes_key: tunes_key(&tunes), tunes, config_key: config_key.to_string() };
+    if best.as_ref().is_none_or(|bst| compare_rows(&row, bst) == Ordering::Less) {
+        *best = Some(row);
+    }
+    Ok(())
+}
+
 /// The best row of a layout, or None when it cannot be scored. `mounted` is the layout's mount list.
 pub fn best_tuning(
     p: &Prepared,
@@ -387,6 +527,12 @@ pub fn best_tuning(
                 }
             }
         }
+        if b.eval.objective.custom && depth == ctx.limit_end && depth < slots.len() && depth >= loss_controls && ctx.exact_loss.is_some() {
+            if !(stats.stopped || stats.over_budget) {
+                tail_tuning(depth, acc, slots, chosen, best, stats, p, b, timing, mains, tunes_of, exact, config, config_key, cost, ctx.exact_loss.unwrap())?;
+            }
+            return Ok(());
+        }
         if depth == ctx.limit_end && depth < slots.len() && b.eval.limits.any() {
             // Every limit input is set too: if these positions miss a limit, so does every completion.
             if exact(&tunes_of(chosen, depth))?.is_none() {
@@ -467,6 +613,11 @@ pub fn best_tuning(
             }
             if let Some(bst) = best.as_ref() {
                 if loss_lb > bst.loss {
+                    continue;
+                }
+                // A pin whose tie record overflowed keeps only the exact loss (`pinned_loss` drops the ties and
+                // the row's tail), so a child that can at best tie it adds nothing: skip the tie plateau.
+                if stats.record_ties && stats.ties_overflow && loss_lb >= bst.loss {
                     continue;
                 }
                 if let Some(exact_loss) = ctx.exact_loss {

@@ -71,6 +71,14 @@ impl Tail {
     pub fn max_lex(self, o: Tail) -> Tail {
         if o.cmp_lex(&self) == Ordering::Greater { o } else { self }
     }
+    /// This bound with its first entry raised to at least `x` (entries are bounded one by one, so raising one keeps a
+    /// valid lower bound).
+    pub fn lift_first(mut self, x: f64) -> Tail {
+        if self.n > 0 && self.v[0] < x {
+            self.v[0] = x;
+        }
+        self
+    }
     /// The best tail of `n` entries (a bound that excludes nothing).
     pub fn neg_infinite(n: u8) -> Tail {
         Tail { v: [f64::NEG_INFINITY; MAX_TERMS], n }
