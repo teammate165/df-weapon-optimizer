@@ -189,6 +189,13 @@ Of 728 weapon and part profiles, 723 were identical:
 
 **FS-12 TacticalEffective (named gap).** The FS-12's pump state (`TacticalEffective` scope) swaps its ADS spread and Warfare bullet rows and replaces `ChamberTime`, `FireInterval` and `FireCD`. The packs carry the scoped timing ops, but no model evaluates that state, so its row swaps are not imported. The HVK Whirlwind Warfare bullet swap listed below is in the packs (`BulletFlyingId_Breakthrough`), with client contents.
 
+**Main-stat curves and calibration (audited 2026-12-20).** Both are already client-identical, so nothing is imported:
+- `tools/audit_client_curves.py`: all 3,726 weapon × main stat × rule target × mode curves match `WeaponMainAttributeTable` (the weapon's own row, else the default) and its `FloatCurve` assets, mapping types included. Detonation reads `FloatCurve`, as dfttk does (the open in-game check above).
+- `tools/audit_client_tunes.py`: all 691 part tunes match `TunePartFunctionTable` through each part's `TuneIds`: slider type, range, rule targets, modifiers and `PartTuneCurve` curves.
+- `MinDisplayValue`/`MaxDisplayValue` (0–100; 0–200 and 0–500 for main stats 1 and 2) are named as display limits. Whether stats beyond them still act is an in-game check.
+
+Run both after a game update.
+
 **Movement rows (adopted 2026-12-20).** The weapon attribute row has one movement id per mode: `MovementSpeedID` (Operations), `BattlefieldMovementSpeedID` (Warfare), `BombDefusalMovementSpeedID` (Detonation). Each points to a raw `Character/MovementSpeedConfig` row (keyed by `SpeedID`), not a formula: walk is `StandRunSpeed`, sprint `StandSprintSpeed`, silent move `StandSilentWalkSpeed`, ADS factor `StandAimSpeedFactor`, firing factor `StandFireSpeedFactor`. Parts swap `MovementSpeedId` in Operations and Detonation and `BattlefieldMovementSpeedId` in Warfare. All 228 profiles are identical to dfttk. Row 30301 is defined twice with different silent-walk speeds (190 and 290); no profile uses it.
 
 Nearly every recoil row also has a per-shot random range; the packs carry it and the solver does not model it ([random recoil](../recoil/random_recoil.md)).
