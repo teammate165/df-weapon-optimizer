@@ -1,19 +1,30 @@
 """Compact queries over the game-client table export (the first source of truth; .claude/skills/client-data).
 
   python tools/client_table.py tables <name-substring>            list matching tables with row counts
-  python tools/client_table.py rows <table> [--where F=V ...] [--fields a,b.c] [--limit 20]
-  python tools/client_table.py find <text> [--in <table-substring>] [--limit 40]
+  python tools/client_table.py fields <regex>                      tables whose rows have a matching field name
+  python tools/client_table.py schema <table>                      each field: type, distinct values, samples
+  python tools/client_table.py rows <table> [--where F=V|F~V ...] [--fields a,b.c] [--count F] [--full] [--limit 20]
+  python tools/client_table.py find <text> [--in <table-substring>] [--limit 40]   table, row key and field of each hit
   python tools/client_table.py refs <weaponId|partItemId> [--mode sol|mp|bd]   client rows behind its pack profiles
+  python tools/client_table.py name <itemId> [...]                 English names from the client localization
+
+In scripts: `from client_table import table; rows = table('VoidPartsTable', merged=True)` (one call, no path setup).
 
 <table> is a path under Content without `.json` and `DataTables/` (or a unique substring; an exact table name
 prefers the Operations copy over `RedirectDataTables/`). `--mode mp|bd` reads that mode's redirect copy; `--merged`
 also reads the `<table>_<suffix>` tables (RecDataSet, operator CombinationTables) after it. Fields are dotted paths into a row;
-`--where` compares the field's string form. Output is one line per row. The export root is DF_CLIENT_EXPORT, else
+`--fields` takes dotted paths or regexes over field names. A single matching row prints whole; several print cut
+to one line each. `--where F=V` compares the field's string form (`V1|V2` matches either), `F~V` matches a substring. Output is one line
+per row with empty values (None, '', 0, false, [], {}, enum `None`) dropped; `--full` keeps them. `--count F` prints the
+distribution of F over the matching rows instead. The export root is DF_CLIENT_EXPORT, else
 the newest ~/df-gamedata/export/<version>/DeltaForce/Content.
 """
 import argparse
+import collections
+import functools
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -85,6 +96,48 @@ def load_rows(path):
     return data[0].get('Rows', {}) if isinstance(data, list) and data and isinstance(data[0], dict) else {}
 
 
+@functools.cache
+def _paths():
+    return table_paths(export_root())
+
+
+def table(name, mode='sol', merged=False):
+    """Rows of a client table by name (see `resolve`); with merged, the `<name>_<suffix>` variants' rows follow,
+    keyed `<variant>:<row key>`."""
+    paths = _paths()
+    first = resolve(paths, name, mode)
+    rows = dict(load_rows(paths[first]))
+    if merged:
+        for other in variants(paths, first.split('/')[-1], mode):
+            if other != first:
+                rows.update({f'{other.split("/")[-1]}:{k}': r for k, r in load_rows(paths[other]).items()})
+    return rows
+
+
+def empty(value):
+    return value in (None, '', 0, False, [], {}, 'None') or (isinstance(value, str) and value.endswith('::None'))
+
+
+def compact(value):
+    """`value` without empty fields, recursively: client rows are mostly defaults."""
+    if isinstance(value, dict):
+        return {k: c for k, v in value.items() if not empty(c := compact(v))}
+    if isinstance(value, list):
+        return [compact(v) for v in value]
+    return value
+
+
+def hit_field(value, needle, at=''):
+    """Dotted path of the first leaf whose text contains `needle`."""
+    items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else None
+    if items is None:
+        return at if needle in str(value) else None
+    for k, v in items:
+        if (found := hit_field(v, needle, f'{at}.{k}' if at else str(k))) is not None:
+            return found
+    return None
+
+
 def dig(row, dotted):
     for key in dotted.split('.'):
         row = row.get(key) if isinstance(row, dict) else (row[int(key)] if isinstance(row, list) and key.isdigit() and int(key) < len(row) else None)
@@ -98,21 +151,50 @@ def short(value, width=160):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=['tables', 'rows', 'find', 'refs'])
-    parser.add_argument('target')
+    parser.add_argument('command', choices=['tables', 'fields', 'schema', 'rows', 'find', 'refs', 'name'])
+    parser.add_argument('target', nargs='+')
     parser.add_argument('--where', action='append', default=[])
     parser.add_argument('--fields')
     parser.add_argument('--in', dest='within')
     parser.add_argument('--limit', type=int)
     parser.add_argument('--mode', choices=list(MODE_PREFIX), default='sol')
     parser.add_argument('--merged', action='store_true')
+    parser.add_argument('--count')
+    parser.add_argument('--full', action='store_true')
     args = parser.parse_args()
+    if args.command == 'name':
+        from import_client_names import client_names
+        name = client_names(export_root())
+        for item in args.target:
+            print(item, name(item))
+        return
+    args.target = args.target[0]
     sys.stdout.reconfigure(encoding='utf-8')
     root = export_root()
     paths = table_paths(root)
     if args.command == 'tables':
         for name in sorted(k for k in paths if args.target.lower() in k.lower())[:args.limit or 60]:
             print(name, len(load_rows(paths[name])))
+        return
+    if args.command == 'fields':
+        pattern, prefix = re.compile(args.target, re.I), MODE_PREFIX[args.mode]
+        for name, path in sorted(paths.items()):
+            if not name.startswith(prefix) or (not prefix and name.startswith('RedirectDataTables/')):
+                continue  # one mode's copies only (--mode)
+            rows = load_rows(path)
+            row = next(iter(rows.values()), None)
+            hits = [k for k in row if pattern.search(k)] if isinstance(row, dict) else []
+            if hits:
+                print(name, len(rows), ','.join(hits[:10]))
+        return
+    if args.command == 'schema':
+        name = resolve(paths, args.target, args.mode)
+        rows = list(load_rows(paths[name]).values())
+        print(f'# {name}: {len(rows)} rows')
+        for field in rows[0] if rows else []:
+            values = collections.Counter(short(r.get(field), 40) for r in rows)
+            kind = type(rows[0][field]).__name__
+            print(f'{field} {kind} {len(values)} distinct:', ' | '.join(v for v, _ in values.most_common(4)))
         return
     if args.command == 'refs':
         from import_client_rows import Client  # the importer's own resolver, so the two never disagree
@@ -128,17 +210,28 @@ def main():
         for table in names:
             rows.update({(f'{table.split("/")[-1]}:{k}' if table != name else k): r
                          for k, r in load_rows(paths[table]).items()})
-        where = [w.split('=', 1) for w in args.where]
-        missing = [f for f, _ in where if rows and all(dig(r, f) is None for r in rows.values())]
+        where = [re.match(r'([^=~]+)([=~])(.*)', w).groups() for w in args.where]
+        missing = [f for f, _, _ in where if rows and all(dig(r, f) is None for r in rows.values())]
         if missing:
             sys.exit(f'{name} rows have no field {missing}; fields: ' + ', '.join(next(iter(rows.values()))))
         fields = args.fields.split(',') if args.fields else None
+        match = lambda row: all(v in str(dig(row, f)) if op == '~' else str(dig(row, f)) in v.split('|') for f, op, v in where)
+        if args.count:
+            counts = collections.Counter(short(dig(r, args.count), 80) for r in rows.values() if match(r))
+            for value, n in counts.most_common(args.limit or 20):
+                print(n, value)
+            print(f'# {name}: {sum(counts.values())} of {len(rows)} rows, {len(counts)} distinct', file=sys.stderr)
+            return
+        hits = [(k, r) for k, r in rows.items() if match(r)]
         shown = 0
-        for key, row in rows.items():
-            if any(str(dig(row, f)) != v for f, v in where):
-                continue
-            body = {f: dig(row, f) for f in fields} if fields else row
-            print(key, short(body, 400 if fields else 240))
+        for key, row in hits:
+            if fields:  # a dotted path, else a regex over the row's field names
+                body = {f: v for spec in fields for f, v in ([(spec, dig(row, spec))] if dig(row, spec) is not None
+                        else [(k, v) for k, v in row.items() if re.search(spec, k, re.I)])}
+            else:
+                body = row
+            body = body if args.full else compact(body)
+            print(key, short(body, 10 ** 6 if len(hits) == 1 else 400 if fields else 300))
             shown += 1
             if shown >= (args.limit or 20):
                 break
@@ -153,7 +246,7 @@ def main():
             continue
         for key, row in load_rows(path).items():
             if needle in json.dumps(row, ensure_ascii=False):
-                print(name, key)
+                print(name, key, hit_field(row, needle))
                 shown += 1
                 if shown >= (args.limit or 40):
                     return

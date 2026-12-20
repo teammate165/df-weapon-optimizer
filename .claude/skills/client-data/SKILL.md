@@ -15,17 +15,41 @@ A rule the client tables cannot show (native code) is **inferred**: mark it in c
 
 ## Query cheaply
 
-Never `cat` a table: they run to megabytes. Use `tools/client_table.py` (export root: `DF_CLIENT_EXPORT`, else the newest `~/df-gamedata/export/<version>/DeltaForce/Content`):
+Client rows are 1–5k characters each and the tables run to megabytes: an unplanned lookup costs thousands of tokens. Rules:
+
+- **CLI first.** Answer a lookup with one `tools/client_table.py` command, not a Python heredoc. Of one session's 166 client-data calls, 123 were heredocs that rebuilt paths and dumped whole rows; the CLI covers those jobs.
+- **Ask for fields, not rows.** Use `--fields` with a regex (`--fields 'Recoil|Spread'`) once `schema` or `fields` has given the names. Output already drops empty values; add `--full` only when a 0 or None is the point.
+- **Distributions, not dumps.** To see what values a field takes, use `--count F`, not a loop over the rows.
+- **Scripts:** analysis beyond one command (joins, audits) goes into a scratchpad file that you rerun and extend, instead of new heredocs each time. It loads tables with `table()`. Print counts and the few rows that differ, never whole tables.
+
+The export root is `DF_CLIENT_EXPORT`, else the newest `~/df-gamedata/export/<version>/DeltaForce/Content`.
 
 ```
 python tools/client_table.py tables Recoil                       # which tables, row counts
-python tools/client_table.py rows WeaponAttributeLimitTable --where RecId=18010000006 --fields VerticalRecoil,HorizontalRecoil
-python tools/client_table.py find 13020000357 --in WeaponPart    # table + row key of every hit
+python tools/client_table.py fields 'BeHit|Sway'                 # which tables have a field (one mode's copies)
+python tools/client_table.py schema PartsFunctionGroupDataTable  # each field: type, distinct count, samples
+python tools/client_table.py rows WeaponAttributeTable --where RecId=18010000001 --fields 'BeHit|Sway'
+python tools/client_table.py rows VoidPartsTable --merged --where 'RecId=18030000001|18030000002' --where 'SocketId~4'
+python tools/client_table.py rows VoidPartsTable --merged --count SocketId
+python tools/client_table.py find 13540000003 --in WeaponPart    # table, row key and field of every hit
 python tools/client_table.py refs 18010000001 --mode bd          # row ids behind a weapon's (or part's) profiles
-python tools/client_table.py rows WeaponAttributeTable --mode bd --merged --where RecId=18050000033
+python tools/client_table.py name 18010000001 13540000003        # English names (client localization)
 ```
 
-`--mode mp|bd` reads the Warfare or Detonation redirect copy; `--merged` adds the RecDataSet and operator CombinationTables variants (AN-94, RM277 and SVCH rows live only there). A `--where` field the table lacks stops with the table's field list.
+In scripts:
+
+```python
+sys.path.insert(0, 'tools'); from client_table import table, compact
+rows = table('VoidPartsTable', merged=True)  # {row key: row}; variants keyed '<table>:<key>'
+```
+
+Flags:
+- `--mode mp|bd` reads the Warfare or Detonation redirect copy.
+- `--merged` adds the RecDataSet and operator CombinationTables variants (AN-94, RM277 and SVCH rows live only there).
+- `--where F=V` matches the field's string form, and `V1|V2` matches either. `F~V` matches a substring.
+- A `--where` field the table lacks stops with the table's field list.
+
+One matching row prints whole; several print one line each, cut short.
 
 Print only the fields you need. Assets that are not in the JSON export (curves, blueprints): `~/df-gamedata/exporter/bin/Release/net10.0/dfx.exe list <regex>` then `dfx json <regex> <outdir>` (curves are already in `~/df-gamedata/monolith/curves`). English names: `.locres` files need `dfx raw` (see `tools/import_client_names.py`); the version 1.103.37119.20 copies are in the export's `Content/Localization`.
 
