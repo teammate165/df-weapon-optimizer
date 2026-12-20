@@ -17,11 +17,6 @@ Research phase (2026-12-20): work happens on the local Accelerated solver; the l
 - [ ] **Accelerated Custom: open stall classes** (2026-12-20): hip spread lower on M4A1/AKM, M4A1 shake (unpinned exact ties on the rail slots), and two-sided stat-limit bands (each pin tunes every limit). Done when each certifies within 10 s with unchanged certificates. [Stall log](docs/sweeps/accelerated_profile_stalls.md#2026-12-20-custom-exact-ties-and-tie-break-entries-fixed-in-part)
 - [ ] **Worktree and subagent workflow (retro 2026-12-04).** Open, items 4–7: `snapshot_code --from <commit>`; sequential timing rule; starts-file guard; teardown in every spec. Done when each fix in [the retro](docs/workflow_retro_2026-12-04.md) is in place.
 
-## Solver
-
-- [ ] **Work through the solver modularity review's top 10 refactors** (count every silent catch, native-contract module, stat-target registry, split the two oversized functions, typed incumbents, engine dispatch that rejects unknown methods). Done: every silent catch counts into `pruning.*_errors` and the oracle asserts zero (#1); stat-target registry step 1 (`tools/stat_targets.mjs`, exact copies; disagreements recorded for step 2) (#4); engine dispatch rejects unknown methods (#10, dispatch part); calibration stats are reported; the browser stored-starts weapon gate is removed. [Review §4](docs/optimization/solver_modularity_review.md#4-top-10-refactors-in-priority-order)
-- [ ] **Computation audit follow-ups.** Open: the next Coordinate passes hotspot is the metrics-cache eviction at `pass_optimizer.mjs:154`; #10 needs a proof first. [Audit](docs/optimization/computation_audit.md)
-
 ## Modeling & catalog
 
 - [ ] **Translate weapon and attachment names into English.** Match by ID to the client's string tables where possible, keep original names, flag provisional translations and preserve source IDs; default/internal components are out of scope. 69/69 weapons and 578/583 attachments done; five names and Global verification remain. [Translation desk](translation/README.md)
