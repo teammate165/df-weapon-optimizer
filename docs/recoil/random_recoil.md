@@ -83,3 +83,33 @@ For a while, packs treated it as `[0, 0]`.
 - **QSZ-92G:** its vertical kick varied while the Desert Eagle's stayed steady, so the variation is not spread. QSZ-92G's `[0, 1]` range is real on both axes, and the rule was removed. `[0, 1]` ranges count as data like every other range.
 - **Open, Desert Eagle:** a fixed leftward push, and no visible ±1 noise. Its recoil row (17041, the same in every mode) has no horizontal pattern, so the push comes from outside the row, probably gun kick. Why its symmetric range shows no noise is unexplained.
 - **ASh-12 (2026-12-20, user):** with horizontal ±2.5 on a pattern step of about 2.1, the sideways path differs from burst to burst in short bursts. Symmetric ranges do act in game, so the multiplier stays. The Desert Eagle's missing noise is specific to that weapon or row (open).
+
+## Confounded by camera shake (2026-12-20)
+
+The QSZ-92G and ASh-12 checks above do not isolate the recoil range. Both rows also have **random camera shake**, which the score counts as a separate term:
+- **QSZ-92G** (row 17021, `bUseManualCurveEffect` true): three yaw curves picked with odds 0.3/0.4/0.3, amplitude ranges `[0.18, 0.27]` and `[-0.27, -0.18]`, and a pitch curve with amplitude `[0.35, 0.55]`.
+- **ASh-12** (11121): random yaw curves and shake bands of both signs.
+
+Every automatic weapon has random camera shake. Only two weapons have a recoil random range with no shake at all (amplitudes 0, curves off): **Desert Eagle** (17041, H `[-1, 1]` on a 0 pattern) and **.357 Revolver** (H `[0, 1]` on a −2.5 pattern, V `[0, 1]`).
+
+So the Desert Eagle was the only clean check. It showed a fixed leftward offset of the same size every time, and no variation. That points away from a fresh uniform draw per shot.
+
+Candidates for the leftward push:
+1. **A seeded draw.** The draw comes from a generator that restarts each trigger pull, so the first shot always gets the same value. Inferred; the deciding code is native.
+2. **Gun kick 103** (`gunkick_single`, a vector curve of roll, pitch and yaw): yaw dips to −0.026 and recovers, times `RotationAmplitude` 0.4. That is leftward but about 100× smaller than a recoil unit.
+
+**Data exhausted:** `BP_CameraModifier_WeaponRecoil` is an empty Blueprint over the native `GPCameraModifier_WeaponRecoil`, and no Lua script reads the ranges or seeds recoil.
+
+**The .357 and the Desert Eagle share every other shot input:** gun kick 103, gun sway 8007, no firing animation, no fire shaker, no additive animations and no camera shake. They differ only in the recoil row.
+
+**Next check (.357 Revolver):**
+- If its pairs vary sideways by up to a unit (−2.5 to −1.5), or vertically, the range is a fresh draw, and the Desert Eagle's offset needs another explanation.
+- If every pair is the same, the range is a fixed draw per shot. The mean drift then stays the best estimate of an unknown fixed value, and the multiplier should go: there is no noise to multiply.
+
+**.357 result (2026-12-20, user):** its paired shots varied both sideways and vertically. With every other shot input shared with the Desert Eagle, the recoil range is a fresh draw on each shot.
+- **The model stands:** mean drift plus the multiplier, and `[0, 1]` ranges count.
+- **Open, Desert Eagle:** a fixed leftward offset with no visible ±1 variation. It shares gun kick 103 (a small leftward yaw) with the .357, so whatever explains it is specific to the Desert Eagle.
+
+**Unread per-shot lists:** `*RandomRecoils.RandomValues` (`{MinValue, MaxValue}`; `tools/import_client_rows.py` reads only the `RandomValuesStr_Min/_Max` layout, 13 sections).
+- Every list has exactly one entry. It equals the section range in 1,069 axis-sections and differs in 37, always narrower (for example ±0.1 against ±0.2, or `[0, 1.5]` against `[0, 2]`).
+- Whether the entry replaces the range on shot 1 or adds to it is native (inferred either way), so the lists stay out of the model.
