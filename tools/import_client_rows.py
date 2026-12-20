@@ -5,7 +5,8 @@
 Each pack profile is named by dfttk (`authoring:weapon:<id>:hipRecoil`, `authoring:part:<item>:<mode>:adsRecoil`).
 Its client row comes from the weapon's attribute row (WeaponAttributeTable, mode redirects BP = Detonation,
 MP = Warfare) or from the part's row-swap op (data/client_part_effects.json has only numeric ops, so this reads the
-swap values here). Families: recoil, spread, aiming, bullet (ammo profiles are not resolved yet). Writes data/client_rows.json {source, profiles: {family: {profileId: row}}} in
+swap values here). Ammo profiles (`authoring:ammo:<itemId>:<kind>`) read the ammo's AmmoDataTable row. Families: recoil, spread,
+aiming, bullet. Writes data/client_rows.json {source, profiles: {family: {profileId: row}}} in
 pack form; `tools/sync_dfttk_database.py` `apply_client_rows` puts them in place of dfttk's.
 """
 import argparse
@@ -119,6 +120,8 @@ KINDS = {
     'aiming': ('AimingId', 'AimingId'),
     'bullet': ('BulletFlyingId', 'BulletFlyingId'),
 }
+# Ammo profile kind -> AmmoDataTable field (0 = the ammo keeps the weapon's row)
+AMMO = {'hipSpread': 'WaistShootSpreadId', 'adsSpread': 'AimShootSpreadId', 'bullet': 'WeaponBulletId'}
 
 
 class Client:
@@ -126,6 +129,7 @@ class Client:
         paths = table_paths(content)
         self.attributes = {mode: merged(paths, 'WeaponAttributeTable', 'RecId', mode) for mode in MODE_PREFIX}
         self.tables = {family: merged(paths, table, key) for family, (_, _, table, key, _) in FAMILIES.items()}
+        self.ammo = merged(paths, 'AmmoDataTable', 'ItemId')
         self.swaps = collections.defaultdict(dict)  # (item, mode) -> {target: row id}
         for item, modes in client_effects(content).items():
             for mode, ops in modes.items():
@@ -137,6 +141,8 @@ class Client:
     def row_id(self, profile_id):
         """Client row id for a pack profile id, or None (ammo profiles, unknown kinds)."""
         parts = profile_id.split(':')
+        if parts[1] == 'ammo':
+            return (self.ammo.get(int(parts[2])) or {}).get(AMMO.get(parts[-1])) or None
         if parts[-1] not in KINDS:
             return None
         field, swap = KINDS[parts[-1]]
@@ -213,11 +219,11 @@ def main():
                     continue
                 theirs = convert(row, ours)
                 profiles[family][pid] = theirs
-                if close(ours, dfttk_view(theirs)):
+                if close(dfttk_view(ours), dfttk_view(theirs)):
                     outcomes[(family, 'identical')] += 1
                 else:
                     outcomes[(family, 'different')] += 1
-                    diff = {k: (ours.get(k), theirs.get(k)) for k in ours if not close(ours.get(k), dfttk_view(theirs.get(k)))}
+                    diff = {k: (ours.get(k), theirs.get(k)) for k in ours if not close(dfttk_view(ours.get(k)), dfttk_view(theirs.get(k)))}
                     shown.append((family, pid, row_id, json.dumps(diff)[:300]))
     for key, n in sorted(outcomes.items()):
         print(n, *key)
@@ -226,7 +232,7 @@ def main():
     for line in shown[:args.show]:
         print(*line)
     if not args.audit_only:
-        out = {'source': {'client': args.version, 'tables': ['WeaponAttributeTable', *(f[2] for f in FAMILIES.values())]},
+        out = {'source': {'client': args.version, 'tables': ['WeaponAttributeTable', 'AmmoDataTable', *(f[2] for f in FAMILIES.values())]},
                'profiles': profiles}
         (ROOT / 'data/client_rows.json').write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')), 'utf-8')
 
