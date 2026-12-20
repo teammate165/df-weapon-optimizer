@@ -16,10 +16,10 @@ Read first: `.claude/skills/client-data/SKILL.md` and the TODO.md item "Adopt cl
 
 ## Next action
 
-The rest of the adoption item is model work, not data import. Each item needs a user decision first:
+The adoption item is complete (2026-12-20). What remains is model work, each in its own TODO item:
 
-1. **Done:** hit sway (camera and gun) and shotgun ADS spread follow the client's attribute groups. Open: the kernel ignores the main-stat X/Y factors on direct rule targets.
-2. **FS-12 pump state** (`TacticalEffective`): no model evaluates the state.
+1. **Done:** hit sway (camera and gun), shotgun ADS spread, pellets and the breath base come from the client. Range's X/Y factors were checked: the game does not apply them to direct targets.
+2. **FS-12 pump mode:** packs model its `Single` mode consistently; scoring pump mode needs a fire-mode choice ([named limitation](mechanics/game_client_weapon_mechanics.md#fs-12-pump-mode)).
 3. **Random recoil:** the model is chosen (mean drift plus a multiplier, [write-up](recoil/random_recoil.md#decision-2026-12-20)) and deferred while Lowest Recoil is kick only.
 4. **Done:** compatibility, default and forced mounts, and the Detonation shop come from the client (`tools/import_client_gunsmith.py`).
 5. **Refactor the solver model onto the client fields.**

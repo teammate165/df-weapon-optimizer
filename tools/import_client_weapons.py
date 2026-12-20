@@ -4,9 +4,9 @@
 
 Converts the Operations attribute row into the pack's `weapon` fields (fire control, ammunition, timings, acoustics,
 hit sway, base main stats). Per-mode fields read that mode's row (`RedirectDataTables/MP` Warfare, `BP` Detonation).
+The breath sway base comes from the weapon's WeaponAppearanceTable `HoldBreathId` row in WeaponHoldBreathTable.
 Writes data/client_weapons.json {source, weapons: {weaponId: {dotted pack path: value}}};
-`tools/sync_dfttk_database.py` `apply_client_weapons` writes those values over dfttk's. Fields dfttk has and the
-attribute row lacks (`sway.baseBreathRangeDegrees`) stay dfttk's.
+`tools/sync_dfttk_database.py` `apply_client_weapons` writes those values over dfttk's.
 """
 import argparse
 import json
@@ -21,6 +21,11 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'data' / 'client_weapons.json'
 
 
+# Inferred: the weapon detail screen's BreathRange (native GetHoldBreathTableAttrByWeaponDesc, shown rounded to 2
+# decimals) is 0.4 x StandBreathFactor on every weapon dfttk lists; the calculator's breath target is that factor.
+BREATH_RANGE_PER_FACTOR = 0.4
+
+
 def enum(value):
     return value.split('::')[-1]
 
@@ -29,9 +34,10 @@ def stats(pairs):
     return {p['Key']: p['Value'] for p in pairs}
 
 
-def convert(row, by_mode):
-    """Dotted pack path -> value for one weapon. `by_mode` holds the mode's attribute rows."""
+def convert(row, by_mode, breath):
+    """Dotted pack path -> value for one weapon. `by_mode` holds the mode's attribute rows, `breath` its hold-breath row."""
     return {
+        'sway.baseBreathRangeDegrees': BREATH_RANGE_PER_FACTOR * breath['StandBreathFactor'],
         'fireControl.supportedModes': [enum(m) for m in row['SuppportFireModes']],
         'fireControl.fireIntervalSeconds': row['FireInterval'],
         'fireControl.sdkTiming.fireInterval': row['FireInterval'],
@@ -53,6 +59,9 @@ def convert(row, by_mode):
             'sol': row['MaxCarriedAmmoCount'], 'mp': by_mode['mp']['MaxCarriedAmmoCount'],
             'bd': by_mode['bd']['MaxCarriedAmmoCount_BombDefusal']},
         'ammunition.baseProjectileCount': row['ProjectileNumPerShot'],
+        'ammunition.projectileCountByMode': {
+            'sol': row['ProjectileNumPerShot'], 'mp': by_mode['mp']['ProjectileNumPerShot'],
+            'bd': by_mode['bd']['ProjectileNumPerShot']},
         'timings.reloadSeconds': row['ChangeClipTime'],
         'timings.emptyReloadSeconds': row['ChangeClipTimeWhenEmpty'],
         'timings.equipSeconds': row['EquipTime'],
@@ -91,6 +100,8 @@ def main():
     sys.stdout.reconfigure(encoding='utf-8')
     paths = table_paths(Path(args.content) if args.content else export_root())
     rows = {mode: merged(paths, 'WeaponAttributeTable', 'RecId', mode) for mode in ('sol', 'mp', 'bd')}
+    appearance = merged(paths, 'WeaponAppearanceTable', 'RecId')
+    breath = merged(paths, 'WeaponHoldBreathTable', 'HoldBreathId')
     weapons, identical, different, missing = {}, 0, [], []
     for file in sorted(Path(args.data, 'weapons').glob('*.json')):
         wid = file.stem
@@ -99,7 +110,8 @@ def main():
             missing.append(wid)
             continue
         ours = json.loads(file.read_text('utf-8'))['weapon']
-        fields = convert(row, {m: rows[m].get(int(wid), row) for m in ('mp', 'bd')})
+        fields = convert(row, {m: rows[m].get(int(wid), row) for m in ('mp', 'bd')},
+                         breath[appearance[int(wid)]['HoldBreathId']])
         weapons[wid] = fields
         for path, value in fields.items():
             old = dig(ours, path)
@@ -111,7 +123,8 @@ def main():
     for line in different:
         print(*line)
     if not args.audit_only:
-        OUT.write_text(json.dumps({'source': {'client': args.version, 'tables': ['WeaponAttributeTable']}, 'weapons': weapons},
+        OUT.write_text(json.dumps({'source': {'client': args.version, 'tables': ['WeaponAttributeTable', 'WeaponAppearanceTable',
+                                                                       'WeaponHoldBreathTable']}, 'weapons': weapons},
                                   ensure_ascii=False, separators=(',', ':')), 'utf-8')
 
 

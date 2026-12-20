@@ -487,9 +487,11 @@ def apply_local_overlays(weapon_id, weapon):
     apply_client_rows(weapon)
     rows = client_rows()['damage']
     for mode, summary in weapon.get('damageByMode', {}).items():
-        # Flesh and armor damage per shot from the client's weapon damage row; the pellet count stays dfttk's.
+        # Flesh and armor damage per shot from the client's weapon damage row, pellets from its attribute row.
         if (row := rows.get(f'authoring:weapon:{weapon_id}:{mode}:damage')):
             summary.update(flesh=row['baseDamage'], armor=row['baseArmorDamage'])
+        if (pellets := weapon['weapon'].get('ammunition', {}).get('projectileCountByMode', {}).get(mode)):
+            summary['pellets'] = pellets
     if weapon_id in camera_shake_profiles():
         weapon['cameraShakeProfile'] = camera_shake_profiles()[weapon_id]
     if weapon_id == M250_ID:

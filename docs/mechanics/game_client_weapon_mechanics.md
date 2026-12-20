@@ -146,7 +146,7 @@ Every target row is in the client's `WeaponFiringAnimTable`. Rows 21, 47, 60, 63
 The Detonation redirect (`RedirectDataTables/BP`) does not override this table. Ours and the API agree that Operations reads `FloatCurve` and Warfare reads `FloatCurve_MP`. For Detonation, ours (dfttk) reads `FloatCurve` and DeltaForceAPI reads `FloatCurve_MP`. So all nine differences come down to one native rule, which one in-game check settles: on M4A1 in Detonation, Control above 45 keeps lowering recoil under `FloatCurve_MP` (floor 0.4 at 55) but not under `FloatCurve` (floor 0.3 at 45).
 
 **Row swaps.** Our packs carry every client `StaticAttributeReplace` on recoil, spread, bullet and movement rows (counts per target: ADS recoil 9 parts, hip recoil 9, hip spread 11, ADS spread 6 of 7, bullet 14 of 16, movement 7). The models resolve them through the calculator's references. Only two are missing:
-- the FS-12 `18030000006` TacticalEffective ADS-spread and Warfare bullet swaps;
+- the FS-12 `18030000006` pump-mode (`TacticalEffective`) row swaps, a [named limitation](#fs-12-pump-mode);
 - the HVK Whirlwind Gas Block `13560000002` Warfare bullet swap. The client writes it as `BulletFlyingId` inside the Warfare function, which our import renames `BulletFlyingId_Breakthrough` on other parts.
 
 **Fire-mode conversions.** SVCH Carbon Fiber Long Barrel `13020000599` sets Auto as the only mode (`SuppportFireModes` = 0, `FireRateMode` 0). The M700 HVK Whirlwind Gas Block `13560000002` adds Auto (`DefaultFireMode` 0), takes 0.30715 s off `FireInterval` and `FireCD`, swaps damage and ADS/hip recoil rows, and sets shake 8003. Our rules match on fire rate and the swaps. The fire-mode fields are dropped, and the M700 conversion sets no `FireRateMode`. Whether M700 Auto then fires at the shortened interval is native behavior.
@@ -185,9 +185,14 @@ Of 728 weapon and part profiles, 723 were identical:
 - FS-12 `18030000006` fire modes: client adds `SinglePump`.
 - Compound Bow `18150000001` carried ammo: client 16 in Operations (dfttk 30); Detonation 30 in both.
 
-`WeaponClipCapacityTable` `BaseClipCapacity` equals the magazine size of all 69 weapons. Magazine parts set `GMagCapacity` through the client part effects; the M250 Monolith overlay holds the client's own values (functions 150400, 1150400). `sway.baseBreathRangeDegrees` is not on the attribute row and stays dfttk's.
+`WeaponClipCapacityTable` `BaseClipCapacity` equals the magazine size of all 69 weapons. Magazine parts set `GMagCapacity` through the client part effects; the M250 Monolith overlay holds the client's own values (functions 150400, 1150400). Pellets per shot are `ProjectileNumPerShot` per mode (`ammunition.projectileCountByMode`, used for `damageByMode.pellets`); all 207 weapon-mode pairs equal dfttk's.
 
-**FS-12 TacticalEffective (named gap).** The FS-12's pump state (`TacticalEffective` scope) swaps its ADS spread and Warfare bullet rows and replaces `ChamberTime`, `FireInterval` and `FireCD`. The packs carry the scoped timing ops, but no model evaluates that state, so its row swaps are not imported. The HVK Whirlwind Warfare bullet swap listed below is in the packs (`BulletFlyingId_Breakthrough`), with client contents.
+**Breath sway base (adopted 2026-12-20).** `sway.baseBreathRangeDegrees` = 0.4 × the `StandBreathFactor` of the weapon's `WeaponAppearanceTable.HoldBreathId` row in `WeaponHoldBreathTable`.
+- **Inferred:** the 0.4. The weapon detail screen (`LuaSource/.../SubSecondWeaponDetailGunStability.lua`) shows `BreathRange` from native `GetHoldBreathTableAttrByWeaponDesc`, rounded by `GetPreciseDecimal`. dfttk's values are 0.4 × the factor rounded to 2 decimals on all 68 other weapons, so packs now carry it unrounded (0.4525 for 0.45).
+- **dfttk error fixed:** RM277 `18010000052` had 0.95625, its raw factor; the client gives 0.3825.
+- The calculator's breath target is `WeaponAppearanceTable.HoldBreathId.StandBreathFactor`, so part ops scale the same factor.
+
+<a id="fs-12-pump-mode"></a>**FS-12 pump mode (named limitation, checked 2026-12-20).** The FS-12's `TacticalEffective` ops are its `SinglePump` fire mode (the detail screen's `_bSinglePumpFireMode`). In the client only the FS-12 has `TacticalEffective` row swaps. In pump mode it swaps hip and ADS spread, damage, the Warfare bullet, fire shake (8012) and firing animation (66), and sets `ChamberTime` 0.45, `FireInterval`/`FireCD` 0.85. Packs model the `Single` mode consistently: firing animation 67 (FPSS半自动), the non-pump spread rows and 300 rpm. The kernel ignores the scoped timing ops even with `tacticalEffective: true`. Scoring pump mode needs a fire-mode choice, a feature rather than missing data.
 
 **Attachment compatibility and the Detonation shop (adopted 2026-12-20).** `tools/import_client_gunsmith.py` writes `data/client_gunsmith.json`. `apply_client_assembly` (first in `apply_local_overlays`) and `builder_server.catalog` read it.
 - **Socket options:** an item's `PartsDataTable.RuleId` selects its `PartsRuleTable` rows, one per (socket, option item). `PartsRuleGroupTable` groups arrive already expanded, and no mode has its own table.
@@ -231,7 +236,7 @@ Of 728 weapon and part profiles, 723 were identical:
 - `GSpread_ADS` modifies the ADS spread row: `AreaSize` and the three `AreaShootSpreadLongDelta*` growth terms. Packs do not carry the growth terms.
   - Registry stat `adsSpread` = the row's `baseSpreadDegrees.horizontal` × the `GSpread_ADS` bucket. The calculator's `waist.aimSpreadDeg` stays unscaled; maximum ADS spread (`SpreadMax`) is not in the group.
   - Only shotgun rows have an area (rifles are 0). Example: the M1014 with barrel `13020000453` and muzzle `13130000189` goes from 0.45° to 0.405°.
-- **Open (kernel rule, all direct targets):** the kernel applies Range ops to `GSpread_ADS` unchanged, as it does for `GBullet_Velocity`. `WeaponMainAttributeTable` gives each direct rule key factors X and Y (`GSpread_ADS` 0.67/10, velocity 1.5/10) that the kernel ignores.
+- **Checked (direct targets):** `WeaponMainAttributeTable` gives each direct rule key factors X and Y (`GSpread_ADS` 0.67/10, velocity 1.5/10), but the game does not scale by them. A direct target takes the main stat's relative change unchanged. See [X/Y factors](#functionitems-xy-2026-12-20).
 
 **Main-stat curves and calibration (audited 2026-12-20).** Both are already client-identical, so nothing is imported:
 - `tools/audit_client_curves.py`: all 3,726 weapon × main stat × rule target × mode curves match `WeaponMainAttributeTable` (the weapon's own row, else the default) and its `FloatCurve` assets, mapping types included. Detonation reads `FloatCurve`, as dfttk does (the open in-game check above).
@@ -250,7 +255,7 @@ Nearly every recoil row also has a per-shot random range; the packs carry it and
 
 ## Open questions
 
-- The exact `FunctionItems` X/Y arithmetic. The stacking is reconstructed upstream (delta-gun-tierlist `src/engine/`): absolute value = curve(stat) × product of scales + sum of addends, `Mult_A` = 1 + v, `Mult_C` = v. ADS time confirms that rule; the precomputed table is too old to confirm recoil.
+- <a id="functionitems-xy-2026-12-20"></a>**Resolved 2026-12-20: `FunctionItems` X/Y are not applied to direct targets.** No Lua reads `FunctionItems`. The AVA engine (`delta-gun-tierlist/src/engine/weapon_state.py`, verification anchors) matches official M4A1 muzzle velocities bit-for-bit: Range `Mult_A 0.30` takes 575 to 747.5 and `0.18` to 678.5, the relative change with no X/Y factor. Our kernel gives 748 and 678 (displayed rounded). The stacking rule: absolute value = curve(stat) × product of scales + sum of addends, `Mult_A` = 1 + v, `Mult_C` = v; ADS time confirms it.
 - The units of `AreaSize`/`SpreadMax` (probably degrees), and where the 0.1 recoil factor is applied in the engine.
 - Whether our models apply the row swaps above (`AimingId.RecoilId`, `WaistShootRecoilId`, spread and bullet rows), or only the firing-kick swap already in TODO.
 - Which mode each `RedirectDataTables` folder covers (`BP`, `MP`), and how the `MP/` curves are selected.
