@@ -52,7 +52,25 @@ def recoil_section(section, empty_values):
            'horizontalScale': section['HorizontalScale'], 'verticalScale': section['VerticalScale']}
     if not out['horizontalValues'] and not out['verticalValues'] and not empty_values:
         del out['horizontalValues'], out['verticalValues']
+    # Per-shot random recoil on top of the pattern (dfttk drops it; the solver does not model it yet).
+    for axis in ('horizontal', 'vertical'):
+        span = section[f'{axis.title()}RandomRecoil']
+        out[f'{axis}Random'] = [span['MinValue'], span['MaxValue']]
+        shots = section[f'{axis.title()}RandomRecoils']
+        low, high = values(shots['RandomValuesStr_Min']), values(shots['RandomValuesStr_Max'])
+        if any(low) or any(high):
+            out[f'{axis}RandomPerShot'] = [low, high]
     return out
+
+
+RANDOM_KEYS = ('horizontalRandom', 'verticalRandom', 'horizontalRandomPerShot', 'verticalRandomPerShot')
+
+
+def dfttk_view(profile):
+    """A converted profile without the client-only keys, for the comparison with dfttk."""
+    if not isinstance(profile, dict):
+        return profile
+    return {k: dfttk_view(v) for k, v in profile.items() if k not in RANDOM_KEYS}
 
 
 def recoil_profile(row, like):
@@ -195,11 +213,11 @@ def main():
                     continue
                 theirs = convert(row, ours)
                 profiles[family][pid] = theirs
-                if close(ours, theirs):
+                if close(ours, dfttk_view(theirs)):
                     outcomes[(family, 'identical')] += 1
                 else:
                     outcomes[(family, 'different')] += 1
-                    diff = {k: (ours.get(k), theirs.get(k)) for k in ours if not close(ours.get(k), theirs.get(k))}
+                    diff = {k: (ours.get(k), theirs.get(k)) for k in ours if not close(ours.get(k), dfttk_view(theirs.get(k)))}
                     shown.append((family, pid, row_id, json.dumps(diff)[:300]))
     for key, n in sorted(outcomes.items()):
         print(n, *key)
