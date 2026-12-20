@@ -25,9 +25,9 @@ P90 window speed and mean absolute travel speed summarize different distribution
 | Rank | Weapon | Weapon ID | Speed (model units/s) | Multiplier | Window start (ms) | Window end (ms) |
 | ---: | --- | --- | ---: | ---: | ---: | ---: |
 | 1 | M250 General Machine Gun | `18040000003` | 6.8554 | 5 | 1871.0000 | 2071.0000 |
-| 2 | MK47 Battle Rifle | `18010000043` | 6.4954 | 5 | 184.0000 | 384.0000 |
+| 2 | MK47 Assault Rifle | `18010000043` | 6.4954 | 5 | 184.0000 | 384.0000 |
 | 3 | M249 Light Machine Gun | `18040000002` | 6.2654 | 5 | 838.8000 | 1038.8000 |
-| 4 | QJB 201 Light Machine Gun | `18040000004` | 4.8270 | 3 | 1222.4000 | 1422.4000 |
+| 4 | QJB201 Light Machine Gun | `18040000004` | 4.7636 | 3 | 1222.4000 | 1422.4000 |
 | 5 | QBZ95-1 Assault Rifle | `18010000008` | 4.5453 | 3 | 1302.8000 | 1502.8000 |
 | 6 | QCQ171 Submachine Gun | `18020000011` | 4.5093 | 3 | 628.8000 | 828.8000 |
 | 7 | CI-19 Assault Rifle | `18010000038` | 4.4259 | 3 | 565.0000 | 765.0000 |
@@ -35,7 +35,7 @@ P90 window speed and mean absolute travel speed summarize different distribution
 | 9 | PKM General Machine Gun | `18040000001` | 4.2960 | 3 | 1504.3000 | 1704.3000 |
 | 10 | AR-57 Assault Rifle | `18010000045` | 4.2713 | 3 | 1066.6540 | 1266.6540 |
 | 11 | Thompson Submachine Gun | `18020000046` | 4.1101 | 3 | 533.2800 | 733.2800 |
-| 12 | KC17 Assault Rifle | `18010000042` | 4.0203 | 3 | 43.2430 | 243.2430 |
+| 12 | KC-17 Assault Rifle | `18010000042` | 4.0203 | 3 | 43.2430 | 243.2430 |
 | 13 | MP7 Submachine Gun | `18020000010` | 3.6360 | 2 | 126.3140 | 326.3140 |
 | 14 | AKM Assault Rifle | `18010000006` | 3.5650 | 2 | 200.0000 | 400.0000 |
 | 15 | AK-12 Assault Rifle | `18010000018` | 3.4477 | 2 | 942.4000 | 1142.4000 |
@@ -57,7 +57,7 @@ P90 window speed and mean absolute travel speed summarize different distribution
 | 31 | MP5 Submachine Gun | `18020000001` | 1.9000 | 1 | 585.6000 | 785.6000 |
 | 32 | AKS-74 Assault Rifle | `18010000010` | 1.8468 | 1 | 1013.4000 | 1213.4000 |
 | 33 | AUG Assault Rifle | `18010000015` | 1.8235 | 1 | 684.0000 | 884.0000 |
-| 34 | SG 552 Assault Rifle | `18010000017` | 1.8180 | 1 | 660.6000 | 860.6000 |
+| 34 | SG552 Assault Rifle | `18010000017` | 1.8180 | 1 | 660.6000 | 860.6000 |
 | 35 | ASh-12 Battle Rifle | `18010000012` | 1.7500 | 1 | 0.0000 | 200.0000 |
 | 36 | SCAR-H Battle Rifle | `18010000021` | 1.6463 | 1 | 102.6000 | 302.6000 |
 
@@ -66,17 +66,17 @@ P90 window speed and mean absolute travel speed summarize different distribution
 | Weapon | Weapon ID | Raw speed (rank) | 100 ms P90 (rank) | 200 ms P90 (rank) | 300 ms P90 (rank) |
 | --- | --- | ---: | ---: | ---: | ---: |
 | M250 General Machine Gun | `18040000003` | 3.2685 (6) | 5.2930 (3) | 3.7743 (8) | 2.8088 (13) |
-| MK47 Battle Rifle | `18010000043` | 2.7867 (9) | 5.9886 (2) | 6.0394 (1) | 5.6787 (2) |
+| MK47 Assault Rifle | `18010000043` | 2.7867 (9) | 5.9886 (2) | 6.0394 (1) | 5.6787 (2) |
 | M249 Light Machine Gun | `18040000002` | 4.7234 (1) | 7.2758 (1) | 6.0170 (2) | 6.1730 (1) |
-| QJB 201 Light Machine Gun | `18040000004` | 3.5541 (2) | 5.0068 (4) | 4.4447 (3) | 4.1570 (4) |
+| QJB201 Light Machine Gun | `18040000004` | 3.4232 (4) | 4.8573 (4) | 4.2800 (4) | 3.9929 (4) |
 | QBZ95-1 Assault Rifle | `18010000008` | 2.5364 (13) | 3.9733 (9) | 3.4320 (9) | 3.6630 (6) |
-| QCQ171 Submachine Gun | `18020000011` | 3.5348 (3) | 4.4699 (6) | 4.4085 (4) | 4.2940 (3) |
-| CI-19 Assault Rifle | `18010000038` | 3.5175 (4) | 4.5014 (5) | 3.8204 (7) | 3.7304 (5) |
+| QCQ171 Submachine Gun | `18020000011` | 3.5348 (2) | 4.4699 (6) | 4.4085 (3) | 4.2940 (3) |
+| CI-19 Assault Rifle | `18010000038` | 3.5175 (3) | 4.5014 (5) | 3.8204 (7) | 3.7304 (5) |
 | P90 Submachine Gun | `18020000002` | 3.3789 (5) | 4.3872 (7) | 3.9090 (6) | 3.1650 (10) |
 | PKM General Machine Gun | `18040000001` | 2.5836 (12) | 3.9588 (10) | 2.5906 (17) | 1.7777 (27) |
 | AR-57 Assault Rifle | `18010000045` | 2.8386 (8) | 4.0778 (8) | 3.9636 (5) | 2.5567 (15) |
 | Thompson Submachine Gun | `18020000046` | 2.6519 (10) | 3.5876 (13) | 3.0473 (15) | 2.7658 (14) |
-| KC17 Assault Rifle | `18010000042` | 1.4067 (27) | 3.4131 (15) | 1.9156 (28) | 1.1444 (36) |
+| KC-17 Assault Rifle | `18010000042` | 1.4067 (27) | 3.4131 (15) | 1.9156 (28) | 1.1444 (36) |
 | MP7 Submachine Gun | `18020000010` | 2.8590 (7) | 3.7063 (12) | 3.1961 (14) | 2.4254 (18) |
 | AKM Assault Rifle | `18010000006` | 2.6244 (11) | 3.7357 (11) | 3.2906 (12) | 3.1363 (11) |
 | AK-12 Assault Rifle | `18010000018` | 2.0065 (17) | 3.4412 (14) | 3.3898 (10) | 3.3614 (7) |
@@ -98,7 +98,7 @@ P90 window speed and mean absolute travel speed summarize different distribution
 | MP5 Submachine Gun | `18020000001` | 1.2075 (31) | 1.6551 (35) | 1.4045 (35) | 1.2977 (34) |
 | AKS-74 Assault Rifle | `18010000010` | 1.0932 (36) | 1.7003 (33) | 1.4817 (34) | 1.4877 (32) |
 | AUG Assault Rifle | `18010000015` | 1.1155 (35) | 1.6622 (34) | 1.6259 (33) | 1.5809 (30) |
-| SG 552 Assault Rifle | `18010000017` | 1.1703 (34) | 1.7752 (31) | 1.6615 (32) | 1.5746 (31) |
+| SG552 Assault Rifle | `18010000017` | 1.1703 (34) | 1.7752 (31) | 1.6615 (32) | 1.5746 (31) |
 | ASh-12 Battle Rifle | `18010000012` | 1.7500 (23) | 1.7500 (32) | 1.7500 (29) | 1.7500 (28) |
 | SCAR-H Battle Rifle | `18010000021` | 1.1788 (33) | 1.4931 (36) | 1.3872 (36) | 1.3110 (33) |
 
@@ -111,9 +111,9 @@ Positive drops mean lower horizontal severity relative to other weapons.
 - MP7 Submachine Gun: 7 → 13.
 - M7 Battle Rifle: 19 → 24.
 - G3 Battle Rifle: 26 → 30.
+- CI-19 Assault Rifle: 3 → 7.
 - MDR Assault Rifle: 14 → 18.
-- AKM Assault Rifle: 11 → 14.
-- SCAR-H Battle Rifle: 33 → 36.
+- QCQ171 Submachine Gun: 2 → 6.
 
 ## Sensitivity and limits
 

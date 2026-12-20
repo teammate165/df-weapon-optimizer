@@ -347,7 +347,7 @@
     },
     {
       "weapon_id": "18010000017",
-      "name": "SG 552 Assault Rifle",
+      "name": "SG552 Assault Rifle",
       "mode": "bd",
       "automatic": true,
       "status": "modeled",
@@ -360,7 +360,7 @@
     },
     {
       "weapon_id": "18010000017",
-      "name": "SG 552 Assault Rifle",
+      "name": "SG552 Assault Rifle",
       "mode": "sol",
       "automatic": true,
       "status": "modeled",
@@ -373,7 +373,7 @@
     },
     {
       "weapon_id": "18010000017",
-      "name": "SG 552 Assault Rifle",
+      "name": "SG552 Assault Rifle",
       "mode": "mp",
       "automatic": true,
       "status": "modeled",
@@ -686,7 +686,7 @@
     },
     {
       "weapon_id": "18010000042",
-      "name": "KC17 Assault Rifle",
+      "name": "KC-17 Assault Rifle",
       "mode": "bd",
       "automatic": true,
       "status": "modeled",
@@ -699,7 +699,7 @@
     },
     {
       "weapon_id": "18010000042",
-      "name": "KC17 Assault Rifle",
+      "name": "KC-17 Assault Rifle",
       "mode": "sol",
       "automatic": true,
       "status": "modeled",
@@ -712,7 +712,7 @@
     },
     {
       "weapon_id": "18010000042",
-      "name": "KC17 Assault Rifle",
+      "name": "KC-17 Assault Rifle",
       "mode": "mp",
       "automatic": true,
       "status": "modeled",
@@ -725,7 +725,7 @@
     },
     {
       "weapon_id": "18010000043",
-      "name": "MK47 Battle Rifle",
+      "name": "MK47 Assault Rifle",
       "mode": "bd",
       "automatic": true,
       "status": "modeled",
@@ -738,7 +738,7 @@
     },
     {
       "weapon_id": "18010000043",
-      "name": "MK47 Battle Rifle",
+      "name": "MK47 Assault Rifle",
       "mode": "sol",
       "automatic": true,
       "status": "modeled",
@@ -751,7 +751,7 @@
     },
     {
       "weapon_id": "18010000043",
-      "name": "MK47 Battle Rifle",
+      "name": "MK47 Assault Rifle",
       "mode": "mp",
       "automatic": true,
       "status": "modeled",
@@ -1472,7 +1472,7 @@
     },
     {
       "weapon_id": "18030000005",
-      "name": "725 Double Barrel Shotgun",
+      "name": "725 Double-Barrel Shotgun",
       "mode": "bd",
       "automatic": false,
       "status": "unavailable",
@@ -1481,7 +1481,7 @@
     },
     {
       "weapon_id": "18030000005",
-      "name": "725 Double Barrel Shotgun",
+      "name": "725 Double-Barrel Shotgun",
       "mode": "sol",
       "automatic": false,
       "status": "unavailable",
@@ -1490,7 +1490,7 @@
     },
     {
       "weapon_id": "18030000005",
-      "name": "725 Double Barrel Shotgun",
+      "name": "725 Double-Barrel Shotgun",
       "mode": "mp",
       "automatic": false,
       "status": "unavailable",
@@ -1643,41 +1643,41 @@
     },
     {
       "weapon_id": "18040000004",
-      "name": "QJB 201 Light Machine Gun",
+      "name": "QJB201 Light Machine Gun",
       "mode": "bd",
       "automatic": true,
       "status": "modeled",
       "reason": null,
       "metrics": {
-        "horizontal_travel": 5.15914,
+        "horizontal_travel": 4.96913,
         "duration_seconds": 1.4516000000000004,
-        "horizontal_travel_speed": 3.5541058142739033
+        "horizontal_travel_speed": 3.4232088729677583
       }
     },
     {
       "weapon_id": "18040000004",
-      "name": "QJB 201 Light Machine Gun",
+      "name": "QJB201 Light Machine Gun",
       "mode": "sol",
       "automatic": true,
       "status": "modeled",
       "reason": null,
       "metrics": {
-        "horizontal_travel": 5.15914,
+        "horizontal_travel": 4.96913,
         "duration_seconds": 1.4516000000000004,
-        "horizontal_travel_speed": 3.5541058142739033
+        "horizontal_travel_speed": 3.4232088729677583
       }
     },
     {
       "weapon_id": "18040000004",
-      "name": "QJB 201 Light Machine Gun",
+      "name": "QJB201 Light Machine Gun",
       "mode": "mp",
       "automatic": true,
       "status": "modeled",
       "reason": null,
       "metrics": {
-        "horizontal_travel": 5.15914,
+        "horizontal_travel": 4.96913,
         "duration_seconds": 1.4516000000000004,
-        "horizontal_travel_speed": 3.5541058142739033
+        "horizontal_travel_speed": 3.4232088729677583
       }
     },
     {
@@ -2060,7 +2060,7 @@
     },
     {
       "weapon_id": "18060000033",
-      "name": "Barrett M82 Sniper Rifle",
+      "name": "M82 Sniper Rifle",
       "mode": "bd",
       "automatic": false,
       "status": "unavailable",
@@ -2069,7 +2069,7 @@
     },
     {
       "weapon_id": "18060000033",
-      "name": "Barrett M82 Sniper Rifle",
+      "name": "M82 Sniper Rifle",
       "mode": "sol",
       "automatic": false,
       "status": "unavailable",
@@ -2078,7 +2078,7 @@
     },
     {
       "weapon_id": "18060000033",
-      "name": "Barrett M82 Sniper Rifle",
+      "name": "M82 Sniper Rifle",
       "mode": "mp",
       "automatic": false,
       "status": "unavailable",

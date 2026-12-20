@@ -81,4 +81,5 @@ For a while, packs treated it as `[0, 0]`.
 | Desert Eagle (horizontal `[-1, 1]` on a 0 pattern; vertical `[0, 0]`) | always left, **same amount every time** | steady |
 
 - **QSZ-92G:** its vertical kick varied while the Desert Eagle's stayed steady, so the variation is not spread. QSZ-92G's `[0, 1]` range is real on both axes, and the rule was removed. `[0, 1]` ranges count as data like every other range.
-- **Open, Desert Eagle:** a fixed leftward push, and no visible ±1 noise. Its recoil row (17041, the same in every mode) has no horizontal pattern, so the push comes from outside the row, probably gun kick. Why its symmetric range shows no noise is unexplained. If symmetric ranges generally have no effect in game, the multiplier overstates them.
+- **Open, Desert Eagle:** a fixed leftward push, and no visible ±1 noise. Its recoil row (17041, the same in every mode) has no horizontal pattern, so the push comes from outside the row, probably gun kick. Why its symmetric range shows no noise is unexplained.
+- **ASh-12 (2026-12-20, user):** with horizontal ±2.5 on a pattern step of about 2.1, the sideways path differs from burst to burst in short bursts. Symmetric ranges do act in game, so the multiplier stays. The Desert Eagle's missing noise is specific to that weapon or row (open).

@@ -65,7 +65,7 @@ for(const {pack} of input.weapons)for(const mode of ['bd','sol','mp']) {
   const preset=presets.recoil.create(context),c=preset.baseline;
   near(preset.score(c),100);
   if(c.pattern_model==='ads-chart-speed-tier-v2'){
-    chart++;near(c.pattern,c.vertical_excursion+c.horizontal_multiplier*c.horizontal_distance);
+    chart++;const [mh,mv]=c.random_multiplier;near(c.pattern,c.vertical_excursion*mv+c.horizontal_multiplier*c.horizontal_distance*mh);
     const expected=source.rows.find(r=>r.weapon_id===pack.weaponId&&r.mode===mode);
     const points=expected?.windows['20']?.points ??
       timedRecoil(pack,resolve([]),{},{mode,shot_count:20},{curves,kernel,calculate},{abstractProfile:true}).points;
@@ -86,8 +86,8 @@ for(const {pack} of input.weapons)for(const mode of ['bd','sol','mp']) {
       const profile=pack.handling.recoilProfiles[state.references.adsRecoilProfileId];
       const points=calculate.screeningChartContract.trajectory(profile,state.value('GRecoil_H',1),
         state.value('GRecoil_V',1),single,c.pattern_shots);
-      const ys=[0,...points.map(({y})=>y)];
-      near(c.pattern,Math.max(...points.map(({x})=>Math.abs(x)))+Math.max(...ys)-Math.min(...ys));
+      const ys=[0,...points.map(({y})=>y)],[mh,mv]=preset.randomMultiplier(state.references.adsRecoilProfileId);
+      near(c.pattern,Math.max(...points.map(({x})=>Math.abs(x)))*mh+(Math.max(...ys)-Math.min(...ys))*mv);
     }
   } else legacy++;
   const agility=presets.agility.create(context);

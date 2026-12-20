@@ -92,7 +92,8 @@ for(const {id} of stockCatalog.weapons){
           const raw=recoil.raw(build,selection,state);
           const x=chart.points.map(p=>p.x),y=chart.points.map(p=>p.y);
           const peak=fastestHorizontalSpeed(chart.points);
-          const expected=(Math.max(...y)-Math.min(...y))+horizontalSpeedMultiplier(peak.speed)*Math.max(...x.map(Math.abs));
+          const [mh,mv]=recoil.randomMultiplier(state.references.adsRecoilProfileId);  // random recoil (timed_recoil.mjs)
+          const expected=(Math.max(...y)-Math.min(...y))*mv+horizontalSpeedMultiplier(peak.speed)*(Math.max(...x.map(Math.abs))*mh);
           assert.equal(raw.pattern,expected,context);
           assert.deepEqual(recoil.raw(build,selection,prepared),raw,context);
           assert.equal(recoil.objectives(raw)[0],recoil.score(raw),context);

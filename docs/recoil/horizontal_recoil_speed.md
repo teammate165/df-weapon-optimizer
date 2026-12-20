@@ -17,14 +17,14 @@ Refresh source trajectories and all reports: `python tools/calculate_horizontal_
 | Rank | Weapon | Weapon ID | Horizontal speed | Total travel | Duration (s) |
 | ---: | --- | --- | ---: | ---: | ---: |
 | 1 | M249 Light Machine Gun | `18040000002` | 4.7234 | 6.2732 | 1.3281 |
-| 2 | QJB 201 Light Machine Gun | `18040000004` | 3.5541 | 5.1591 | 1.4516 |
-| 3 | QCQ171 Submachine Gun | `18020000011` | 3.5348 | 5.2788 | 1.4934 |
-| 4 | CI-19 Assault Rifle | `18010000038` | 3.5175 | 5.6808 | 1.6150 |
+| 2 | QCQ171 Submachine Gun | `18020000011` | 3.5348 | 5.2788 | 1.4934 |
+| 3 | CI-19 Assault Rifle | `18010000038` | 3.5175 | 5.6808 | 1.6150 |
+| 4 | QJB201 Light Machine Gun | `18040000004` | 3.4232 | 4.9691 | 1.4516 |
 | 5 | P90 Submachine Gun | `18020000002` | 3.3789 | 4.2885 | 1.2692 |
 | 6 | M250 General Machine Gun | `18040000003` | 3.2685 | 6.7690 | 2.0710 |
 | 7 | MP7 Submachine Gun | `18020000010` | 2.8590 | 3.4308 | 1.2000 |
 | 8 | AR-57 Assault Rifle | `18010000045` | 2.8386 | 3.5955 | 1.2667 |
-| 9 | MK47 Battle Rifle | `18010000043` | 2.7867 | 5.0830 | 1.8240 |
+| 9 | MK47 Assault Rifle | `18010000043` | 2.7867 | 5.0830 | 1.8240 |
 | 10 | Thompson Submachine Gun | `18020000046` | 2.6519 | 3.3588 | 1.2665 |
 | 11 | AKM Assault Rifle | `18010000006` | 2.6244 | 4.9864 | 1.9000 |
 | 12 | PKM General Machine Gun | `18040000001` | 2.5836 | 4.4032 | 1.7043 |
@@ -42,14 +42,14 @@ Refresh source trajectories and all reports: `python tools/calculate_horizontal_
 | 24 | CAR-15 Assault Rifle | `18010000031` | 1.6377 | 2.9529 | 1.8031 |
 | 25 | K437 Assault Rifle | `18010000040` | 1.4544 | 2.1250 | 1.4611 |
 | 26 | G3 Battle Rifle | `18010000023` | 1.4135 | 3.0240 | 2.1394 |
-| 27 | KC17 Assault Rifle | `18010000042` | 1.4067 | 2.1670 | 1.5405 |
+| 27 | KC-17 Assault Rifle | `18010000042` | 1.4067 | 2.1670 | 1.5405 |
 | 28 | AN-94 Assault Rifle | `18010000052` | 1.3857 | 2.4480 | 1.7667 |
 | 29 | Vityaz Submachine Gun | `18020000009` | 1.3722 | 2.2344 | 1.6283 |
 | 30 | SMG-45 Submachine Gun | `18020000006` | 1.2466 | 2.3496 | 1.8848 |
 | 31 | MP5 Submachine Gun | `18020000001` | 1.2075 | 1.6794 | 1.3908 |
 | 32 | Bizon Submachine Gun | `18020000005` | 1.1885 | 2.0550 | 1.7290 |
 | 33 | SCAR-H Battle Rifle | `18010000021` | 1.1788 | 2.2979 | 1.9494 |
-| 34 | SG 552 Assault Rifle | `18010000017` | 1.1703 | 1.4720 | 1.2578 |
+| 34 | SG552 Assault Rifle | `18010000017` | 1.1703 | 1.4720 | 1.2578 |
 | 35 | AUG Assault Rifle | `18010000015` | 1.1155 | 1.8735 | 1.6796 |
 | 36 | AKS-74 Assault Rifle | `18010000010` | 1.0932 | 2.3387 | 2.1394 |
 

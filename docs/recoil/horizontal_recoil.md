@@ -16,9 +16,9 @@ The earlier audit reproduced all 207 weapon/mode statuses and old available span
 
 | Rank | Weapon | Weapon ID | Horizontal distance | Min x | Max x |
 | ---: | --- | --- | ---: | ---: | ---: |
-| 1 | QJB 201 Light Machine Gun | `18040000004` | 5.2871 | -5.2871 | -0.2825 |
+| 1 | QJB201 Light Machine Gun | `18040000004` | 5.0591 | -5.0591 | -0.2698 |
 | 2 | AKM Assault Rifle | `18010000006` | 4.3435 | -0.3841 | 4.3435 |
-| 3 | MK47 Battle Rifle | `18010000043` | 3.9270 | 0.5440 | 3.9270 |
+| 3 | MK47 Assault Rifle | `18010000043` | 3.9270 | 0.5440 | 3.9270 |
 | 4 | M250 General Machine Gun | `18040000003` | 3.6785 | -3.6785 | 0.4655 |
 | 5 | QBZ95-1 Assault Rifle | `18010000008` | 3.6609 | -0.1493 | 3.6609 |
 | 6 | M249 Light Machine Gun | `18040000002` | 3.4428 | -0.4180 | 3.4428 |
@@ -28,7 +28,7 @@ The earlier audit reproduced all 207 weapon/mode statuses and old available span
 | 10 | PTR-32 Assault Rifle | `18010000024` | 2.1015 | -2.1015 | 0.6960 |
 | 11 | AR-57 Assault Rifle | `18010000045` | 1.9465 | 0.0850 | 1.9465 |
 | 12 | M4A1 Assault Rifle | `18010000001` | 1.8213 | -1.8213 | 0.6032 |
-| 13 | KC17 Assault Rifle | `18010000042` | 1.7810 | 0.2640 | 1.7810 |
+| 13 | KC-17 Assault Rifle | `18010000042` | 1.7810 | 0.2640 | 1.7810 |
 | 14 | QCQ171 Submachine Gun | `18020000011` | 1.5948 | -1.5948 | 0.3540 |
 | 15 | CAR-15 Assault Rifle | `18010000031` | 1.5898 | -0.7338 | 1.5898 |
 | 16 | CI-19 Assault Rifle | `18010000038` | 1.5696 | -1.5696 | 1.4004 |
@@ -47,7 +47,7 @@ The earlier audit reproduced all 207 weapon/mode statuses and old available span
 | 29 | P90 Submachine Gun | `18020000002` | 0.7095 | -0.4785 | 0.7095 |
 | 30 | Vityaz Submachine Gun | `18020000009` | 0.6979 | -0.3724 | 0.6979 |
 | 31 | G3 Battle Rifle | `18010000023` | 0.6696 | -0.6696 | 0.2448 |
-| 32 | SG 552 Assault Rifle | `18010000017` | 0.6248 | -0.3568 | 0.6248 |
+| 32 | SG552 Assault Rifle | `18010000017` | 0.6248 | -0.3568 | 0.6248 |
 | 33 | MCX LT Assault Rifle | `18010000044` | 0.6120 | -0.6120 | -0.1200 |
 | 34 | MP5 Submachine Gun | `18020000001` | 0.5970 | -0.0174 | 0.5970 |
 | 35 | MP7 Submachine Gun | `18020000010` | 0.5676 | -0.3828 | 0.5676 |

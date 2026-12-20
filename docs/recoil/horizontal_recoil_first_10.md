@@ -16,14 +16,14 @@ This is an opening-window diagnostic, not a replacement optimizer firing protoco
 
 | Rank | Weapon | Weapon ID | Horizontal distance | Min x | Max x |
 | ---: | --- | --- | ---: | ---: | ---: |
-| 1 | MK47 Battle Rifle | `18010000043` | 3.9270 | 0.5440 | 3.9270 |
-| 2 | QJB 201 Light Machine Gun | `18040000004` | 2.5511 | -2.5511 | -0.2825 |
+| 1 | MK47 Assault Rifle | `18010000043` | 3.9270 | 0.5440 | 3.9270 |
+| 2 | QJB201 Light Machine Gun | `18040000004` | 2.4244 | -2.4244 | -0.2698 |
 | 3 | AS Val Assault Rifle | `18010000037` | 1.9770 | 0.1770 | 1.9770 |
 | 4 | AKM Assault Rifle | `18010000006` | 1.7549 | -0.3841 | 1.7549 |
 | 5 | QCQ171 Submachine Gun | `18020000011` | 1.5948 | -1.5948 | 0.1896 |
 | 6 | CI-19 Assault Rifle | `18010000038` | 1.5696 | -1.5696 | 0.2844 |
 | 7 | M250 General Machine Gun | `18040000003` | 1.4140 | -1.4140 | 0.4655 |
-| 8 | KC17 Assault Rifle | `18010000042` | 1.3430 | 0.2640 | 1.3430 |
+| 8 | KC-17 Assault Rifle | `18010000042` | 1.3430 | 0.2640 | 1.3430 |
 | 9 | AR-57 Assault Rifle | `18010000045` | 1.2665 | 0.0850 | 1.2665 |
 | 10 | M14 Marksman Rifle | `18050000005` | 1.0985 | -0.0598 | 1.0985 |
 | 11 | M7 Battle Rifle | `18010000016` | 1.0395 | -1.0395 | 0.2835 |
@@ -54,7 +54,7 @@ This is an opening-window diagnostic, not a replacement optimizer firing protoco
 | 36 | Vityaz Submachine Gun | `18020000009` | 0.3724 | -0.3724 | 0.1897 |
 | 37 | K437 Assault Rifle | `18010000040` | 0.3630 | -0.0900 | 0.3630 |
 | 38 | Bizon Submachine Gun | `18020000005` | 0.3578 | -0.3578 | 0.1507 |
-| 39 | SG 552 Assault Rifle | `18010000017` | 0.3568 | -0.3568 | 0.0448 |
+| 39 | SG552 Assault Rifle | `18010000017` | 0.3568 | -0.3568 | 0.0448 |
 | 40 | MP5 Submachine Gun | `18020000001` | 0.2748 | -0.0174 | 0.2748 |
 | 41 | AK-12 Assault Rifle | `18010000018` | 0.2717 | -0.2717 | 0.2106 |
 | 42 | SMG-45 Submachine Gun | `18020000006` | 0.2586 | -0.2586 | 0.1860 |
