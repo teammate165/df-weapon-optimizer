@@ -20,7 +20,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from sync_dfttk_database import LEGACY_ITEMS, MONOLITH_ID, MONOLITH_NAME, ROOT, apply_local_overlays, assemble, load, without_legacy
+from sync_dfttk_database import LEGACY_ITEMS, MONOLITH_ID, MONOLITH_NAME, ROOT, apply_local_overlays, assemble, client_gunsmith, load, without_legacy
 from prepare_project_runtime import prepare
 
 REFERENCE = ROOT / '.scratch/calibration-check'
@@ -35,8 +35,8 @@ def pack(weapon_id):
 
 def catalog():
     translations = json.loads((ROOT / 'translation/translations.json').read_text('utf-8'))
+    shop = client_gunsmith()['shop']  # Detonation tiers, limits, prices and part costs (tools/import_client_gunsmith.py)
     with sqlite3.connect(f'{(ROOT / "delta_force_weapons.sqlite").as_uri()}?mode=ro', uri=True) as db:
-        shop = json.loads(db.execute("SELECT record_json FROM dfttk_raw_files WHERE path='catalog/bd-shop.json' ORDER BY rowid DESC LIMIT 1").fetchone()[0])
         weapon_prices = dict(db.execute("SELECT item_id,price_daily FROM prices WHERE item_type='weapon'"))
         prices = dict(db.execute("SELECT item_id,price_daily FROM prices WHERE item_type='part'"))
         sources = [dict(zip(('type', 'currency', 'updated_at', 'source'), r)) for r in db.execute('SELECT item_type,currency,updated_at,source FROM price_sources')]
@@ -45,7 +45,7 @@ def catalog():
         slots = dict(db.execute('SELECT item_id,slot FROM parts'))
     names[MONOLITH_ID] = MONOLITH_NAME
     slots[MONOLITH_ID] = 'magazine'
-    # The parts table has no Monolith row: its name, slot and user-observed Operations price (dfttk's shop has its
+    # The parts table has no Monolith row: its name, slot and user-observed Operations price (the client shop has its
     # 200-point Detonation cost).
     prices[MONOLITH_ID] = 34_600
     return dict(weapons=weapons, names=names, slots=slots, shop=shop, prices=prices, legacy=sorted(LEGACY_ITEMS), provenance=dict(data_version=MANIFEST['dataVersion'], runtime_version=MANIFEST['version'], price_sources=sources, model_policies={'laser_bonus_stacking': 'strongest_per_stat_v1'}, global_verified=False))

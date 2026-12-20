@@ -189,6 +189,26 @@ Of 728 weapon and part profiles, 723 were identical:
 
 **FS-12 TacticalEffective (named gap).** The FS-12's pump state (`TacticalEffective` scope) swaps its ADS spread and Warfare bullet rows and replaces `ChamberTime`, `FireInterval` and `FireCD`. The packs carry the scoped timing ops, but no model evaluates that state, so its row swaps are not imported. The HVK Whirlwind Warfare bullet swap listed below is in the packs (`BulletFlyingId_Breakthrough`), with client contents.
 
+**Attachment compatibility and the Detonation shop (adopted 2026-12-20).** `tools/import_client_gunsmith.py` writes `data/client_gunsmith.json`. `apply_client_assembly` (first in `apply_local_overlays`) and `builder_server.catalog` read it.
+- **Socket options:** an item's `PartsDataTable.RuleId` selects its `PartsRuleTable` rows, one per (socket, option item). `PartsRuleGroupTable` groups arrive already expanded, and no mode has its own table.
+  - **Totals:** 2,932 of 2,946 sockets were identical; after the import 2,942 are.
+  - **Changes:**
+    - The M870 no longer offers AT4 ammo and an AT4 sight (neither player-selectable).
+    - The AN-94 default handguard's foregrip socket takes the client's 14 grips, not dfttk's 22. In every mode that equals the published Detonation list plus the Phase Combat Foregrip and a hidden grip. The `MODE_RESTRICTIONS` overlay still narrows Detonation to the published list.
+    - The AN-94's default barrel `13020000619` and magazine `13120000390` now provide their client sockets: 29 muzzles, and the Badger Small Mag Assist in socket 44. Its certified "limited" benchmark changed.
+    - The White Phosphor scope on the AN-94 is in the client's list, so it left `COMPATIBILITY_ADDITIONS`.
+  - **Left out:** five client options no pack carries, so they have no stats: `13600000001`, `13020000626` (M250 Focus Barrel Void), `13020000627` (HVK Variable Pressure Barrel Kit), `13050000435`, `13120000401`.
+  - **Kept:** the Monolith overlay's muzzle socket.
+  - `IsHiddenInGunsmith` does not remove an option: dfttk lists those items too.
+- **Extra occupancy:** `PartsDataTable.ExtraOccupySockets`, 269 of 269 identical.
+- **Detonation shop:** identical to dfttk except for 5 parts no player can mount.
+  - Tier `ArmGroup` and `GunsmithLimit` come from `CompetitiveArmoryTable`. The weapon price is the weapon's own `PartsDataTable.BlastingGunsmithCost`; `BombDefusalItemTable.ItemPrice` is a different, higher number.
+  - 69 of 69 weapons and 2,537 of 2,542 part costs match. Four parts the client lacks keep dfttk's cost (none is player-selectable); Dragon's Breath `13550000001` is 0 in the client, 200 in dfttk.
+  - `IsHiddenInGunsmith_BombDefusal` matches dfttk's 3 hidden items.
+- **Not imported:** the 281 always-mounted defaults and the forced mounts in `assembly.coupling` stay dfttk's.
+  - 135 of 192 forced mounts match `WeaponDisplay/WeaponExtraModelTable` (barrel → handguard model). The rest are kit conversions such as the PKM Bullpup Kit.
+  - Defaults have no single client table. Gun desc presets (`GunDescTable`, for example `10010000122` for the M4A1) hold them, but nothing links a weapon to its stock preset.
+
 **Main-stat curves and calibration (audited 2026-12-20).** Both are already client-identical, so nothing is imported:
 - `tools/audit_client_curves.py`: all 3,726 weapon × main stat × rule target × mode curves match `WeaponMainAttributeTable` (the weapon's own row, else the default) and its `FloatCurve` assets, mapping types included. Detonation reads `FloatCurve`, as dfttk does (the open in-game check above).
 - `tools/audit_client_tunes.py`: all 691 part tunes match `TunePartFunctionTable` through each part's `TuneIds`: slider type, range, rule targets, modifiers and `PartTuneCurve` curves.

@@ -112,11 +112,10 @@ LEGACY_ITEMS = {
     '13020000595', '13020000590', '13020000603', '13120000381', '13120000380', '13050000427',  # HVK kits
     '13120000379',  # SVCH seasonal magazine
 }
-# Mounts DFTTK's option lists miss, each confirmed in game (DeltaForceAPI ListItemCompatibleParts flagged them;
-# tools/audit_slot_legality.py). (host item, socket number) -> parts added to that socket in every mode.
-COMPATIBILITY_ADDITIONS = {
-    ('18010000052', 11): ['13110000067'],  # AN-94 optic: White Phosphor Thermal Scope (2026-12-15)
-}
+# Mounts the client's option lists miss, each confirmed in game (DeltaForceAPI ListItemCompatibleParts flagged them;
+# tools/audit_slot_legality.py). (host item, socket number) -> parts added to that socket in every mode. The AN-94
+# White Phosphor Thermal Scope (2026-12-15) left this list on 2026-12-20: the client lists it.
+COMPATIBILITY_ADDITIONS = {}
 # Sockets whose options narrow in some modes, as published: (host item, socket number) -> {mode: the only parts allowed}.
 MODE_RESTRICTIONS = {
     ('13050000424', 8): {'bd': {  # AN-94 default barrel foregrip, published Detonation list
@@ -370,8 +369,72 @@ def add_part_from_donor(weapon, item_id):
         weapon['display']['objects'][item_id] = data['display']
 
 
+@lru_cache(maxsize=1)
+def client_gunsmith():
+    # Socket options, extra occupancy and the Detonation shop from the client (tools/import_client_gunsmith.py).
+    return json.loads((ROOT / 'data/client_gunsmith.json').read_text('utf-8'))
+
+
+@functools.cache
+def carried_by_some_pack(item_id):
+    try:
+        return bool(donor_part(item_id))
+    except ValueError:
+        return False
+
+
+def apply_client_assembly(weapon):
+    """Each provider's socket options and each part's extra occupancy become the client's.
+
+    Every part with client sockets provides them (dfttk gives none to e.g. the AN-94's default barrel and magazine).
+    A client option this pack has no data for takes it from another weapon's pack; one no pack carries (a part newer
+    than dfttk's catalog) is left out. Returns those left-out (host, socket, item) triples."""
+    client, missing = client_gunsmith(), []
+    providers, created = weapon['assembly']['socketProviders'], set()
+
+    def provide(item):
+        if item in client['sockets'] and item not in providers:
+            providers[item] = {'sockets': []}
+            created.add(item)
+            queue.append(item)
+
+    queue = list(providers)
+    for item in list(weapon['parts']):
+        provide(item)
+    while queue:
+        host = queue.pop()
+        provider, theirs = providers[host], client['sockets'].get(host)
+        if theirs is None:
+            continue
+        present = {str(s['socketId']) for s in provider['sockets']}
+        provider['sockets'] += [{'socketId': int(s), 'optionItemIds': []} for s in theirs if s not in present]
+        for socket in provider['sockets']:
+            options = []
+            for item in theirs.get(str(socket['socketId']), []):
+                if item not in weapon['parts'] and carried_by_some_pack(item):
+                    add_part_from_donor(weapon, item)
+                if item in weapon['parts']:
+                    options.append(item)
+                    provide(item)
+                else:
+                    missing.append((host, socket['socketId'], item))
+            socket['optionItemIds'] = options
+        provider['sockets'] = [s for s in provider['sockets'] if s['optionItemIds'] or str(s['socketId']) in present]
+    for host in created:
+        if not providers[host]['sockets']:
+            del providers[host]
+    occupancy = weapon['assembly']['extraOccupancy']
+    for item in weapon['parts']:
+        if item in client['extraOccupancy']:
+            occupancy[item] = {'occupiedSocketIds': client['extraOccupancy'][item]}
+        else:
+            occupancy.pop(item, None)
+    return missing
+
+
 def apply_local_overlays(weapon_id, weapon):
     """Mutates and returns `weapon`, a fresh `assemble` result."""
+    apply_client_assembly(weapon)
     apply_client_part_effects(weapon)
     apply_client_weapons(weapon_id, weapon)
     profiles = firing_kick_profiles()
