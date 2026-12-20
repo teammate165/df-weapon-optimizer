@@ -48,6 +48,11 @@ Mode keys in our data: `sol` Operations, `mp` Warfare, `bd` Detonation.
 
 - One importer per data family: `tools/import_client_<family>.py <Content> --version <client version>` writes `data/client_<family>.json` with the version, and `tools/sync_dfttk_database.py` `apply_local_overlays` applies it over the dfttk pack. Model: `tools/import_client_firing_anim.py` (rows checked against dfttk where both have them; stops if too few overlap).
 - Where client and dfttk overlap, the importer compares them and prints the count that match. A mismatch is a finding: report it, keep the client value.
+- Importers so far, applied in this order by `apply_local_overlays`:
+  - `import_client_part_effects.py`: numeric part and weapon ops; `audit_client_part_effects.py` compares every op.
+  - `import_client_rows.py`: recoil, spread, aiming and bullet profiles. `--audit-only` compares them without writing; add a family to its `FAMILIES` table.
+  - `import_client_firing_anim.py`: firing-animation rows.
+- After an importer changes base patterns, run `python tools/calculate_horizontal_recoil.py` (from `tools/`) to refresh the stored horizontal snapshots.
 - After an import: rebuild the export (`python tools/build_github_pages.py --output .scratch/github-pages-site`), run `python tools/run_tests.py --changed`, and `node tools/verify_accelerated.mjs --data .scratch/github-pages-site/data` when solver inputs moved. Record the finding in `docs/mechanics/game_client_weapon_mechanics.md`.
 
 Done when every value used names its source (client table and row, or the fallback and why), and inferred rules are marked and listed in TODO.md's in-game checks item.

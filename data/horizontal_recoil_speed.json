@@ -770,9 +770,9 @@
       "status": "modeled",
       "reason": null,
       "metrics": {
-        "horizontal_travel": 2.3039999999999994,
+        "horizontal_travel": 2.4599999999999995,
         "duration_seconds": 1.3566,
-        "horizontal_travel_speed": 1.6983635559486947
+        "horizontal_travel_speed": 1.8133569217160546
       }
     },
     {
@@ -783,9 +783,9 @@
       "status": "modeled",
       "reason": null,
       "metrics": {
-        "horizontal_travel": 2.3039999999999994,
+        "horizontal_travel": 2.4599999999999995,
         "duration_seconds": 1.3566,
-        "horizontal_travel_speed": 1.6983635559486947
+        "horizontal_travel_speed": 1.8133569217160546
       }
     },
     {
@@ -796,9 +796,9 @@
       "status": "modeled",
       "reason": null,
       "metrics": {
-        "horizontal_travel": 2.3039999999999994,
+        "horizontal_travel": 2.4599999999999995,
         "duration_seconds": 1.3566,
-        "horizontal_travel_speed": 1.6983635559486947
+        "horizontal_travel_speed": 1.8133569217160546
       }
     },
     {

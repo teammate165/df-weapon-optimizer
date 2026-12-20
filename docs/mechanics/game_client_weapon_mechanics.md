@@ -153,6 +153,27 @@ The Detonation redirect (`RedirectDataTables/BP`) does not override this table. 
 
 **AN-94 timing.** `WeaponAttributeTable_AN94`: `FireInterval` 0.1 s, curve `AN94_firerate` on the continuous-fire count (×1/3 for counts 0–2, ×1 from 3), `ComboResetInterval` 0.18 s and `ComboDecayRateMultiplier` −1. That gives three shots at 1,800 RPM, then 600 RPM, with 100 ms from shot 3 to 4. A pause of 180 ms or more restarts the opening; counting it from the last shot is inferred. [AN-94 timing](../recoil/an94_automatic_timing.md)
 
+**Part effects per mode (adopted 2026-12-20).** `tools/import_client_part_effects.py` writes the client's numeric part and weapon ops (`data/client_part_effects.json`, 709 items). `apply_client_part_effects` puts them in place of dfttk's on every target the pack models. `tools/audit_client_part_effects.py` compares the two: 3,376 item-modes identical and 101 different. Only 6 differences moved a modeled value:
+- SR-25 HVK Binary Trigger Stock Kit `13040000252`, all modes: `GRateOfFire` −0.12 against dfttk's −0.0534, so 414 RPM instead of about 385.
+- ASh-12 `18010000012` Detonation: own `DisplayAttrValues.2` 30 (dfttk 35).
+- `18010000023`: own `DisplayAttrValues.2` = 30 in Detonation, not Warfare.
+
+The rest are ops the pack does not model: animation, IK, view and reload rules; fire-mode rules, carried as special-fire overrides; and row swaps with no row profiles yet. The missing swaps are the FS-12 TacticalEffective swaps, damage on `13120000381`, sway on `13020000556`, and the `FiringAnimMode` switch on `13050000425`. That switch confirms the base-table reading of row 71. 12 item-modes (4 parts) are not in the client.
+
+**Recoil, spread, aiming and bullet rows (adopted 2026-12-20).** `tools/import_client_rows.py` finds the client row behind each pack profile and converts it to pack form (`data/client_rows.json`); `apply_client_rows` replaces dfttk's contents. It reads:
+- the weapon's attribute row, per mode: `RedirectDataTables/MP` is Warfare, `RedirectDataTables/BP` is Detonation, the plain table is Operations;
+- the part's unscoped row-swap op.
+
+Tables merge across `WeaponBase`, the `RecDataSet` folders (AN-94, RM277) and the operator `CombinationTables` (SVCH has rows only there). No id is defined twice with different contents.
+
+Of 728 weapon and part profiles, 723 were identical:
+- **Recoil 188/192:** the 4 differences are two malformed tokens. Row 11430 (`18010000043`, both hip and ADS) has `3`.7` at shot 38, and row 11190 (`18010000044`) has `1.3-` at shot 11. dfttk read both as 0; we read them as C `atof` does, giving 3 and 1.3. This is inferred and listed with the in-game checks.
+- **Spread 179/180:** RM277 `18010000049` hip spread is 2.35/5.9 in both client tables; dfttk had 2.7/6.8.
+- **Aiming:** 69/69 identical.
+- **Bullet:** 239/239 identical. Row 31703 has one falloff distance and no rate; we read it as no falloff, as dfttk does.
+
+Ammo profiles (21 spread, 3 bullet) hang off `AmmoDataTable` and are not resolved yet. Nearly every recoil row also has a per-shot random range (`HorizontalRandomRecoil`, `VerticalRandomRecoil`; M4A1 continuous fire ±0.2 H, ±0.4 V) that dfttk drops and the solver does not model.
+
 **Attribute limit table (open).** `WeaponBase/WeaponAttributeLimitTable` has 14 weapon rows. AKM's row has `VerticalRecoil` −0.6 and `HorizontalRecoil` −0.4; the other 13 have −0.5 and −0.4. All 14 also have `RecoilReroundScale` 0.5, `KeepFireStability` 0.6, `WaistBaseSpreadReduction` −0.6 and `KeepFireAccuracy` 0.6. `DataTableAssetInfo` gives it `UseScene` 152. Reading the bits from the mode folders (inferred): 8 is Operations, 16 Warfare and 128 Detonation in a match, and 4 the lobby and Gunsmith. So the table loads in matches only, like throwable damage. If these are limits on total part reduction, they bind: our AKM Detonation pattern-only Max build has `GRecoil_V` −0.82 and `GRecoil_H` −0.47 against stock. We do not model the table. An in-match AKM recording against the model settles it.
 
 **Camera-shake units.** `WeaponRecoilTable` names `RecoilShakePitch`/`Yaw` amplitudes without a unit. Degrees is only the engine's rotation convention, so this is still unconfirmed.

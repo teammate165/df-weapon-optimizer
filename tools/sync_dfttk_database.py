@@ -252,6 +252,62 @@ def client_firing_anim():
 
 
 @lru_cache(maxsize=1)
+def client_part_effects():
+    # Numeric part and weapon effects per mode from the game client (tools/import_client_part_effects.py).
+    return json.loads((ROOT / 'data/client_part_effects.json').read_text('utf-8'))['items']
+
+
+# Client target names that dfttk spells differently.
+CLIENT_TARGET_ALIASES = {'SprintToFireSpeed': 'GSprintToFireTime'}
+
+
+def apply_client_part_effects(weapon):
+    """The client's numeric ops replace the pack's on every item and mode both have (client-data source order).
+
+    Only targets the pack models with numeric values are taken; row swaps (string profile ids), the firing-animation
+    swap (its own importer) and targets the pack never reads stay as the pack has them. Returns the changed
+    (item, mode) pairs."""
+    effects = weapon['effectsByItemId']
+    numeric = lambda op: isinstance(op.get('value'), (int, float)) and not isinstance(op.get('value'), bool)
+    known = {op['target'] for modes in effects.values() for ops in modes.values() for op in ops or [] if numeric(op)}
+    known.discard('WeaponAppearanceTable.FiringAnimId')
+    client, changed = client_part_effects(), []
+    for item_id, modes in effects.items():
+        for mode, ops in modes.items():
+            theirs = client.get(item_id, {}).get(mode)
+            if theirs is None or ops is None:
+                continue
+            kept = [op for op in ops if not (numeric(op) and op['target'] in known)]
+            taken = [dict(operation=o, target=CLIENT_TARGET_ALIASES.get(t, t), modifier=m, value=v, scope=sc)
+                     for o, t, m, v, sc in theirs if CLIENT_TARGET_ALIASES.get(t, t) in known]
+            new = kept + taken
+            key = lambda op: (op['operation'], op['target'], op['modifier'], round(float(op['value']), 9) if numeric(op) else str(op['value']), op['scope'])
+            if sorted(map(key, new)) != sorted(map(key, ops)):
+                changed.append((item_id, mode))
+                modes[mode] = new
+    return changed
+
+
+@lru_cache(maxsize=1)
+def client_rows():
+    # Recoil, spread, aiming and bullet profiles converted from the client's rows (tools/import_client_rows.py).
+    return json.loads((ROOT / 'data/client_rows.json').read_text('utf-8'))['profiles']
+
+
+CLIENT_ROW_TABLES = {'recoil': ('handling', 'recoilProfiles'), 'spread': ('handling', 'spreadProfiles'),
+                     'aiming': ('handling', 'aimingProfiles'), 'bullet': ('combat', 'bulletProfiles')}
+
+
+def apply_client_rows(weapon):
+    """Each pack profile the client has a row for takes the client's contents (client-data source order)."""
+    for family, (section, table) in CLIENT_ROW_TABLES.items():
+        rows = client_rows()[family]
+        for pid in weapon[section].get(table, {}):
+            if pid in rows:
+                weapon[section][table][pid] = json.loads(json.dumps(rows[pid]))  # packs are mutated later
+
+
+@lru_cache(maxsize=1)
 def camera_shake_profiles():
     # DeltaForceAPI camera shake (tools/build_camera_shake_profiles.py); its own file because dfttk carries none.
     return json.loads((ROOT / 'data/deltaforceapi_camera_shake.json').read_text('utf-8'))['profiles']
@@ -294,6 +350,8 @@ def add_part_from_donor(weapon, item_id):
 
 def apply_local_overlays(weapon_id, weapon):
     """Mutates and returns `weapon`, a fresh `assemble` result."""
+    apply_client_part_effects(weapon)
+    apply_client_rows(weapon)
     profiles = firing_kick_profiles()
     if weapon_id in profiles:
         weapon['firingKickProfile'] = profiles[weapon_id]

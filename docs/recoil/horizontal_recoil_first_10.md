@@ -1,7 +1,5 @@
 # Horizontal recoil: first 10 bullets
 
-Superseded 2026-12-02: the optimizer uses the [fastest 200 ms horizontal-speed tier](horizontal_window_speed_trial.md) over the 20-shot window. Kept in place because [horizontal recoil](horizontal_recoil.md) links it and `tools/horizontal_recoil_reports.mjs` regenerates it (regeneration drops this note).
-
 [20-bullet horizontal travel speed ranking](horizontal_recoil_speed.md). Speed is the newly proposed threshold metric; the distance table below remains a separate diagnostic.
 
 **Current metric: maximum horizontal distance from the pre-fire origin**, `H = max(abs(x_i))`, with origin `x=0`. Use the first 10 cumulative post-shot ADS points, including the first-shot impulse without recentering. Left and right count equally. Repeated travel does not accumulate. Left-to-right span is obsolete for ranking.

@@ -1,7 +1,5 @@
 # Horizontal recoil travel speed: 20 bullets
 
-Superseded 2026-12-02 by the [fastest 200 ms speed trial](horizontal_window_speed_trial.md). Kept in place because current recoil docs link it and `tools/calculate_horizontal_speed.py` regenerates it (regeneration drops this note).
-
 Historical candidate retained as a jitter diagnostic: mean absolute horizontal travel speed, lower is better. The selected research metric is now [fastest 200 ms speed](horizontal_window_speed_trial.md). Rank 1 has the greatest speed. Base configuration, automatic ADS, no user tuning.
 
 `speed = sum(abs(x[i] - x[i-1]), i=2..20) / ((t[20] - t[1]) / 1000)`
@@ -38,9 +36,9 @@ Refresh source trajectories and all reports: `python tools/calculate_horizontal_
 | 18 | UZI Submachine Gun | `18020000004` | 1.9481 | 2.8464 | 1.4611 |
 | 19 | M7 Battle Rifle | `18010000016` | 1.9055 | 3.3453 | 1.7556 |
 | 20 | PTR-32 Assault Rifle | `18010000024` | 1.8427 | 3.3225 | 1.8031 |
-| 21 | K416 Assault Rifle | `18010000013` | 1.7827 | 2.3100 | 1.2958 |
-| 22 | ASh-12 Battle Rifle | `18010000012` | 1.7500 | 3.9900 | 2.2800 |
-| 23 | MCX LT Assault Rifle | `18010000044` | 1.6984 | 2.3040 | 1.3566 |
+| 21 | MCX LT Assault Rifle | `18010000044` | 1.8134 | 2.4600 | 1.3566 |
+| 22 | K416 Assault Rifle | `18010000013` | 1.7827 | 2.3100 | 1.2958 |
+| 23 | ASh-12 Battle Rifle | `18010000012` | 1.7500 | 3.9900 | 2.2800 |
 | 24 | CAR-15 Assault Rifle | `18010000031` | 1.6377 | 2.9529 | 1.8031 |
 | 25 | K437 Assault Rifle | `18010000040` | 1.4544 | 2.1250 | 1.4611 |
 | 26 | G3 Battle Rifle | `18010000023` | 1.4135 | 3.0240 | 2.1394 |
