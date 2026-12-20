@@ -64,7 +64,7 @@ def recoil_section(section, empty_values):
     return out
 
 
-RANDOM_KEYS = ('horizontalRandom', 'verticalRandom', 'horizontalRandomPerShot', 'verticalRandomPerShot')
+RANDOM_KEYS = ('horizontalRandom', 'verticalRandom', 'horizontalRandomPerShot', 'verticalRandomPerShot', 'cameraShake')
 
 
 def dfttk_view(profile):
@@ -74,6 +74,18 @@ def dfttk_view(profile):
     return {k: dfttk_view(v) for k, v in profile.items() if k not in RANDOM_KEYS}
 
 
+def camera_shake(axis):
+    """One camera-shake axis in DeltaForceAPI's layout, plus `amplitude`, the expected absolute shake per shot:
+    wholeAmplitude x sum of percent_i x (|amplitudeMin_i| + |amplitudeMax_i|) / 2; DeltaForceAPI's 66 weapons matched exactly (2026-12-20)."""
+    out = {'afterFireCycleTime': axis['AfterFireCycleTime'], 'afterFireDampingRatio': axis['AfterFireDampingRatio'],
+           'amplitudeMax': axis['AmplitudeMax'], 'amplitudeMin': axis['AmplitudeMin'], 'frequency': axis['Frequency'],
+           'inFireDampingRatio': axis['InFireDampingRatio'], 'percent': axis['Percent'], 'shiftMax': axis['ShiftMax'],
+           'shiftMin': axis['ShiftMin'], 'wholeAmplitude': axis['WholeAmplitude']}
+    bands = zip(out['amplitudeMin'], out['amplitudeMax'], out['percent'], strict=True)
+    out['amplitude'] = out['wholeAmplitude'] * sum(w * (abs(lo) + abs(hi)) / 2 for lo, hi, w in bands)
+    return out
+
+
 def recoil_profile(row, like):
     """`like` is dfttk's profile: it decides whether an empty loop or empty value lists appear at all."""
     out = {}
@@ -81,6 +93,8 @@ def recoil_profile(row, like):
                         ('loop', 'ContinueShootRecoilLoop')):
         if name in like:
             out[name] = recoil_section(row[field], 'horizontalValues' in like[name])
+    # The row's camera shake (dfttk carries none; packs took it from DeltaForceAPI per weapon).
+    out['cameraShake'] = {'pitch': camera_shake(row['RecoilShakePitch']), 'yaw': camera_shake(row['RecoilShakeYaw'])}
     return out
 
 

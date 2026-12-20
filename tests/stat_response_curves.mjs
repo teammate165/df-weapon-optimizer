@@ -32,12 +32,12 @@ close(at(control, 'detailed:vertical'), m4.stats.current.recoil.adsVerticalSpan)
 close(at(control, 'detailed:springKickVertical'), m4.stats.current.recoil.springKickVertical);
 assert.equal(control.x_label, 'Effective Control points');
 
-// Stability: camera shake in units replaces the ratio; a weapon without shake data keeps the ratio.
+// Stability: camera shake in units replaces the ratio; every weapon has client shake data (AN-94 since 2026-12-20).
 const stability = (await evaluate('18010000001', {response_stat: '6'})).response_curve;
 assert(stability.series.some(s => s.key === 'detailed:hipCameraShakeHorizontal') && stability.series.find(s => s.key === 'camera').replaced);
 close(at(stability, 'detailed:adsCameraShakeVertical'), m4.stats.current.stability.adsCameraShakeVertical);
 const an94 = (await evaluate('18010000052', {response_stat: '6'})).response_curve;
-assert(!an94.series.find(s => s.key === 'camera').replaced && !an94.series.some(s => s.key === 'detailed:adsCameraShakeVertical'));
+assert(an94.series.find(s => s.key === 'camera').replaced && an94.series.some(s => s.key === 'detailed:adsCameraShakeVertical'));
 
 // Handling: silent walk speed rises with Handling.
 const silent = (await evaluate('18010000001', {response_stat: '5'})).response_curve.series.find(s => s.key === 'silent_walk');

@@ -157,7 +157,7 @@ assert(builds > 0 && values > 0);
   assert.equal(withFfc.hipCameraShakeHorizontal, m4.cameraShakeProfile.hip.yaw.amplitude * factor);
   const an94 = JSON.parse(readFileSync(join(data, 'weapons', '18010000052.json'), 'utf8'));
   for (const id of ['adsCameraShakeVertical', 'adsCameraShakeHorizontal', 'hipCameraShakeVertical', 'hipCameraShakeHorizontal']) {
-    assert(ignoredStatIds(an94).includes(id), `AN-94 ignores ${id}`);
+    assert(!ignoredStatIds(an94).includes(id), `AN-94 has ${id} (client shake, 2026-12-20)`);
   }
 }
 console.log(`detailed-stat registry: ${ids.length} stats, ${weapons} weapons x 3 modes, ${builds} builds, ` +

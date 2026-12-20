@@ -309,9 +309,30 @@ def apply_client_rows(weapon):
 
 
 @lru_cache(maxsize=1)
+def client_weapons():
+    return json.loads((ROOT / 'data/client_weapons.json').read_text('utf-8'))['weapons']
+
+
+def apply_client_weapons(weapon_id, weapon):
+    """The weapon's attribute-row fields (tools/import_client_weapons.py) replace dfttk's."""
+    for dotted, value in client_weapons().get(weapon_id, {}).items():
+        *path, last = dotted.split('.')
+        node = weapon['weapon']
+        for key in path:
+            node = node.setdefault(key, {})
+        node[last] = json.loads(json.dumps(value))  # packs are mutated later
+
+
+@lru_cache(maxsize=1)
 def camera_shake_profiles():
-    # DeltaForceAPI camera shake (tools/build_camera_shake_profiles.py); its own file because dfttk carries none.
-    return json.loads((ROOT / 'data/deltaforceapi_camera_shake.json').read_text('utf-8'))['profiles']
+    # Each weapon's camera shake from its own client recoil rows (tools/import_client_rows.py; dfttk carries none).
+    rows = client_rows()['recoil']
+    out = {}
+    for pid, row in rows.items():
+        parts = pid.split(':')
+        if parts[1] == 'weapon' and parts[-1] in ('adsRecoil', 'hipRecoil') and 'cameraShake' in row:
+            out.setdefault(parts[2], {})['ads' if parts[-1] == 'adsRecoil' else 'hip'] = row['cameraShake']
+    return {wid: shake for wid, shake in out.items() if len(shake) == 2}
 
 
 @lru_cache(maxsize=1)
@@ -352,6 +373,7 @@ def add_part_from_donor(weapon, item_id):
 def apply_local_overlays(weapon_id, weapon):
     """Mutates and returns `weapon`, a fresh `assemble` result."""
     apply_client_part_effects(weapon)
+    apply_client_weapons(weapon_id, weapon)
     profiles = firing_kick_profiles()
     if weapon_id in profiles:
         weapon['firingKickProfile'] = profiles[weapon_id]

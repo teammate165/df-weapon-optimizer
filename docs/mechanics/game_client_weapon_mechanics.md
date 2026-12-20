@@ -180,6 +180,15 @@ Of 728 weapon and part profiles, 723 were identical:
 
 `13020000173` overrides only `DamagePointId.HeadDamageRate` (a numeric op, not a row swap).
 
+**Weapon attributes and fire control (adopted 2026-12-20).** `tools/import_client_weapons.py` converts each weapon's Operations `WeaponAttributeTable` row into the pack's `weapon` fields (`data/client_weapons.json`); `apply_client_weapons` writes them over dfttk's. That covers fire modes and timing, ammo type, magazine and carried ammo (Detonation from `MaxCarriedAmmoCount_BombDefusal`, Warfare from its redirect row), projectiles per shot, reload, equip and sprint-to-fire times, shot distance, hit-sway scales and the base main stats. 2066 of 2070 fields were identical. The 4 differences, now the client's:
+- AN-94 `18010000052` fire modes: client Single, Burst and Auto; dfttk Auto only. Certificates did not change.
+- FS-12 `18030000006` fire modes: client adds `SinglePump`.
+- Compound Bow `18150000001` carried ammo: client 16 in Operations (dfttk 30); Detonation 30 in both.
+
+`WeaponClipCapacityTable` `BaseClipCapacity` equals the magazine size of all 69 weapons. Magazine parts set `GMagCapacity` through the client part effects; the M250 Monolith overlay holds the client's own values (functions 150400, 1150400). `sway.baseBreathRangeDegrees` is not on the attribute row and stays dfttk's.
+
+**FS-12 TacticalEffective (named gap).** The FS-12's pump state (`TacticalEffective` scope) swaps its ADS spread and Warfare bullet rows and replaces `ChamberTime`, `FireInterval` and `FireCD`. The packs carry the scoped timing ops, but no model evaluates that state, so its row swaps are not imported. The HVK Whirlwind Warfare bullet swap listed below is in the packs (`BulletFlyingId_Breakthrough`), with client contents.
+
 **Movement rows (adopted 2026-12-20).** The weapon attribute row has one movement id per mode: `MovementSpeedID` (Operations), `BattlefieldMovementSpeedID` (Warfare), `BombDefusalMovementSpeedID` (Detonation). Each points to a raw `Character/MovementSpeedConfig` row (keyed by `SpeedID`), not a formula: walk is `StandRunSpeed`, sprint `StandSprintSpeed`, silent move `StandSilentWalkSpeed`, ADS factor `StandAimSpeedFactor`, firing factor `StandFireSpeedFactor`. Parts swap `MovementSpeedId` in Operations and Detonation and `BattlefieldMovementSpeedId` in Warfare. All 228 profiles are identical to dfttk. Row 30301 is defined twice with different silent-walk speeds (190 and 290); no profile uses it.
 
 Nearly every recoil row also has a per-shot random range; the packs carry it and the solver does not model it ([random recoil](../recoil/random_recoil.md)).

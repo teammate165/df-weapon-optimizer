@@ -63,7 +63,7 @@ const springKick = (spring, axis, scales) => {
   return ['mul', amplitude, scales.reduce((product, key) => ['mul', product, axisScale(key)],
     ['mul', springIntensity, gunKickScale(axis)])];
 };
-// Camera shake, in DeltaForceAPI's own units (tools/build_camera_shake_profiles.py): the weapon's mean band amplitude for
+// Camera shake, in the client's own units (WeaponRecoilTable, tools/import_client_rows.py): the weapon's mean band amplitude for
 // that phase and axis, times the build's shake factor. Parts carry no hip-specific shake target, so both phases use it.
 const cameraShake = (phase, axis, label) => ({label, unit: 'units', direction: 'max',
   path: ['stability', phase + 'CameraShake' + (axis === 'pitch' ? 'Vertical' : 'Horizontal')],

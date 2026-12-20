@@ -97,14 +97,15 @@ const solverRequest = {weights: kick, stat_limits: {}, minimum_stats: []};
   console.log(`18010000038: stopped after Max was proven; ${stopped.results.map(r => `${r.label} ${r.status}`).join(', ')}`);
 }
 {
-  // QJB 201 kick only has no incumbent for its first seconds: a stop there resolves with no rows, never hangs.
+  // QJB 201 kick only has no incumbent in its first moments (about 0.4 s since the gating-aware order, 2026-12-20):
+  // a stop there resolves with no rows, never hangs.
   const {model} = await exportModel({weapon: '18040000004', mode: 'bd', data: flags.data});
   const t = performance.now();
-  const stopped = await solveAcceleratedWasm({module, model, solverRequest, hookMs: 50, signal: AbortSignal.timeout(1500), createWorker});
+  const stopped = await solveAcceleratedWasm({module, model, solverRequest, hookMs: 50, signal: AbortSignal.timeout(150), createWorker});
   assert.equal(stopped.interrupted, true);
   assert.deepEqual(stopped.results, []);
-  assert(performance.now() - t < 2500);
-  console.log(`QJB 201: stopped at 1.5 s, ${stopped.phases[0]?.phase ?? 'no'} phase, no rows`);
+  assert(performance.now() - t < 1150);
+  console.log(`QJB 201: stopped at 0.15 s, ${stopped.phases[0]?.phase ?? 'no'} phase, no rows`);
   // A worker run that finishes reports the native result.
   const {model: sg} = await exportModel({weapon: '18010000017', mode: 'bd', data: flags.data});
   const done = await solveAcceleratedWasm({module, model: sg, solverRequest, createWorker});

@@ -23,7 +23,8 @@
   - Combat pack (`packs/combat/weapons/<id>.json`): damage, attacker and ammo profiles, plus the part effects that swap them (`AttackerValueId.DefaultDamageId`, `BulletFlyingId`). `apply_local_overlays` copies `damageProfiles` in.
   - `catalog/weapons.json` `combatSummaryByMode`: base damage, pellets, falloff segments, effective range per mode (overlaid as `damageByMode`).
   - The calculator (`calculate(...).current`) reports no damage; it resolves swapped profiles into `references.*ProfileId`. `tools/builder_model.mjs` `addWeaponDamage` turns those into the damage stats.
-  - Camera shake comes from DeltaForceAPI (`data/deltaforceapi_camera_shake.json`), not DFTTK.
+  - Camera shake comes from each weapon's client recoil rows (`cameraShake` in `data/client_rows.json`), not DFTTK.
+  - Weapon fields (fire control, ammo, timings, base stats) come from the client's attribute row (`data/client_weapons.json`, `tools/import_client_weapons.py`).
 - Modes: `bd` Detonation, `sol` Operations, `mp` Warfare (unpriced, Max only).
 
 **Exact ordinary (staged).**
