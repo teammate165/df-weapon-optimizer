@@ -24,8 +24,14 @@ class TimingTests(unittest.TestCase):
                 for got, expected in zip(actual, [0, 100/3, 200/3, 500/3, 800/3, 1100/3]):
                     self.assertAlmostEqual(got, expected)
                 self.assertEqual(len(actual), 6)
-                with self.assertRaisesRegex(ValueError, 'unmeasured'):
-                    firing_timeline(timing, [(0, 200), (500, 700)])
+                # Client ComboResetInterval 0.18 s: a 180 ms gap after the last shot restarts the fast opening.
+                reset = firing_timeline(timing, [(0, 1), (180, 250)])
+                self.assertAlmostEqual(reset[2] - reset[1], 100 / 3)
+                kept = firing_timeline(timing, [(0, 1), (179, 250)])
+                self.assertAlmostEqual(kept[1], 179)
+                self.assertAlmostEqual(kept[2] - kept[1], 100 / 3)
+                late = firing_timeline(timing, [(0, 70), (179, 300)])
+                self.assertAlmostEqual(late[4] - late[3], 100)
             self.assertEqual(before, db.execute('SELECT * FROM weapon_mode_stats ORDER BY weapon_id,mode').fetchall())
             self.assertEqual(legacy, db.execute('SELECT * FROM weapons ORDER BY profile_key').fetchall())
 

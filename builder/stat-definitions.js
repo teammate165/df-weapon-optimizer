@@ -18,17 +18,11 @@ export const recoilSpanMetrics = [
 const unitKickMetrics = ['randomKickHorizontal', 'randomKickVertical'];
 // Camera shake amplitudes (builder/detailed-stats.mjs); present only for weapons with DeltaForceAPI camera-shake data.
 const cameraShakeMetrics = ['adsCameraShakeVertical', 'adsCameraShakeHorizontal', 'hipCameraShakeVertical', 'hipCameraShakeHorizontal'];
-// Hidden from every view (statRowPlan); kept so the rows can be recognised.
-export const gunStabilityMetrics = [
-  ['gunStabilityHorizontalRms', 'Horizontal Gun Stability', 'units'],
-  ['gunStabilityVerticalRms', 'Vertical Gun Stability', 'units'],
-];
 
 const define = (path, label, unit, better) => ({path, label, unit, better});
 export const statDefinitions = [
   ...majorStatGroups.map(g => define('panel.' + g.key, g.title, 'pts', 1)),
   ...recoilSpanMetrics.map(([key, label, unit]) => define('recoil.' + key, label, unit, -1)),
-  ...gunStabilityMetrics.map(([key, label, unit]) => define('recoil.' + key, label, unit, -1)),
   define('recoil.autoVertical', 'Auto vertical recoil', '×', -1),
   define('recoil.autoHorizontal', 'Auto horizontal recoil', '×', -1),
   define('recoil.singleVertical', 'Single vertical recoil', '×', -1),
@@ -110,7 +104,6 @@ const close = (a, b) => Math.abs(a - b) < 1e-7;
 //  - A 20-shot recoil span replaces its auto multiplier when both snapshots have it.
 export function statRowPlan(a, b) {
   const hidden = new Set(), labels = new Map();
-  for (const [key] of gunStabilityMetrics) hidden.add('recoil.' + key);
   if (unitKickMetrics.every(key => Number.isFinite(a?.recoil?.[key]) && Number.isFinite(b?.recoil?.[key]))) {
     for (const path of ['recoil.fireWeaponStability', 'recoil.gunKickHorizontal', 'recoil.gunKickVertical']) hidden.add(path);
   }

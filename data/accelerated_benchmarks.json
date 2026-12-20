@@ -4,7 +4,7 @@
     {"name": "MP5", "interface": true, "weapon": "18020000001", "mode": "bd", "reference": "mp5.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
     {"name": "CI-19", "interface": true, "weapon": "18010000038", "mode": "bd", "reference": "ci19.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
     {"name": "SG552", "weapon": "18010000017", "mode": "bd", "reference": "sg552.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
-    {"name": "AN-94 limited", "weapon": "18010000052", "mode": "bd", "reference": "an94.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}, "stat_limits": {"gunStabilityVerticalRms": 0.2, "adsTime": 300}, "config": [{"slotPath": "11", "itemId": "13110000042"}], "fixed": [{"slotPath": "11", "itemId": "13110000042"}], "locked_slots": ["11"]}},
+    {"name": "AN-94 limited", "weapon": "18010000052", "mode": "bd", "reference": "an94.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}, "stat_limits": {"springKickVertical": 0.45, "adsTime": 300}, "config": [{"slotPath": "11", "itemId": "13110000042"}], "fixed": [{"slotPath": "11", "itemId": "13110000042"}], "locked_slots": ["11"]}},
     {"name": "M4A1", "weapon": "18010000001", "mode": "bd", "reference": "m4a1.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
     {"name": "QJB 201", "weapon": "18040000004", "mode": "bd", "reference": "qjb201.json", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
     {"name": "M1014 trigger", "weapon": "18030000001", "mode": "bd", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},

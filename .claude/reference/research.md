@@ -1,5 +1,13 @@
 # Research and data
 
+## Source order (2026-12-20)
+
+1. **Game client** export: every value it holds wins ([client-data skill](../skills/client-data/SKILL.md), `tools/client_table.py`).
+2. **dfttk, then AVA delta-gun-tierlist**: only what the client lacks (mostly native arithmetic). Name the source of each such value.
+3. **DeltaForceAPI**: live server only (market prices, build-code decode and import).
+
+Rules only native code decides are inferred: mark them and list them in TODO.md's in-game checks item.
+
 ## Upstream and datasets
 
 - Upstream reference: [AVA-2568/delta-gun-tierlist](https://github.com/AVA-2568/delta-gun-tierlist).

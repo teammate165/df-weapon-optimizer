@@ -26,9 +26,8 @@ const baselineState = () => kernel.u(pack, build, {mode, tacticalEffective: true
 let seed = 12345;
 const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const report = [];
-// The first set runs the RMS check (its bound stays near 0.3 on this layout) beside ADS;
-// the second covers the other projected checks.
-for (const limits of [{gunStabilityVerticalRms: 0.31, adsTime: 300},
+// The first set runs ADS alone; the second covers the other projected checks.
+for (const limits of [{adsTime: 300},
   {adsTime: 330, adsSpeed: 3.215, velocity: 700, movementSway: 1, randomKickVertical: 0.5, springKickVertical: 0.6}]) {
   const controls = create(build, false);
   const prepare = fixedState => prepareOrdinaryStatBound({pack, build, mode, controls, modules, limits,

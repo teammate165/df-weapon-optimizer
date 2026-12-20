@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createDetailedStatEvaluator,addDetailedValues,ignoredStatLimits} from '../tools/detailed_stat_values.mjs';
-import {addGunStability} from '../tools/gun_stability.mjs';
 import {detailedStats,detailedValue} from '../builder/detailed-stats.mjs';
 import {createCalibrationStatEvaluator} from '../tools/shared_stats.mjs';
 import {presets} from '../tools/optimizer_presets.mjs';
@@ -17,7 +16,7 @@ assert(data,'Pass the public export data directory');
 const load=name=>JSON.parse(readFileSync(join(data,name),'utf8'));
 const modules={curves,kernel,calculate};
 const projectedLimits={adsTime:450,randomKickVertical:0.5,springKickVertical:0.6};
-const mixedLimits={...projectedLimits,velocity:450,gunStabilityHorizontalRms:1,gunStabilityVerticalRms:1};
+const mixedLimits={...projectedLimits,velocity:450,springKickHorizontal:1,adsCameraShakeVertical:1};
 const stockCatalog=load('catalog.json');
 const coverage={stock:0,mounted:0,tuned:0,charts:0,reusedBlocks:0,nativeFallbacks:0};
 for(const {id} of stockCatalog.weapons){
@@ -65,9 +64,8 @@ for(const {id} of stockCatalog.weapons){
         }
         const native=calculate(pack,{...options,resolvedLoadout:build,preservePrecision:true,trajectoryShotCount:2}).current;
         addDetailedValues(native,pack,build,options,{kernel,curves,calculate});
-        addGunStability(pack,native,state,{curves,kernel});
         for(const [limits,evaluate] of [[projectedLimits,allProjected],[mixedLimits,mixed],[mixedLimits,fallback]]){
-          // RMS limits are ignored on weapons without firing-kick data (tools/detailed_stat_values.mjs).
+          // Kick and shake limits are ignored on weapons without their data (tools/detailed_stat_values.mjs).
           const ignored=ignoredStatLimits(pack,limits),entries=Object.entries(limits).filter(([key])=>!ignored.includes(key));
           const detailedValues=Object.fromEntries(entries.map(([key])=>[key,detailedValue(native,key)]));
           const detailedViolation=entries.reduce((sum,[key,limit])=>{

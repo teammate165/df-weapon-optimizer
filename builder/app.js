@@ -337,7 +337,7 @@ function renderCalibrationSummary(){
  if(!state.model)return;const {base,current}=state.model.stats;
  const row=path=>{const [group,key]=path.split('.');return [statLabel(path),current[group][key],base[group][key]];};
  const recoilSpan='recoil.'+recoilSpanMetrics[1][0];
- // Unit kick sizes where the weapon has firing-kick data, else the legacy kick ratio; Gun Stability is hidden.
+ // Unit kick sizes where the weapon has firing-kick data, else the legacy kick ratio.
  const unitKicks=['randomKickHorizontal','randomKickVertical'].every(key=>Number.isFinite(current.recoil[key])&&Number.isFinite(base.recoil[key]));
  const metrics=[...majorStatGroups.map(g=>[g.title,current.panel[g.key],base.panel[g.key]]),row('handling.adsTimeMs'),
   row(Number.isFinite(current.recoil[recoilSpanMetrics[1][0]])&&Number.isFinite(base.recoil[recoilSpanMetrics[1][0]])?recoilSpan:'recoil.autoVertical'),

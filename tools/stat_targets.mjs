@@ -29,15 +29,12 @@ export const chartTargetSet = frozenSet(chartAxisTargets);
 // Gun-kick scale targets (random, spring), in that order.
 // exact_ordinary_bounds.mjs and exact_ordinary_mount_bounds.mjs `kickTargets`.
 export const kickTargets = Object.freeze(['GGunkickRandom', 'GGunkickSpring']);
-// Every input of the Lowest Recoil kick score (tools/kick_score.mjs), in its formula order.
-export const kickScoreTargets = Object.freeze([...kickTargets, 'GGunKickH', 'GGunkickH', 'GGunKickV', 'GGunkickV']);
-// Inputs of the gun-stability vertical RMS limit. Both spellings of the
-// vertical kick target are listed. exact_ordinary_bounds.mjs.
+// Every input of the Lowest Recoil kick score (tools/kick_score.mjs), in its formula order, then the firing-animation
+// row that picks its coefficients (`FIRING_ANIM_TARGET`; parts write it, tunings never do).
+export const kickScoreTargets = Object.freeze([...kickTargets, 'GGunKickH', 'GGunkickH', 'GGunKickV', 'GGunkickV',
+  'WeaponAppearanceTable.FiringAnimId']);
+// The kick scales and the vertical gun-kick target, both spellings (ordinary "other" targets).
 export const stabilityScaleTargets = Object.freeze([...kickTargets, 'GGunKickV', 'GGunkickV']);
-// Inputs of each Gun Stability RMS axis (detailed-stat registry `['gunStability', axis]`): the kick scales and
-// that axis's gun-kick targets, both spellings.
-export const gunStabilityInputTargets = Object.freeze({
-  horizontal: Object.freeze([...kickTargets, 'GGunKickH', 'GGunkickH']), vertical: stabilityScaleTargets});
 
 // Kernel facts about single targets that detailed-stat bounds need (kernel.mjs):
 // - tuning functions on the velocity target fold into separate velocity buckets, applied after the numeric value

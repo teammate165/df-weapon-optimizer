@@ -1,16 +1,15 @@
 import {createOrderedAxisIntervals} from '../docs/optimization/ordered-axis-intervals.mjs';
 import {createNativeChartInterval} from './branch_score_bounds.mjs';
 import {timedRecoil} from './timed_recoil.mjs';
-import {gunStabilityTiming, verticalRmsLowerBound} from './gun_stability.mjs';
 import {shortfall, statIds} from './optimizer_policy.mjs';
 import {detailedStats, detailedStatInputs, evaluateDetailedStat} from '../builder/detailed-stats.mjs';
 import {recoilSpan, recoilSpanRange} from './recoil_span.mjs';
 // Named sets from the stat-target registry; see stat_targets.mjs for where
 // they disagree with other modules' sets (fire timing, other targets).
 import {kickScore} from './kick_score.mjs';
-import {chartAxisTargets as axes, kickTargets, kickScoreTargets, stabilityScaleTargets,
+import {chartAxisTargets as axes, kickTargets, kickScoreTargets,
   ordinaryFireTimingTargets as fireTimingTargets, opticTargets, ordinaryInertTargets as inertTargets,
-  ordinaryOtherTargets as otherTargets, gunStabilityInputTargets, velocityTuneTarget, tuneModifierByTarget, reducibleLimitTargets} from './stat_targets.mjs';
+  ordinaryOtherTargets as otherTargets, velocityTuneTarget, tuneModifierByTarget, reducibleLimitTargets} from './stat_targets.mjs';
 
 // The handling tie-break's ADS target.
 const adsTarget = 'GAiming_ADSTime';
@@ -19,15 +18,14 @@ const numberKey = value => Object.is(value, -0) ? '-0' : String(value);
 // A caught exception only weakens pruning. Count it in the solver's pruning
 // stats (created lazily, so normal output is unchanged) to make it visible.
 const countError = (errors, key) => { if (errors) errors[key] = (errors[key] ?? 0) + 1; };
-// A limited stat's inputs (registry `value` targets, and Gun Stability's scale targets) are constrained: position
+// A limited stat's inputs (registry `value` targets) are constrained: position
 // reductions that keep only score-equivalent or score-dominating positions could drop the positions that meet the
 // limit. A loss-aligned stat (it only grows with the loss inputs) keeps those reductions.
 export function ordinaryConstrainedTuneTargets(limits) {
   return new Set(Object.keys(limits).flatMap(id => {
     const stat = detailedStats[id];
     if (!stat || stat.lossAligned) return [];
-    const {targets} = detailedStatInputs(stat.value);
-    return stat.value[0] === 'gunStability' ? [...targets, ...gunStabilityInputTargets[stat.value[1]]] : targets;
+    return detailedStatInputs(stat.value).targets;
   }));
 }
 
@@ -223,13 +221,11 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
   // an ordered-axis interval over its writers; everything else is evaluated exactly on the layout's fixed state;
   // the expression is enclosed by applying its operations at the inputs' endpoints (corners), as the native
   // computation is monotone in each input over a sign-stable range and NaN declines the check.
-  const behavior = pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
   const exactContext = {state: fixed, baseState: baselineState,
     overrides: () => {
       if (chartContract.kernel.s !== kernel.s) throw Error('Unknown native override order');
       return kernel.s(pack, fixed.appliedParts);
     },
-    gunStability: () => { throw Error('Gun Stability is bounded separately'); },
     recoilSpan: (state, axis, scale) => recoilSpan(pack, state, axis, scale, spanModes().stock, {kernel, trajectory: spanTrajectory()})};
   // The 20-shot recoil span (tools/recoil_span.mjs): tunes write only recoil and other known targets (checked above),
   // so the layout's ADS profile and fire modes are fixed.
@@ -250,7 +246,6 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
   const compileStat = (expression, inputs) => {
     const compile = e => {
       if (!hasTuned(e)) {
-        if (e[0] === 'gunStability') throw Error('Gun Stability is bounded separately');
         const value = evaluateDetailedStat(pack, e, exactContext);
         const point = [value, value];
         return () => point;
@@ -302,14 +297,9 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
     };
     return compile(expression);
   };
-  let verticalRmsLimit;
   for (const [id, limit] of Object.entries(limits)) {
     const stat = detailedStats[id];
     if (!stat) continue;
-    if (stat.value[0] === 'gunStability') {
-      if (stat.value[1] === 'vertical') verticalRmsLimit = Math.min(verticalRmsLimit ?? Infinity, limit);
-      continue;
-    }
     let inputs, project;
     try {
       inputs = [];
@@ -319,63 +309,6 @@ export function prepareOrdinaryStatBound({pack, build, mode, controls, modules, 
       continue;
     }
     add(id, inputs, (...ranges) => project(ranges), stat.direction);
-  }
-  const random = [kickTargets[0], behavior?.kickScales?.randomKickScale || 1];
-  const spring = [kickTargets[1], behavior?.kickScales?.springKickScale || 1];
-  if (verticalRmsLimit !== undefined && pack.firingKickProfile &&
-      !controls.some(({functions}) => functions.some(({target}) => fireTimingTargets.has(target)))) {
-    try {
-      const timing = gunStabilityTiming(pack, fixed, kernel, curves);
-      if (timing) {
-        const randomInterval = intervalFor(...random);
-        const springInterval = intervalFor(...spring);
-        const verticalKick = intervalFor('GGunKickV', timing.reference);
-        const verticalModifier = intervalFor('GGunkickV', 1);
-        let previousVerticalInputs, previousVerticalRange;
-        const multiplyRanges = (a, b, divisor = 1) => {
-          const values = [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]]
-            .map(value => value / divisor);
-          return [Math.min(...values), Math.max(...values)];
-        };
-        const verticalRange = () => {
-          const kick = verticalKick.range(), modifier = verticalModifier.range();
-          if (!previousVerticalInputs || previousVerticalInputs[0] !== kick || previousVerticalInputs[1] !== modifier) {
-            previousVerticalInputs = [kick, modifier];
-            previousVerticalRange = multiplyRanges(kick, modifier, timing.reference);
-          }
-          return previousVerticalRange;
-        };
-        for (const {index} of [...randomInterval.writers, ...springInterval.writers,
-          ...verticalKick.writers, ...verticalModifier.writers]) {
-          indices.add(index);
-          // RMS is not monotonic along these controls, so don't binary-trim
-          // their slider prefixes/suffixes using the edge-only stat helper.
-          edgeIndices.delete(index);
-        }
-        const previousRmsInputs = [];
-        let previousRmsFeasibility;
-        addCheck([...randomInterval.writers, ...springInterval.writers,
-          ...verticalKick.writers, ...verticalModifier.writers], () => {
-          const randomRange = randomInterval.range(), springRange = springInterval.range();
-          const kickRange = verticalKick.range(), modifierRange = verticalModifier.range();
-          if (previousRmsInputs.length && previousRmsInputs[0] === randomRange && previousRmsInputs[1] === springRange &&
-              previousRmsInputs[2] === kickRange && previousRmsInputs[3] === modifierRange) {
-            return previousRmsFeasibility;
-          }
-          const lower = verticalRmsLowerBound(pack.firingKickProfile, timing.intervals,
-            randomRange, springRange, verticalRange());
-          previousRmsInputs[0] = randomRange;
-          previousRmsInputs[1] = springRange;
-          previousRmsInputs[2] = kickRange;
-          previousRmsInputs[3] = modifierRange;
-          previousRmsFeasibility = lower !== null && lower > verticalRmsLimit ? -1 : 0;
-          return previousRmsFeasibility;
-        }, 'rms_check_errors');
-      }
-    } catch {
-      // Unsupported native tuning operations leave RMS feasibility to the leaf evaluator.
-      countError(errors, 'rms_check_setup_errors');
-    }
   }
   // A contained range can reuse its parent's proof of feasibility.
   const classify = () => {
@@ -567,7 +500,7 @@ function targetFallback(pack, expression, target, context) {
 // for every limit that reads the input (they must agree, and agree with the handling tie-break).
 export function reduceOrdinaryStatControls({pack, build, mode, controls, modules, limits, constrainedTargets, tableCache,
   errors, fixedState, baselineState}) {
-  const limited = Object.keys(limits).map(id => detailedStats[id]).filter(stat => stat && stat.value[0] !== 'gunStability');
+  const limited = Object.keys(limits).map(id => detailedStats[id]).filter(Boolean);
   const readers = Object.keys(reducibleLimitTargets).map(target => [target, limited.filter(stat =>
     detailedStatInputs(stat.value).targets.includes(target))]).filter(([, stats]) => stats.length);
   if (!readers.length) return 0;
@@ -585,7 +518,7 @@ export function reduceOrdinaryStatControls({pack, build, mode, controls, modules
   let base;
   const context = {state: fixed,
     baseState: () => base ??= baselineState?.() ?? kernel.u(pack, curves.o(pack, []), {mode, tacticalEffective: false, tunes: {}}),
-    overrides: () => kernel.s(pack, fixed.appliedParts), gunStability: () => NaN};
+    overrides: () => kernel.s(pack, fixed.appliedParts)};
   let reduced = 0;
   const reduce = (selected, target, fallback, maximum, tuneModifier) => {
     if (!selected.size || !Number.isFinite(fallback)) return;

@@ -146,7 +146,7 @@ impl Symmetry {
         }
         // Equivalent items: same slot, same price, the same compiled operations, no tuning, no child slots, no
         // per-item model data, and swapping them is an automorphism of the legality model.
-        let referenced = format!("{:?}{:?}{:?}", m.fire_control, m.firing_kick, m.baseline);
+        let referenced = format!("{:?}{:?}{:?}", m.fire_control, m.kick_score, m.baseline);
         let item_plain = |path: &str, item: &str| -> bool {
             let Some(it) = m.items.get(item) else { return false };
             it.tune_ids.is_empty()

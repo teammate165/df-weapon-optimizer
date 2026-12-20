@@ -17,7 +17,6 @@ import { createMountSearch } from '../tools/mount_search.mjs';
 import { timedRecoil } from '../tools/timed_recoil.mjs';
 import { presets } from '../tools/optimizer_presets.mjs';
 import { detailedStats, detailedValue } from '../builder/detailed-stats.mjs';
-import { addGunStability } from '../tools/gun_stability.mjs';
 import { addDetailedValues, detailedStatValues } from '../tools/detailed_stat_values.mjs';
 import { createExactOrdinaryPhase, ordinaryBalancedMerit, ordinaryConfigKey,
   ordinaryTunesKey } from '../tools/exact_ordinary_phase.mjs';
@@ -144,10 +143,7 @@ function native(pack, request, portableLegacyNorm) {
     if (limits.length) {
       const {current} = calculate(pack, {mode, tacticalEffective: true, tunes, resolvedLoadout: build,
         preservePrecision: true, trajectoryShotCount: 2});
-      // The builder's display path: the calculator, Gun Stability, and the registry for stats the calculator lacks.
-      if (limits.some(([id]) => detailedStats[id].value[0] === 'gunStability')) {
-        addGunStability(pack, current, state, {curves, kernel});
-      }
+      // The builder's display path: the calculator, and the registry for stats the calculator lacks.
       addDetailedValues(current, pack, build, {mode, tunes}, {kernel, curves, calculate});
       for (const [id] of limits) detailedValues[id] = detailedValue(current, id);
     }
@@ -373,7 +369,7 @@ const fixtures = [
   },
   {
     id: '18040000003', mode: 'bd', budget: 2000,
-    sockets: [['1', '13030000109'], ['3', '13040000112'], ['5', 'local-m250-monolith-magazine']],
+    sockets: [['1', '13030000109'], ['3', '13040000112'], ['5', '13120000400']],
   },
   {
     id: '18040000003', mode: 'bd', budget: 1200,
@@ -828,9 +824,9 @@ async function verifyFixture(fixture) {
     constantLimit = Boolean(metric) && seen.size === 1;
   }
   let schedules;
-  if (allowed.has('local-m250-monolith-magazine') || (id === '18040000004' && allowed.has('13120000380'))) {
+  if (allowed.has('13120000400') || (id === '18040000004' && allowed.has('13120000380'))) {
     if (id === '18040000003') {
-      assert(pack.combat?.specialFire?.itemOverrides?.['local-m250-monolith-magazine'],
+      assert(pack.combat?.specialFire?.itemOverrides?.['13120000400'],
         'M250 schedule fixture requires the Monolith special-fire override; use a source export containing that override');
     }
     const compiled = compileMounts({pack, request, shop, prices}, kernel);
@@ -1060,13 +1056,7 @@ async function verifyFixture(fixture) {
     const unpruned = solveExactOrdinary(input, runtime, {pruneCalibration: false});
     verifyResult(calibrationOnly);
     verifyResult(unpruned);
-    if (fixture.deriveLimit === 'gunStabilityHorizontalRms') {
-      assert.equal(calibrationOnly.solver.pruning.stat_limit_cuts, 0,
-        'Unsupported RMS intervals must bypass preflight pruning');
-    } else if (fixture.deriveLimit === 'gunStabilityVerticalRms') {
-      // Preflight uses verticalRmsLowerBound (tools/exact_ordinary_bounds.mjs); both pruned
-      // and unpruned results were verified against the exhaustive optimum above.
-    } else if (!constantLimit) {
+    if (!constantLimit) {
       assert(calibrationOnly.solver.pruning.stat_limit_cuts > 0, fixture.deriveLimit);
       assert(calibrationOnly.solver.evaluated < unpruned.solver.evaluated);
     }
@@ -1077,8 +1067,7 @@ async function verifyFixture(fixture) {
       const result = solveExactOrdinary(impossible, runtime);
       assert(result.solver.infeasible);
       const stats = result.solver.mount_pruning.stat_feasibility;
-      if (id?.startsWith('gunStability')) assert.equal(stats?.cuts ?? 0, 0);
-      else assert(stats?.cuts > 0, JSON.stringify({id, stats}));
+      assert(stats?.cuts > 0, JSON.stringify({id, stats}));
     }
   }
   if (options.includes('--staged-reduced')) {

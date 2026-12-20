@@ -13,16 +13,20 @@ repeatable and does not update `weapons` or `weapon_mode_stats`.
 `tools/firing_timeline.py` reads the selected mode's `fire_schedule_rules`, then
 applies the separate observation. AN94 has two opening intervals of 60,000/1,800
 ms followed by 100 ms intervals. Relative shot times are 0, 33.333, 66.667,
-166.667, 266.667 ms. The 100 ms shot 3→4 interval is a hypothesis, not a measured
-boundary. The local dfttk snapshot `20261108-an94-bd-shop.1` corroborates three
+166.667, 266.667 ms. The local dfttk snapshot `20261108-an94-bd-shop.1` corroborates three
 opening shots at 1800 RPM and sustained 600 RPM in sol/mp/bd; see
-[source sync](../mechanics/catalog_sync_and_prices.md). No upstream investigation was needed.
+[source sync](../mechanics/catalog_sync_and_prices.md).
 
 ## Pause behavior and remaining evidence
 
-The user reported that a minimum pause resets the opening sequence. Its duration
-and reference point are unknown. Both fields remain null. Multiple trigger
-windows therefore raise an explicit error until a reset rule is supplied.
+The game client settles the opening and the reset length (2026-12-20,
+`WeaponAttributeTable_AN94`, [client mechanics](../mechanics/game_client_weapon_mechanics.md#todo-checks-2026-12-20)):
+`FireInterval` 0.1 s scaled by curve `AN94_firerate` on the continuous-fire count
+(×1/3 for counts 0–2, ×1 from 3), so shot 3→4 is 100 ms. `ComboResetInterval` is
+0.18 s and `ComboDecayRateMultiplier` −1 (no partial decay): a pause of 180 ms or
+more restarts the fast opening. The data does not say whether the 180 ms counts
+from the last shot or from trigger release; the record uses the last shot, which
+is an inference.
 The calculator supports thresholds measured from either the last shot or trigger
 release, inclusive at the threshold. It carries sequence state across short
 pauses and preserves the prior shot's cooldown. These semantics are model

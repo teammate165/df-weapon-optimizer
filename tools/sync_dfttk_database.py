@@ -102,7 +102,9 @@ CREATE VIEW IF NOT EXISTS weapon_library_stats AS
 
 
 M250_ID = '18040000003'
-MONOLITH_ID = 'local-m250-monolith-magazine'
+# The client's item ID (PartsDataTable, client 1.103.37119.20); dfttk lists only its Detonation cost. Until 2026-12-20
+# the overlay used the placeholder `local-m250-monolith-magazine`.
+MONOLITH_ID = '13120000400'
 MONOLITH_NAME = 'HVK Monolith Magazine'
 # Seasonal parts gone from the game that DFTTK still lists (user-checked in game 2026-12-15). Packs keep them and
 # list them in `legacyItemIds`; requests leave them out unless they ask for legacy attachments (`without_legacy`).
@@ -203,6 +205,8 @@ def add_m250_monolith(weapon):
     weapon['display']['objects'][MONOLITH_ID] = {
         'objectType': 'part', 'categoryId': 'magazine', 'playerSelectable': True,
     }
+    # Client functions 150400 (Operations), 1150400 (Warfare), 2150400 (Detonation). Each also has a no-op
+    # `DisplayAttrValues.2` Mult_A 0 and FireDelayTime 0 (our M250 models no trigger delay).
     operations_stats = (8, -16, 8, 4)
     stats_by_mode = {'sol': operations_stats, 'mp': (6, -12, 2, 4), 'bd': operations_stats}
     weapon['effectsByItemId'][MONOLITH_ID] = {
@@ -214,22 +218,21 @@ def add_m250_monolith(weapon):
         ]
         for mode, stats in stats_by_mode.items()
     }
-    # DeltaForceAPI clipCapacityOverride (2026-12-16); it reports none in Detonation, where the stock 125 stays.
+    # Client GMagCapacity replaces (DeltaForceAPI agrees); none in Detonation, where the stock 125 stays.
     for mode, rounds in (('sol', 75), ('mp', 150)):
         weapon['effectsByItemId'][MONOLITH_ID][mode].append(dict(
             operation='StaticAttributeReplace', target='GMagCapacity', modifier='Initial', value=rounds, scope='NONE'))
 
-    peak_rpm = 626
-    stock_interval = weapon['weapon']['fireControl']['fireIntervalSeconds']
-    # Provisional linear RPM ramp. Native schedule entries are intervals into shots 2–10.
-    opening_rpm = [450 + (peak_rpm - 450) * step / 8 for step in range(9)]
+    # The magazine sets bEnableVariableFireRate; the M250's curve `M250Devotion` (axis ContinueFireCount) scales the
+    # 0.109 s interval: 1.222 (450 RPM) stepping in pairs to 0.88 (626 RPM) from 10 shots fired. The interval into
+    # shot n reads the curve at n - 1, as dfttk's QJB 201 schedules read theirs.
+    curve = [1.222, 1.222, 1.1500001, 1.1500001, 1.075, 1.075, 1.0, 1.0, 0.925, 0.925, 0.88]
     weapon['combat']['specialFire']['itemOverrides'][MONOLITH_ID] = {
         'weaponId': M250_ID,
-        'baseStatModifiers': {'fireRate': peak_rpm * stock_interval / 60 - 1},
         'schedulePolicy': 'replace',
         'fireScheduleRules': [{
             'type': 'fireSchedule', 'mode': 'intervalScaleSequence',
-            'intervalScales': [peak_rpm / rpm for rpm in opening_rpm], 'sustainedIntervalScale': 1,
+            'intervalScales': curve[1:10], 'sustainedIntervalScale': curve[10],
         }],
     }
 
@@ -240,6 +243,12 @@ def add_m250_monolith(weapon):
 @lru_cache(maxsize=1)
 def firing_kick_profiles():
     return json.loads((ROOT / 'data/dfttk_firing_kick_profiles.json').read_text('utf-8'))['profiles']
+
+
+@lru_cache(maxsize=1)
+def client_firing_anim():
+    # Part firing-animation swaps and the kick rows they select (tools/import_client_firing_anim.py): dfttk drops them.
+    return json.loads((ROOT / 'data/client_firing_anim.json').read_text('utf-8'))
 
 
 @lru_cache(maxsize=1)
@@ -288,6 +297,16 @@ def apply_local_overlays(weapon_id, weapon):
     profiles = firing_kick_profiles()
     if weapon_id in profiles:
         weapon['firingKickProfile'] = profiles[weapon_id]
+    anim = client_firing_anim()
+    for item_id, by_mode in anim['swaps'].items():
+        if item_id not in weapon['parts']:
+            continue
+        effects = weapon['effectsByItemId'].setdefault(item_id, {})
+        for mode, row in by_mode.items():
+            effects[mode] = (effects.get(mode) or []) + [dict(
+                operation='StaticAttributeReplace', target='WeaponAppearanceTable.FiringAnimId', modifier='Initial',
+                value=row, scope='NONE')]
+            weapon.setdefault('firingKickRows', {})[str(row)] = anim['rows'][str(row)]
     if weapon_id in weapon_damage():
         weapon['damageByMode'] = weapon_damage()[weapon_id]
         # Parts can replace the damage profile (AttackerValueId.DefaultDamageId, e.g. MK47 barrels); the build pack

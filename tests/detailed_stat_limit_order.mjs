@@ -46,26 +46,4 @@ for (const weapon of ['18010000052', '18010000017', '18010000038']) {
     }
   }
 }
-// Gun Stability RMS coverage: every weapon with firing-kick data and modeled timing measures it on its default
-// build, including magazines under 20 rounds (the string continues without a reload) and Burst weapons.
-// Weapons without firing-kick data ignore RMS limits instead of failing every build.
-const rms = {gunStabilityVerticalRms: 1, gunStabilityHorizontalRms: 1};
-const coverage = {measured: [], ignored: [], unmodeled: []};
-for (const file of readdirSync(join(data, 'weapons'))) {
-  const pack = JSON.parse(readFileSync(join(data, 'weapons', file), 'utf8'));
-  const id = pack.weaponId;
-  if (!pack.firingKickProfile) {
-    assert.deepEqual(ignoredStatLimits(pack, rms), Object.keys(rms), id);
-    assert.equal(createDetailedStatEvaluator(pack, 'bd', rms, modules), null, id);
-    coverage.ignored.push(id);
-    continue;
-  }
-  const values = createDetailedStatEvaluator(pack, 'bd', rms, modules)(curves.o(pack, [], 'bd'), {}).detailedValues;
-  if (Object.values(values).every(Number.isFinite)) coverage.measured.push(id);
-  else coverage.unmodeled.push(id);
-}
-for (const id of ['18050000007', '18050000032', '18010000014', '18020000012']) {
-  assert(coverage.measured.includes(id), `${id} (magazine under 20 or Burst) must measure Gun Stability RMS`);
-}
-assert(coverage.unmodeled.length <= 1, `RMS unmeasured despite firing-kick data: ${coverage.unmodeled}`);
-console.log(JSON.stringify({checked, rms: Object.fromEntries(Object.entries(coverage).map(([k, v]) => [k, v.length]))}));
+console.log(JSON.stringify({checked}));

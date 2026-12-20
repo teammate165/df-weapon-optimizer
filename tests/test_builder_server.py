@@ -54,25 +54,25 @@ class RequestCheckTests(unittest.TestCase):
 class BuilderTests(unittest.TestCase):
     def test_rarity_overlay_marks_purple_parts(self):
         for weapon_id, item_id in (('18010000052', '13020000628'), ('18010000052', '13020000629'),
-                                   ('18040000003', 'local-m250-monolith-magazine')):
+                                   ('18040000003', '13120000400')):
             self.assertEqual(pack(weapon_id)['display']['objects'][item_id]['rarityId'], '紫', item_id)
 
-    def test_gun_stability_matches_live_dfttk_kick_replay(self):
-        request = dict(weapon_id='18010000001', mode='bd', shot_count=2)
+    def test_kick_stats_follow_the_part_firing_animation_row(self):
+        # The AKM combo (13020000357) swaps in client firing-animation row 60 (data/client_firing_anim.json).
+        request = dict(weapon_id='18010000006', mode='bd', shot_count=2)
         stock = execute('evaluate', request)['stats']['current']['recoil']
-        self.assertAlmostEqual(stock['gunStabilityHorizontalRms'], 0.18285917961866763)
-        self.assertAlmostEqual(stock['gunStabilityVerticalRms'], 0.44329354152133144)
-        bastion = execute('evaluate', dict(request, config=[
-            dict(slotPath='2/6', itemId='13130000167'),
-        ]))['stats']['current']['recoil']
-        self.assertAlmostEqual(bastion['gunStabilityHorizontalRms'], stock['gunStabilityHorizontalRms'] * 0.88)
-        self.assertAlmostEqual(bastion['gunStabilityVerticalRms'], stock['gunStabilityVerticalRms'])
+        combo = execute('evaluate', dict(request, config=[dict(slotPath='2', itemId='13020000357')]))['stats']['current']['recoil']
+        row = pack('18010000006')['firingKickRows']['60']['randomKick']['yaw']
+        own = pack('18010000006')['firingKickProfile']['randomKick']['yaw']
+        # Row 60's yaw range is about half the AKM's own; the combo's intensity change alone is a few percent.
+        self.assertLess(row['max'] - row['min'], 0.6 * (own['max'] - own['min']))
+        self.assertLess(combo['randomKickHorizontal'], 0.6 * stock['randomKickHorizontal'])
 
-    def test_gun_stability_limits_work_in_both_builder_search_methods(self):
+    def test_kick_limits_work_in_both_builder_search_methods(self):
         baseline = execute('evaluate', dict(weapon_id='18010000001', mode='bd'))['stats']['current']['recoil']
         limits = {
-            'gunStabilityHorizontalRms': baseline['gunStabilityHorizontalRms'] * 1.1,
-            'gunStabilityVerticalRms': baseline['gunStabilityVerticalRms'] * 1.1,
+            'randomKickVertical': baseline['randomKickVertical'] * 1.1,
+            'springKickVertical': baseline['springKickVertical'] * 1.1,
         }
         for method, options in (
             ('coordinate_passes', {'passes': 1}),
@@ -84,10 +84,8 @@ class BuilderTests(unittest.TestCase):
                 rows = [row for row in result['results'] if row['status'] == 'best_found']
                 self.assertTrue(rows)
                 for row in rows:
-                    self.assertLessEqual(row['detailedValues']['gunStabilityHorizontalRms'],
-                        limits['gunStabilityHorizontalRms'])
-                    self.assertLessEqual(row['detailedValues']['gunStabilityVerticalRms'],
-                        limits['gunStabilityVerticalRms'])
+                    for key, limit in limits.items():
+                        self.assertLessEqual(row['detailedValues'][key], limit)
 
     def test_ads_recoil_spans_use_twenty_shots_at_any_graph_length(self):
         request = dict(weapon_id='18010000001', mode='bd', config=[dict(slotPath='1', itemId='13030000109')])

@@ -72,7 +72,7 @@ export const presets = {
       const patternModel=triggerPattern?.kind??(chartPattern?'ads-chart-speed-tier-v2':'legacy-multiplier-v1');
       // Kick: squared against the felt level in units, or relative to stock without a firing-kick profile
       // (tools/kick_score.mjs). It is never divided by the stock baseline in `score`.
-      const kickModel=oldKick?'legacy-v1':pack.firingKickProfile?.randomKick?'felt-v1':'relative-v1';
+      const kickModel=oldKick?'legacy-v1':(pack.firingKickProfile?.randomKick?'felt-v1':'gunkick-v1')+(pack.firingKickRows?'+rows':'');
       const kickParams=oldKick?null:kickCoefficients(pack,kernel.u(pack,stock,{tacticalEffective:true,mode,tunes:{}}));
       const otherComponents = s => {
         const behavior=pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];

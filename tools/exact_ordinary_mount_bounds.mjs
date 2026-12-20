@@ -72,8 +72,6 @@ const velocityTune = 'VelocityCalibrationMultiplier';
 function statFeasibilityFor(pack, request, modules, errors) {
   const {mode, minimum_stats: minimums = {}, stat_limits: limits = {}} = request;
   const limited = Object.entries(limits).filter(([id]) => detailedStats[id]);
-  // Gun Stability RMS is not bounded per mount; the whole stat bound declines.
-  if (limited.some(([id]) => detailedStatInputs(detailedStats[id].value).gunStability)) return null;
   const main = Object.keys(minimums).map(key => [key, 'WeaponMainAttribute.MainAttrValues.' + statIds[key]]);
   const targets = new Set(main.map(([, target]) => target));
   const checks = [];
@@ -92,7 +90,8 @@ function statFeasibilityFor(pack, request, modules, errors) {
       return [Math.min(...values), Math.max(...values)];
     };
     const reads = e => Array.isArray(e) && e[0] !== 'num' &&
-      (e[0] === 'value' || (e[0] === 'read' && Boolean(detailedStatSources[e[1]].reference)) ||
+      (e[0] === 'value' || (e[0] === 'read' && Boolean(detailedStatSources[e[1]].reference ||
+        detailedStatSources[e[1]].rows?.table.reduce((at, key) => at?.[key], pack))) ||
         (e[0] !== 'read' && e.slice(1).some(reads)));
     // The registry expression over a mount box (builder/detailed-stats.mjs). Box-dependent parts use the bound's
     // widened arithmetic; a static operand (pack data, constants) is applied at the endpoints with the native
@@ -124,12 +123,21 @@ function statFeasibilityFor(pack, request, modules, errors) {
           }
           case 'read': {
             const source = detailedStatSources[e[1]];
+            if (source.rows) {
+              // Hull over every row a build can select: the own row and each part row (not narrowed per box).
+              const ids = [undefined, ...Object.keys(source.rows.table.reduce((at, key) => at?.[key], pack) ?? {}).map(Number)];
+              const values = ids.map(id => e.slice(2).reduce((at, key) => at?.[key], detailedStatSourceObject(pack, e[1], {}, id)));
+              if (values.every(v => Object.is(v, values[0]))) return {point: values[0]};
+              const range = hull(values);
+              return {range: () => range};
+            }
             const replaced = references[source.reference];
             return {range: ({references: refs, baseRefs}) => hull([baseRefs[source.reference], ...(replaced ? refs(replaced) : [])]
               .map(id => e.slice(2).reduce((at, key) => at?.[key], detailedStatSourceObject(pack, e[1], {[source.reference]: id}))))};
           }
           case 'fround': case 'floor': {
             const inner = node(e[1]), f = e[0] === 'fround' ? Math.fround : Math.floor;
+            if (!inner.range) return {point: f(inner.point)};
             return {range: api => inner.range(api).map(f)};
           }
           case 'add': case 'mul': case 'div': {
@@ -138,6 +146,8 @@ function statFeasibilityFor(pack, request, modules, errors) {
             if (left.identity && e[0] === 'mul') return right;
             if (left.identity || right.identity) throw Error('Unsupported stat multiplier position');
             const op = {add: (x, y) => x + y, mul: (x, y) => x * y, div: (x, y) => x / y}[e[0]];
+            // A row read that every row agrees on is a point (see 'read'), so both sides may be static.
+            if (!left.range && !right.range) return {point: op(left.point, right.point)};
             if (left.range && right.range) {
               if (e[0] === 'div') throw Error('Unsupported interval division');
               return {range: api => api[e[0]](left.range(api), right.range(api))};
@@ -161,6 +171,11 @@ function statFeasibilityFor(pack, request, modules, errors) {
               if (!range) throw Error('Unsupported recoil span range');
               return range;
             }};
+          }
+          case 'coalesce': {
+            // A row-read range is finite (`hull` refuses undefined), so `??` keeps it.
+            const left = node(e[1]);
+            return left.range || left.point != null ? left : node(e[2]);
           }
           case 'ratioToBase': {
             const inner = node(e[1]);
@@ -234,9 +249,7 @@ export function createExactOrdinaryMountBound({pack, request, compiled, modules,
     try {
       const feasibility = statFeasibilityFor(pack, request, modules, errors);
       if (!feasibility) {
-        statDiagnostics.status = Object.keys(request.stat_limits ?? {}).some(id => detailedStats[id] &&
-          detailedStatInputs(detailedStats[id].value).gunStability)
-          ? 'rms_not_supported_by_mount_bound' : 'no_supported_stat_limits';
+        statDiagnostics.status = 'no_supported_stat_limits';
         return null;
       }
       const boundedTargets = new Set(feasibility.targets);

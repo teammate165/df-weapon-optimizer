@@ -10,7 +10,7 @@
 //! - A search node's bound walks the mount tree under the current assignment: decided slots contribute their
 //!   possible mounted items (a hull when activation is still open), undecided slots contribute their table at
 //!   the remaining budget. The composed box is evaluated once (`boxeval`).
-use crate::boxeval::{BoxIn, Evaluator, JointKick, RmsBox, Sched, TargetBox, Timing, KICK6, NJ, SCORED};
+use crate::boxeval::{BoxIn, Evaluator, JointKick, Sched, TargetBox, Timing, KICK6, NJ, SCORED};
 use crate::fold::{self, Tunes};
 use crate::interval::{Iv, Prod, Sum};
 use crate::legal::{Atom, Legality, Session, UNDECIDED};
@@ -110,7 +110,7 @@ impl Contrib {
                 mult_c: self.mult_c[i].widen(),
             };
         }
-        BoxIn { targets, mains: self.mains[..mains].to_vec(), timing: sched.chart, rms: sched.rms, profile: sched.profile, joint: self.joint }
+        BoxIn { targets, mains: self.mains[..mains].to_vec(), timing: sched.chart, profile: sched.profile, joint: self.joint }
     }
 }
 
@@ -365,7 +365,6 @@ pub struct Bounder {
     /// kept-or-dropped rule depends on other nodes, so the profile is left open).
     profile_nodes: Option<Vec<usize>>,
     profile_cache: Sharded<Vec<usize>, Option<usize>>,
-    rms_cache: Sharded<Vec<u64>, Option<(f64, f64)>>,
     pub relevant_mains: usize,
     /// The weapon's own operations (fold order: before every item), enclosed like an item's.
     pub weapon: Contrib,
@@ -717,7 +716,6 @@ impl Bounder {
             timing_cache: Sharded::new(usize::MAX),
             profile_nodes,
             profile_cache: Sharded::new(usize::MAX),
-            rms_cache: Sharded::new(1 << 16),
             relevant_mains: router.mains.len(),
             weapon,
             root_table: None,
@@ -786,10 +784,10 @@ impl Bounder {
         let (lt, lm) = (b.eval.loss_targets(), b.eval.loss_mains());
         // Loss-free: the node can change no loss input at all: no loss target, no main feeding one, no firing
         // schedule the loss reads, no profile reference (so completions differing only in such nodes share one exact
-        // loss when they score). The schedule is read by the chart pattern (weighted or capped) and by RMS limits;
+        // loss when they score). The schedule is read by the chart pattern (weighted or capped);
         // otherwise it only decides whether a layout scores, which the leaves check (a pinned core's unscorable
         // representative keeps its plain bound, `search.rs`). Tuned schedules stay conservative.
-        let schedule_read = b.eval.uses_timing() || b.eval.limits.rms();
+        let schedule_read = b.eval.uses_timing();
         b.node_loss_free = b
             .nodes
             .iter()
@@ -798,7 +796,7 @@ impl Bounder {
         // Main-only: loss-free apart from curve-mapped mains. Off under floors and stat limits, which read mains (or
         // more) for eligibility, so a flat mapping would not make completions interchangeable.
         let no_mains = vec![false; lm.len()];
-        let main_only_allowed = !b.eval.limits.any() && !b.eval.limits.rms() && !b.eval.objective.custom;
+        let main_only_allowed = !b.eval.limits.any() && !b.eval.objective.custom;
         b.node_main_only = b
             .nodes
             .iter()
@@ -1045,7 +1043,6 @@ impl Bounder {
         let main_open = uncertain & 2 != 0 || open.iter().any(|&(g, k)| !self.table_loss_free[g][k]);
         let pinned = uncertain & 1 == 0
             && (matches!(timing.chart, Timing::Known(_)) || !self.eval.uses_timing())
-            && (!self.eval.limits.rms() || !matches!(timing.rms, RmsBox::Unknown))
             && open.iter().all(|&(g, k)| self.table_loss_free[g][k] || self.table_main_only[g][k])
             && (!main_open || {
                 let (with, alone) = (acc.plus(&self.weapon), total.plus(&self.weapon));
@@ -1226,8 +1223,7 @@ impl Bounder {
 
     fn timing_of(&self, p: &Prepared, mut active: Vec<usize>) -> Sched {
         let want_chart = self.eval.uses_timing();
-        let want_rms = self.eval.limits.rms() && matches!(p.kick, Ok(Some(_)));
-        if !(want_chart || want_rms) || active.iter().any(|&n| self.nodes[n].timing_tuned) {
+        if !want_chart || active.iter().any(|&n| self.nodes[n].timing_tuned) {
             // Neither schedule is read (never a reason to prune), or tuning moves it.
             return Sched::unknown();
         }
@@ -1248,19 +1244,7 @@ impl Bounder {
                 Err(_) => Timing::Unknown,
             },
         };
-        let rms = match (want_rms, &state, &p.kick) {
-            (true, Ok(state), Ok(Some(profile))) => match crate::rms::intervals(p, state) {
-                Ok(None) => RmsBox::Invalid,
-                Ok(Some(iv)) => match crate::rms::Unit::new(profile, &iv) {
-                    Ok(Some(u)) => RmsBox::Known(Arc::new(u)),
-                    Ok(None) => RmsBox::Invalid,
-                    Err(_) => RmsBox::Unknown,
-                },
-                Err(_) => RmsBox::Unknown,
-            },
-            _ => RmsBox::Unknown,
-        };
-        let t = Sched { chart, rms, profile: None };
+        let t = Sched { chart, profile: None };
         self.timing_cache.insert(active, t.clone());
         t
     }
@@ -1281,34 +1265,13 @@ impl Bounder {
         let Ok(c) = crate::scorer::components(p, &state) else { return Ok(None) };
         let limits = &self.eval.limits;
         if check_limits && limits.any() {
-            let compute = || self.gun_stability(p, &state);
-            if !limits.meets(p, &state, &c, &crate::stats::Gun::new(&compute))? {
+            if !limits.meets(p, &state, &c)? {
                 return Ok(None);
             }
         }
         // Custom lists read no recoil term (their weights may all be zero, which `objectives` refuses).
         let recoil = if self.eval.objective.custom { (0.0, 0.0) } else { crate::scorer::objectives(&c, &p.baseline, &self.eval.weights)? };
-        let compute = || self.gun_stability(p, &state);
-        self.eval.objective.exact(p, &state, recoil, &crate::stats::Gun::new(&compute))
-    }
-
-    /// Gun Stability of a state, memoized by its exact scales and schedule.
-    pub fn gun_stability(&self, p: &Prepared, state: &fold::State) -> Result<Option<(f64, f64)>, String> {
-        let profile = match &p.kick {
-            Ok(Some(profile)) => profile,
-            Ok(None) => return Ok(None),
-            Err(e) => return Err(e.clone()),
-        };
-        let Some(iv) = crate::rms::intervals(p, state)? else { return Ok(None) };
-        let s = crate::rms::scales(p, state);
-        let mut key: Vec<u64> = vec![s.random.to_bits(), s.spring.to_bits(), s.horizontal.to_bits(), s.vertical.to_bits()];
-        key.extend(iv.iter().map(|x| x.to_bits()));
-        if let Some(v) = self.rms_cache.get(&key) {
-            return Ok(v);
-        }
-        let v = crate::rms::kick_rms(profile, &s, &iv)?.filter(|(h, v)| h.is_finite() && v.is_finite());
-        self.rms_cache.insert(key, v);
-        Ok(v)
+        self.eval.objective.exact(p, &state, recoil)
     }
 
     /// A node's contribution with some controls fixed at grid positions (`fixed`: (control index, position)).
@@ -1322,33 +1285,6 @@ impl Bounder {
             }
         }
         c
-    }
-
-    /// Every `exp` argument of Gun Stability over every subset of the timing-writer nodes (a superset of the legal
-    /// schedules; tuned timing writers are refused). Errors past 2^16 subsets.
-    pub fn exp_arguments(&self, p: &Prepared) -> Result<Vec<f64>, String> {
-        let Ok(Some(profile)) = &p.kick else { return Ok(Vec::new()) };
-        if self.timing_nodes.iter().any(|&n| self.nodes[n].timing_tuned) {
-            return Err("a tuned timing writer: the schedule set is not enumerable".into());
-        }
-        let k = self.timing_nodes.len();
-        if k > 16 {
-            return Err(format!("{k} timing writers: too many subsets to enumerate"));
-        }
-        let mut out: Vec<f64> = Vec::new();
-        let mut schedules = 0usize;
-        for mask in 0u32..(1 << k) {
-            let mounted: Vec<MountedNode> = (0..k).filter(|i| mask >> i & 1 == 1).map(|i| MountedNode { node: self.timing_nodes[i], equipped: true }).collect();
-            let Ok(state) = fold::evaluate(p, &mounted, &Tunes::new()) else { continue };
-            if let Some(iv) = crate::rms::intervals(p, &state)? {
-                schedules += 1;
-                out.extend(crate::rms::exp_arguments(profile, &iv));
-            }
-        }
-        out.sort_by(|a, b| a.total_cmp(b));
-        out.dedup_by(|a, b| a.to_bits() == b.to_bits());
-        eprintln!("exp arguments: {k} timing writers, {schedules} schedules, {} distinct arguments", out.len());
-        Ok(out)
     }
 
     /// Is this node a timing writer whose activation matters for the schedule?

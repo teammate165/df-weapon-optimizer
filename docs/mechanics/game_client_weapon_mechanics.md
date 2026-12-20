@@ -91,6 +91,72 @@ The other 1,090 effects are `StaticAttributeReplace` swaps. Most change capacity
 - **New: the missing firing-animation rows.** `WeaponFiringAnimTable` has all 67 rows, including the five that dfttk and DeltaForceAPI lack: 60 `AKM_上跳版`, 65 `M4A1腰射枪管`, 21 `M249腰射套件`, 47 `ColtPythonStock`, 63 `Marlin快速`. See the TODO kick item.
 - **Modes differ.** Parts carry separate functions per mode. dfttk's `mp` series for the M4A1 Control curve bottoms out at 0.4 instead of 0.3; the client curve behind it isn't located yet.
 
+## M250 HVK Monolith Magazine
+
+dfttk has no pack data for this magazine, so a local overlay (`tools/sync_dfttk_database.py` `add_m250_monolith`) adds it. Since 2026-12-20 the overlay is built from the client:
+
+- **Item and mount:** `PartsDataTable` item `13120000400`, socket 5 (magazine; `PartsRuleTable`). `ExtraOccupySockets` and `HiddenOccupySockets` are `[2]`, so it takes the barrel's place, and the overlay gives it the stock barrel's muzzle socket. dfttk's Detonation shop already lists it at 200 points.
+- **Effects** (`PartsFunctionDataTable`), added to both `DisplayAttrValues` and `WeaponMainAttribute.MainAttrValues`:
+
+  | Mode | Function | Stats 3 / 4 / 5 / 6 | `GMagCapacity` |
+  |---|---|---|---|
+  | Operations | 150400 | +8 / −16 / +8 / +4 | 75 |
+  | Warfare | 1150400 | +6 / −12 / +2 / +4 | 150 |
+  | Detonation | 2150400 | +8 / −16 / +8 / +4 | unchanged (125) |
+
+  Every mode also sets `FireDelayTime` 0 (our M250 models no trigger delay, so this changes nothing) and a no-op `DisplayAttrValues.2` Mult_A 0. These matched the earlier hand-entered values, and DeltaForceAPI agrees on capacity.
+- **Fire rate:** each function sets `bEnableVariableFireRate`, which turns on the M250 row's curve `MainAttributeCurve/QJB201/M250Devotion`, on axis `ContinueFireCount`. The curve multiplies the 0.109 s interval by 1.222, 1.222, 1.15, 1.15, 1.075, 1.075, 1.0, 1.0, 0.925, 0.925 at counts 0–9, and by 0.88 from count 10. That is 450 RPM stepping in pairs to 626 RPM. The overlay used a linear 450→626 ramp to shot 10. The interval into shot n reads the curve at n − 1 shots fired, which is how dfttk's QJB 201 schedules read the client's QJB 201 curves (`QJB201changgui`: keys 1.2, 1.3, 0.85, 0.8 at 0, 3, 7, 9; dfttk's intervals are its values at 1–8, then 9 sustained). The client's firing code is native, so this indexing is inferred, not read.
+
+## TODO checks (2026-12-20)
+
+TODO items checked against the 1.103.37119.20 export. "Inferred" marks what the data cannot show because the deciding code is native.
+
+**Weapons without a firing-kick profile.** dfttk has no `WeaponFiringAnimTable` row for 9 weapons, and the client has none either:
+- QSZ-92G, .357 Revolver, Desert Eagle and Compound Bow have `FiringAnimId` 0: no firing animation.
+- M870 (row 34), SV-98 (39), R93 (41), M700 (21) and AWM (20) are `FiringAnimMode` Single. They read `WeaponFiringAnimSingleTable` (7 rows), which holds only a fixed ADS additive animation (`AdditiveAnim_ADS` position and rotation curves; AWM amplitudes 4 and 1) and `EndFireSpring`. It has no random or spring kick.
+
+So these weapons have only gun kick (`GunKickId` 103, 104, 201 or 202). Since 2026-12-20, their kick score uses gun kick alone ([kick score](../optimization/recoil_generator.md#kick-score-2026-12-07)).
+
+**Part rules that swap firing animation or shake** (`PartsFunctionDataTable`, all modes unless noted):
+
+| Part | Swap |
+|---|---|
+| `13020000173` | `FiringAnimId` → 2 |
+| `13020000357` | → 60 |
+| `13020000569` | → 65 |
+| `13020000590` | → 21, `AdditiveAnimId` 5551 |
+| `13030000060`, `13040000178` | → 47 |
+| `13050000425` | → 71, `AdditiveAnimId` 5552 |
+| `13050000427` | → 48 (not Detonation); `AdditiveAnimId` 8322, `FireShakerID` 8003 |
+| `13520000002` | → 63, `FireShakerID` 8003 |
+| `13560000002` | `FireShakerID` 8003 |
+| `18030000006` | → 66, `FireShakerID` 8012 (TacticalEffective) |
+
+Every target row is in the client's `WeaponFiringAnimTable`. Rows 21, 47, 60, 63 and 65 are missing from dfttk. Since 2026-12-20, the kick score follows these swaps:
+- `tools/import_client_firing_anim.py` writes `data/client_firing_anim.json`, covering the always-on rules only.
+- Its converted rows equal dfttk's on the 56 rows both have.
+- Two base rows reuse an id: 65 (ASh-12 high-damage barrel, M4A1 hip-fire barrel) and 71 (`M700全自动`, the SVCH combination row). For 65 the first row is kept. For 71 the base row is used, reading the combination rows as scoped to their own weapon. Both choices are inferred.
+- The detailed random/spring kick stats follow the swaps too. Gun Stability RMS was retired (2026-12-20).
+- Not modeled: the `FireShakerID` swaps. `WeaponFireShakeTable` rows ("ROLL抖动") jitter the gun model by roll and translation; 8003's pitch and yaw values are 0. No stat or score reads them.
+
+**Detonation curves on 9 weapons.** `WeaponMainAttributeTable` has default rows and 12 per-weapon rows, and each curve entry has two variants, `FloatCurve` and `FloatCurve_MP`. They differ on exactly 9 weapons:
+- Control (Recoil H/V, and kick except on MK47): M4A1, QJB 201, MK47, QCQ171.
+- Handling (sprint-to-fire, ADS move and silent-walk speed curves offset by 4 to 7): K437, M14, ASh-12, M7, SR-3M.
+
+The Detonation redirect (`RedirectDataTables/BP`) does not override this table. Ours and the API agree that Operations reads `FloatCurve` and Warfare reads `FloatCurve_MP`. For Detonation, ours (dfttk) reads `FloatCurve` and DeltaForceAPI reads `FloatCurve_MP`. So all nine differences come down to one native rule, which one in-game check settles: on M4A1 in Detonation, Control above 45 keeps lowering recoil under `FloatCurve_MP` (floor 0.4 at 55) but not under `FloatCurve` (floor 0.3 at 45).
+
+**Row swaps.** Our packs carry every client `StaticAttributeReplace` on recoil, spread, bullet and movement rows (counts per target: ADS recoil 9 parts, hip recoil 9, hip spread 11, ADS spread 6 of 7, bullet 14 of 16, movement 7). The models resolve them through the calculator's references. Only two are missing:
+- the FS-12 `18030000006` TacticalEffective ADS-spread and Warfare bullet swaps;
+- the HVK Whirlwind Gas Block `13560000002` Warfare bullet swap. The client writes it as `BulletFlyingId` inside the Warfare function, which our import renames `BulletFlyingId_Breakthrough` on other parts.
+
+**Fire-mode conversions.** SVCH Carbon Fiber Long Barrel `13020000599` sets Auto as the only mode (`SuppportFireModes` = 0, `FireRateMode` 0). The M700 HVK Whirlwind Gas Block `13560000002` adds Auto (`DefaultFireMode` 0), takes 0.30715 s off `FireInterval` and `FireCD`, swaps damage and ADS/hip recoil rows, and sets shake 8003. Our rules match on fire rate and the swaps. The fire-mode fields are dropped, and the M700 conversion sets no `FireRateMode`. Whether M700 Auto then fires at the shortened interval is native behavior.
+
+**AN-94 timing.** `WeaponAttributeTable_AN94`: `FireInterval` 0.1 s, curve `AN94_firerate` on the continuous-fire count (×1/3 for counts 0–2, ×1 from 3), `ComboResetInterval` 0.18 s and `ComboDecayRateMultiplier` −1. That gives three shots at 1,800 RPM, then 600 RPM, with 100 ms from shot 3 to 4. A pause of 180 ms or more restarts the opening; counting it from the last shot is inferred. [AN-94 timing](../recoil/an94_automatic_timing.md)
+
+**Attribute limit table (open).** `WeaponBase/WeaponAttributeLimitTable` has 14 weapon rows. AKM's row has `VerticalRecoil` −0.6 and `HorizontalRecoil` −0.4; the other 13 have −0.5 and −0.4. All 14 also have `RecoilReroundScale` 0.5, `KeepFireStability` 0.6, `WaistBaseSpreadReduction` −0.6 and `KeepFireAccuracy` 0.6. `DataTableAssetInfo` gives it `UseScene` 152. Reading the bits from the mode folders (inferred): 8 is Operations, 16 Warfare and 128 Detonation in a match, and 4 the lobby and Gunsmith. So the table loads in matches only, like throwable damage. If these are limits on total part reduction, they bind: our AKM Detonation pattern-only Max build has `GRecoil_V` −0.82 and `GRecoil_H` −0.47 against stock. We do not model the table. An in-match AKM recording against the model settles it.
+
+**Camera-shake units.** `WeaponRecoilTable` names `RecoilShakePitch`/`Yaw` amplitudes without a unit. Degrees is only the engine's rotation convention, so this is still unconfirmed.
+
 ## Open questions
 
 - The exact `FunctionItems` X/Y arithmetic. The stacking is reconstructed upstream (delta-gun-tierlist `src/engine/`): absolute value = curve(stat) × product of scales + sum of addends, `Mult_A` = 1 + v, `Mult_C` = v. ADS time confirms that rule; the precomputed table is too old to confirm recoil.

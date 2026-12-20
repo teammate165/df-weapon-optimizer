@@ -129,7 +129,7 @@ for (const weapon of flags.weapons.split(',')) {
   }
   const replies = run.stdout.trim().split('\n').map(line => JSON.parse(line));
   const mismatches = [];
-  let scored = 0, errors = 0, tuned = 0, rmsValues = 0;
+  let scored = 0, errors = 0, tuned = 0;
   const statValues = {};
   const same = (a, b) => Object.is(a, b);
   for (const [index, {request, expected}] of cases.entries()) {
@@ -151,7 +151,6 @@ for (const weapon of flags.weapons.split(',')) {
       for (const [key, value] of Object.entries(expected.limits)) {
         const rust = got.limits?.[key] ?? undefined;
         if (!same(value, rust)) problems.push(`${key} js=${value} rust=${rust}`);
-        else if (key.startsWith('gunStability') && value !== undefined) rmsValues++;
       }
       for (const id of Object.keys(detailedStats)) {
         if (!(id in expected.limits) && got.limits?.[id] != null) problems.push(`Rust has ${id} for a pack without its data`);
@@ -166,7 +165,7 @@ for (const weapon of flags.weapons.split(',')) {
   }
   const distinct = new Set(cases.filter(c => c.expected.ok).map(c => c.expected.loss)).size;
   console.log(`${weapon} ${mode} model ${model.stamp.data_hash}: ${cases.length} builds (${tuned} tuned, ${distinct} distinct losses), ` +
-    `${scored} scored + ${errors} rejected by both, ${rmsValues / 2} with Gun Stability, ` +
+    `${scored} scored + ${errors} rejected by both, ` +
     `${Object.keys(statValues).length}/${Object.keys(detailedStats).length} stats compared, ${mismatches.length} mismatches | export ${exportMs.toFixed(0)} ms, ` +
     `JS ${jsMs.toFixed(0)} ms, Rust ${rustMs.toFixed(0)} ms`);
   for (const m of mismatches.slice(0, 5)) console.log(`  case ${m.id}: ${m.problems.join('; ')}\n    ${JSON.stringify(m.request).slice(0, 600)}`);

@@ -1,0 +1,53 @@
+---
+name: client-data
+description: Look up or import Delta Force game-client data (the first source of truth) from the local table export. Use when a task needs a weapon, part, curve, tune, recoil, kick, fire-rate, price-table or mode rule value; when a value is missing, guessed or inferred; when dfttk and the client disagree; or when the user says "check the client", "game data", "FModel", "export the table".
+---
+
+# Client data
+
+## Source order
+
+1. **Game client** (this export): every value it holds wins.
+2. **dfttk, then the AVA delta-gun-tierlist repo** (`~/df-gamedata/delta-gun-tierlist`): only for what the client lacks, chiefly native-code arithmetic (stacking, curve evaluation, recoil charts). Say which one a value came from.
+3. **DeltaForceAPI**: live server only: market prices, build-code decode and import. Never for stats or rules.
+
+A rule the client tables cannot show (native code) is **inferred**: mark it in code, docs and TODO, and list it for an in-game check. Never read or decompile `DeltaForceClient.exe` or extract keys.
+
+## Query cheaply
+
+Never `cat` a table: they run to megabytes. Use `tools/client_table.py` (export root: `DF_CLIENT_EXPORT`, else the newest `~/df-gamedata/export/<version>/DeltaForce/Content`):
+
+```
+python tools/client_table.py tables Recoil                       # which tables, row counts
+python tools/client_table.py rows WeaponAttributeLimitTable --where RecId=18010000006 --fields VerticalRecoil,HorizontalRecoil
+python tools/client_table.py find 13020000357 --in WeaponPart    # table + row key of every hit
+```
+
+Print only the fields you need. Assets that are not in the JSON export (curves, blueprints): `~/df-gamedata/exporter/bin/Release/net10.0/dfx.exe list <regex>` then `dfx json <regex> <outdir>` (curves are already in `~/df-gamedata/monolith/curves`).
+
+## Where things are
+
+Keys as `client_table.py` names them: under `DataTables/`, or the `R13N/Common/{Base,PC}/` and `RedirectDataTables/` folders.
+
+| Data | Table |
+|---|---|
+| Weapon base stats, fire control | `WeaponBase/WeaponAttributeTable` (+ per-weapon `_AN94`-style subtables) |
+| Main-stat curves, display clamps | `WeaponBase/WeaponMainAttributeTable` (`FloatCurve` Operations, `FloatCurve_MP` Warfare), `WeaponBase/MainAttributeCurve` |
+| Per-weapon limits (meaning inferred) | `WeaponBase/WeaponAttributeLimitTable` |
+| Part effects per mode | `R13N/Common/Base/WeaponPart/PartsDataTable` (`FunctionId_SOL`/`_Breakthrough`/`_BombDefusal`) → `WeaponPart/PartsFunctionDataTable` (Param1 target, Param2 modifier, Param3 value, `PartFunctionDynamicType`) |
+| Calibration sliders | `WeaponPart/TunePartFunctionTable`, `WeaponPart/PartTuneCurve` |
+| Kick, firing animation, shake | `WeaponAppearance/WeaponAppearanceTable` → `WeaponFiringAnimTable`, `WeaponGunKickTable`, `WeaponFireShakeTable` |
+| Recoil, spread, bullet | `R13N/Common/PC/WeaponBase/WeaponRecoilTable`, `WeaponBase/WeaponSpreadTable`, `WeaponBase/WeaponBulletTable` |
+| Base prices | `ItemPriceTable` (not market prices) |
+| Mode overrides | `RedirectDataTables/BP` (Detonation), `/MP` (Warfare) |
+| Which scenes load a table | `DataTableConfig/DataTableAssetInfo` `UseScene` bits: 4 lobby/Gunsmith, 8 Operations match, 16 Warfare match, 128 Detonation match (inferred from folder names) |
+
+Mode keys in our data: `sol` Operations, `mp` Warfare, `bd` Detonation.
+
+## Importing into the repo
+
+- One importer per data family: `tools/import_client_<family>.py <Content> --version <client version>` writes `data/client_<family>.json` with the version, and `tools/sync_dfttk_database.py` `apply_local_overlays` applies it over the dfttk pack. Model: `tools/import_client_firing_anim.py` (rows checked against dfttk where both have them; stops if too few overlap).
+- Where client and dfttk overlap, the importer compares them and prints the count that match. A mismatch is a finding: report it, keep the client value.
+- After an import: rebuild the export (`python tools/build_github_pages.py --output .scratch/github-pages-site`), run `python tools/run_tests.py --changed`, and `node tools/verify_accelerated.mjs --data .scratch/github-pages-site/data` when solver inputs moved. Record the finding in `docs/mechanics/game_client_weapon_mechanics.md`.
+
+Done when every value used names its source (client table and row, or the fallback and why), and inferred rules are marked and listed in TODO.md's in-game checks item.

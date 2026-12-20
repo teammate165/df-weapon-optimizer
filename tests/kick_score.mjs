@@ -1,11 +1,12 @@
 // The Lowest Recoil kick score (`tools/kick_score.mjs`): felt-level form equals the registry's unit kicks
-// squared against L, the relative form is 2 at stock, axis-only parts move one axis, and the score is monotone.
+// squared against L, the gun-kick form is 2 at stock and ignores random/spring kick, axis-only parts move one axis,
+// a part's firing-animation row picks its coefficients, and the score is monotone.
 //
 //   node tests/kick_score.mjs <export>/data
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {KICK_FELT_LEVEL, kickCoefficients, kickScore, kickScoreLower} from '../tools/kick_score.mjs';
+import {FIRING_ANIM_TARGET, KICK_FELT_LEVEL, kickCoefficients, kickScore, kickScoreLower} from '../tools/kick_score.mjs';
 import {kickScoreTargets} from '../tools/stat_targets.mjs';
 import {detailedStatValues} from '../tools/detailed_stat_values.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
@@ -26,7 +27,9 @@ const near = (actual, expected, tolerance, message) =>
 const value = state => (target, fallback) => state.value(target, fallback);
 
 assert.equal(KICK_FELT_LEVEL, 0.2);
-assert.deepEqual([...kickScoreTargets], ['GGunkickRandom', 'GGunkickSpring', 'GGunKickH', 'GGunkickH', 'GGunKickV', 'GGunkickV']);
+assert.deepEqual([...kickScoreTargets], ['GGunkickRandom', 'GGunkickSpring', 'GGunKickH', 'GGunkickH', 'GGunKickV', 'GGunkickV',
+  FIRING_ANIM_TARGET]);
+const inputs = kickScoreTargets.filter(target => target !== FIRING_ANIM_TARGET);
 
 // Felt form: the registry's unit kicks per axis, squared against L.
 const akm = load('18010000006');
@@ -55,14 +58,43 @@ const minTunes = {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   3: {'authoring:part:13040000182:tune:stockPadPosition:1': 98}, '4/8': {'authoring:part:13140000040:tune:position:1': 0}};
 unitIdentity(minKick, minTunes, 8.917);
 
-// Relative form: weapons without a firing-kick profile score 2 at stock.
+// Gun-kick form: weapons without a firing animation of their own score 2 at stock, and random/spring kick count for
+// nothing (the client gives them none).
 for (const id of ['18060000011', '18070000004']) {
   const pack = load(id);
   assert.equal(pack.firingKickProfile ?? null, null, `${id} has no firing-kick profile`);
   const {state} = stateOf(pack);
   const coefficients = kickCoefficients(pack, state);
-  assert.equal(coefficients.form, 'relative');
-  near(kickScore(coefficients, value(state)), 2, 1e-12, `${id} relative stock`);
+  assert.equal(coefficients.form, 'gunkick');
+  near(kickScore(coefficients, value(state)), 2, 1e-12, `${id} gun-kick stock`);
+  const scaled = (target, fallback) => ['GGunkickRandom', 'GGunkickSpring'].includes(target) ? 3 * state.value(target, fallback)
+    : state.value(target, fallback);
+  assert.equal(kickScore(coefficients, scaled), kickScore(coefficients, value(state)), `${id} ignores random/spring kick`);
+}
+
+// A part's firing-animation row picks the coefficients: AKM Practical Long Barrel Combo (row 60), and the .357's
+// Sniper Rear Grip, which gives a weapon with no firing animation one (row 47) on top of its gun kick.
+{
+  const stock = stateOf(akm);
+  const coefficients = kickCoefficients(akm, stock.state);
+  assert.equal(coefficients.row.own, 2);
+  const combo = stateOf(akm, [{slotPath: '2', itemId: '13020000357'}]);
+  assert.equal(combo.state.value(FIRING_ANIM_TARGET, 2), 60, 'the combo selects row 60');
+  const swapped = kickScore(coefficients, value(combo.state));
+  const ownRow = kickScore(coefficients, (target, fallback) => target === FIRING_ANIM_TARGET ? 2 : combo.state.value(target, fallback));
+  assert.notEqual(swapped, ownRow, 'row 60 scores differently from the own row');
+  assert(kickScoreLower(coefficients, (target, fallback) => target === FIRING_ANIM_TARGET ? [2, 60]
+    : [combo.state.value(target, fallback), combo.state.value(target, fallback)]) <= Math.min(swapped, ownRow), 'box over both rows');
+  assert.equal(kickScoreLower(coefficients, (target, fallback) => target === FIRING_ANIM_TARGET ? [3, 59]
+    : [0, 1]), 0, 'a box with no row cuts nothing');
+
+  const revolver = load('18070000003');
+  const own = stateOf(revolver);
+  const c = kickCoefficients(revolver, own.state);
+  assert.equal(c.form, 'gunkick');
+  near(kickScore(c, value(own.state)), 2, 1e-12, '.357 stock');
+  const grip = stateOf(revolver, [{slotPath: '1', itemId: '13030000060'}]);
+  assert(kickScore(c, value(grip.state)) > 2, 'the grip adds firing-animation kick');
 }
 
 // An axis-only part (GGunkickH Mult_C 0.88) moves H and leaves V.
@@ -91,10 +123,10 @@ for (const id of ['18060000011', '18070000004']) {
   let seed = 7;
   const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
   for (let trial = 0; trial < 200; trial++) {
-    const values = Object.fromEntries(kickScoreTargets.map(target => [target, 0.2 + 1.8 * random()]));
+    const values = Object.fromEntries(inputs.map(target => [target, 0.2 + 1.8 * random()]));
     const at = overrides => (target, fallback) => (overrides[target] ?? values[target] ?? fallback);
     const base = kickScore(coefficients, at({}));
-    for (const target of kickScoreTargets) {
+    for (const target of inputs) {
       assert(kickScore(coefficients, at({[target]: values[target] * 1.1})) >= base, `monotone in ${target}`);
     }
   }
@@ -107,12 +139,12 @@ for (const id of ['18060000011', '18070000004']) {
     let seed = 11;
     const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
     for (let trial = 0; trial < 2000; trial++) {
-      const box = Object.fromEntries(kickScoreTargets.map(target => {
+      const box = Object.fromEntries(inputs.map(target => {
         const a = 0.05 + 2 * random(), b = 0.05 + 2 * random();
         return [target, trial % 4 === 0 ? [a, a] : [Math.min(a, b), Math.max(a, b)]];
       }));
       const lower = kickScoreLower(coefficients, (target, fallback) => box[target] ?? [fallback, fallback]);
-      const point = Object.fromEntries(kickScoreTargets.map(target => [target, box[target][0] + random() * (box[target][1] - box[target][0])]));
+      const point = Object.fromEntries(inputs.map(target => [target, box[target][0] + random() * (box[target][1] - box[target][0])]));
       const score = kickScore(coefficients, (target, fallback) => point[target] ?? fallback);
       assert(lower <= score, `lower ${lower} above member ${score}`);
       if (trial % 4 === 0) assert.equal(lower, score, 'exact on points');

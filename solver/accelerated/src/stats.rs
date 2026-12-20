@@ -8,7 +8,6 @@ use crate::fold::State;
 use crate::jsmath;
 use crate::model::StatExpr;
 use crate::scorer::{Components, Prepared};
-use std::cell::OnceCell;
 
 /// A JavaScript value an expression can produce: a number or `undefined`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,28 +36,8 @@ impl Js {
     }
 }
 
-/// Gun Stability of one build state, computed on first use (it costs ~0.1 ms).
-pub struct Gun<'a> {
-    compute: &'a dyn Fn() -> Result<Option<(f64, f64)>, String>,
-    value: OnceCell<Option<(f64, f64)>>,
-}
-
-impl<'a> Gun<'a> {
-    pub fn new(compute: &'a dyn Fn() -> Result<Option<(f64, f64)>, String>) -> Gun<'a> {
-        Gun { compute, value: OnceCell::new() }
-    }
-    fn get(&self) -> Result<Option<(f64, f64)>, String> {
-        if let Some(v) = self.value.get() {
-            return Ok(*v);
-        }
-        let v = (self.compute)()?;
-        let _ = self.value.set(v);
-        Ok(v)
-    }
-}
-
 /// The value of a stat expression on a build state (`evaluateDetailedStat`).
-pub fn value(p: &Prepared, state: &State, e: &StatExpr, gun: &Gun) -> Result<Js, String> {
+pub fn value(p: &Prepared, state: &State, e: &StatExpr) -> Result<Js, String> {
     let arg = |i: usize| -> Result<Js, String> {
         match e {
             StatExpr::Or { args }
@@ -68,7 +47,7 @@ pub fn value(p: &Prepared, state: &State, e: &StatExpr, gun: &Gun) -> Result<Js,
             | StatExpr::Fround { args }
             | StatExpr::Floor { args }
             | StatExpr::RatioToBase { args, .. }
-            | StatExpr::RecoilSpan { args, .. } => value(p, state, args.get(i).ok_or("stat expression lacks an argument")?, gun),
+            | StatExpr::RecoilSpan { args, .. } => value(p, state, args.get(i).ok_or("stat expression lacks an argument")?),
             _ => unreachable!(),
         }
     };
@@ -76,7 +55,7 @@ pub fn value(p: &Prepared, state: &State, e: &StatExpr, gun: &Gun) -> Result<Js,
         StatExpr::Const { value } => value.map_or(Js::Undef, Js::Num),
         StatExpr::Value { target, fallback } => {
             // An undefined fallback takes the kernel's default (`baseTargets[target] || 0`).
-            let fallback = match self::value(p, state, fallback, gun)? {
+            let fallback = match self::value(p, state, fallback)? {
                 Js::Num(x) => Some(x),
                 Js::Undef => None,
             };
@@ -87,6 +66,12 @@ pub fn value(p: &Prepared, state: &State, e: &StatExpr, gun: &Gun) -> Result<Js,
                 Some(Some(x)) => Js::Num(*x),
                 _ => Js::Undef,
             }
+        }
+        StatExpr::RowRead { target, own, own_value, values } => {
+            let id = state.value(*target, Some(*own));
+            // A row the pack does not carry reads the own row (`detailedStatSourceObject`).
+            let row = if id == *own { None } else { values.iter().find(|(k, _)| k.parse::<f64>().ok() == Some(id)) };
+            row.map_or(*own_value, |(_, v)| *v).map_or(Js::Undef, Js::Num)
         }
         StatExpr::Or { .. } => {
             let a = arg(0)?;
@@ -106,10 +91,6 @@ pub fn value(p: &Prepared, state: &State, e: &StatExpr, gun: &Gun) -> Result<Js,
                 .iter()
                 .fold(1.0, |product, o| product * (1.0 + o.base_stat_modifiers.get(field).copied().unwrap_or(0.0))),
         ),
-        StatExpr::GunStability { axis } => match gun.get()? {
-            Some((h, v)) => Js::Num(if axis == "horizontal" { h } else { v }),
-            None => Js::Undef,
-        },
         StatExpr::RecoilSpan { axis, stock_single_only, .. } => recoil_span(p, state, axis == "x", *stock_single_only, arg(0)?.num())?,
     })
 }
@@ -167,23 +148,6 @@ pub fn split_horizontal_profile(profile: &crate::model::RecoilProfile) -> crate:
     horizontal_profile
 }
 
-/// Does the expression read Gun Stability?
-pub fn reads_gun_stability(e: &StatExpr) -> bool {
-    match e {
-        StatExpr::GunStability { .. } => true,
-        StatExpr::Value { fallback, .. } => reads_gun_stability(fallback),
-        StatExpr::Or { args }
-        | StatExpr::Add { args }
-        | StatExpr::Mul { args }
-        | StatExpr::Div { args }
-        | StatExpr::Fround { args }
-        | StatExpr::Floor { args }
-        | StatExpr::RatioToBase { args, .. }
-        | StatExpr::RecoilSpan { args, .. } => args.iter().any(reads_gun_stability),
-        _ => false,
-    }
-}
-
 /// Every target an expression reads with `value`.
 pub fn value_targets(e: &StatExpr, out: &mut Vec<u32>) {
     match e {
@@ -192,6 +156,11 @@ pub fn value_targets(e: &StatExpr, out: &mut Vec<u32>) {
                 out.push(*target);
             }
             value_targets(fallback, out);
+        }
+        StatExpr::RowRead { target, .. } => {
+            if !out.contains(target) {
+                out.push(*target);
+            }
         }
         StatExpr::Or { args }
         | StatExpr::Add { args }
@@ -214,7 +183,6 @@ pub struct StatLimit {
     pub limit: f64,
     /// Direction "min": the value must be at least the limit.
     pub minimum: bool,
-    pub gun_stability: bool,
 }
 
 /// The `detailedViolation` term of one limit is zero.
@@ -253,11 +221,6 @@ impl Limits {
     pub fn any(&self) -> bool {
         !self.stats.is_empty() || !self.floors.is_empty() || self.pattern_max.is_some()
     }
-    /// Is Gun Stability limited?
-    pub fn rms(&self) -> bool {
-        self.stats.iter().any(|s| s.gun_stability)
-    }
-
     /// The main stats a floor reads: `mainAttr[k]`, the bucket over the raw base.
     pub fn floor_value(state: &State, f: &Floor) -> f64 {
         state.numeric.value(f.main, f.base)
@@ -270,7 +233,7 @@ impl Limits {
 
     /// Exact ordinary's eligibility (`candidateConstraints.eligible`): no detailed violation, shortfall at most 1e-8,
     /// pattern at most the cap.
-    pub fn meets(&self, p: &Prepared, state: &State, c: &Components, gun: &Gun) -> Result<bool, String> {
+    pub fn meets(&self, p: &Prepared, state: &State, c: &Components) -> Result<bool, String> {
         if let Some(cap) = self.pattern_max {
             if !(c.pattern <= cap) {
                 return Ok(false);
@@ -280,7 +243,7 @@ impl Limits {
             return Ok(false);
         }
         for s in &self.stats {
-            let v = value(p, state, &p.model.detailed_stats[s.stat].value, gun)?;
+            let v = value(p, state, &p.model.detailed_stats[s.stat].value)?;
             if !limit_met(v, s.limit, s.minimum) {
                 return Ok(false);
             }

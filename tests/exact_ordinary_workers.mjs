@@ -219,12 +219,12 @@ const lockedAsVal=planExactOrdinaryPartitions({...asValInput,request:{...asValIn
   fixed:[{slotPath:'2',itemId:'13020000561'}]}},modules,{workers:6,jobs:32,staged:true});
 assert(lockedAsVal.every(row=>!exactMountPartitionRestrictions(row).some(([path])=>path==='2')));
 const m250 = JSON.parse(readFileSync(join(root, 'weapons/18040000003.json'), 'utf8'));
-if (m250.parts['local-m250-monolith-magazine']) {
+if (m250.parts['13120000400']) {
   const m250Input = {pack: m250, shop, prices, request: {mode: 'bd', budget: 2000}};
   const m250Plan = planExactOrdinaryPartitions(m250Input, modules, {workers: 6, jobs: 32, staged: true});
   assert.equal(m250Plan.length,32);
   assert(m250Plan.every(row=>row.path==='5'));
-  assert(m250Plan.some(row=>ownsChoice(row,'5','local-m250-monolith-magazine')));
+  assert(m250Plan.some(row=>ownsChoice(row,'5','13120000400')));
 }
 const input = {pack, shop, prices, request: {mode: 'bd', budget: 20, time_limit_seconds: 0}};
 const partitions = planExactOrdinaryPartitions(input, modules, {workers: 4});

@@ -110,13 +110,7 @@ fn parse_limits(p: &Prepared, request: &SolveRequest) -> Result<(Limits, Vec<Str
             ignored.push(id.clone());
             continue;
         }
-        let gun_stability = accelerated::stats::reads_gun_stability(&s.value);
-        if gun_stability {
-            if let Err(e) = &p.kick {
-                return Err(format!("cannot apply {id}: {e}"));
-            }
-        }
-        limits.stats.push(accelerated::stats::StatLimit { id: id.clone(), stat, limit: value, minimum: s.direction == "min", gun_stability });
+        limits.stats.push(accelerated::stats::StatLimit { id: id.clone(), stat, limit: value, minimum: s.direction == "min" });
     }
     for (key, minimum) in &request.minimum_stats {
         let Some(&(_, main)) = accelerated::stats::FLOOR_STATS.iter().find(|(k, _)| k == key) else {
@@ -143,15 +137,9 @@ fn parse_limits(p: &Prepared, request: &SolveRequest) -> Result<(Limits, Vec<Str
 fn constrained_values(p: &Prepared, limits: &Limits, config: &[(String, String)], tunes: &Tunes) -> Result<(Value, Value), String> {
     let (mounted, _) = p.graph.mount(&p.model.mounts, config)?;
     let state = accelerated::fold::evaluate(p, &mounted, tunes)?;
-    let compute = || match &p.kick {
-        Ok(Some(profile)) => accelerated::rms::gun_stability(p, profile, &state),
-        Ok(None) => Ok(None),
-        Err(e) => Err(e.clone()),
-    };
-    let gun = accelerated::stats::Gun::new(&compute);
     let mut detailed = serde_json::Map::new();
     for s in &limits.stats {
-        let v = accelerated::stats::value(p, &state, &p.model.detailed_stats[s.stat].value, &gun)?;
+        let v = accelerated::stats::value(p, &state, &p.model.detailed_stats[s.stat].value)?;
         detailed.insert(s.id.clone(), json!(v.json()));
     }
     let mut stats = serde_json::Map::new();
@@ -392,13 +380,6 @@ fn solve(args: &[String]) -> Result<i32, String> {
         }
     }
     bounder.per_slot_only = args.iter().any(|a| a == "--per-slot-bound");
-    if args.iter().any(|a| a == "--exp-args") {
-        // Every reachable Gun Stability exp argument with the Rust result, as JSON (tests/accelerated_exp.mjs).
-        let xs = bounder.exp_arguments(&prepared)?;
-        let rows: Vec<(f64, String)> = xs.iter().map(|&x| (x, format!("{:016x}", accelerated::exp::exp(x).to_bits()))).collect();
-        println!("{}", json!({"weapon": prepared.model.weapon_id, "arguments": rows}));
-        return Ok(0);
-    }
     if let Some(n) = flag(args, "--check-bound") {
         let samples: usize = n.parse().map_err(|_| "--check-bound needs a count")?;
         return check_bound(&prepared, &legality, &bounder, samples);
@@ -821,15 +802,9 @@ fn run() -> Result<(), String> {
                 match prepared.score(&config, &request.tunes, &request.weights).and_then(|s| {
                     // Every registered detailed stat (null when the pack lacks its data) and the floored main stats.
                     let state = accelerated::fold::evaluate(&prepared, &s.mounted, &request.tunes)?;
-                    let compute = || match &prepared.kick {
-                        Ok(Some(profile)) => accelerated::rms::gun_stability(&prepared, profile, &state),
-                        Ok(None) => Ok(None),
-                        Err(e) => Err(e.clone()),
-                    };
-                    let gun = accelerated::stats::Gun::new(&compute);
                     let mut limits = serde_json::Map::new();
                     for d in &prepared.model.detailed_stats {
-                        let v = if d.available { accelerated::stats::value(&prepared, &state, &d.value, &gun)?.json() } else { None };
+                        let v = if d.available { accelerated::stats::value(&prepared, &state, &d.value)?.json() } else { None };
                         limits.insert(d.id.clone(), json!(v));
                     }
                     let mut mains = serde_json::Map::new();

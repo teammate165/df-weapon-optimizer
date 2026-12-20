@@ -21,7 +21,8 @@ import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDet
 // main-attribute bases (stat floors) and the overrides' base-stat modifiers.
 // Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs`).
 // Schema 6: `kick_score`, the Lowest Recoil kick coefficients (`tools/kick_score.mjs`); kick is absolute in the loss.
-export const ACCELERATED_MODEL_SCHEMA = 6;
+// Schema 7: Gun Stability RMS retired (no firing-kick profile); `row_read`, pack data by firing-animation row.
+export const ACCELERATED_MODEL_SCHEMA = 7;
 
 export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
@@ -32,8 +33,10 @@ const REFERENCE_KEYS = ['waistSpreadProfileId', 'waistRecoilProfileId', 'adsSpre
 const SCORED_TARGETS = ['GRecoil_H', 'GRecoil_V', 'GRecoil_HShake', 'GRecoil_VShake', 'GGunkickRandom', 'GGunkickSpring',
   'GAiming_ADSTime', 'GSprintToFireTime', 'FireInterval', 'GRateOfFire', 'FireRateMode', 'FireCD', 'FireDelayTime',
   'ChamberTime',
-  // Gun Stability RMS scales (`addGunStability`).
-  'GGunKickH', 'GGunkickH', 'GGunKickV', 'GGunkickV'];
+  // Gun-kick axis scales (`tools/kick_score.mjs`).
+  'GGunKickH', 'GGunkickH', 'GGunKickV', 'GGunkickV',
+  // The firing-animation row that picks the kick score's coefficients (`tools/kick_score.mjs` FIRING_ANIM_TARGET).
+  'WeaponAppearanceTable.FiringAnimId'];
 
 // 64-bit FNV-1a over UTF-16 code units, as two 32-bit lanes; a cache and checkpoint key, not a security hash.
 export function modelHash(text) {
@@ -319,11 +322,6 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
     fire_control: fireControl, pattern, baseline: scorer.baseline, mounts,
     // Lowest Recoil kick (`tools/kick_score.mjs` `kickScore`): Rust repeats its operation order bit for bit.
     kick_score: scorer.kickCoefficients,
-    // Gun Stability RMS (`tools/gun_stability.mjs`): the raw firing-kick profile (null: RMS limits are ignored, as
-    // `ignoredStatIds` does) and the scale fallbacks `addGunStability` reads (note `||`, not `??`).
-    firing_kick: pack.firingKickProfile ?? null,
-    rms_fallbacks: {random: behavior?.kickScales?.randomKickScale || 1, spring: behavior?.kickScales?.springKickScale || 1,
-      reference: behavior?.kickScales?.gunKickScale || 1},
   };
   // Detailed stats (builder/detailed-stats.mjs), each with its computation compiled for Rust (solver/accelerated/src/
   // stats.rs): parts that read no build state are evaluated here with the registry's own interpreter; pack data read
@@ -337,14 +335,26 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
     throw Error(`Detailed stat ${where}: non-numeric pack value ${JSON.stringify(value)}`);
   };
   const compileStat = (id, e) => {
-    const dynamic = x => Array.isArray(x) && (['value', 'overrideProduct', 'gunStability', 'ratioToBase', 'recoilSpan'].includes(x[0]) ||
-      (x[0] === 'read' && Boolean(detailedStatSources[x[1]].reference)) || (x[0] !== 'read' && x[0] !== 'num' && x.slice(1).some(dynamic)));
+    const rowsOf = x => x[0] === 'read' && detailedStatSources[x[1]].rows?.table.reduce((at, key) => at?.[key], pack);
+    const dynamic = x => Array.isArray(x) && (['value', 'overrideProduct', 'ratioToBase', 'recoilSpan'].includes(x[0]) ||
+      (x[0] === 'read' && Boolean(detailedStatSources[x[1]].reference || rowsOf(x))) ||
+      (x[0] !== 'read' && x[0] !== 'num' && x.slice(1).some(dynamic)));
+    // Pack data by the build's firing-animation row, `fallback` applied to each value (`??`).
+    const rowRead = (x, fallback = v => v) => {
+      const {rows, object} = detailedStatSources[x[1]];
+      const dig = keys => keys.reduce((at, key) => at?.[key], pack);
+      const at = row => fallback(row ? x.slice(2).reduce((value, key) => value?.[key], row) : undefined);
+      return {op: 'row_read', target: intern(rows.target), own: dig(rows.own) ?? 0,
+        own_value: numberOrUndefined(at(dig(object)), id), values: Object.fromEntries(Object.entries(rowsOf(x))
+        .map(([row, data]) => [row, numberOrUndefined(at(data), id)]))};
+    };
     if (!dynamic(e)) {
       return {op: 'const', value: numberOrUndefined(evaluateDetailedStat(pack, e, {state: {references: {}, value: () => NaN}}), id)};
     }
     switch (e[0]) {
       case 'value': return {op: 'value', target: intern(e[1]), fallback: compileStat(id, e[2])};
       case 'read': {
+        if (rowsOf(e)) return rowRead(e);
         const source = detailedStatSources[e[1]];
         const table = source.table.reduce((at, key) => at?.[key], pack) ?? {};
         return {op: 'read', reference: source.reference, values: Object.fromEntries(Object.entries(table)
@@ -355,7 +365,12 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
       case 'ratioToBase': return {op: 'ratio_to_base', args: [compileStat(id, e[1])],
         base: numberOrUndefined(evaluateDetailedStat(pack, e[1], {state: baseState}), id)};
       case 'overrideProduct': return {op: 'override_product', field: e[1]};
-      case 'gunStability': return {op: 'gun_stability', axis: e[1]};
+      case 'coalesce': {
+        // Only a row read with a static fallback: Rust has no `??`, so the fallback is folded into each row.
+        if (!rowsOf(e[1]) || dynamic(e[2])) throw Error(`Detailed stat ${id}: unsupported dynamic coalesce`);
+        const fallback = evaluateDetailedStat(pack, e[2], {state: {references: {}, value: () => NaN}});
+        return rowRead(e[1], v => v ?? fallback);
+      }
       case 'recoilSpan': {
         const stockModes = kernel.n(pack, baseState.appliedParts, 1).supportedModes;
         return {op: 'recoil_span', axis: e[1], stock_single_only: stockModes.length === 1 && stockModes[0] === 'Single',

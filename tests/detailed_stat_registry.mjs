@@ -1,24 +1,19 @@
 // The detailed-stat registry's computations (`builder/detailed-stats.mjs` `value`) must equal the calculator's
 // attribute result (`path`) bit for bit, for every registered stat, on random builds and tunings of every weapon in
-// every mode. Gun Stability is computed by `addGunStability` on both sides and is checked for presence only.
+// every mode.
 // Also checks the registry's shape (one entry defines a stat) and the builder's display fill.
 //
 //   node tests/detailed_stat_registry.mjs <export>/data [--count 40] [--seed 1]
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
-import {detailedStats, detailedStatInputs, detailedStatSources, detailedValue, limitChoiceIds} from '../builder/detailed-stats.mjs';
+import {detailedStats, detailedStatSources, detailedValue} from '../builder/detailed-stats.mjs';
 import {addDetailedValues, createDetailedStatEvaluator, detailedStatValues, ignoredStatIds} from '../tools/detailed_stat_values.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
 import {convertedRecoilPlan, convertedRecoilPoints, pointSpan} from '../tools/recoil_span.mjs';
 
-// Gun Stability is hidden from the builder (2026-12-07): flagged in the registry, absent from the limit picker, still
-// a stat the server computes and accepts.
-assert.equal(detailedStats.gunStabilityHorizontalRms.hidden, true);
-assert.equal(detailedStats.gunStabilityVerticalRms.hidden, true);
-assert.deepEqual(limitChoiceIds(), Object.keys(detailedStats).filter(id => !id.startsWith('gunStability')));
 assert(Object.values(detailedStats).every(stat => stat.hidden === undefined || stat.hidden === true));
 
 const args = process.argv.slice(2);
@@ -30,7 +25,7 @@ const modules = {curves, kernel, calculate};
 
 // Registry shape.
 const kinds = new Set(['value', 'read', 'num', 'or', 'coalesce', 'add', 'mul', 'div', 'fround', 'floor', 'ratioToBase', 'overrideProduct',
-  'gunStability', 'recoilSpan']);
+  'recoilSpan']);
 for (const [id, stat] of Object.entries(detailedStats)) {
   for (const key of ['label', 'unit']) assert.equal(typeof stat[key], 'string', `${id}.${key}`);
   assert(['max', 'min'].includes(stat.direction), `${id}.direction`);
@@ -41,7 +36,7 @@ for (const [id, stat] of Object.entries(detailedStats)) {
     if (e[0] === 'read') assert(detailedStatSources[e[1]], `${id}: unknown source ${e[1]}`);
     else if (e[0] === 'value') walk(e[2]);
     else if (e[0] === 'recoilSpan') { assert(['x', 'y'].includes(e[1]), `${id}: recoilSpan axis`); walk(e[2]); }
-    else if (!['num', 'overrideProduct', 'gunStability'].includes(e[0])) e.slice(1).forEach(walk);
+    else if (!['num', 'overrideProduct'].includes(e[0])) e.slice(1).forEach(walk);
   };
   walk(stat.value);
 }
@@ -58,7 +53,7 @@ function mulberry32(s) {
 }
 
 const ids = Object.keys(detailedStats);
-const plain = ids.filter(id => !detailedStatInputs(detailedStats[id].value).gunStability);
+const plain = ids;
 const huge = Object.fromEntries(ids.map(id => [id, detailedStats[id].direction === 'min' ? 0 : 1e300]));
 let builds = 0, values = 0, weapons = 0, differing = new Map(ids.map(id => [id, 0]));
 for (const file of readdirSync(join(data, 'weapons')).filter(f => f.endsWith('.json')).sort()) {

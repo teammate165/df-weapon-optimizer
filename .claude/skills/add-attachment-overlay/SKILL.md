@@ -5,7 +5,7 @@ description: Add or change a locally cataloged attachment (one missing from the 
 
 # Add an attachment overlay
 
-Parts missing from the pinned DFTTK data are added as overlays: pack changes in `tools/sync_dfttk_database.py` `apply_local_overlays` (used by `builder_server.py` `pack(weapon_id)` and the report scripts), names and prices in `tools/builder_server.py` `catalog()`. The reference implementation is the M250 HVK Monolith Magazine (`add_m250_monolith`, commits `79e0c63`, `e5fc08a`, `fa00331`).
+Look the part up in the client first ([client-data](../client-data/SKILL.md)): if the client has it, its ID, effects per mode and rules come from there, and the user's numbers only check them (the M250 Monolith overlay was moved to client data on 2026-12-20). Parts missing from the pinned DFTTK data are added as overlays: pack changes in `tools/sync_dfttk_database.py` `apply_local_overlays` (used by `builder_server.py` `pack(weapon_id)` and the report scripts), names and prices in `tools/builder_server.py` `catalog()`. The reference implementation is the M250 HVK Monolith Magazine (`add_m250_monolith`, commits `79e0c63`, `e5fc08a`, `fa00331`).
 
 ## Checklist
 

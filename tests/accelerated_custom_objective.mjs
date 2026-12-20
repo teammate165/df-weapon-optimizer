@@ -36,12 +36,9 @@ for (const [objective, message] of refusals) {
 const kickless = readdirSync(join(data, 'weapons')).map(f => f.replace('.json', ''))
   .find(id => !JSON.parse(readFileSync(join(data, 'weapons', id + '.json'), 'utf8')).firingKickProfile);
 if (kickless) {
-  await assert.rejects(solve(kickless, 'bd', custom([{stat: 'gunStabilityHorizontalRms', direction: 'lower'}])),
-    /gunStabilityHorizontalRms/);
+  await assert.rejects(solve(kickless, 'bd', custom([{stat: 'randomKickHorizontal', direction: 'lower'}])),
+    /randomKickHorizontal/);
 } else console.log('note: every weapon has firing-kick data; the unmeasurable-stat refusal is not exercised');
-// A stat with no value on the stock build (FS-12 has firing-kick data but no Gun Stability value) is refused, not searched.
-await assert.rejects(solve('18030000006', 'bd', custom([{stat: 'gunStabilityHorizontalRms', direction: 'lower'}])),
-  /gunStabilityHorizontalRms has no value on the stock build/);
 console.log('refusals ok');
 
 // 2. M4A1 lowest max hip spread, certified, values replayed natively.

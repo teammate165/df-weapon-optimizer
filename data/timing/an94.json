@@ -2,21 +2,25 @@
   "profile_key": "18010000052:base",
   "weapon_id": "18010000052",
   "fire_mode": "automatic",
-  "opening_intervals_ms": [33.333333333333336, 33.333333333333336],
+  "opening_intervals_ms": [
+    33.333333333333336,
+    33.333333333333336
+  ],
   "sustained_interval_ms": 100,
-  "reset_threshold_ms": null,
-  "reset_reference": null,
-  "status": "user_reported_unvalidated",
+  "reset_threshold_ms": 180,
+  "reset_reference": "last_shot",
+  "status": "client_data",
   "provenance": {
     "source": "User-reported in-game testing, project conversation 2026-11-12; preserved in TODO.md",
     "corroboration": "dfttk 20261108-an94-bd-shop.1 firstShotsRpm: 1800 RPM, 3 shots, sustained 600 RPM in sol/mp/bd",
-    "boundary_assumption": "Shot 3 to 4 is 100 ms; pending measurement",
-    "reset_observation": "A minimum pause resets the accelerated sequence; threshold and reference unknown",
+    "boundary_assumption": "Shot 3 to 4 is 100 ms: the curve reaches 1.0 at count 3 (interval into shot n reads count n - 1, dfttk's convention)",
+    "reset_observation": "A pause of 180 ms or more resets the sequence (client ComboResetInterval). Measured from the last shot: inferred, the client's firing code is native",
     "game_patch": null,
     "client_region": null,
     "mode": null,
     "test_date": null,
     "attachments_calibration": null,
-    "recording": null
+    "recording": null,
+    "client_data": "Game client 1.103.37119.20, WeaponAttributeTable_AN94 row 18010000052: FireInterval 0.1 s; VariableFireRateCurve AN94_firerate on ContinueFireCount (x1/3 at counts 0-2, x1 from 3); ComboResetInterval 0.18 s; ComboDecayRateMultiplier -1 (no decay). Exported 2026-12-20."
   }
 }

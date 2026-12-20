@@ -59,9 +59,6 @@ ACCELERATED_SESSION = 'accelerated_session'
 ACCELERATED_WASM = 'accelerated_wasm'
 ACCELERATED_WASM_FILE = ROOT / 'solver/target/wasm32-wasip1/release/accelerated.wasm'
 ACCELERATED_BINARY = ROOT / 'solver/target/release' / ('accelerated.exe' if sys.platform == 'win32' else 'accelerated')
-# Accelerated solver's port of V8 Math.exp vs Node, bit for bit: needs the exp_check binary from the same build.
-ACCELERATED_EXP = 'accelerated_exp'
-ACCELERATED_EXP_BINARY = ROOT / 'solver/target/release' / ('exp_check.exe' if sys.platform == 'win32' else 'exp_check')
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_accelerated_ctrl_c', 'test_run_sweep',
@@ -139,10 +136,6 @@ def main():
     jobs = [(name, ['node', f'tests/{name}.mjs']) for name in NODE]
     jobs += [(name, ['node', f'tests/{name}.mjs', *extra]) for name, extra in NODE_WITH_ARGS.items()]
     jobs += [(name, ['node', *flags, f'tests/{name}.mjs']) for name, flags in NODE_FLAGS.items()]
-    if ACCELERATED_EXP_BINARY.exists():
-        jobs.append((ACCELERATED_EXP, ['node', f'tests/{ACCELERATED_EXP}.mjs', *(['--data', args.data] if args.data else [])]))
-    else:
-        print(f'(skipped {ACCELERATED_EXP}: build the solver with cargo build --release in solver/)')
     if ACCELERATED_WASM_FILE.exists():
         jobs.append(('accelerated_wasm_imports', ['node', 'tests/accelerated_wasm_imports.mjs']))
     if args.data:
@@ -244,7 +237,7 @@ def green_stamp(parts, data):
     git('read-tree', 'HEAD', env=env)
     git('add', '-A', env=env)
     tree = git('write-tree', env=env).strip()
-    binaries = [ACCELERATED_BINARY, ACCELERATED_WASM_FILE, ACCELERATED_EXP_BINARY]
+    binaries = [ACCELERATED_BINARY, ACCELERATED_WASM_FILE]
     times = [str(path.stat().st_mtime_ns) if path.exists() else '-' for path in binaries]
     if data:  # content, not mtime: the default export is rebuilt before every run
         times += [hashlib.sha1(path.read_bytes()).hexdigest() for path in sorted((ROOT / data).rglob('*.json'))]

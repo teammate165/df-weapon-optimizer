@@ -25,7 +25,7 @@ FAMILY = {'recoil': 'Control', 'raw': 'Control', 'handling': 'Handling', 'stabil
 PANEL = ['recoilControl', 'handling', 'stability', 'waistAccuracy']
 # One representative per group of exact copies (see docs): isolation and slider summaries use these.
 REPRESENTATIVE = [
-    'recoil.adsVerticalSpan', 'recoil.adsHorizontalSpan', 'recoil.gunStabilityVerticalRms', 'recoil.gunStabilityHorizontalRms',
+    'recoil.adsVerticalSpan', 'recoil.adsHorizontalSpan',
     'recoil.gunKickHorizontal', 'recoil.gunKickVertical', 'raw.randomKickIntensity', 'raw.springKickIntensity',
     'handling.adsTimeMs', 'handling.sprintToFireMs', 'handling.adsMoveSpeed', 'handling.walkSpeed', 'handling.reloadTime',
     'stability.breathRangeDeg', 'stability.holdBreathSeconds', 'stability.holdBreathRecoilScale', 'stability.beHitScale',

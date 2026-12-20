@@ -112,4 +112,4 @@ def firing_timeline(timing, trigger_windows):
 if __name__ == '__main__':
     with sqlite3.connect(ROOT / 'delta_force_weapons.sqlite') as connection:
         install_observation(connection)
-    print('Installed separate AN94 automatic timing observation; reset remains unmeasured.')
+    print('Installed the AN94 automatic timing record (client opening and 180 ms reset).')

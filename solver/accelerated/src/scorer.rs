@@ -27,6 +27,8 @@ pub struct Targets {
     pub gunkick_h: u32,
     pub gun_kick_v: u32,
     pub gunkick_v: u32,
+    /// The firing-animation row that picks the kick score's coefficients.
+    pub firing_anim: u32,
 }
 
 pub struct ConvertedProfileTargets {
@@ -42,8 +44,6 @@ pub struct Prepared {
     pub profile_targets: Vec<(String, ConvertedProfileTargets)>,
     pub graph: MountGraph,
     pub baseline: Components,
-    /// The parsed firing-kick profile (Gun Stability RMS): Ok(None) when the pack has none.
-    pub kick: Result<Option<crate::rms::KickProfile>, String>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -102,6 +102,7 @@ impl Prepared {
             gunkick_h: id("GGunkickH")?,
             gun_kick_v: id("GGunKickV")?,
             gunkick_v: id("GGunkickV")?,
+            firing_anim: id("WeaponAppearanceTable.FiringAnimId")?,
         };
         let fixed_targets = convert(&model.base_targets.fixed)?;
         let mut profile_targets = Vec::new();
@@ -125,11 +126,6 @@ impl Prepared {
             profile_targets,
             graph,
             baseline: Components::default(),
-            kick: Ok(None),
-        };
-        prepared.kick = match &prepared.model.firing_kick {
-            None => Ok(None),
-            Some(v) => crate::rms::KickProfile::parse(v).map(Some),
         };
         // The stock baseline: computed here and checked against the exporter's JS baseline.
         let (mounted, _) = prepared.graph.mount(&prepared.model.mounts, &[])?;
@@ -271,7 +267,7 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
     Ok(Components {
         pattern,
         camera: jsmath::hypot(state.value(p.t.h_shake, Some(1.0)), state.value(p.t.v_shake, Some(1.0))),
-        kick: kick_score(p, &|id, fallback| state.value(id, Some(fallback))),
+        kick: kick_score(p, &|id, fallback| state.value(id, Some(fallback)))?,
         ads_seconds: state.value(p.t.ads_time, Some(ads_fallback)),
         sprint_to_fire_seconds: state.value(p.t.sprint_to_fire, Some(m.fallbacks.sprint_to_fire)),
         horizontal_speed,
@@ -279,15 +275,16 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
 }
 
 /// `tools/kick_score.mjs` `kickScore`, in its operation order (bit for bit with V8; no FMA).
-pub fn kick_score(p: &Prepared, value: &dyn Fn(u32, f64) -> f64) -> f64 {
+pub fn kick_score(p: &Prepared, value: &dyn Fn(u32, f64) -> f64) -> Result<f64, String> {
     let k = &p.model.kick_score;
+    let a = k.axes_at(value(p.t.firing_anim, k.row.as_ref().map_or(0.0, |r| r.own)))?;
     let random = value(p.t.kick_random, k.fallbacks.random);
     let spring = value(p.t.kick_spring, k.fallbacks.spring);
     let gh = (value(p.t.gun_kick_h, k.reference) * value(p.t.gunkick_h, 1.0)) / k.reference;
     let gv = (value(p.t.gun_kick_v, k.reference) * value(p.t.gunkick_v, 1.0)) / k.reference;
-    let h = gh * (k.h.random * random + k.h.spring * spring);
-    let v = gv * (k.v.random * random + k.v.spring * spring);
-    h * h + v * v
+    let h = gh * ((a.h.random * random + a.h.spring * spring) + a.h.constant);
+    let v = gv * ((a.v.random * random + a.v.spring * spring) + a.v.constant);
+    Ok(h * h + v * v)
 }
 
 /// `score` and `handlingLoss`: the weighted loss (lower is better) and the handling tiebreak. Kick enters the sum

@@ -1,11 +1,11 @@
 ---
 name: update-game-data
-description: Update the database after a Delta Force game update or a new dfttk release. Use when the user links patch notes, says "game update arrived", "update our database", "sync dfttk", or "refresh the catalog".
+description: Update the database after a Delta Force game update (new client export) or a new dfttk release. Use when the user links patch notes, says "game update arrived", "update our database", "sync dfttk", or "refresh the catalog".
 ---
 
 # Update game data
 
-Game patches reach the project through dfttk releases (`https://dfttk.com/data/v3/manifest.json`, `dataVersion`). The official patch notes are the checklist; dfttk is the data. Record everything in `docs/mechanics/catalog_sync_and_prices.md` (the 2026-12-10 mid-season section is the model write-up).
+Source order ([client-data](../client-data/SKILL.md)): the game client export first, dfttk/AVA only for what the client lacks, DeltaForceAPI only for live prices and build codes. After a patch, export the new client tables first and rerun every `tools/import_client_*.py` with the new `--version`; the dfttk steps below then fill the rest. The official patch notes are the checklist. Record everything in `docs/mechanics/catalog_sync_and_prices.md` (the 2026-12-10 mid-season section is the model write-up).
 
 ## Steps
 

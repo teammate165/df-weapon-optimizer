@@ -870,6 +870,8 @@ legacy-pattern fixture that caught the schedule bug.
 
 ## Accelerated solver: stat limits, Gun Stability bound, quantized prices and symmetry
 
+**Gun Stability retired (2026-12-20).** The RMS was DFTTK's simulation over the kick parameters, not a client value, and was hidden since 2026-12-07. Its stats, limits, Custom entries, `rms.rs`/`exp.rs`, the RMS box bound and the Node vertical-RMS preflight are removed (model schema 7). The kick-size stats, read straight from the firing-kick rows, replace it. The Gun Stability paragraphs below are history.
+
 Milestone 3 of the Accelerated solver adds these rules on top of the section
 above. Code: `solver/accelerated/src/` (`boxeval.rs`, `rms.rs`, `bound.rs`,
 `search.rs`, `symmetry.rs`).
@@ -1436,6 +1438,22 @@ Other edge cases:
 - `verify_accelerated` passes, and `diff_accelerated` against the control shows no `different` or `lost` cases.
 - `diff_accelerated` found 31 identical cases and 1 new (QJB 201 default newly certifies).
 - Measurements: [CPU speed](accelerated_cpu_speed.md#joint-kick-bound-2026-12-07).
+
+### Firing-animation rows and the gun-kick form (2026-12-20)
+
+Parts can select another `WeaponFiringAnimTable` row (`WeaponAppearanceTable.FiringAnimId`, written by parts only, never by tunings; [data](../mechanics/game_client_weapon_mechanics.md#todo-checks-2026-12-20)). The kick score then takes that row's coefficients: `h = gH·((a_h·R + b_h·S) + c_h)`. The constant `c` is 0 in the felt form and `1/gH₀` in the gun-kick form (weapons with no firing animation of their own). Code: `tools/kick_score.mjs` (`rowCoefficients`, `boxRows`, `kickScoreLower`), `model.rs` (`KickScore::axes_at`, `axes_in`, `least_axes`), `scorer.rs` (`kick_score`), `boxeval.rs` (`FIRE_ANIM`, `kick_lower`, `make_joint`, `core_loss_targets`).
+
+- **Exactness:** adding a constant 0 is exact in binary64, so weapons with no row and a felt profile score bit for bit as before.
+- **Plain bound:** the row target's box `[lo, hi]` (the fold's hull of every row a member can resolve to, always including the weapon's own row) names the candidate rows. The bound is the least, over those rows, of the existing single-row bound, and each single-row bound encloses every member that resolves to that row. No row in the box gives 0.
+- **Joint bound:** it runs with the least coefficients over every row and the constant dropped. With all coefficients and inputs positive, `h` is nondecreasing in each coefficient and in the constant, so the least coefficients give a kick at most every member's. If a least coefficient is negative, the existing scope check turns the bound off.
+- **Pinning:** with the kick weighted, the row joins the loss targets. A pin with a swap part's slot open would otherwise keep one row's best tuning for another row.
+- **Equivalence:** swap parts carry their own operation, so `symmetry.rs` and Node never merge them with parts that lack it.
+- **Kick-size stats:** the four random/spring kick stats read the build's row too (registry source `firingKick.rows`; Rust `row_read`, chosen by `state.value(FiringAnimId, own)`; a row the pack lacks reads the own row on both sides). Their box enclosure is the hull over the own row and every part row (`boxeval.rs` `RowRead`, the Node mount bound's `read`), which contains every value a member can read, so a limit cut stays sound. It is not narrowed to the box's row range. A `??` fallback is folded into each row value at export (Rust has no `??`), and the row target joins the limit's inputs.
+- **Evidence:**
+  - Forced-in and forced-out solves: on the 10 weapons that mount a swap part (every one in `data/client_firing_anim.json`), the free certificate equals the better of the part forced in and forced out (`.scratch/kick-rows/cross.py`).
+  - `--check-bound 3000` on AKM Operations and .357 Detonation, at 50/0/50 and kick only: 0 violations.
+  - `boxeval::kick_tests` now includes constants. `tests/kick_score.mjs` checks the row pick, a box over two rows, and the gun-kick form ignoring R and S.
+  - The oracle passes. The benchmark changes only ASh-12 Warfare (its Tomahawk barrel, row 65). `diff_accelerated` against the 2026-12-20 control: 18 identical, AKM Detonation default and kick different (it now mounts the Practical Long Barrel Combo, row 60).
 
 ### Node Exact ordinary: the same kick score (2026-12-07)
 

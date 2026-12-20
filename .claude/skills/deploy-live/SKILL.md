@@ -5,6 +5,8 @@ description: Publish the builder to the live GitHub Pages site. Use when the use
 
 # Deploy to live
 
+**Research phase (since 2026-12-20):** the live site is frozen until research concludes; the solver is then ported in one release. Deploy only when the user explicitly asks for it in this phase; a finished research item is not a reason to deploy.
+
 The live site (https://teammate165.github.io/df-weapon-optimizer/) is the generated export pushed to branch `main` of the same `origin`. Pushes to `source` never deploy. **Live is always built from a committed `source` HEAD**, so live and source cannot drift. `build_github_pages.py --release` enforces it, and the export's `release.json` records the `source` commit and `dirty: false`.
 
 Finish the deploy once asked. Unrelated dirty files are not a reason to stop: commit what belongs to the request, leave the rest uncommitted, and say so in the report.

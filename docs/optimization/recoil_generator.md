@@ -80,7 +80,8 @@ In-game testing (AKM, APX Hybrid Sight, lowest-kick vs highest-kick builds) foun
 
 - **H and V:** each axis's random plus spring kick, in model units (the registry's unit kicks).
 - **L:** the felt level. About 0.4 is far too noticeable, mid-0.2 to low-0.3 is tolerable, and 0.2 is desirable.
-- **Weapons without a firing-kick profile** (9) use a relative form: each axis is divided by its stock value, so stock scores 2.
+- **Weapons without a firing animation** (9, 2026-12-20): the client gives them no random or spring kick, so they use a gun-kick form. Each axis is its gun kick (`GGunKickH·GGunkickH`) over the stock value, random and spring modifiers count for nothing, and stock scores 2. Before 2026-12-20, a relative form credited random/spring modifiers.
+- **Parts that swap the firing animation** (9 parts on 10 weapons, [client data](../mechanics/game_client_weapon_mechanics.md#todo-checks-2026-12-20)): the build scores with the selected row's coefficients. On a gun-kick weapon, the row's felt kick adds to its gun-kick term (.357 Sniper Rear Grip and Zephyr Stock, M700 Whirlwind Frame). [Bound](pruning_proofs.md#firing-animation-rows-and-the-gun-kick-form-2026-12-20)
 
 `loss = 100 × S(build) / S(stock)`, with `S = w_kick·kick + w_pattern·pattern/pattern₀ + w_camera·camera/camera₀`.
 

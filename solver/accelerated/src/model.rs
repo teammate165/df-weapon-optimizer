@@ -1,8 +1,8 @@
-//! The model written by `tools/accelerated_model.mjs` (schema 3). Parsed with `serde_json` `float_roundtrip`.
+//! The model written by `tools/accelerated_model.mjs` (schema 7). Parsed with `serde_json` `float_roundtrip`.
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 6;
+pub const SCHEMA: u32 = 7;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -271,15 +271,7 @@ pub struct Mounts {
     pub booleans: HashMap<String, BoolNode>,
 }
 
-/// Gun Stability scale fallbacks (`addGunStability`: `randomKickScale || 1` and so on).
-#[derive(Deserialize, Debug, Clone, Copy)]
-pub struct RmsFallbacks {
-    pub random: f64,
-    pub spring: f64,
-    pub reference: f64,
-}
-
-/// `tools/kick_score.mjs` `kickCoefficients`: kick = H*H + V*V, H = gH*(h.random*R + h.spring*S).
+/// `tools/kick_score.mjs` `kickCoefficients`: kick = H*H + V*V, H = gH*((h.random*R + h.spring*S) + h.constant).
 #[derive(Deserialize, Debug)]
 pub struct KickScore {
     pub form: String,
@@ -287,13 +279,75 @@ pub struct KickScore {
     pub fallbacks: KickPair,
     pub h: KickPair,
     pub v: KickPair,
+    /// The coefficients per firing-animation row parts can select; None when no part selects one.
+    #[serde(default)]
+    pub row: Option<KickRow>,
 }
 
-/// A random/spring pair of the kick score.
-#[derive(Deserialize, Debug)]
+/// A random/spring pair of the kick score, with the gun-kick form's constant (0 in the felt form).
+#[derive(Deserialize, Debug, Clone, Copy)]
 pub struct KickPair {
     pub random: f64,
     pub spring: f64,
+    #[serde(default)]
+    pub constant: f64,
+}
+
+/// One row's coefficients.
+#[derive(Deserialize, Debug, Clone, Copy)]
+pub struct KickAxes {
+    pub h: KickPair,
+    pub v: KickPair,
+}
+
+/// `kickCoefficients` `row`: the row target, the weapon's own row (its coefficients are `KickScore::h`/`v`) and the
+/// coefficients of every other row a part can select, by row id.
+#[derive(Deserialize, Debug)]
+pub struct KickRow {
+    pub target: String,
+    pub own: f64,
+    pub variants: HashMap<String, KickAxes>,
+}
+
+impl KickScore {
+    /// The coefficients of the build's row (`tools/kick_score.mjs` `rowCoefficients`).
+    pub fn axes_at(&self, id: f64) -> Result<KickAxes, String> {
+        match &self.row {
+            Some(row) if id != row.own => row.variants.iter().find(|(k, _)| k.parse::<f64>().ok() == Some(id)).map(|(_, a)| *a)
+                .ok_or_else(|| format!("No kick coefficients for firing-animation row {id}")),
+            _ => Ok(KickAxes { h: self.h, v: self.v }),
+        }
+    }
+
+    /// The coefficients of every row with an id in `[lo, hi]` (`tools/kick_score.mjs` `boxRows`).
+    pub fn axes_in(&self, lo: f64, hi: f64) -> Vec<KickAxes> {
+        let own = self.row.as_ref().map_or(f64::NAN, |r| r.own);
+        let mut sets: Vec<KickAxes> = Vec::new();
+        if self.row.is_none() || (lo <= own && own <= hi) {
+            sets.push(KickAxes { h: self.h, v: self.v });
+        }
+        if let Some(row) = &self.row {
+            for (id, axes) in &row.variants {
+                if let Ok(id) = id.parse::<f64>() {
+                    if lo <= id && id <= hi {
+                        sets.push(*axes);
+                    }
+                }
+            }
+        }
+        sets
+    }
+
+    /// The least coefficients over every row; None when there is none.
+    pub fn least_axes(&self) -> Option<KickAxes> {
+        let sets = self.axes_in(f64::NEG_INFINITY, f64::INFINITY);
+        let least = |f: &dyn Fn(&KickAxes) -> f64| sets.iter().map(f).fold(f64::INFINITY, f64::min);
+        let pair = |h: bool| {
+            let p = move |a: &KickAxes| if h { a.h } else { a.v };
+            KickPair { random: least(&|a| p(a).random), spring: least(&|a| p(a).spring), constant: least(&|a| p(a).constant) }
+        };
+        if sets.is_empty() { None } else { Some(KickAxes { h: pair(true), v: pair(false) }) }
+    }
 }
 
 #[derive(Deserialize, Debug)]
@@ -320,9 +374,6 @@ pub struct Model {
     /// Lowest Recoil kick coefficients (`tools/kick_score.mjs`).
     pub kick_score: KickScore,
     pub mounts: Mounts,
-    /// The pack's raw `firingKickProfile` (Gun Stability RMS); None when the pack has none.
-    pub firing_kick: Option<serde_json::Value>,
-    pub rms_fallbacks: RmsFallbacks,
     /// Every registered detailed stat (`builder/detailed-stats.mjs`) the Accelerated solver supports.
     pub detailed_stats: Vec<DetailedStat>,
     /// Raw main-attribute bases by id ("2".."6"); null when absent (`Number(n) || 0` applies).
@@ -369,6 +420,9 @@ pub enum StatExpr {
     Value { target: u32, fallback: Box<StatExpr> },
     /// Pack data by the build's resolved reference `reference` (profile id -> value).
     Read { reference: String, values: HashMap<String, Option<f64>> },
+    /// Pack data by the build's firing-animation row (`target`'s value, `own` when no part writes it): `own_value`
+    /// for the weapon's own row, `values` by row id for the rows parts select.
+    RowRead { target: u32, own: f64, own_value: Option<f64>, values: HashMap<String, Option<f64>> },
     Or { args: Vec<StatExpr> },
     Add { args: Vec<StatExpr> },
     Mul { args: Vec<StatExpr> },
@@ -379,7 +433,6 @@ pub enum StatExpr {
     RatioToBase { args: Vec<StatExpr>, base: Option<f64> },
     /// Product of (1 + modifier) over the applied special-fire overrides, in kernel order.
     OverrideProduct { field: String },
-    GunStability { axis: String },
     /// The 20-shot ADS chart's span on axis "x" or "y" (`tools/recoil_span.mjs`); `args[0]` is that axis' recoil
     /// value. `stock_single_only`: the stock build fires Single only (a converted weapon is replotted).
     RecoilSpan { axis: String, stock_single_only: bool, args: Vec<StatExpr> },

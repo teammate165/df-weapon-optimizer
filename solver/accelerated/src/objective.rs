@@ -4,7 +4,7 @@
 
 use crate::fold::{self, State, Tunes};
 use crate::scorer::Prepared;
-use crate::stats::{self, Gun};
+use crate::stats;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::cmp::Ordering;
 
@@ -117,7 +117,7 @@ pub enum Term {
     /// A main attribute (`mainAttr[k]`, the bucket over its raw base, as floors read it).
     Main { key: String, target: u32, base: f64, higher: bool },
     /// A registered detailed stat (index into `model.detailed_stats`).
-    Detailed { stat: usize, higher: bool, gun_stability: bool },
+    Detailed { stat: usize, higher: bool },
 }
 
 impl Term {
@@ -129,12 +129,12 @@ impl Term {
     }
 }
 
-/// Does a detailed-stat expression read recoil or the firing schedule (a 20-shot span, Gun Stability)? Those
+/// Does a detailed-stat expression read recoil or the firing schedule (a 20-shot span)? Those
 /// parts are not enclosed over a box, so every recoil input must count as an input of the entry.
 pub fn reads_recoil(e: &crate::model::StatExpr) -> bool {
     use crate::model::StatExpr as E;
     match e {
-        E::GunStability { .. } | E::RecoilSpan { .. } => true,
+        E::RecoilSpan { .. } => true,
         E::Value { fallback, .. } => reads_recoil(fallback),
         E::Or { args } | E::Add { args } | E::Mul { args } | E::Div { args } | E::Fround { args } | E::Floor { args }
         | E::RatioToBase { args, .. } => args.iter().any(reads_recoil),
@@ -160,7 +160,7 @@ impl Objective {
     #[cfg(test)]
     fn custom_for_test(stock: f64, higher: bool) -> Objective {
         Objective {
-            primary: Term::Detailed { stat: 0, higher, gun_stability: false },
+            primary: Term::Detailed { stat: 0, higher },
             tail: Vec::new(),
             stock_primary: stock,
             custom: true,
@@ -193,13 +193,7 @@ impl Objective {
                 if !d.available {
                     return Err(format!("objective stat {} cannot be measured on this weapon", s.stat));
                 }
-                let gun_stability = stats::reads_gun_stability(&d.value);
-                if gun_stability {
-                    if let Err(e) = &p.kick {
-                        return Err(format!("cannot use {}: {e}", s.stat));
-                    }
-                }
-                terms.push(Term::Detailed { stat, higher, gun_stability });
+                terms.push(Term::Detailed { stat, higher });
             } else {
                 return Err(format!("objective stat {} is neither a main stat nor a registered detailed stat", s.stat));
             }
@@ -209,18 +203,13 @@ impl Objective {
         let mut o = Objective { primary, tail, stock_primary: 0.0, custom: true };
         let (mounted, _) = p.graph.mount(&p.model.mounts, &[])?;
         let state = fold::evaluate(p, &mounted, &Tunes::new())?;
-        let gun_fn = || match &p.kick {
-            Ok(Some(k)) => crate::rms::gun_stability(p, k, &state),
-            _ => Ok(None),
-        };
-        let gun = Gun::new(&gun_fn);
         // An entry with no value on the stock build cannot be measured on this weapon: refused, not searched.
         for (t, spec) in std::iter::once(&o.primary).chain(&o.tail).zip(specs) {
-            if !o.raw(p, &state, t, (0.0, 0.0), &gun)?.is_finite() {
+            if !o.raw(p, &state, t, (0.0, 0.0))?.is_finite() {
                 return Err(format!("objective stat {} has no value on the stock build", spec.stat));
             }
         }
-        o.stock_primary = o.raw(p, &state, &o.primary, (0.0, 0.0), &gun)?;
+        o.stock_primary = o.raw(p, &state, &o.primary, (0.0, 0.0))?;
         Ok(o)
     }
 
@@ -297,25 +286,25 @@ impl Objective {
         self.scaled().then(|| 100.0 - loss)
     }
 
-    fn raw(&self, p: &Prepared, state: &State, t: &Term, recoil: (f64, f64), gun: &Gun) -> Result<f64, String> {
+    fn raw(&self, p: &Prepared, state: &State, t: &Term, recoil: (f64, f64)) -> Result<f64, String> {
         Ok(match t {
             Term::RecoilLoss => recoil.0,
             Term::Handling => recoil.1,
             Term::Main { target, base, .. } => state.numeric.value(*target, *base),
-            Term::Detailed { stat, .. } => stats::value(p, state, &p.model.detailed_stats[*stat].value, gun)?.num(),
+            Term::Detailed { stat, .. } => stats::value(p, state, &p.model.detailed_stats[*stat].value)?.num(),
         })
     }
 
     /// A build's (loss key, tail) from its state and its recoil (loss, handling); None when a custom term is not
     /// finite (the build cannot be ranked).
-    pub fn exact(&self, p: &Prepared, state: &State, recoil: (f64, f64), gun: &Gun) -> Result<Option<(f64, Tail)>, String> {
+    pub fn exact(&self, p: &Prepared, state: &State, recoil: (f64, f64)) -> Result<Option<(f64, Tail)>, String> {
         if !self.custom {
             return Ok(Some((recoil.0, Tail::one(recoil.1))));
         }
         let mut keys = [0.0; MAX_TERMS];
         let mut first = 0.0;
         for (i, t) in std::iter::once(&self.primary).chain(&self.tail).enumerate() {
-            let v = self.raw(p, state, t, recoil, gun)?;
+            let v = self.raw(p, state, t, recoil)?;
             if !v.is_finite() {
                 return Ok(None);
             }

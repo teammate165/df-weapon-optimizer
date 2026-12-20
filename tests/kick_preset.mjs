@@ -38,7 +38,7 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   const recoil = presets.recoil.create(contextOf(akm, {}));
   const stock = recoil.raw(curves.o(akm, [], mode), {});
   near(stock.kick, 41.9225, 1e-3, 'AKM stock kick');
-  assert.equal(stock.kick_model, 'felt-v1');
+  assert.equal(stock.kick_model, 'felt-v1+rows');
   near(recoil.score(stock), 100, 1e-9, 'stock loss is 100');
   const min = recoil.raw(curves.o(akm, minKick.config, mode), minKick.tunes);
   near(recoil.score(min), 100 * min.kick / stock.kick, 1e-9, 'min build loss');
@@ -62,13 +62,13 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   near(recoil.score(stock), 100, 1e-9, 'pattern-only loss');
 }
 
-// Relative form on a weapon without a firing-kick profile.
+// Gun-kick form on a weapon without a firing animation.
 {
   const awm = load('18060000011');
   const recoil = presets.recoil.create(contextOf(awm, {}));
   const stock = recoil.raw(curves.o(awm, [], mode), {});
-  assert.equal(stock.kick_model, 'relative-v1');
-  near(stock.kick, 2, 1e-12, 'AWM relative stock kick');
+  assert.equal(stock.kick_model, 'gunkick-v1');
+  near(stock.kick, 2, 1e-12, 'AWM gun-kick stock kick');
 }
 
 // Highest Agility: values captured on the pre-change code (commit 925c3a2).

@@ -27,9 +27,11 @@ pub const GK_H: usize = 8;
 pub const GKK_H: usize = 9;
 pub const GK_V: usize = 10;
 pub const GKK_V: usize = 11;
+/// The firing-animation row that picks the kick score's coefficients (parts write it; tunings never do).
+pub const FIRE_ANIM: usize = 12;
 /// The fixed slots above; `Evaluator::new` assigns the extra slots to the other targets limited stats read, and to
 /// the velocity-tuning layer of a target (`fold.rs` `State::value`).
-pub const CORE: usize = 12;
+pub const CORE: usize = 13;
 pub const SCORED: usize = CORE + 8;
 /// The kick score's six inputs, in `JointKick::alpha` order.
 pub const KICK6: [usize; 6] = [KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V];
@@ -64,21 +66,10 @@ pub enum Timing {
     Unknown,
 }
 
-/// The Gun Stability schedule a box's builds share (`rms::intervals`), when it is known.
-#[derive(Clone, Debug)]
-pub enum RmsBox {
-    /// Every completion has this schedule; its per-shot linear coefficients.
-    Known(Arc<crate::rms::Unit>),
-    /// No completion has a Gun Stability value (the calculator leaves it unset): an RMS limit fails.
-    Invalid,
-    Unknown,
-}
-
-/// Both schedules of a box.
+/// A box's schedule.
 #[derive(Clone, Debug)]
 pub struct Sched {
     pub chart: Timing,
-    pub rms: RmsBox,
     /// The ADS recoil profile every build in the box uses (index into `Evaluator::profiles`), when every writer
     /// of `adsRecoilProfileId` is decided; None: any reachable profile.
     pub profile: Option<usize>,
@@ -86,7 +77,7 @@ pub struct Sched {
 
 impl Sched {
     pub fn unknown() -> Sched {
-        Sched { chart: Timing::Unknown, rms: RmsBox::Unknown, profile: None }
+        Sched { chart: Timing::Unknown, profile: None }
     }
 }
 
@@ -100,7 +91,6 @@ pub struct BoxIn {
     /// Integer value range of each relevant main attribute (`Evaluator::mains` order).
     pub mains: Vec<(i64, i64)>,
     pub timing: Timing,
-    pub rms: RmsBox,
     /// See `Sched::profile`.
     pub profile: Option<usize>,
     /// Joint kick sums (`JointKick`): per parameter set, a lower bound of the build's log-linear kick term.
@@ -130,14 +120,10 @@ pub struct Evaluator {
     /// Reachable main-attribute range the curve tables cover.
     pub main_range: (i64, i64),
     pub limits: Limits,
-    /// Gun Stability scale fallbacks (`|| 1`), as `addGunStability` and `kickDetails` read them.
-    rms_fallbacks: crate::model::RmsFallbacks,
     /// Velocity-tuning layer slot of each target that has one (bucket id, slot).
     pub velocity_layers: Vec<(u32, usize)>,
-    /// Each limited detailed stat (not Gun Stability) as an interval expression over a box, with its limit.
+    /// Each limited detailed stat as an interval expression over a box, with its limit.
     stat_bounds: Vec<(BExpr, f64, bool)>,
-    /// Gun Stability limits: (horizontal?, limit).
-    rms_limits: Vec<(bool, f64)>,
     /// Floors: (index into `mains`, base, minimum), in request order.
     floor_mains: Vec<(usize, f64, f64)>,
     /// Targets the limited stats read.
@@ -150,17 +136,14 @@ pub struct Evaluator {
     obj_terms: Vec<(ObjBound, bool)>,
     /// Custom: the targets the entries read (loss inputs for pinning and tuning).
     obj_reads: Vec<u32>,
-    /// Custom: an entry reads the firing schedule or recoil (a 20-shot span or Gun Stability), which are not
+    /// Custom: an entry reads the firing schedule or recoil (a 20-shot span), which are not
     /// enclosed: every recoil input then counts as a loss input.
     obj_recoil: bool,
     /// The primary Custom entry reads a 20-shot span (its loss inputs include pattern H and V).
     obj_span: bool,
-    /// Targets later Custom entries read, and whether one reads a span or Gun Stability: tiebreak inputs.
+    /// Targets later Custom entries read, and whether one reads a span: tiebreak inputs.
     tail_reads: Vec<u32>,
     tail_span: bool,
-    tail_gun: bool,
-    /// A Custom entry reads Gun Stability (the kick inputs through the firing-kick RMS).
-    obj_gun: bool,
 }
 
 /// One Custom entry's enclosure: a compiled detailed-stat expression, or a main attribute (index into `mains`, base).
@@ -343,7 +326,7 @@ impl Evaluator {
         let t = &p.t;
         let mut target_ids = [u32::MAX; SCORED];
         target_ids[..CORE].copy_from_slice(&[t.recoil_h, t.recoil_v, t.kick_random, t.kick_spring, t.h_shake, t.v_shake, t.ads_time,
-            t.sprint_to_fire, t.gun_kick_h, t.gunkick_h, t.gun_kick_v, t.gunkick_v]);
+            t.sprint_to_fire, t.gun_kick_h, t.gunkick_h, t.gun_kick_v, t.gunkick_v, t.firing_anim]);
         let m = &p.model;
         // Extra slots: the targets limited stats read, and the velocity-tuning layer of those that velocity tunes write.
         let velocity_written: Vec<u32> = m.controls.values().flatten().flat_map(|c| c.functions.iter())
@@ -351,7 +334,7 @@ impl Evaluator {
         let mut next = CORE;
         let mut velocity_layers: Vec<(u32, usize)> = Vec::new();
         let mut limit_reads = Vec::new();
-        for s in limits.stats.iter().filter(|s| !s.gun_stability) {
+        for s in &limits.stats {
             let mut read = Vec::new();
             crate::stats::value_targets(&m.detailed_stats[s.stat].value, &mut read);
             for target in read {
@@ -377,7 +360,6 @@ impl Evaluator {
         // Custom entries' reads take extra slots the same way.
         let mut obj_reads = Vec::new();
         let mut obj_recoil = false;
-        let mut obj_gun = false;
         let mut obj_span = false;
         let obj_list: Vec<&crate::objective::Term> = if objective.custom {
             std::iter::once(&objective.primary).chain(&objective.tail).collect()
@@ -387,17 +369,15 @@ impl Evaluator {
         // The primary entry's reads are loss inputs; later entries' are tiebreak inputs (`tail_targets`), tuned after
         // the loss is fixed like Lowest Recoil's Handling.
         let mut tail_reads = Vec::new();
-        let (mut tail_span, mut tail_gun) = (false, false);
+        let mut tail_span = false;
         for (i, term) in obj_list.iter().enumerate() {
             let crate::objective::Term::Detailed { stat, .. } = term else { continue };
             let e = &m.detailed_stats[*stat].value;
             obj_recoil |= crate::objective::reads_recoil(e);
             if i == 0 {
                 obj_span = crate::objective::reads_recoil(e);
-                obj_gun = crate::stats::reads_gun_stability(e);
             } else {
                 tail_span |= crate::objective::reads_recoil(e);
-                tail_gun |= crate::stats::reads_gun_stability(e);
             }
             let mut read = Vec::new();
             crate::stats::value_targets(e, &mut read);
@@ -534,7 +514,10 @@ impl Evaluator {
                         .all(|o| o.base_stat_modifiers.get(field).copied().unwrap_or(0.0) == 0.0);
                     BExpr::Const(if neutral { JIv::point(Some(1.0)) } else { JIv::full() })
                 }
-                StatExpr::GunStability { .. } => BExpr::Const(JIv::full()),
+                StatExpr::RowRead { own_value, values, .. } => {
+                    // Hull over every row a build can select (the own row and each part row).
+                    BExpr::Const(values.values().map(|v| JIv::point(*v)).fold(JIv::point(*own_value), JIv::hull))
+                }
                 StatExpr::RecoilSpan { axis, stock_single_only, args } => {
                     let horizontal = axis == "x";
                     let pick = |points: Vec<(f64, f64)>| points.into_iter().map(|(ch, cv)| if horizontal { ch } else { cv }).collect();
@@ -563,7 +546,7 @@ impl Evaluator {
                 }
             }
         }
-        let stat_bounds = limits.stats.iter().filter(|s| !s.gun_stability)
+        let stat_bounds = limits.stats.iter()
             .map(|s| (compile(&m.detailed_stats[s.stat].value, p, reachable, &slot_of, &velocity_layers, &default_of, &profiles), s.limit, s.minimum))
             .collect();
         let mut mains_left = obj_main_index.into_iter();
@@ -572,10 +555,6 @@ impl Evaluator {
                 (ObjBound::Expr(compile(&m.detailed_stats[*stat].value, p, reachable, &slot_of, &velocity_layers, &default_of, &profiles)), *higher),
             crate::objective::Term::Main { base, higher, .. } => (ObjBound::Main(mains_left.next().unwrap(), *base), *higher),
             _ => unreachable!("Custom lists hold main and detailed stats only"),
-        }).collect();
-        let rms_limits = limits.stats.iter().filter(|s| s.gun_stability).map(|s| {
-            let horizontal = matches!(&m.detailed_stats[s.stat].value, StatExpr::GunStability { axis } if axis == "horizontal");
-            (horizontal, s.limit)
         }).collect();
         let ads = aiming
             .iter()
@@ -593,10 +572,11 @@ impl Evaluator {
             Iv::point(1.0),
             ads,
             Iv::point(jsmath::or_zero(f.sprint_to_fire)),
-            Iv::point(m.rms_fallbacks.reference),
+            Iv::point(m.kick_score.reference),
             Iv::point(1.0),
-            Iv::point(m.rms_fallbacks.reference),
+            Iv::point(m.kick_score.reference),
             Iv::point(1.0),
+            Iv::point(m.kick_score.row.as_ref().map_or(0.0, |r| r.own)),
         ];
         let mut fallbacks = [Iv::point(0.0); SCORED];
         fallbacks[..CORE].copy_from_slice(&core_fallbacks);
@@ -611,10 +591,8 @@ impl Evaluator {
             pattern_kind: m.pattern.kind.clone(),
             main_range,
             limits,
-            rms_fallbacks: m.rms_fallbacks,
             velocity_layers,
             stat_bounds,
-            rms_limits,
             floor_mains,
             limit_reads,
             joint: None,
@@ -623,10 +601,8 @@ impl Evaluator {
             obj_reads,
             obj_recoil,
             obj_span,
-            obj_gun,
             tail_reads,
             tail_span,
-            tail_gun,
         })
     }
 
@@ -648,7 +624,8 @@ impl Evaluator {
             v.extend([H, V]);
         }
         if self.weight("kick") > 0.0 {
-            v.extend([KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V]);
+            // The row picks the coefficients, so a pin with it open could keep the wrong row's best tuning.
+            v.extend([KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V, FIRE_ANIM]);
         }
         if self.camera() {
             v.extend([H_SHAKE, V_SHAKE]);
@@ -660,9 +637,6 @@ impl Evaluator {
             // tunings tied 101^k ways (M4A1 Operations lowest vertical: no row in 120 s).
             if self.obj_span {
                 v.extend([H, V]);
-            }
-            if self.obj_gun {
-                v.extend([KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V]);
             }
             for &target in &self.obj_reads {
                 if let Some(slot) = self.target_ids.iter().position(|&id| id == target) {
@@ -685,9 +659,6 @@ impl Evaluator {
         let mut v = Vec::new();
         if self.tail_span {
             v.extend([H, V]);
-        }
-        if self.tail_gun {
-            v.extend([KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V]);
         }
         for &target in &self.tail_reads {
             if let Some(slot) = self.target_ids.iter().position(|&id| id == target) {
@@ -712,13 +683,6 @@ impl Evaluator {
             }
             if let Some(&(_, slot)) = self.velocity_layers.iter().find(|(t, _)| *t == target) {
                 v.push(slot);
-            }
-        }
-        if self.limits.rms() {
-            for slot in [KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V] {
-                if !v.contains(&slot) {
-                    v.push(slot);
-                }
             }
         }
         v
@@ -778,9 +742,6 @@ impl Evaluator {
         if let Timing::Infeasible = b.timing {
             return None;
         }
-        if check_limits && self.limits.rms() && matches!(b.rms, RmsBox::Invalid) {
-            return None;
-        }
         let mut tb = b.targets;
         // Main-attribute curve mappings, applied after the fold in model order.
         for map in &self.mappings {
@@ -834,7 +795,7 @@ impl Evaluator {
             _ => f64::NEG_INFINITY,
         };
         let kick = if self.weight("kick") > 0.0 {
-            let plain = kick_lower(&p.model.kick_score, value(KICK_RANDOM), value(KICK_SPRING), [value(GK_H), value(GKK_H), value(GK_V), value(GKK_V)]);
+            let plain = kick_lower(&p.model.kick_score, value(FIRE_ANIM), value(KICK_RANDOM), value(KICK_SPRING), [value(GK_H), value(GKK_H), value(GK_V), value(GKK_V)]);
             match &self.joint {
                 Some(j) => plain.max(j.lower(b)),
                 None => plain,
@@ -902,25 +863,6 @@ impl Evaluator {
             });
             if shortfall > 1e-8 {
                 return false;
-            }
-        }
-        if !self.rms_limits.is_empty() {
-            let with = |i: usize, fallback: f64| fold_box(&tb[i], Iv::point(fallback));
-            let f = &self.rms_fallbacks;
-            let random = with(KICK_RANDOM, f.random);
-            let spring = with(KICK_SPRING, f.spring);
-            if let RmsBox::Known(unit) = &b.rms {
-                if f.reference > 0.0 {
-                    let horizontal = with(GK_H, f.reference).mul(with(GKK_H, 1.0)).div_pos(f.reference);
-                    let vertical = with(GK_V, f.reference).mul(with(GKK_V, 1.0)).div_pos(f.reference);
-                    let (h, v) = unit.lower(random, spring, horizontal, vertical);
-                    for &(horizontal_axis, limit) in &self.rms_limits {
-                        let lower = if horizontal_axis { h } else { v };
-                        if (lower - limit) / jsmath::max(1.0, limit) > 0.0 {
-                            return false;
-                        }
-                    }
-                }
             }
         }
         true
@@ -991,18 +933,26 @@ impl Evaluator {
 /// Lower bound of `scorer::kick_score` over target boxes (`pruning_proofs.md#accelerated-squared-felt-level-kick`).
 /// `Iv` operations enclose the float result of each operation (rounding is monotone), so evaluating the scorer's
 /// operations in its order over the boxes encloses the float kick; kick = h·h + v·v is at least 0.
-pub fn kick_lower(k: &crate::model::KickScore, random: Iv, spring: Iv, [gk_h, gkk_h, gk_v, gkk_v]: [Iv; 4]) -> f64 {
+/// `row`: the box's firing-animation row ids; the bound is the least over the rows in it (`tools/kick_score.mjs`
+/// `kickScoreLower`).
+pub fn kick_lower(k: &crate::model::KickScore, row: Iv, random: Iv, spring: Iv, [gk_h, gkk_h, gk_v, gkk_v]: [Iv; 4]) -> f64 {
     if !(k.reference > 0.0) || !k.reference.is_finite() {
         return 0.0;
     }
     let axis = |gk: Iv, gkk: Iv, c: &crate::model::KickPair| {
         let g = gk.mul(gkk).div_pos(k.reference);
-        g.mul(Iv::point(c.random).mul(random).add(Iv::point(c.spring).mul(spring)))
+        g.mul(Iv::point(c.random).mul(random).add(Iv::point(c.spring).mul(spring)).add(Iv::point(c.constant)))
     };
-    let h = axis(gk_h, gkk_h, &k.h);
-    let v = axis(gk_v, gkk_v, &k.v);
-    let lo = h.mul(h).add(v.mul(v)).lo;
-    if lo.is_nan() { 0.0 } else { lo.max(0.0) }
+    let sets = k.axes_in(row.lo, row.hi);
+    if sets.is_empty() {
+        return 0.0;
+    }
+    sets.iter().map(|a| {
+        let h = axis(gk_h, gkk_h, &a.h);
+        let v = axis(gk_v, gkk_v, &a.v);
+        let lo = h.mul(h).add(v.mul(v)).lo;
+        if lo.is_nan() { 0.0 } else { lo.max(0.0) }
+    }).fold(f64::INFINITY, f64::min)
 }
 
 /// The joint kick bound (`pruning_proofs.md#accelerated-joint-kick-bound-2026-12-07`). It applies when no mount writes the six
@@ -1096,7 +1046,9 @@ impl Evaluator {
             return None;
         }
         let r = k.reference;
-        let (a, bb, c, d) = (k.h.random, k.h.spring, k.v.random, k.v.spring);
+        // Over every row a build may select: the least coefficients, and the constant dropped (both lower the kick).
+        let least = k.least_axes()?;
+        let (a, bb, c, d) = (least.h.random, least.h.spring, least.v.random, least.v.spring);
         if !(r > 0.0 && r.is_finite()) || [a, bb, c, d].iter().any(|x| !(x.is_finite() && *x >= 0.0)) {
             return None;
         }
@@ -1544,13 +1496,13 @@ mod kick_tests {
         // `scorer::kick_score`'s operations, in its order.
         let gh = (x[2] * x[3]) / k.reference;
         let gv = (x[4] * x[5]) / k.reference;
-        let h = gh * (k.h.random * x[0] + k.h.spring * x[1]);
-        let v = gv * (k.v.random * x[0] + k.v.spring * x[1]);
+        let h = gh * ((k.h.random * x[0] + k.h.spring * x[1]) + k.h.constant);
+        let v = gv * ((k.v.random * x[0] + k.v.spring * x[1]) + k.v.constant);
         h * h + v * v
     }
 
     fn lower(k: &KickScore, b: [Iv; 6]) -> f64 {
-        kick_lower(k, b[0], b[1], [b[2], b[3], b[4], b[5]])
+        kick_lower(k, Iv::point(0.0), b[0], b[1], [b[2], b[3], b[4], b[5]])
     }
 
     #[test]
@@ -1565,9 +1517,10 @@ mod kick_tests {
             let k = KickScore {
                 form: "felt".into(),
                 reference: 0.5 + rnd(),
-                fallbacks: KickPair { random: 1.0, spring: 1.0 },
-                h: KickPair { random: 4.0 * rnd(), spring: sign * rnd() },
-                v: KickPair { random: 2.0 * rnd(), spring: 3.0 * rnd() },
+                fallbacks: KickPair { random: 1.0, spring: 1.0, constant: 0.0 },
+                h: KickPair { random: 4.0 * rnd(), spring: sign * rnd(), constant: if trial % 3 == 0 { rnd() } else { 0.0 } },
+                v: KickPair { random: 2.0 * rnd(), spring: 3.0 * rnd(), constant: if trial % 3 == 0 { rnd() } else { 0.0 } },
+                row: None,
             };
             let mut b = [Iv::point(0.0); 6];
             for slot in b.iter_mut() {

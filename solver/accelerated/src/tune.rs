@@ -146,9 +146,6 @@ fn layout_slots<'a>(p: &'a Prepared, b: &'a Bounder, mounted: &[MountedNode]) ->
     if let crate::boxeval::Timing::Infeasible = timing.chart {
         return None;
     }
-    if b.eval.limits.rms() && matches!(timing.rms, crate::boxeval::RmsBox::Invalid) {
-        return None; // no Gun Stability value: an RMS limit fails on every tuning
-    }
     let mut fixed = Contrib::zero();
     let mut slots: Vec<Slot> = Vec::new();
     for mn in mounted {
