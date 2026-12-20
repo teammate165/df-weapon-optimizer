@@ -210,6 +210,30 @@ impl Legality {
         self.rows.iter().map(|r| r.terms.iter().fold(0, |m, &(i, _)| m | deps(self, i as usize, &mut memo, 0))).collect()
     }
 
+    /// The decision groups an atom's value depends on, through the Boolean network (no 64-group limit).
+    pub fn atom_groups(&self, a: Atom) -> Vec<usize> {
+        let mut seen = vec![false; self.vars.len()];
+        let mut stack: Vec<u32> = match a {
+            Atom::Var(i) => vec![i],
+            Atom::Const(_) => Vec::new(),
+        };
+        let mut out = Vec::new();
+        while let Some(i) = stack.pop() {
+            if std::mem::replace(&mut seen[i as usize], true) {
+                continue;
+            }
+            let v = &self.vars[i as usize];
+            match v.kind {
+                Kind::Decision if v.group != u32::MAX => out.push(v.group as usize),
+                Kind::Decision => {}
+                _ => stack.extend(v.args.iter().filter_map(|a| if let Atom::Var(j) = a { Some(*j) } else { None })),
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
     /// The bit of decision group `g` for `Session::possible_after`.
     pub fn group_bit(&self, g: usize) -> u64 {
         if self.groups.len() > 64 { u64::MAX } else { 1u64 << g }

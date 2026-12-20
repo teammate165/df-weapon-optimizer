@@ -145,9 +145,23 @@ The node kick bound now also takes a joint bound in which each option holds its 
 All times are medians of 5 runs, with control and treatment run back to back. The machine slowed about 40% during the session, so absolute times are not comparable with earlier sections. Certificates are identical. In `diff_accelerated`, 31 cases are identical and 1 is new: QJB 201 default certifies where the control timed out.
 
 **Still open:**
-- **QJB 201's remaining gap is decision order.** Slot 72's default barrel and slot 2's barrels are exclusive through the slot 5 magazine (`equip_27`), but the relaxation counts both subtrees. Deciding slot 5 first cut QJB 201 kick-only Max from 6.57M nodes to 76k at 1 thread (probe only).
+- **QJB 201's remaining gap is decision order** (closed 2026-12-20 by the gating-aware order below). Slot 72's default barrel and slot 2's barrels are exclusive through the slot 5 magazine (`equip_27`), but the relaxation counts both subtrees. Deciding slot 5 first cut QJB 201 kick-only Max from 6.57M nodes to 76k at 1 thread (probe only).
 - **An order computed from the joint bound is mixed:** M4A1 Max improves 12× and QJB 201 50/50 gets worse.
 - Both belong to the next experiment.
+
+## Gating-aware decision order (2026-12-20)
+
+A slot *gates* another when an item's activation reads the slot's decision and the item carries the other slot (its own slot or one in its subtree), not counting the slot's hosts. The decision order now ranks a gating slot with the most influential unplaced slot it gates and puts it first at that rank (`main.rs`; `Legality::atom_groups`, `Bounder::activation_links`). On QJB 201 the slot 5 magazine (`equip_27` switches slot 72's default barrel on and slot 2's barrels off) now goes first, so the bound stops counting both barrel subtrees.
+
+| Case | control | treatment | nodes |
+|---|---:|---:|---:|
+| QJB 201, 1 thread | 74.5 s | 3.1 s | 7.09M → 120k |
+| QJB 201, 24 threads (median of 5) | 7.5 s | 1.1 s | 6.99M → 165k |
+| M4A1, 1 thread | 3.1 s | 2.5 s | 171.8k → 92.1k (Max 30.2k → 3.7k) |
+| M4A1 kick only, 1 thread | 1.8 s | 1.5 s | 134.1k → 57.4k |
+| CI-19, MP5, AKM Custom, 1 thread | same | same | identical (order unchanged) |
+
+Certificates: 16/16 benchmark cases identical to the standing baseline; `diff_accelerated` 40/40 identical (wall ×0.83 geometric mean; QJB 201 kick only 15.3 → 1.1 s). Note: `.scratch/solver-rebuild/research/16-gating-decision-order.md` (local).
 
 ## Commands
 

@@ -1335,6 +1335,8 @@ Found on M4A1 Detonation at zero-weight objectives ([stall report](../sweeps/acc
 
 **Decision order.** At equal slot influence, groups that can change the loss go before loss-free ones. Influence counts improvements only, so a group that can only worsen the loss scored 0 and was decided last, keeping every node above it unpinned. Only the order changes; certificates do not depend on it.
 
+A slot whose decision an item's activation reads ranks with the slots that item carries and goes before them (2026-12-20, [measurements](accelerated_cpu_speed.md#gating-aware-decision-order-2026-12-20)). This is also an order change only.
+
 **Evidence.**
 - **M4A1 Detonation:** at `{0, 0, 1}` it certifies in 0.1 s, matching JS Exact ordinary exactly. At `{1, 0, 0}`, 0.2 s. At `{0, 1, 0}`, 10.6 s (75 M → 6.8 M nodes); it never finished before.
 - **Differential check:** 6 weapons × 5 zero-weight combinations against the pre-fix binary. All 17 cases the old binary finished within 60 s give identical certificates, and the 13 it never finished now certify in 10 ms to 10.6 s.

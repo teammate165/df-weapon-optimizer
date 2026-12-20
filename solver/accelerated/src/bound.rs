@@ -963,6 +963,35 @@ impl Bounder {
         })
     }
 
+    /// Per slot node: the decision groups its activation reads, and the decision groups it carries (its own slot's
+    /// group and every group in its subtree). A group read by an item's activation switches those groups' items on
+    /// or off (decision order, research note 16).
+    pub fn activation_links(&self, legality: &Legality) -> Vec<(Vec<usize>, Vec<usize>)> {
+        fn under(b: &Bounder, n: usize, out: &mut Vec<usize>, depth: usize) {
+            let Some(child) = b.nodes[n].child else { return };
+            if depth > 16 {
+                return;
+            }
+            for (d, list) in &b.slots[child] {
+                out.extend(*d);
+                for &m in list {
+                    under(b, m, out, depth + 1);
+                }
+            }
+        }
+        let mut links = Vec::new();
+        for row in &self.slots {
+            for (d, list) in row {
+                for &n in list {
+                    let mut carried: Vec<usize> = d.iter().copied().collect();
+                    under(self, n, &mut carried, 0);
+                    links.push((legality.atom_groups(self.nodes[n].active), carried));
+                }
+            }
+        }
+        links
+    }
+
     pub fn slot_influence(&self, p: &Prepared, decision: usize) -> f64 {
         let r = self.levels.count - 1;
         let unknown = Sched::unknown;

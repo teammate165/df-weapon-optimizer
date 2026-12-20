@@ -337,10 +337,29 @@ fn solve(args: &[String]) -> Result<i32, String> {
             }
             false
         };
+        // Gating (research note 16): x gates h when an item's activation reads x and the item carries h (h is its
+        // slot's group or in its subtree), x not being h or one of h's hosts. QJB 201's slot 5 magazine switches slot
+        // 72's default barrel on and slot 2's barrels off; left late, the bound counts both hosts' subtrees.
+        let mut gates: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for (reads, carried) in bounder.activation_links(&legality) {
+            for &x in &reads {
+                for &h in &carried {
+                    if x != h && !under(h, x) && !gates[x].contains(&h) {
+                        gates[x].push(h);
+                    }
+                }
+            }
+        }
+        // A gating group ranks with the most influential unplaced group it gates, and goes before it.
+        let lift = |g: usize, placed: &[bool]| gates[g].iter().filter(|&&h| !placed[h]).fold((influence[g], false), |(m, _), &h| (m.max(influence[h]), true));
         while order.len() < n {
             let next = (0..n)
                 .filter(|&g| !placed[g] && parents[g].is_none_or(|q| placed[q]))
-                .max_by(|&a, &b| influence[a].total_cmp(&influence[b]).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a)))
+                .max_by(|&a, &b| {
+                    let (la, ga) = lift(a, &placed);
+                    let (lb, gb) = lift(b, &placed);
+                    la.total_cmp(&lb).then(ga.cmp(&gb)).then(influence[a].total_cmp(&influence[b])).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a))
+                })
                 .unwrap();
             placed[next] = true;
             order.push(next);
@@ -358,7 +377,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
             }
         }
         drop(index);
-        let report: Vec<String> = order.iter().map(|&g| format!("{}:{:.2}", legality.groups[g].path, influence[g])).collect();
+        let report: Vec<String> = order.iter().map(|&g| format!("{}:{:.2}{}", legality.groups[g].path, influence[g], if gates[g].is_empty() { "" } else { "*" })).collect();
         eprintln!("decision order {}", report.join(" "));
         legality.reorder(&order);
         let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits.clone(), &reachable, objective.clone())?;
