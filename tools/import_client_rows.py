@@ -6,7 +6,7 @@ Each pack profile is named by dfttk (`authoring:weapon:<id>:hipRecoil`, `authori
 Its client row comes from the weapon's attribute row (WeaponAttributeTable, mode redirects BP = Detonation,
 MP = Warfare) or from the part's row-swap op (data/client_part_effects.json has only numeric ops, so this reads the
 swap values here). Ammo profiles (`authoring:ammo:<itemId>:<kind>`) read the ammo's AmmoDataTable row. Families: recoil, spread,
-aiming, bullet, damage. Writes data/client_rows.json {source, profiles: {family: {profileId: row}}} in
+aiming, bullet, damage, movement. Writes data/client_rows.json {source, profiles: {family: {profileId: row}}} in
 pack form; `tools/sync_dfttk_database.py` `apply_client_rows` puts them in place of dfttk's.
 """
 import argparse
@@ -114,6 +114,12 @@ def damage_profile(row, like):
             'hitboxMultipliers': {k: row[f] for k, f in HITBOXES.items()}}
 
 
+def movement_profile(row, like):
+    return {'walkSpeedCmPerSecond': row['StandRunSpeed'], 'sprintSpeedCmPerSecond': row['StandSprintSpeed'],
+            'silentMoveSpeedCmPerSecond': row['StandSilentWalkSpeed'], 'adsMovementModifier': row['StandAimSpeedFactor'],
+            'firingMovementModifier': row['StandFireSpeedFactor']}
+
+
 # family: (pack section, pack table, client table, its key, converter)
 FAMILIES = {
     'recoil': ('handling', 'recoilProfiles', 'WeaponRecoilTable', 'RecoilId', recoil_profile),
@@ -121,7 +127,11 @@ FAMILIES = {
     'aiming': ('handling', 'aimingProfiles', 'WeaponAimingTable', 'AimingId', aiming_profile),
     'bullet': ('combat', 'bulletProfiles', 'WeaponBulletTable', 'BulletId', bullet_profile),
     'damage': ('combat', 'damageProfiles', 'DamagePointValue', 'AttackerValueId', damage_profile),
+    'movement': ('handling', 'movementProfiles', 'MovementSpeedConfig', 'SpeedID', movement_profile),
 }
+# The weapon's movement row per mode, and the field a part's row swap writes in that mode.
+MODE_MOVEMENT = {'sol': ('MovementSpeedID', 'MovementSpeedId'), 'mp': ('BattlefieldMovementSpeedID', 'BattlefieldMovementSpeedId'),
+                 'bd': ('BombDefusalMovementSpeedID', 'MovementSpeedId')}
 # AttackerValueTable: the damage row per mode (matched against dfttk: Operations default, Warfare 01, Detonation 02).
 MODE_DAMAGE = {'sol': 'DefaultDamageId', 'mp': 'DamageIdGameMode01', 'bd': 'DamageIdGameMode02'}
 # Profile kind -> (weapon attribute field, or a (field, aiming field) pair; part row-swap target)
@@ -159,6 +169,11 @@ class Client:
             return (self.ammo.get(int(parts[2])) or {}).get(AMMO.get(parts[-1])) or None
         if parts[-1] == 'damage':
             return self.damage_row(parts)
+        if parts[-1] == 'movement':
+            weapon_field, part_field = MODE_MOVEMENT[parts[3]]
+            if parts[1] == 'weapon':
+                return (self.attributes[parts[3]].get(int(parts[2])) or {}).get(weapon_field)
+            return self.swaps.get((parts[2], parts[3]), {}).get(part_field)
         if parts[-1] not in KINDS:
             return None
         field, swap = KINDS[parts[-1]]

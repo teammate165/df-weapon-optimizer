@@ -296,7 +296,7 @@ def client_rows():
 
 CLIENT_ROW_TABLES = {'recoil': ('handling', 'recoilProfiles'), 'spread': ('handling', 'spreadProfiles'),
                      'aiming': ('handling', 'aimingProfiles'), 'bullet': ('combat', 'bulletProfiles'),
-                     'damage': ('combat', 'damageProfiles')}
+                     'damage': ('combat', 'damageProfiles'), 'movement': ('handling', 'movementProfiles')}
 
 
 def apply_client_rows(weapon):

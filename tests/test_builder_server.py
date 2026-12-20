@@ -242,7 +242,9 @@ class AcceleratedLocalTests(unittest.TestCase):
         for row in rows:
             if not row['certified']:
                 self.assertEqual(row['proof'], 'Best found')
-                self.assertGreaterEqual(row['gap'], 0)
+                # A phase the stop reached before it started has no bound, so its gap is null (solver main.rs).
+                if row['gap'] is not None:
+                    self.assertGreaterEqual(row['gap'], 0)
 
 
 if __name__ == '__main__':
