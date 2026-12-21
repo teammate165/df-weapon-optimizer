@@ -2,11 +2,10 @@
 //
 //   node tests/accelerated_workshop_browser.cjs        (needs the solver binary: cargo build --release --manifest-path solver/Cargo.toml)
 //
-// Starts tools/builder_server.py --dev (Exact ordinary on the server, so both searches stream through /api/optimize)
+// Starts tools/builder_server.py --dev (exact searches on the server's Rust solver, streamed through /api/optimize)
 // on a spare port with DF_ACCELERATED_THREADS=1 and ACCEL_TEST_NODE_DELAY_US=1000 (1 ms per node, so the CI-19 stop lands mid-search however fast it solves),
 // unless LOCAL_SITE_URL names a running server. Checks: the option exists locally; MP5 Detonation solved by
-// Accelerated (local) at the page's default weights certifies every row (no Exact ordinary comparison since the perceived
-// recoil score, 2026-12-21: Node Exact ordinary has no bound for it and is being retired); a stopped CI-19 solve shows Best found rows with their gaps; Highest Agility is not offered.
+// Accelerated (local) at the page's default weights certifies every row; a stopped CI-19 solve shows Best found rows with their gaps; Highest Agility is not offered.
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const path = require('node:path');
@@ -69,7 +68,6 @@ async function run() {
     await page.locator('#optimizer-tab').click();
     await page.locator('#optimizer-search-method').selectOption('accelerated');
     assert.match(await page.locator('#optimizer-search-note').innerText(), /Accelerated \(local\)/);
-    assert(await page.locator('#hardware-acceleration-option').isHidden());
     const accelerated = await generate({method: 'accelerated'});
     assert(accelerated.result, accelerated.error);
     assert(accelerated.lines.some(line => line.progress?.solver === 'accelerated'), 'no Accelerated progress event');

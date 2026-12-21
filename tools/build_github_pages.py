@@ -15,7 +15,7 @@ if gaps := [f'  {path}: {setup}' for path, setup in local_inputs.INPUTS if not (
     sys.exit('Missing local inputs (python tools/local_inputs.py copies them into a worktree):\n' + '\n'.join(gaps))
 from builder_server import ROOT, REFERENCE, catalog, pack
 
-SHIPPED = ('builder', 'tools', 'docs/optimization')  # Source folders the export is built from.
+SHIPPED = ('builder', 'tools')  # Source folders the export is built from.
 
 
 def source_state():
@@ -62,16 +62,6 @@ def check_imports(destination):
                if not (path.parent / match[2]).resolve().is_file()]
     if missing:
         sys.exit('Export imports missing files:\n  ' + '\n  '.join(missing))
-
-
-def export_optimization_modules(destination):
-    """Ship the docs/optimization modules that the Exact ordinary solver imports."""
-    target = destination / 'optimization'
-    target.mkdir(exist_ok=True)
-    for name in ('deterministic-norm', 'ordered-axis-intervals', 'chart-fixture-runtime'):
-        source = (ROOT / f'docs/optimization/{name}.mjs').read_text('utf-8')
-        source = source.replace('../../.scratch/github-pages-site/data/', '../data/')
-        (target / f'{name}.mjs').write_text(source, 'utf-8')
 
 
 def build_accelerated_wasm(destination):
@@ -130,20 +120,13 @@ def build(destination, local=False):
     style += '\n.default-slot-icon,.slot-tile.active .default-slot-icon{background-color:transparent;opacity:.8}\n'
     css.write_text(style, 'utf-8')
     (destination / 'assets/slot-icons.js').write_text(icons.replace('"dfttk-slot-icons.webp"', json.dumps(atlas)), 'utf-8')
-    modules = ['screening_rank', 'builder_model', 'kick_score', 'perceived_recoil', 'recoil_span', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'custom_objective', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'exhaustive_attachment_gate', 'mount_search', 'scoring_bounds', 'branch_score_bounds', 'branch_native_ranges', 'shared_stats', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'stat_targets', 'stat_directions', 'horizontal_speed',
+    modules = ['builder_model', 'kick_score', 'perceived_recoil', 'recoil_span', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'custom_objective', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'stat_targets', 'stat_directions', 'horizontal_speed',
                'accelerated_core', 'accelerated_model']
     (destination / 'model').mkdir(exist_ok=True)
     for name in modules:
         # builder/ modules ship at the site root, so model/ imports them from '../'.
         source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
         (destination / f'model/{name}.mjs').write_text(source.replace('../builder/', '../'), 'utf-8')
-    for name in ('exact_ordinary', 'exact_ordinary_bounds', 'exact_ordinary_mount_bounds',
-                 'exact_ordinary_partitions', 'exact_ordinary_phase', 'exact_ordinary_subtrees', 'exact_ordinary_symmetry', 'exact_ordinary_patch_packages', 'exact_ordinary_domain',
-                 'ordinary_gpu_rank', 'ordinary_gpu_pattern', 'exact_ordinary_progress', 'exact_ordinary_incumbents'):
-        source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
-        source = source.replace('../docs/optimization/', '../optimization/')
-        source = source.replace('../builder/detailed-stats.mjs', '../detailed-stats.mjs')
-        (destination / f'model/{name}.mjs').write_text(source, 'utf-8')
     build_accelerated_wasm(destination)
     (destination / 'runtime').mkdir(exist_ok=True)
     for name in ('curves', 'kernel', 'attributes', 'laser_effects'):
@@ -157,7 +140,6 @@ def build(destination, local=False):
     shutil.copyfile(ROOT / 'data/deltaforceapi_map.json', data_dir / 'deltaforceapi_map.json')  # Build-code import.
     for weapon in data['weapons']:
         dump(data_dir / 'weapons' / f"{weapon['id']}.json", pack(weapon['id']))
-    export_optimization_modules(destination)
     (destination / '.nojekyll').touch()
     (destination / 'README.md').write_text('''# Delta Weapon Workshop
 
@@ -224,7 +206,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(__doc__)
     parser.add_argument('--output', type=Path, default=ROOT / '.scratch/github-pages-site')
     parser.add_argument('--release', action='store_true',
-                        help='Live release: refuse to build unless builder/, tools/ and docs/optimization/ match HEAD')
+                        help='Live release: refuse to build unless builder/ and tools/ match HEAD')
     parser.add_argument('--local', action='store_true',
                         help='for tools/builder_server.py: add Accelerated (local) and Custom on its Rust solver')
     args = parser.parse_args()

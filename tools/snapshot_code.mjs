@@ -6,16 +6,14 @@
 //   node tools/snapshot_code.mjs <dest> --clean       # remove a snapshot made by this tool
 //
 // Copies the same folders as tools/run_sweep.py's sweep snapshot (SNAPSHOT_DIRS, read from that file so the two
-// agree; archive/ and __pycache__ skipped) plus data/*.json. The Node WebGPU module
-// .scratch/node-gpu-benchmark is linked, not copied, as a Windows junction (a symlink elsewhere) at
-// <dest>/.scratch/node-gpu-benchmark; without it --gpu start ranking falls back to CPU, so a warning is printed.
-// The calibration runtime is not copied: prove_weapon.mjs reads it from this checkout (--runtime).
-// --clean never deletes through the junction: it removes the link itself first (non-recursive, checked with
-// lstat), refuses if any other link remains inside, then removes the copy, or hands a --ref worktree to
-// tools/remove_worktree.py (which finds and unlinks every junction or symlink inside on its own, so links made
-// here need no separate record).
+// agree; archive/ and __pycache__ skipped) plus data/*.json. The calibration runtime is not copied:
+// prove_weapon.mjs reads it from this checkout (--runtime). Snapshots made before 2026-12-21 hold a junction to
+// the retired Node WebGPU module at <dest>/.scratch/node-gpu-benchmark: --clean never deletes through it (it
+// removes the link itself first, non-recursive, checked with lstat), refuses if any other link remains inside,
+// then removes the copy, or hands a --ref worktree to tools/remove_worktree.py (which unlinks every junction or
+// symlink inside on its own).
 import {execFileSync} from 'node:child_process';
-import {cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync} from 'node:fs';
+import {cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync} from 'node:fs';
 import {basename, join, resolve} from 'node:path';
 import {fail, parseFlags, REPO} from './proof_cli.mjs';
 
@@ -60,7 +58,7 @@ function clean() {
   const stat = lstatOrNull(link);
   if (stat) {
     if (!stat.isSymbolicLink()) fail(`${link} is a real directory, not a link; refusing to delete it`);
-    rmSync(link);  // the link itself: no recursive flag, so the WebGPU module it points at is untouched
+    rmSync(link);  // the link itself: no recursive flag, so the module it points at is untouched
     if (lstatOrNull(link)) fail(`Could not remove the link ${link}; nothing else was deleted`);
     console.log(`Removed link ${link}`);
   }
@@ -71,7 +69,7 @@ function clean() {
     execFileSync(process.env.PYTHON || 'python', [join(REPO, 'tools/remove_worktree.py'), dest, '--force'],
       {cwd: REPO, stdio: 'inherit'});
   } else {
-    if (!existsSync(join(dest, 'tools/exact_ordinary_node_pool.mjs'))) fail(`${dest} does not look like a code snapshot`);
+    if (!existsSync(join(dest, 'tools/accelerated_solve.mjs'))) fail(`${dest} does not look like a code snapshot`);
     rmSync(dest, {recursive: true});
     console.log(`Removed ${dest}`);
   }
@@ -93,15 +91,7 @@ function create() {
     const dirty = git(['status', '--porcelain', '--', ...dirs, 'data']).trim() ? ', with uncommitted edits' : '';
     label = `working tree of ${git(['rev-parse', '--short', 'HEAD']).trim()}${dirty} (${dirs.join(', ')}, data/*.json)`;
   }
-  const module = join(REPO, GPU);
-  if (existsSync(join(module, 'node_modules/webgpu'))) {
-    mkdirSync(join(dest, '.scratch'), {recursive: true});
-    symlinkSync(module, link, 'junction');
-  }
   console.log(`Snapshot of ${label} in ${dest}`);
-  if (!existsSync(join(link, 'node_modules/webgpu')))
-    console.warn(`WARNING: no WebGPU module at ${link}; --gpu start ranking will fall back to CPU (set up ${GPU} in ${REPO})`);
-  else console.log(`Linked ${GPU} -> ${module}`);
   console.log(`Prove with: node tools/prove_weapon.mjs --code ${dest} --weapon <id>\nRemove with: node tools/snapshot_code.mjs ${dest} --clean`);
 }
 

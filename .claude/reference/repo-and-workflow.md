@@ -10,12 +10,12 @@
 
 ## Project skills
 
-`.claude/skills/` holds the recurring workflows: `deploy-live`, `push-source`, `local-preview`, `arsenal-sweep` (`tools/run_sweep.py`), `diagnose-slow-solve` (Node), `diagnose-accelerated-stall` (Rust: `ACCEL_WHY`, `cdb` stack samples, verify and diff gates), `solver-experiment` (measure a solver idea on the Accelerated testbed, optionally in an Orca worker), `port-to-node` (carry an Accelerated win to the live solver), `generate-test-build`, `add-attachment-overlay`, `update-game-data` (game patch or dfttk release → database, `tools/compare_dfttk_release.py`), `handoff` (writes `docs/handoff.md`), `read-logs-efficiently` (sample long solver logs), `deltaforce-api` (api.deltaforceapi.com calls, key from `DF_API_KEY`).
+`.claude/skills/` holds the recurring workflows: `deploy-live`, `push-source`, `local-preview`, `arsenal-sweep` (`tools/run_sweep.py`), `diagnose-accelerated-stall` (Rust: `ACCEL_WHY`, `cdb` stack samples, verify and diff gates), `solver-experiment` (measure a solver idea on the Accelerated testbed, optionally in an Orca worker), `generate-test-build`, `add-attachment-overlay`, `update-game-data` (game patch or dfttk release → database, `tools/compare_dfttk_release.py`), `handoff` (writes `docs/handoff.md`), `read-logs-efficiently` (sample long solver logs), `deltaforce-api` (api.deltaforceapi.com calls, key from `DF_API_KEY`).
 
 ## Subagent worktrees
 
 - A subagent works in its own git worktree and commits on that worktree's branch. It never pushes and never writes into another checkout. The coordinator merges the branch with `git merge` or `git cherry-pick`.
-- Setup: `python tools/worker_workspace.py setup <worktree> [--gpu] [--snapshot]`. It copies the gitignored inputs (never link them), and optionally links the WebGPU module and freezes the starting code in `.scratch/old`.
+- Setup: `python tools/worker_workspace.py setup <worktree> [--snapshot]`. It copies the gitignored inputs (never link them), and optionally freezes the starting code in `.scratch/old`.
 - Before reporting, the subagent runs `python tools/worker_workspace.py teardown <worktree> --keep-worktree`. This stops the node and python processes and servers running in the worktree.
 - After merging, the coordinator runs `teardown <worktree>` from outside it. Teardown calls `tools/remove_worktree.py`, which unlinks every junction and symlink before it removes the worktree. Never use `git worktree remove --force` or `rm -rf` on a worktree: both follow junctions.
 - Line endings are LF in every checkout (`.gitattributes`), so there are no CRLF rules.

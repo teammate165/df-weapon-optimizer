@@ -1,16 +1,15 @@
 // Custom priority-list objectives through the Accelerated front door (docs/superpowers/specs/
 // 2026-12-12-priority-objective-design.md): refusals, the M4A1 lowest max hip spread (certified, bisection-checked
-// 1.881° Detonation and 1.866° Operations), Warfare Max only, an Operations budget, an unscalable priority 1 and the
-// Node solvers' refusal. Brute-force optimality is checked by the native oracle's custom cases
-// (tests/exact_ordinary_native_oracle.mjs --accelerated). Needs `cargo build --release` in solver/ and a Pages export.
+// 1.881° Detonation and 1.866° Operations), Warfare Max only, an Operations budget and an unscalable priority 1.
+// Brute-force optimality is checked by the native oracle's custom cases
+// (tests/native_oracle.mjs). Needs `cargo build --release` in solver/ and a Pages export.
 //
 //   node tests/accelerated_custom_objective.mjs [--data <export>/data]
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
 import {readFileSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {solveAccelerated} from '../tools/accelerated_solve.mjs';
-import {DEFAULT_DATA, parseFlags, loadRuntime, REPO} from '../tools/proof_cli.mjs';
+import {DEFAULT_DATA, parseFlags, loadRuntime} from '../tools/proof_cli.mjs';
 import {objectiveValues} from '../tools/custom_objective.mjs';
 
 const {flags} = parseFlags(process.argv.slice(2), {usage: 'node tests/accelerated_custom_objective.mjs [--data <dir>]',
@@ -112,9 +111,3 @@ if (zero) {
   console.log(`perceived recoil entry ${maxOf(alone).objective_values[0]} ok`);
 }
 
-// 6. The Node solvers refuse Custom.
-const node = spawnSync(process.execPath, [join(REPO, 'tools/prove_weapon.mjs'), '--weapon', M4A1, '--data', data, '--request',
-  JSON.stringify(custom(hip))], {encoding: 'utf8'});
-assert.notEqual(node.status, 0);
-assert.match(node.stdout + node.stderr, /Custom objectives need the Accelerated \(local\) solver/);
-console.log('node refusal ok');

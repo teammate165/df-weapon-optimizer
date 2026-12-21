@@ -3,7 +3,7 @@
     python tools/run_tests.py                 # fast suite (~3 min)
     python tools/run_tests.py --data [<export>/data] # also data-dependent solver tests (default export without a path)
     python tools/run_tests.py --changed [<ref>]      # only tests that reach a file changed since <ref> (default HEAD)
-    python tools/run_tests.py exact_ordinary  # only tests whose name contains a substring
+    python tools/run_tests.py accelerated     # only tests whose name contains a substring
     python tools/run_tests.py --browser       # browser tests (*.cjs) on a fresh export (~2 min)
 
 Data-dependent tests need a current Pages export (python tools/build_github_pages.py
@@ -35,18 +35,14 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = '.scratch/calibration-check'
 
 NODE = [
-    'bounded_gate', 'build_code', 'dfapi_worker', 'branch_native_ranges', 'branch_screening', 'choice_groups',
-    'deterministic-recoil-norm', 'exact_ordinary_workers', 'exhaustive_attachment_gate',
-    'exhaustive_screening_study', 'full-ordinary-search-pruning', 'generate_run', 'integer_addend_fold',
-    'native_chart_intervals',
-    'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'saved_builds',
-    'scoring_bounds', 'screening_ranking_workers', 'shared_gate', 'shared_stats', 'stat_card_layout', 'subtree_counting',
+    'build_code', 'dfapi_worker', 'choice_groups',
+    'deterministic-recoil-norm', 'generate_run',
+    'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'saved_builds', 'stat_card_layout',
     'weapon_damage',
 ]
 NODE_WITH_ARGS = {'calibration_reference': [RUNTIME]}
 NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
-NODE_DATA = ['exact_ordinary_bounds', 'exact_ordinary_stat_checks', 'exact_ordinary_choice_groups', 'exact_ordinary_mount_bounds',
-             'scoring_fast_paths', 'exact_ordinary_native_oracle', 'exact_ordinary_awp_handling',
+NODE_DATA = ['scoring_fast_paths',
              'detailed_stat_limit_order', 'detailed_stat_registry', 'stat_response_curves',
              'horizontal_speed', 'kick_preset', 'kick_score', 'perceived_recoil', 'laser_stacking', 'weapon_layers', 'coordinate_cross_check', 'stat_directions',
              'accelerated_core']
@@ -66,18 +62,9 @@ PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'tes
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
-KNOWN_FAILING = {
-    'exact_ordinary_native_oracle': ('Node mode: no Node contexts for perceived recoil (the --accelerated mode passes)', 'Node Exact ordinary has no branch bound for the perceived recoil score (2026-12-21); removed with Node support (next plan)'),
-    'exact_ordinary_mount_bounds': ('Node mount bounds predate the perceived recoil score', 'Node Exact ordinary has no branch bound for the perceived recoil score (2026-12-21); removed with Node support (next plan)'),
-    'exact_ordinary_bounds': ('pinned Node pruned/direct results predate the perceived recoil score', 'Node Exact ordinary has no branch bound for the perceived recoil score (2026-12-21); removed with Node support (next plan)'),
-    'branch_screening': ('branch bound declines perceived recoil plans', 'Node Exact ordinary has no branch bound for the perceived recoil score (2026-12-21); removed with Node support (next plan)'),
-    'bounded_gate': ('no branch pruning under perceived recoil', 'Node Exact ordinary has no branch bound for the perceived recoil score (2026-12-21); removed with Node support (next plan)'),
-    'full-ordinary-search-pruning': ('no guarded native manifest without the branch bound', 'Node Exact ordinary has no branch bound for the perceived recoil score (2026-12-21); removed with Node support (next plan)'),
-    'exact_ordinary_workers': ('pinned Node certificates predate the perceived recoil score', 'Node Exact ordinary has no branch bound for the perceived recoil score (2026-12-21); removed with Node support (next plan)'),
-}
+KNOWN_FAILING = {}
 # Browser tests against the served export; accelerated_workshop_browser starts its own local Workshop.
-BROWSER = [['github_pages'], ['builder_ui_browser'], ['exact_ordinary_browser', '--staged'],
-           ['exact_ordinary_webgpu_browser'], ['accelerated_wasm_browser'], ['preset_weights_browser'],
+BROWSER = [['github_pages'], ['builder_ui_browser'], ['accelerated_wasm_browser'], ['preset_weights_browser'],
            ['accelerated_workshop_browser'], ['accelerated_custom_workshop_browser']]
 BROWSER_EXPORT = 'browser-export'
 
@@ -331,7 +318,7 @@ def report(name, ok, detail, log, seconds, new_failures):
 
 def finish(new_failures, data, browser, stamp, count):
     if not data and not browser:
-        print(f'SKIPPED {len(NODE_DATA) + 5} data-dependent solver tests (Exact ordinary oracle, Accelerated):'
+        print(f'SKIPPED {len(NODE_DATA) + 5} data-dependent solver tests (Accelerated, stat registry):'
               ' pass --data to run them')
     print('FAILED: ' + ', '.join(new_failures) if new_failures else 'OK')
     if stamp and not new_failures:

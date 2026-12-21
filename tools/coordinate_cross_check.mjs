@@ -5,11 +5,14 @@
 // sweep did without patches and lasers; docs/optimization/solver_performance.md).
 // Both builds are replayed through the same native scorer and legality checks.
 import {generate} from './optimizer_engine.mjs';
-import {configKey} from './exhaustive_attachment_gate.mjs';
 import {retainsFixedSlots} from './optimizer_mounts.mjs';
 import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs';
 import {createDetailedStatEvaluator} from './detailed_stat_values.mjs';
 import {presets} from './optimizer_presets.mjs';
+
+const identityOrder=(a,b)=>a<b?-1:a>b?1:0;
+// Canonical, locale-independent layout key: sorted slot=item identities.
+export const configKey=config=>JSON.stringify(config.map(c=>[c.slotPath,c.itemId]).sort((a,b)=>identityOrder(a[0],b[0])||identityOrder(a[1],b[1])));
 
 export const CROSS_CHECK_TOLERANCE = 1e-9;
 

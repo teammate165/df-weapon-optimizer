@@ -1,6 +1,6 @@
 ---
 name: arsenal-sweep
-description: Launch, check, halt, skip or resume an Exact ordinary sweep across all weapons. Use when the user says "run a (detonation/full arsenal) sweep", "how far along are we", "progress", "halt <weapon>", "skip <weapon>", or "reattempt the sweep".
+description: Launch, check, halt, skip or resume a certified sweep (Rust solver) across all weapons. Use when the user says "run a (detonation/full arsenal) sweep", "how far along are we", "progress", "halt <weapon>", "skip <weapon>", or "reattempt the sweep".
 ---
 
 # Arsenal sweep
@@ -11,7 +11,7 @@ Sweeps are for re-certifying the catalog when the user asks. To test a solver ch
 
 ## Defaults (use unless the user says otherwise)
 
-Detonation (`bd`) only, Compound Bow excluded, no time limit (`--seconds 0`), 4 cases at once, 6 CPU workers and 32 partitions per case, hardware acceleration on. With `--solver accelerated`: 4 cases at once, each with logical CPUs / 4 threads; an all-mode Accelerated sweep (204 cases) takes about 3 min against hours for Node, but it still runs only when asked. For a solver change use `tools/diff_accelerated.mjs` instead. Warfare (`mp`) is unpriced: Max only. Keep these worker/partition counts. A slow sweep is a solver question, not a worker-count question.
+Detonation (`bd`) only, Compound Bow excluded, no time limit (`--seconds 0`), 4 cases at once, each with logical CPUs / 4 threads. Every sweep runs the Accelerated (Rust) solver; Node Exact ordinary was retired on 2026-12-21, and `run` refuses its old sweeps. An all-mode sweep (204 cases) takes about 3 min, but it still runs only when asked. For a solver change use `tools/diff_accelerated.mjs` instead. Warfare (`mp`) is unpriced: Max only. A slow sweep is a solver question, not a thread-count question.
 
 ## Launch
 
@@ -25,7 +25,7 @@ node tools/solver_monitor.mjs .scratch/detonation-<stamp> 8775   # optional live
 
 ## Check progress
 
-`python tools/run_sweep.py status <sweep> [--slowest 5]` prints one table (planned / certified / failed-open / active / queued / skipped), active cases with their last progress line, failures, and the slowest certified cases, plus diagnostics lines: GPU start outcomes (ranked / fallback / skipped, `!!` on fallback), non-zero `*_errors` / mount-bound `declined` / calibration `native_fallbacks`, `domain_reductions` totals (`!!` on `unexplained`), and the Coordinate cross-check tally (each certified Max is checked against a short Coordinate passes solve, a few seconds; `coordinate beats certificate` fails the case; `new --no-cross-check` disables it). `new` links `.scratch/node-gpu-benchmark` into the snapshot as a junction (delete the link itself, never through it). Report that table plus links to `status.json` and the active `.log` files. Give no ETA or percentage for an open proof: the partition count closed is the only honest progress measure. For a stalled-looking or failed case, run `node tools/proof_digest.mjs <sweep> <weapon-id>` first (at most 10 lines: phase times, closed/total, stall, errors); then, only if needed, sample its log with the [read-logs-efficiently](../read-logs-efficiently/SKILL.md) skill, comparing two progress samples from the same phase. Check by reading files when asked. No polling loops, watchers or desktop pop-ups.
+`python tools/run_sweep.py status <sweep> [--slowest 5]` prints one table (planned / certified / failed-open / active / queued / skipped), active cases with their last progress line, failures, and the slowest certified cases, plus diagnostics lines: non-zero `*_errors` / `declined` / `native_fallbacks` counters, and the Coordinate cross-check tally (each certified Max is checked against a short Coordinate passes solve, a few seconds; `coordinate beats certificate` fails the case; `new --no-cross-check` disables it). Report that table plus links to `status.json` and the active `.log` files. Give no ETA or percentage for an open proof: the gap is the only honest progress measure. For a stalled-looking or failed case, run `node tools/proof_digest.mjs <sweep> <weapon-id>` first (at most 10 lines: phase times, closed/total, stall, errors); then, only if needed, sample its log with the [read-logs-efficiently](../read-logs-efficiently/SKILL.md) skill, comparing two progress samples from the same phase. Check by reading files when asked. No polling loops, watchers or desktop pop-ups.
 
 ## Halt / skip one weapon
 
@@ -38,4 +38,4 @@ Implement user stop rules (e.g. "if a third case passes 20 minutes, cancel the s
 
 ## Finish
 
-Record results in `docs/sweeps/README.md` (counts table + slowest cases + link to the sweep dir) and open follow-ups in TODO.md. For slow cases, hand off to the [diagnose-slow-solve](../diagnose-slow-solve/SKILL.md) skill.
+Record results in `docs/sweeps/README.md` (counts table + slowest cases + link to the sweep dir) and open follow-ups in TODO.md. For slow cases, hand off to the [diagnose-accelerated-stall](../diagnose-accelerated-stall/SKILL.md) skill.

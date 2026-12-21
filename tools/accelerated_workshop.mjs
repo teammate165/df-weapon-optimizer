@@ -1,5 +1,5 @@
 // The local Workshop's "Accelerated (local)" search method (spec §10 milestone 7). Node only; not shipped:
-// builder_bridge.mjs calls it for `search_method: 'accelerated'`, and the Pages export never sees it.
+// builder_bridge.mjs calls it for `search_method: 'accelerated'` (and Exact ordinary under `--dev`); the Pages export never sees it.
 //
 // It runs the milestone 4 front door (accelerated_solve.mjs) on the Workshop's own pack, maps the solver's compact
 // progress lines onto the Workshop's streamed progress events, and returns Exact ordinary's Workshop result shape:

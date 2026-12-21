@@ -1,7 +1,8 @@
-"""Run, resume, inspect and control an Exact ordinary arsenal sweep.
+"""Run, resume, inspect and control an arsenal sweep.
 
-A sweep solves one certified Exact ordinary search per weapon and mode through
-tests/exact_ordinary_native_oracle.mjs. Each sweep lives in its own directory
+A sweep solves one certified search per weapon and mode with the Accelerated
+solver (Rust, solver/) through tests/native_oracle.mjs --full-budget-catalog.
+Each sweep lives in its own directory
 under .scratch/ and runs against a frozen snapshot of the solver source, so
 editing tools/ while a sweep runs never changes the code it measures.
 
@@ -14,13 +15,11 @@ Files in the sweep directory: config.json, plan.json, status.json (live
 manifest), skipped.json, <id>-<mode>-<attempt>.json (oracle report) and .log
 (progress lines, readable by tools/solver_monitor.mjs).
 
-`new --solver accelerated` runs each case with the Accelerated solver (Rust,
-solver/; the oracle's --solver=accelerated) instead of the Node pool. The
-snapshot then also freezes the release binary (build it first:
-cargo build --release --manifest-path solver/Cargo.toml). Each case uses
-4 cases run at once, each with a quarter of the logical CPUs (--concurrency
-and --threads to change; certificates do not depend on the thread count);
---workers, --partitions and GPU starts do not apply.
+The snapshot also freezes the release binary (build it first:
+cargo build --release --manifest-path solver/Cargo.toml). 4 cases run at once,
+each with a quarter of the logical CPUs (--concurrency and --threads to change;
+certificates do not depend on the thread count). Sweeps made with the retired
+Node solver (config solver "node") are refused.
 
 Each certified case is cross-checked against a short Coordinate passes solve
 (tools/coordinate_cross_check.mjs, a few seconds per case): if Coordinate finds
@@ -42,28 +41,6 @@ ROOT = Path(__file__).resolve().parents[1]
 COMPOUND_BOW = '18150000001'
 MODES = {'bd': 'Detonation', 'sol': 'Operations', 'mp': 'Warfare'}
 SNAPSHOT_DIRS = ('builder', 'docs/optimization', 'tests', 'tools')
-GPU_MODULE = '.scratch/node-gpu-benchmark'  # Node WebGPU (tools/ordinary_gpu_pattern_process.mjs)
-
-
-def link_gpu_module(source):
-    """Link the repo's Node WebGPU module into a snapshot (junction on Windows, symlink elsewhere).
-
-    Never delete through the link: remove the link itself (os.rmdir / os.unlink), not its target."""
-    module = ROOT / GPU_MODULE
-    if not (module / 'node_modules/webgpu').is_dir():
-        print(f'WARNING: {GPU_MODULE}/node_modules/webgpu is missing; GPU start ranking will fall back to CPU.',
-              flush=True)
-        return False
-    link = source / GPU_MODULE
-    link.parent.mkdir(parents=True, exist_ok=True)
-    if os.name == 'nt':
-        import _winapi
-        _winapi.CreateJunction(str(module), str(link))
-    else:
-        os.symlink(module, link, target_is_directory=True)
-    return True
-
-
 def read_json(path, default=None):
     if not path.exists():
         return default
@@ -148,22 +125,15 @@ def cmd_new(args):
     for rel in SNAPSHOT_DIRS:
         shutil.copytree(ROOT / rel, source / rel, ignore=shutil.ignore_patterns('__pycache__', 'archive'))
     shutil.copytree(runtime, source / '.scratch/calibration-check')
-    accelerated = args.solver == 'accelerated'
-    if accelerated:
-        # Freeze the release binary with the source, so rebuilding solver/ never changes a running sweep.
-        name = 'accelerated.exe' if os.name == 'nt' else 'accelerated'
-        binary = ROOT / 'solver/target/release' / name
-        if not binary.exists():
-            sys.exit(f'No {binary}; build it: cargo build --release --manifest-path solver/Cargo.toml')
-        (source / 'solver/target/release').mkdir(parents=True)
-        shutil.copy2(binary, source / 'solver/target/release' / name)
-        args.gpu = False
-    if args.concurrency is None:
-        args.concurrency = 4
-    if accelerated and args.threads is None:
+    # Freeze the release binary with the source, so rebuilding solver/ never changes a running sweep.
+    name = 'accelerated.exe' if os.name == 'nt' else 'accelerated'
+    binary = ROOT / 'solver/target/release' / name
+    if not binary.exists():
+        sys.exit(f'No {binary}; build it: cargo build --release --manifest-path solver/Cargo.toml')
+    (source / 'solver/target/release').mkdir(parents=True)
+    shutil.copy2(binary, source / 'solver/target/release' / name)
+    if args.threads is None:
         args.threads = max(1, (os.cpu_count() or 4) // args.concurrency)
-    if args.gpu:
-        link_gpu_module(source)
     (source / 'data').mkdir()
     for path in (ROOT / 'data').glob('*.json'):  # fixtures the oracle and solver read (kick profiles, spans)
         shutil.copy2(path, source / 'data' / path.name)
@@ -196,9 +166,8 @@ def cmd_new(args):
                                                          capture_output=True, text=True).stdout.strip(),
                   dirty=bool(subprocess.run(['git', 'status', '--porcelain'], cwd=ROOT,
                                             capture_output=True, text=True).stdout.strip()),
-                  data=str(data), modes=args.mode, seconds=args.seconds, workers=args.workers,
-                  partitions=args.partitions, concurrency=args.concurrency, gpu=args.gpu,
-                  cross_check=args.cross_check, excluded=sorted(excluded), solver=args.solver,
+                  data=str(data), modes=args.mode, seconds=args.seconds, concurrency=args.concurrency,
+                  cross_check=args.cross_check, excluded=sorted(excluded), solver='accelerated',
                   threads=args.threads)
     write_json(sweep / 'config.json', config)
     write_json(sweep / 'plan.json', plan)
@@ -219,6 +188,8 @@ def read_report(path, weapon, mode):
 def cmd_run(args):
     sweep = Path(args.sweep).resolve()
     config = read_json(sweep / 'config.json')
+    if config.get('solver') != 'accelerated':
+        sys.exit('This sweep used the retired Node Exact ordinary solver; plan a new one with run_sweep.py new.')
     plan = read_json(sweep / 'plan.json')
     manifest = sweep / 'status.json'
     previous = read_json(manifest, {'results': [], 'active': []})
@@ -239,11 +210,8 @@ def cmd_run(args):
 
     source = sweep / 'source'
     env = dict(os.environ)
-    if config['gpu']:
-        env['DF_GPU_STARTS'] = '1'
     node = shutil.which('node')
     flags = {} if os.name != 'nt' else {'creationflags': subprocess.CREATE_NO_WINDOW}
-    accelerated = config.get('solver') == 'accelerated'
 
     def save(state):
         write_json(manifest, dict(state=state, planned=len(plan), runner_pid=os.getpid(),
@@ -257,8 +225,7 @@ def cmd_run(args):
         save('verifying fixtures')
         started = time.time()
         with (sweep / 'fixtures.log').open('wb') as out:
-            code = subprocess.run([node, 'tests/exact_ordinary_native_oracle.mjs', config['data'],
-                                   *(['--accelerated'] if accelerated else [])],
+            code = subprocess.run([node, 'tests/native_oracle.mjs', config['data']],
                                   cwd=source, stdout=out, stderr=subprocess.STDOUT, env=env, **flags).returncode
         write_json(fixtures, dict(passed=code == 0, exit_code=code, seconds=round(time.time() - started, 1)))
         if code:
@@ -286,7 +253,7 @@ def cmd_run(args):
                 report, row = read_report(sweep / entry['report'], *key)
                 result.update({k: report[k] for k in ('certified', 'open', 'errors')})
                 solver = row.get('solver', {})
-                result.update(elapsed_seconds=row['wall_ms'] / 1000, gpu=solver.get('gpu_starts'),
+                result.update(elapsed_seconds=row['wall_ms'] / 1000,
                               phases=[dict(phase=p['phase'], seconds=p['elapsed_ms'] / 1000)
                                       for p in solver.get('phases', [])])
                 check = row.get('cross_check')
@@ -315,14 +282,11 @@ def cmd_run(args):
             report, log = (sweep / f'{stem}-{attempt}.{suffix}' for suffix in ('json', 'log'))
             with report.open('xb') as stdout, log.open('xb') as stderr:
                 child = subprocess.Popen([
-                    node, 'tests/exact_ordinary_native_oracle.mjs', config['data'], '--full-budget-catalog', '--skip-fixtures',
-                    '--staged', '--require-certificates', f"--weapon={row['id']}", f"--mode={row['mode']}",
-                    f"--seconds={config['seconds']}", f"--workers={config['workers']}",
-                    f"--partitions={config['partitions']}",
-                    *(['--solver=accelerated'] if accelerated else []),
-                    *([f"--threads={config['threads']}"] if accelerated and config.get('threads') else []),
+                    node, 'tests/native_oracle.mjs', config['data'], '--full-budget-catalog', '--skip-fixtures',
+                    '--require-certificates', f"--weapon={row['id']}", f"--mode={row['mode']}",
+                    f"--seconds={config['seconds']}",
+                    *([f"--threads={config['threads']}"] if config.get('threads') else []),
                     *(['--cross-check'] if config.get('cross_check', True) else []),
-                    *([f"--start-report={row['start_report']}"] if row.get('start_report') and not accelerated else []),
                 ], cwd=source, stdout=stdout, stderr=stderr, env=env, **flags)
             active[child.pid] = (child, dict(weapon=row['weapon'], id=row['id'], mode=row['mode'], pid=child.pid,
                                              report=report.name, log=log.name, started=time.time()))
@@ -374,34 +338,18 @@ def case_diagnostics(sweep, result):
 
 
 def print_diagnostics(sweep, results):
-    gpu = Counter((r.get('gpu') or {}).get('status', 'none') for r in results)
-    reasons = Counter(((r.get('gpu') or {}).get('reason') or '').splitlines()[0][:60]
-                      for r in results if (r.get('gpu') or {}).get('status') == 'fallback')
-    line = 'GPU starts: ' + ', '.join(f'{key} {gpu[key]}' for key in ('ranked', 'fallback', 'skipped', 'none') if gpu[key])
-    if gpu['fallback']:
-        line += '  !! FALLBACK: ' + '; '.join(f'{reason} ({n})' for reason, n in reasons.most_common(2))
-    if read_json(sweep / 'config.json', {}).get('solver') == 'accelerated':
-        line = 'Solver: accelerated (Rust; no GPU starts, partitions or domain-reduction accounting)'
-    print(line or 'GPU starts: no finished cases')
-    errors, reductions, checks, flagged, unrecorded = Counter(), Counter(), Counter(), {}, 0
+    errors, checks, flagged = Counter(), Counter(), {}
     for r in results:
-        counts, domain, check = case_diagnostics(sweep, r)
+        counts, _, check = case_diagnostics(sweep, r)
         errors.update(counts)
         for key in counts:
             flagged.setdefault(key, []).append(r['weapon'])
-        if domain is None:
-            unrecorded += 1
-        else:
-            reductions.update(domain)
         checks[(check or {}).get('status', 'not run')] += 1
     if errors:
         print('Errors/declines: !! ' + ', '.join(f"{key} {n} ({', '.join(flagged[key][:3])})"
                                                for key, n in errors.most_common()))
     else:
-        print('Errors/declines: none (*_errors, mount-bound declined, calibration native_fallbacks all 0)')
-    print('Domain reductions: ' + (', '.join(f'{key} {n}' for key, n in sorted(reductions.items())) or 'none') +
-          (f'  ({unrecorded} cases predate search-scope accounting)' if unrecorded else '') +
-          ('  !! UNEXPLAINED' if reductions['unexplained'] else ''))
+        print('Errors/declines: none')
     line = 'Coordinate cross-check: ' + ', '.join(f'{key} {n}' for key, n in sorted(checks.items()))
     print(line + ('  !! COORDINATE BEATS A CERTIFICATE' if checks['failed'] else ''))
 
@@ -476,14 +424,10 @@ def main():
     new.add_argument('--first', help='comma list of weapon ids to run first')
     new.add_argument('--data', help='existing export data dir (default: build a fresh export)')
     new.add_argument('--seconds', type=int, default=0, help='per-case time limit; 0 = no limit (default)')
-    new.add_argument('--workers', type=int, default=6, help='CPU workers per case (default 6)')
-    new.add_argument('--partitions', type=int, default=32, help='partitions per phase (default 32)')
-    new.add_argument('--concurrency', type=int, default=None,
-                     help='cases at once (default 4)')
-    new.add_argument('--solver', choices=('node', 'accelerated'), default='node',
-                     help='node (Exact ordinary pool, default) or accelerated (Rust, solver/)')
-    new.add_argument('--threads', type=int, help='Accelerated solver threads per case (default: logical CPUs / concurrency)')
-    new.add_argument('--no-gpu', dest='gpu', action='store_false', help='disable hardware acceleration starts')
+    new.add_argument('--concurrency', type=int, default=4, help='cases at once (default 4)')
+    new.add_argument('--solver', choices=('accelerated',), default='accelerated',
+                     help='accelerated (Rust, solver/; the only solver, accepted for old command lines)')
+    new.add_argument('--threads', type=int, help='solver threads per case (default: logical CPUs / concurrency)')
     new.add_argument('--no-cross-check', dest='cross_check', action='store_false',
                      help='skip the Coordinate passes cross-check of each certified Max')
     run = sub.add_parser('run', help='start or resume a sweep (re-adopts live solver processes)')

@@ -164,7 +164,7 @@ export function exactOrdinaryResult(out, {weights}) {
 }
 
 // Workshop request keys that are not constraints: the weapon, the display and the search knobs.
-const SEARCH_KEYS = ['weapon_id', 'mode', 'search_method', 'time_limit_seconds', 'hardware_acceleration', 'shot_count',
+const SEARCH_KEYS = ['weapon_id', 'mode', 'search_method', 'time_limit_seconds', 'shot_count',
   'budgets', 'budget', 'weights', 'objective_weights'];
 const PHASES = {max: 'maximum', min: 'minimum', bal: 'balanced'};
 const PHASE_OF_LABEL = {Max: 'maximum', Min: 'minimum', Balanced: 'balanced'};

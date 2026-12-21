@@ -10,7 +10,7 @@ Documents marked *generated* are written by a script; refresh them through that 
 
 - [Builder setup, interaction and validation](../builder/README.md)
 - [Development environment](builder/development_environment.md): GPU shortlist, live solver monitor and local Exact ordinary tracking
-- [GitHub Pages deployment](builder/github_pages.md): export, preview, hardware acceleration testing and catalog Exact ordinary checks; dated releases are in the [release log](archive/pages_release_log.md)
+- [GitHub Pages deployment](builder/github_pages.md): export, preview and catalog exact checks; dated releases are in the [release log](archive/pages_release_log.md)
 - [Progress reporting](builder/progress_reporting.md): compact reporting formats and token measurements
 - [Solution preview](builder/solution_preview.md): shared solution presentation and context lifecycle
 - [Workshop UI standards](builder/ui_standards.md): shared UI modules (dialogs, popovers, toggles, charts, stat registry), CSS tokens and layout rules for live-site changes

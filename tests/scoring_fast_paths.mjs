@@ -3,7 +3,6 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createDetailedStatEvaluator,addDetailedValues,ignoredStatLimits} from '../tools/detailed_stat_values.mjs';
 import {detailedStats,detailedValue} from '../builder/detailed-stats.mjs';
-import {createCalibrationStatEvaluator} from '../tools/shared_stats.mjs';
 import {presets} from '../tools/optimizer_presets.mjs';
 import {timedRecoil} from '../tools/timed_recoil.mjs';
 import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from '../tools/horizontal_speed.mjs';
@@ -18,7 +17,7 @@ const modules={curves,kernel,calculate};
 const projectedLimits={adsTime:450,randomKickVertical:0.5,springKickVertical:0.6};
 const mixedLimits={...projectedLimits,velocity:450,springKickHorizontal:1,adsCameraShakeVertical:1};
 const stockCatalog=load('catalog.json');
-const coverage={stock:0,mounted:0,tuned:0,charts:0,reusedBlocks:0,nativeFallbacks:0};
+const coverage={stock:0,mounted:0,tuned:0,charts:0};
 for(const {id} of stockCatalog.weapons){
   const pack=load('weapons/'+id+'.json');
   for(const mode of ['bd','mp','sol']){
@@ -33,7 +32,6 @@ for(const {id} of stockCatalog.weapons){
     }
     const combined=resolve(builds.slice(1).flatMap(build=>build.config));
     if(combined.config.length>1)builds.push(combined);
-    const reuse=createCalibrationStatEvaluator(pack,kernel,mode);
     const allProjected=createDetailedStatEvaluator(pack,mode,projectedLimits,modules);
     const mixed=createDetailedStatEvaluator(pack,mode,mixedLimits,modules);
     const fallback=createDetailedStatEvaluator(pack,mode,mixedLimits,{...modules,calculate:(...args)=>calculate(...args)});
@@ -53,13 +51,6 @@ for(const {id} of stockCatalog.weapons){
         const options={mode,tacticalEffective:true,tunes:selection};
         const state=kernel.u(pack,build,options);
         const context=JSON.stringify({id,mode,config:build.config,selection});
-        const prepared=reuse.evaluate(build,selection);
-        for(const key of ['operations','appliedParts','references','numeric','mappedValues','baseTargets']){
-          assert.deepEqual(prepared[key],state[key],context+' '+key);
-        }
-        for(const target of ['GBullet_Velocity','GAiming_ADSTime','GSprintToFireTime','GSpread_Hip','GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunkickRandom','GGunkickSpring']){
-          assert.equal(prepared.value(target,1),state.value(target,1),context+' '+target);
-        }
         const native=calculate(pack,{...options,resolvedLoadout:build,preservePrecision:true,trajectoryShotCount:2}).current;
         addDetailedValues(native,pack,build,options,{kernel,curves,calculate});
         for(const [limits,evaluate] of [[projectedLimits,allProjected],[mixedLimits,mixed],[mixedLimits,fallback]]){
@@ -88,29 +79,13 @@ for(const {id} of stockCatalog.weapons){
           const [mh,mv]=recoil.randomMultiplier(state.references.adsRecoilProfileId);  // random recoil (timed_recoil.mjs)
           const expected=(Math.max(...y)-Math.min(...y))*mv+horizontalSpeedMultiplier(peak.speed)*(Math.max(...x.map(Math.abs))*mh);
           assert.equal(raw.pattern,expected,context);
-          assert.deepEqual(recoil.raw(build,selection,prepared),raw,context);
           assert.equal(recoil.objectives(raw)[0],recoil.score(raw),context);
-        }
-        if(Object.keys(selection).length){
-          const again=reuse.evaluate(build,{});
-          assert.deepEqual(again.numeric,kernel.u(pack,build,{...options,tunes:{}}).numeric,context);
         }
         coverage[Object.keys(selection).length?'tuned':build.config.length?'mounted':'stock']++;
       }
     }
-    const stats=reuse.getStats();
-    coverage.reusedBlocks+=stats.reused_blocks;
-    coverage.nativeFallbacks+=stats.native_fallbacks;
   }
 }
-assert(coverage.tuned>0&&coverage.charts>0&&coverage.reusedBlocks>0);
-assert.equal(coverage.nativeFallbacks,0);
-const unpinned={...kernel,u:(...args)=>kernel.u(...args)};
-const fallbackPack=load('weapons/18010000001.json');
-const fallbackBuild=curves.o(fallbackPack,[],'bd');
-const fallbackReuse=createCalibrationStatEvaluator(fallbackPack,unpinned,'bd');
-assert.deepEqual(fallbackReuse.evaluate(fallbackBuild,{}).numeric,
-  kernel.u(fallbackPack,fallbackBuild,{mode:'bd',tacticalEffective:true,tunes:{}}).numeric);
-assert.equal(fallbackReuse.getStats().native_fallbacks,1);
+assert(coverage.tuned>0&&coverage.charts>0);
 
 console.log('Native score projection parity:',coverage);

@@ -6,9 +6,7 @@ import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
 import {createChoiceGroups} from '../tools/choice_groups.mjs';
 import {presets} from '../tools/optimizer_presets.mjs';
 import {isOptic} from '../tools/optimizer_mounts.mjs';
-import {configKey} from '../tools/exhaustive_attachment_gate.mjs';
-import {compileMounts} from '../tools/scip_mount_model.mjs';
-import {createMountSearch} from '../tools/mount_search.mjs';
+import {configKey} from '../tools/coordinate_cross_check.mjs';
 const catalog=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/catalog.json')),original=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/weapons/18010000001.json'));
 const setup=(pack=original,mode='bd',name='recoil',fixed=[])=>{
  const request={mode,budget:mode==='bd'?800:5000000},resolve=config=>curves.o(pack,config,mode),preset=presets[name].create({pack,request,mode,resolve,kernel,curves,calculate}),g=createChoiceGroups({pack,mode,shop:catalog.shop,prices:catalog.prices,kernel,curves,preset,fixed});return {pack,mode,request,resolve,preset,g};
@@ -83,11 +81,6 @@ assert.equal(s.g.item('13160000005').family,s.g.item('13160000006').family);asse
  const dependent=structuredClone(original);dependent.combat.specialFire.itemOverrides[id]={requiresItemIds:[id]};assert.equal(setup(dependent).g.item(id).family,null);
  const floating=structuredClone(original);floating.effectsByItemId[floating.weaponId].bd.push({operation:'StaticAttributeModify',target:'WeaponMainAttribute.MainAttrValues.3',modifier:'Addend',value:.1,scope:'NONE'});const guarded=setup(floating);assert(!guarded.g.getStats().counts_interchangeable);assert.equal(configKey(guarded.g.normalize(guarded.resolve(placements[0]))),configKey(placements[0]));
  const raw=s.preset.raw,unknown={...s.preset,raw:(...args)=>raw(...args)},g=createChoiceGroups({pack:original,mode:'bd',shop:catalog.shop,prices:catalog.prices,kernel,curves,preset:unknown});assert(!g.enabled);assert.deepEqual(g.options(base.slots.find(x=>x.slotPath==='11').options,'11'),base.slots.find(x=>x.slotPath==='11').options);
-}
-// Mounting-domain representatives remain compatible with source replay.
-{
- const compiled=compileMounts({pack:original,shop:catalog.shop,prices:catalog.prices,request:{mode:'bd',budget:40}},kernel);s.g.constrain(compiled);let count=0;
- for(const config of createMountSearch(compiled).enumerate()){assert.equal(configKey(config),configKey(s.resolve(config).config));assert(!config.some(c=>c.slotPath.split('/').some(socket=>['10','31','45'].includes(socket))));count++;}assert(count>0);
 }
 fs.mkdirSync('.scratch/tactical-grouping',{recursive:true});fs.writeFileSync('.scratch/tactical-grouping/tests.json',JSON.stringify({passed:true,sight_checks:sightChecks,tactical_configs:configs.length,reports,grouping:s.g.getStats()},null,2));
 console.log('Equivalent sights preserve '+sightChecks+' native objective/tuning comparisons; 630 tactical groups, 120-point cap, costs, locks, shared slots and conservative fallbacks pass.');

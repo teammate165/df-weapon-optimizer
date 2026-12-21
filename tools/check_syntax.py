@@ -4,7 +4,7 @@ Also runs the import-resolution check (tools/check_imports.mjs): `node --check` 
 so a commit that imports an export committed only later (30bcf10..03e204d imported fixedKickFactors and
 nativeTimingTargets before 64294cc added them) passed the hook but could not run, and bisecting failed.
 check_imports.mjs links, without evaluating, every module in build_github_pages.py's `modules` list plus the
-Node entry points (builder_bridge, exact_ordinary_node_pool, exact_ordinary_thread, the native oracle) as
+Node entry points (builder_bridge, the native oracle) as
 vm.SourceTextModules, so V8 itself checks each named import against the target's exports. node: builtins,
 bare packages and .scratch/ (the gitignored calibration runtime) are external stubs, so CI needs no local
 data. With --staged every file is read from the git index, so an export or file that exists only in the
@@ -136,7 +136,8 @@ def todo_budget_errors(staged):
 # Test files tools/run_tests.py does not name, and why: a shared helper, or run by the listed test.
 UNLISTED_TESTS = {
     'site_check.cjs': 'helper shared by the browser tests',
-    'oracle_stat_fixtures.mjs': 'fixture data shared by exact_ordinary_native_oracle and detailed_stat_registry',
+    'oracle_stat_fixtures.mjs': 'fixture data shared by native_oracle and detailed_stat_registry',
+    'native_oracle.mjs': 'run by tools/verify_accelerated.mjs (sharded) and tools/run_sweep.py',
     'special_effects.mjs': 'run by test_special_effects.py',
     'timed_recoil.mjs': 'run by test_recoil_generator.py',
 }

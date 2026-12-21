@@ -68,7 +68,7 @@ const weapons = readJson(join(REPO, 'data/accelerated_benchmarks.json')).cases.f
 const group = await Promise.all([
   run('cargo-test', 'cargo', ['test', '--release'], join(REPO, 'solver')),
   ...Array.from({length: shards}, (_, i) => run(`oracle-${i + 1}of${shards}`, node,
-    ['tests/exact_ordinary_native_oracle.mjs', data, '--accelerated', '--accelerated-only', `--shard=${i}/${shards}`])),
+    ['tests/native_oracle.mjs', data, `--shard=${i}/${shards}`])),
   run('scoring', node, ['tests/accelerated_scoring.mjs', '--data', data]),
   ...weapons.map(weapon => run(`interface-${weapon}`, node, ['tests/accelerated_interface.mjs', '--data', data, '--weapons', weapon])),
 ]);

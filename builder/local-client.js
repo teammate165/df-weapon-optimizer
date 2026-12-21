@@ -1,5 +1,5 @@
 // Streaming progress also lets the local server detect a cancelled request and
-// stop its exhaustive Node subprocess instead of leaving it running indefinitely.
+// stop its solver subprocess instead of leaving it running indefinitely.
 export function createLocalClient(){
  const client=async(action,payload,{signal,onProgress}={})=>{
   if(action==='catalog'){
@@ -19,8 +19,7 @@ export function createLocalClient(){
   }finally{reader.releaseLock();}
  };
  // Accelerated (local): the Rust solver beside this server. POST /api/stop asks a run to stop with Best found rows.
- client.capabilities={defaultTimeLimit:'0',acceleratedSolver:true,hardwareAcceleration:
-  new URLSearchParams(globalThis.location?.search).get('webgpu')==='1'};
+ client.capabilities={defaultTimeLimit:'0',acceleratedSolver:true};
  client.stop=async runId=>{
   const response=await fetch('/api/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run_id:runId})});
   if(!response.ok)throw Error((await response.json()).error??'Stop failed');

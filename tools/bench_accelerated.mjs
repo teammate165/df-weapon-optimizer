@@ -67,7 +67,7 @@ const outFile = resolve(flags.out ?? join(REPO, '.scratch/accelerated/bench', `b
 
 /** Other proof processes on this machine (command lines), excluding this one. */
 function otherProofs() {
-  const pattern = /prove_weapon|run_sweep|exact_ordinary_native_oracle|accelerated(\.exe)?"?\s+solve/i;
+  const pattern = /prove_weapon|run_sweep|native_oracle|accelerated(\.exe)?"?\s+solve/i;
   try {
     const text = process.platform === 'win32'
       ? execFileSync('powershell', ['-NoProfile', '-Command',

@@ -1,6 +1,6 @@
 # Solver performance: standards and workflow
 
-How to make the solver engines faster without weakening their proofs, and what was measured on 2026-12-02. Exactness rules are in [working agreements](../../.claude/reference/working-agreements.md); bound soundness is in [pruning_proofs.md](pruning_proofs.md).
+How to make the solver engines faster without weakening their proofs, and what was measured on 2026-12-02. Most of this page measures the Node Exact ordinary solver, retired on 2026-12-21 (its modules are in git history); the Accelerated solver's workflow is the `solver-experiment` skill and [accelerated_cpu_speed.md](accelerated_cpu_speed.md). Exactness rules are in [working agreements](../../.claude/reference/working-agreements.md); bound soundness is in [pruning_proofs.md](pruning_proofs.md).
 
 ## Where proof time goes (2026-12-02)
 
@@ -61,7 +61,7 @@ Whole-weapon matched proof (staged Max → Min → Balanced, 4 workers, 32 parti
    - Reuse scratch arrays; build rich objects only on a cache miss.
    - Do not read the clock per node.
 3. **Every bound accounts for itself.** Report calls, cache hits, cuts and (when profiling) time. A bound enters the hot path only with measured *cuts per millisecond* on the cases it targets, and without slowing the cases it doesn't (the AN-94 RMS regression on 2026-12-02 was a bound added without this).
-4. **Fast paths are guarded, and failures are counted.** Check the pinned runtime contract (`screeningStateContract`, `screeningChartContract`, exported primitives), fall back to `kernel.u`/`calculate`, and count fallbacks (`native_fallbacks`). A `catch` that disables a bound must increment a counter. A bound that throws only weakens pruning, so nothing else will notice: on 2026-12-02 a `ReferenceError` in the mount bound turned every call into `declined` and the only symptom was a slower search. Every catch site listed in the [review](solver_modularity_review.md#3-robustness) now increments a `pruning.*_errors` counter (created only when something throws). `tests/exact_ordinary_native_oracle.mjs` asserts that every `*_errors` key, mount-bound `declined` and calibration `native_fallbacks` are zero; `tools/profile_exact_partition.mjs` prints `mount_bound_declined`.
+4. **Fast paths are guarded, and failures are counted.** Check the pinned runtime contract (`screeningStateContract`, `screeningChartContract`, exported primitives), fall back to `kernel.u`/`calculate`, and count fallbacks (`native_fallbacks`). A `catch` that disables a bound must increment a counter. A bound that throws only weakens pruning, so nothing else will notice: on 2026-12-02 a `ReferenceError` in the mount bound turned every call into `declined` and the only symptom was a slower search. Every catch site listed in the [review](solver_modularity_review.md#3-robustness) now increments a `pruning.*_errors` counter (created only when something throws). `tests/native_oracle.mjs` asserts that every `*_errors` key, mount-bound `declined` and calibration `native_fallbacks` are zero; `tools/profile_exact_partition.mjs` prints `mount_bound_declined`.
 5. **No per-weapon or per-slot special cases.** Derive behavior from the catalog (operations, mappings, sockets). The hard-coded Detonation slot priority list in `tools/exact_ordinary.mjs` (`['2', '2/6', '1', '4/8', ...]`) violates this and should be replaced by a catalog-derived order.
 6. **Both hosts.** Solver modules stay free of Node-only APIs. A new module must be added to the `modules` list in `tools/build_github_pages.py`.
 
@@ -72,7 +72,7 @@ Whole-weapon matched proof (staged Max → Min → Balanced, 4 workers, 32 parti
 3. **Count before optimizing.** Instrument a scratch copy to count calls, cache hits and distinct inputs of the hot function. High hit rates with high cost point to key construction; many distinct inputs point to the computation itself.
 4. **Prototype exactly.** Compare the fast path against the native result field by field with `Object.is` over thousands of sampled states. Any mismatch blocks the change.
 5. **Measure throughput, then counts.** On open partitions compare work done in a fixed time (nodes, layouts, evaluations, cuts), alternating builds, solo, at least twice. On partitions that close, counts must be identical.
-6. **Run the suite.** `python tools/run_tests.py --data <export>/data`, which includes `exact_ordinary_native_oracle`. Run `scoring_fast_paths` whenever you touch `shared_stats.mjs`.
+6. **Run the suite.** `python tools/run_tests.py --data <export>/data`, which includes `native_oracle`. Run `scoring_fast_paths` whenever you touch `shared_stats.mjs`.
 7. **Prove a few hard weapons, not the arsenal.** Use the regression set below; run a full sweep only when asked (a 47-case Detonation sweep takes 4–5 hours).
 
    | Case (Detonation, staged) | Why it is in the set |

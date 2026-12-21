@@ -14,13 +14,13 @@ checkouts use repository-local personal commit identity and GitHub CLI
 authentication; global work-account configuration is preserved.
 
 The static export runs the same builder model and the Workshop search methods in
-module Web Workers: Coordinate passes (default) and staged Exact ordinary (see
-[catalog exact ordinary search](#catalog-exact-ordinary-preview)). The
+module Web Workers: Coordinate passes (default) and Exact ordinary (see
+[catalog exact search](#catalog-exact-ordinary-preview)). The
 Anytime search was retired on 2026-12-06 ([archived guide](../archive/anytime_optimizer.md)); Coordinate passes runs in one Worker.
 Since 2026-12-08, **Lowest Recoil** with **Exact ordinary** runs the Accelerated (Rust) solver compiled to WebAssembly on one
 thread, with every returned build re-checked by the JavaScript calculator; **Stop search** keeps the best builds found as
-Best found. If `accelerated.wasm` fails to load or the request is one it does not model, the search runs on the Node solver
-below, and the result names the engine (`solver.engine`, `engine_reason`). `?engine=node` forces the Node solver.
+Best found. If `accelerated.wasm` fails to load or the request is one it does not model, the search reports that error:
+the Node Exact ordinary solver it used to fall back to was retired on 2026-12-21.
 The build compiles the module with Cargo: install Rust and run `rustup target add wasm32-wasip1` once
 ([design](../superpowers/specs/2026-12-07-live-wasm-solver-design.md)).
 Python/Node.js and SQLite are needed only to regenerate the export,
@@ -39,16 +39,6 @@ Output: `.scratch/github-pages-site/`. Only HTML/CSS/JavaScript, model modules,
 JSON data, README, and the Pages workflow are exported. No SQLite database,
 translation editor, image files, credentials, or research scratch files are copied.
 Weapon JSON is approximately 62 MB in total, loaded one weapon at a time.
-
-<a id="webgpu-testing"></a>
-
-## Hardware acceleration testing
-
-Select **Exact ordinary** directly in the Workshop search-method menu while using **Lowest Recoil**. **Hardware acceleration** sits beside **Total search budget** and is off by default (2026-12-07): it only ranks starting builds by recoil pattern, and the default Lowest Recoil weights are kick only. Check it, or open the page with `webgpu=1`, to test it. Both Workshop search methods accept detailed-stat limits. **Highest Agility** uses Coordinate passes. Anytime remains available to research scripts through the programmatic solver.
-
-The browser requests a hardware adapter through WebGPU in a dedicated worker. The shader uses standard compute features and accepts any compatible adapter the browser exposes, including AMD, Intel, NVIDIA and Apple hardware where supported. Browser, driver and OS support determine availability. CPU workers re-score the shortlist and produce the proof, and take over if hardware acceleration is unavailable. The search note reports the outcome. HTTPS Pages and localhost previews qualify as secure contexts.
-
-Run `node tests/exact_ordinary_webgpu_browser.cjs` with `STATIC_SITE_URL` pointing to an export served with JavaScript MIME types for `.mjs`. The check compares CPU, hardware acceleration, and a forced GPU worker failure on a reduced staged search. Chrome on NVIDIA hardware passed locally. Other vendor hardware remains to be tested.
 
 The external image URLs are preserved from dfttk's display data, including its
 Tencent playerhub URLs; the socket atlas loads from its original dfttk.com URL.
@@ -102,37 +92,19 @@ preserved. If CLI accounts change, first run
 
 <a id="catalog-exact-ordinary-preview"></a>
 
-## Catalog exact ordinary search
+## Catalog exact search
 
 Build an isolated local export with
 `python tools/build_github_pages.py --output .scratch/pages-catalog-exact`.
 Open the export, select **Lowest Recoil**, then select **Exact ordinary** in
-the search-method menu. The browser and local Workshop use the staged solver.
-The earlier price-archive traversal and programmatic pattern-cap requests
-remain available for solver tests.
+the search-method menu: the Accelerated solver runs as WebAssembly, proving
+Max, then Min using Max's exact score, then Balanced inside the certified price
+window. Warfare has one unpriced Max. Every returned build replays through the
+native builder before Apply Build becomes available. Run
+`node tests/accelerated_wasm_browser.cjs` with `STATIC_SITE_URL` and
+`ACCELERATED_DATA` to check certificates, stop, time limit and load failure.
 
-The preview assigns disjoint explicit socket choices to up to four Workers
-under one deadline. The staged solver first proves Max, then proves Min using
-Max's exact score, and finally proves Balanced inside the certified price
-window. Warfare has one unpriced Max. A failed or incomplete partition leaves
-its phase open. Any completed earlier phase retains its certificate. Every
-returned build replays through the native builder before Apply Build becomes
-available. Run `node tests/exact_ordinary_browser.cjs --staged` using
-`STATIC_SITE_URL` to check proof, replay, failure, timeout and cancellation.
-
-The Node validation sweep runs one four-Worker search per weapon and mode,
-replays each witness with the native evaluator, and records phase and
-partition results. Use the release gate for a certification run.
-
-```powershell
-node tests/exact_ordinary_native_oracle.mjs .scratch/pages-catalog-exact/data --full-budget-catalog --staged --require-certificates > .scratch/catalog-certificates.json
-```
-
-Detonation uses each weapon's full cap, Operations uses the builder's default
-300,000 budget, and Warfare is unpriced. Each search gets five minutes by
-default. The gate exits with an error if any case fails replay or leaves a
-proof open. A complete sweep can take up to 17 hours if every case reaches
-its deadline. Filter with `--weapon=<id>` and `--mode=bd|sol|mp` for a
-targeted run. Set `--pattern-cap=5` for a stock-reference cap, or pass
-`--request-overrides=<json>` with both filters to supply an equipped
-configuration, tunes, locks, stat floors, or a cap for one case.
+For a certification run over the catalog use an arsenal sweep
+(`python tools/run_sweep.py new <name> --mode bd,sol,mp --data .scratch/pages-catalog-exact/data`, the
+`arsenal-sweep` skill): each case runs the native Accelerated solver and replays every witness. Detonation uses each
+weapon's full cap, Operations the builder's default 300,000 budget, and Warfare is unpriced.

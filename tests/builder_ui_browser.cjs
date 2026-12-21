@@ -42,7 +42,7 @@ const tileLayout = () => {
         const sideways = await page.$$eval('.side-pane, #optimizer-panel, #builder-panel', panes => panes.filter(p => p.offsetParent && p.scrollWidth > p.clientWidth + 1).map(p => p.id || p.className));
         assert.deepEqual(sideways, [], `${width}x${height} ${method} horizontal scroll`);
       }
-      // Hardware acceleration has its own row: it never resizes the time budget.
+      // The time budget keeps a usable width.
       const budget = await page.$eval('#solver-time-limit', s => s.getBoundingClientRect().width);
       assert(budget > 100, `${width}x${height} search budget width ${budget}`);
       await page.close();

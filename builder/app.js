@@ -45,8 +45,7 @@ const viewed=()=>state.preview?.model??(state.tab==='optimizer'?state.solutionPr
 const showStatResponse=createStatResponseView({load:r=>api('evaluate',r),getContext:()=>{const model=viewed();return{weapon_id:model.stats.weaponId,weapon_name:state.catalog.weapons.find(w=>w.id===model.stats.weaponId)?.name??model.stats.weaponId,mode:model.stats.mode,config:model.build.config,tunes:model.tunes,base:model.stats.base,current:model.stats.current};}});
 function status(message,error=false){$('status').textContent=message;$('status').title=message;$('status').classList.toggle('error',error);}
 const api=createClient();
-const {defaultTimeLimit,hardwareAcceleration}=api.capabilities;
-if(hardwareAcceleration!==undefined)$('hardware-acceleration').checked=hardwareAcceleration;
+const {defaultTimeLimit}=api.capabilities;
 if(defaultTimeLimit!==undefined)$('solver-time-limit').value=defaultTimeLimit;
 // The Rust Accelerated solver runs only beside the local server; the Pages client has no such capability.
 if(api.capabilities.acceleratedSolver){
@@ -492,8 +491,7 @@ function updateSearchNote(){
  $('optimizer-search-note').textContent=coordinatePasses()
   ?'Coordinate passes: very fast search.'
   :acceleratedSearch()?'Accelerated (local): exhaustive search by the Rust solver on this computer. Stop keeps the best builds found so far.'
-  :api.capabilities?.exactStop?'Exact ordinary: exhaustive search. Lowest Recoil runs the Rust solver in this browser; Stop keeps the best builds found so far.'
-  :'Exact ordinary: slow but exhaustive search.';
+  :'Exact ordinary: exhaustive search by the Rust solver. Stop keeps the best builds found so far.';
 }
 // One-line summaries shown when a settings group is folded.
 const optionText=select=>select.options[select.selectedIndex]?.text??'';
@@ -520,8 +518,6 @@ function syncSearchMethod(){
  const coordinate=coordinatePasses();
  $('optimizer-time-options').hidden=coordinate;
  $('optimizer-pass-options').hidden=!coordinate;
- $('hardware-acceleration-option').hidden=coordinate||acceleratedSearch()||hardwareAcceleration===undefined
-  ||Boolean(api.capabilities.runsOnWasm?.({preset:$('optimizer-preset').value,search_method:select.value}));
 }
 $('optimizer-search-method').onchange=()=>{syncSearchMethod();updateSearchNote();};
 
@@ -541,29 +537,16 @@ $('generate').onclick=async()=>{
   const budget=timeLimit;
   const clock=budget===0?`${elapsed}s elapsed / no time limit`:`${elapsed}s of ${budget}s`;
   if(!p)return `Preparing exact search... ${clock}.`;
-  if(p.solver==='accelerated'){
-   const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced'})[p.category]??'Proving';
-   // Each phase's incumbent and gap are in its own units: Max loss, Min price, Balanced merit.
-   const unit=({maximum:'loss',minimum:'price',balanced:'merit'})[p.category]??'',digits=p.category==='minimum'?0:4;
-   const best=Number.isFinite(p.incumbent)?` Best ${unit} ${fmt(p.incumbent,digits)}${Number.isFinite(p.gap)?`, gap ${fmt(p.gap,digits)}`:''}.`:' No build found yet.';
-   return `${stage} / ${clock}.${best} ${count(p.nodes)} nodes${Number.isFinite(p.nodes_per_second)?` (${count(p.nodes_per_second)}/s)`:''}, ${count(p.frontier)} open, ${count(p.active_workers)} threads active.`;
-  }
-  const ordinaryStage=({maximum:'Proving Maximum',minimum:'Proving Minimum Acceptable',balanced:'Proving Balanced'})[p.category];
-  const count=n=>Number(n??0).toLocaleString();
-  const partitions=p.partitions===undefined?'':` ${count(p.closed_partitions)}/${count(p.partitions)} partitions closed.`;
-  const max=p.proof?` Best loss ${fmt(p.proof.incumbent_loss,4)}. ${p.proof.pending_bounds
-   ?`Max loss gap pending (${count(p.proof.pending_bounds)} partitions awaiting bounds).`
-   :`Max loss gap ${fmt(p.proof.absolute_gap,4)}.`}`:'';
-  const workers=Number.isInteger(p.active_workers)?` ${count(p.active_workers)}/${count(p.workers)} workers active.`:'';
-  const tail=p.tail_partition;
-  const detail=tail?` Partition ${tail.id} / ${Math.floor(tail.elapsed_ms/1000)}s / ${count(tail.tree_nodes)} owner mount nodes${tail.calibration_ms===undefined?'':` / ${Math.round(tail.calibration_ms*100/Math.max(1,tail.elapsed_ms))}% owner layout and tuning`}${tail.helpers?` / ${count(tail.helper_nodes)} mount nodes across ${count(tail.helpers)} helpers`:''}.`:'';
-  const price=p.price_ceiling_cuts?` ${count(p.price_ceiling_cuts)} price ceiling cuts.`:'';
-  return `${ordinaryStage??'Proving ordinary builds'} / ${clock}.${partitions}${workers}${max} ${count(p.tree_nodes)} mount nodes, ${count(p.mount_bound_cuts)} mount bound cuts.${price} ${count(p.evaluated)} builds scored (${count(Math.round(p.scored_per_second??0))}/s across workers).${detail}`;
+  const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced'})[p.category]??'Proving';
+  // Each phase's incumbent and gap are in its own units: Max loss, Min price, Balanced merit.
+  const unit=({maximum:'loss',minimum:'price',balanced:'merit'})[p.category]??'',digits=p.category==='minimum'?0:4;
+  const best=Number.isFinite(p.incumbent)?` Best ${unit} ${fmt(p.incumbent,digits)}${Number.isFinite(p.gap)?`, gap ${fmt(p.gap,digits)}`:''}.`:' No build found yet.';
+  return `${stage} / ${clock}.${best} ${count(p.nodes)} nodes${Number.isFinite(p.nodes_per_second)?` (${count(p.nodes_per_second)}/s)`:''}, ${count(p.frontier)} open, ${count(p.active_workers)} threads active.`;
  };
  const run=createGenerateRun((payload,options)=>api('optimize',payload,options));
- // Accelerated (local) stops through the server, which answers with every phase's best build so far.
- // The live site's exact search (WebAssembly) stops the same way.
- if(accelerated||(!coordinate&&api.capabilities?.exactStop)){const runId=crypto.randomUUID();run.runId=runId;run.stop=()=>api.stop(runId);$('cancel-generate').textContent='Stop search';}
+ // Exact searches stop with every phase's best build so far: Accelerated (local) and `--dev` through the server,
+ // the live site's WebAssembly in the browser.
+ if(!coordinate){const runId=crypto.randomUUID();run.runId=runId;run.stop=()=>api.stop(runId);$('cancel-generate').textContent='Stop search';}
  state.searchController=run;
  const feedback=(message,error=false)=>{$('results').innerHTML=`<p class="search-feedback ${error?'error':''}" role="status">${esc(message)}</p>`;};
  // Progress card: headline, a bar, then the detailed counters. Exact ordinary has a
@@ -586,8 +569,6 @@ $('generate').onclick=async()=>{
     search_method:accelerated?'accelerated':'exact_ordinary_staged',
     time_limit_seconds:timeLimit,
     ...(run.runId?{run_id:run.runId}:{}),
-    ...(!$('hardware-acceleration-option').hidden?
-      {hardware_acceleration:$('hardware-acceleration').checked}:{}),
    }),
    minimum_stats:Object.fromEntries(['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').map(k=>[k,Number($('minimum-'+k).value)])),
   };

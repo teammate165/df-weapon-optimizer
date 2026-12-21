@@ -3,7 +3,6 @@
 // door can replay every row bit for bit. Browser-safe: no Node APIs.
 import {detailedStats} from '../builder/detailed-stats.mjs';
 import {detailedStatValues, ignoredStatIds} from './detailed_stat_values.mjs';
-// Cyclic through scoring_bounds -> optimizer_policy; used only inside functions.
 import {presets} from './optimizer_presets.mjs';
 
 export const MAX_OBJECTIVE_TERMS = 8;

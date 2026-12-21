@@ -79,7 +79,7 @@ export async function generatePasses(input, runtime) {
   const noImprovementLimit = passes <= 6 ? 1 : passes <= 12 ? 2 : 3;
   const results=[];
   const cache=new Map();
-  // Oldest-first eviction through one persistent live iterator (as in branch_score_bounds.mjs):
+  // Oldest-first eviction through one persistent live iterator:
   // Map iteration is in insertion order and skips deleted entries, and every key it has passed was
   // evicted, so next() is cache.keys().next() without rescanning deleted slots. Recreated once done.
   let evictIterator=null;

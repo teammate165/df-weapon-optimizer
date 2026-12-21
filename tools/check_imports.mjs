@@ -17,8 +17,7 @@ import {dirname, join, posix, relative, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import vm from 'node:vm';
 
-const ENTRY_POINTS = ['tools/builder_bridge.mjs', 'tools/exact_ordinary_node_pool.mjs', 'tools/exact_ordinary_thread.mjs',
-  'tests/exact_ordinary_native_oracle.mjs'];
+const ENTRY_POINTS = ['tools/builder_bridge.mjs', 'tests/native_oracle.mjs'];
 
 const argv = process.argv.slice(2);
 const staged = argv.includes('--staged');
@@ -61,16 +60,9 @@ function pagesModules() {
   return [...list[1].matchAll(/'([^']+)'/g)].map(match => `tools/${match[1]}.mjs`);
 }
 
-// Every tools/ module the export ships: the `modules` list plus the Exact ordinary tuple
-// (`for name in ('exact_ordinary', ...)`). Both are copied flat into model/, so a shipped module that imports a
-// tools/ module outside these lists breaks the Pages worker (2026-12-12: custom_objective.mjs).
-function pagesShipped() {
-  const source = staged ? git(['show', ':tools/build_github_pages.py']).toString('utf8')
-    : readFileSync(join(ROOT, 'tools/build_github_pages.py'), 'utf8');
-  const tuple = /for name in \(('exact_ordinary'[^)]*)\)/.exec(source);
-  if (!tuple) throw Error("tools/build_github_pages.py: the `for name in ('exact_ordinary', ...)` tuple not found");
-  return new Set([...pagesModules(), ...[...tuple[1].matchAll(/'([^']+)'/g)].map(match => `tools/${match[1]}.mjs`)]);
-}
+// Every tools/ module the export ships: the `modules` list, copied flat into model/, so a shipped module that
+// imports a tools/ module outside it breaks the Pages worker (2026-12-12: custom_objective.mjs).
+const pagesShipped = () => new Set(pagesModules());
 
 function unshippedPagesImports() {
   const shipped = pagesShipped(), problems = [];

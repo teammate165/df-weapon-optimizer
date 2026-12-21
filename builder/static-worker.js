@@ -2,7 +2,6 @@ import {executeModel} from './model/builder_model.mjs';
 import * as curves from './runtime/curves.mjs';
 import * as kernel from './runtime/kernel.mjs';
 import {t as calculate} from './runtime/attributes.mjs';
-import {sharedExactIncumbents} from './model/exact_ordinary_incumbents.mjs';
 import {DFAPI_WORKER} from './build-code.js';
 const modules={curves,kernel,calculate};
 async function loadJSON(path) {
@@ -39,9 +38,8 @@ async function loadCatalog() {
   return data;
 }
 const packs=new Map();
-let ordinaryCoordinator;
 // Lowest Recoil Exact as WebAssembly (accelerated-wasm.mjs): the module compiles once per worker; a failed load stays
-// failed, so later searches fall back to Node at once. `acceleratedStop` stops the running solve; a stop that arrives
+// failed, so later searches fail at once. `acceleratedStop` stops the running solve; a stop that arrives
 // before its solve starts (still loading) is kept in `stoppedRuns` by run id and applied when it starts.
 let acceleratedModule,acceleratedStop;
 const stoppedRuns=new Set();
@@ -98,54 +96,12 @@ self.onmessage=({data})=>{
     if(!['bd','mp','sol'].includes(request.mode))throw Error('Unknown mode');
     if(!Number.isInteger(request.shot_count??20)||(request.shot_count??20)<2||(request.shot_count??20)>200)throw Error('Shot count must be 2–200');
     if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json`));
-    const ordinarySearch=['exact-ordinary-plan','exact-ordinary-shard','exact-ordinary-merge','exact-ordinary-start','exact-ordinary-advance','exact-ordinary-gpu-starts','exact-ordinary-tail-plan','exact-ordinary-tail-merge'].includes(action);
-    if(ordinarySearch&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const searching=action==='optimize'||action==='accelerated-solve';
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const allowLegacy=request.allow_legacy===true;delete request.allow_legacy;
     const input={action,request,pack:allowLegacy?packs.get(request.weapon_id):withoutLegacy(packs.get(request.weapon_id)),shop:catalog.shop,prices:catalog.prices,provenance:catalog.provenance,onProgress:progress=>self.postMessage({id,progress})};
     let result;
-    if(ordinarySearch){
-      input.portableLegacyNorm=true;
-      const exact=await import('./model/exact_ordinary.mjs');
-      if(action==='exact-ordinary-plan')result=exact.planExactOrdinaryPartitions(input,modules,{
-        workers:data.workerCount,jobs:data.jobCount,staged:request.search_method==='exact_ordinary_staged'});
-      else if(action==='exact-ordinary-tail-plan')result=exact.planExactOrdinaryTail(input,modules,data.partition,data.helpers);
-      else if(action==='exact-ordinary-tail-merge')result=exact.combineExactOrdinaryTail(
-        input,modules,data.partition,data.children,data.outputs,data.phase);
-      else if(action==='exact-ordinary-gpu-starts'){
-        if(!navigator.gpu)result={byPartition:new Map(),report:{status:'fallback',candidates:0,shortlisted:0,reason:'Hardware acceleration is unavailable'}};
-        else{
-          const [{rankGpuStarts},{openGpuPatternScorer}]=await Promise.all([
-            import('./model/ordinary_gpu_rank.mjs'),import('./model/ordinary_gpu_pattern.mjs')]);
-          result=await rankGpuStarts(input,modules,data.plan,data.deadline,()=>openGpuPatternScorer(navigator.gpu));
-        }
-      }
-      else if(action==='exact-ordinary-shard')result=exact.solveExactOrdinary(input,modules,{
-        partition:data.partition,phase:data.phase,collectArchive:true,deadlineEpochMs:data.deadline,rankedStarts:data.rankedStarts,
-        sharedIncumbents:data.incumbentBuffer?sharedExactIncumbents(data.incumbentBuffer):undefined});
-      else{
-        if(action==='exact-ordinary-start'){
-          ordinaryCoordinator=exact.createExactOrdinaryCoordinator(data.plan,input,modules);
-          result=ordinaryCoordinator.current();
-        }else if(action==='exact-ordinary-advance'){
-          if(!ordinaryCoordinator)throw Error('No staged exact ordinary search is running');
-          result=ordinaryCoordinator.accept(data.outputs);
-        }else{
-          result=exact.combineExactOrdinaryShards(data.plan,data.outputs,input,modules);
-        }
-        const final=action==='exact-ordinary-merge'?result:result.result;
-        if(final&&action!=='exact-ordinary-merge')ordinaryCoordinator=undefined;
-        for(const row of (final?.results??[]).filter(row=>row.status==='best_found')){
-          const replay=await executeModel({...input,action:'evaluate',request:{...request,config:row.config,tunes:row.tunes}},modules);
-          if(replay.cost!==row.cost||replay.missing.length||
-             JSON.stringify(replay.build.config)!==JSON.stringify(row.config)||
-             Object.entries(row.tunes).some(([path,tunes])=>Object.entries(tunes).some(([id,value])=>replay.tunes[path]?.[id]!==value))){
-            throw Error('Exact ordinary build failed native replay.');
-          }
-        }
-      }
-    }else if(action==='accelerated-solve')result=await acceleratedSolve(input,data.runId);
+    if(action==='accelerated-solve')result=await acceleratedSolve(input,data.runId);
     else result=await executeModel(input,modules);
     self.postMessage({id,result});
   }catch(error){self.postMessage({id,error:error.message});}

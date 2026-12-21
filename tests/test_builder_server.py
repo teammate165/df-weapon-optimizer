@@ -195,7 +195,7 @@ class AcceleratedLocalTests(unittest.TestCase):
 
     def test_certifies_mp5(self):
         # No Exact ordinary comparison since the perceived recoil score (2026-12-21): Node Exact ordinary has no branch
-        # bound for it and is being retired; brute-force parity is tests/exact_ordinary_native_oracle.mjs --accelerated.
+        # bound for it and is being retired; brute-force parity is tests/native_oracle.mjs.
         accelerated = execute('optimize', dict(self.request, search_method='accelerated'))
         self.assertEqual(accelerated['solver']['name'], 'accelerated')
         self.assertTrue(accelerated['solver']['exhausted'])

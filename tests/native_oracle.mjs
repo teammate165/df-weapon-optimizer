@@ -1,44 +1,32 @@
+// Native oracle: brute-force fixtures (every layout × a three-position tune grid, scored natively) against the
+// Accelerated (Rust) solver's certificates, plus the sweep engine (--full-budget-catalog, tools/run_sweep.py).
+//   node tests/native_oracle.mjs <export>/data [--shard=i/n] [--fixture-filter=<text>] [--skip-fixtures] [--catalog]
+//        [--full-budget-catalog --weapon=<id> --mode=<bd|sol|mp> --seconds=<s> --threads=<n> --cross-check ...]
 import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import { t as calculate } from '../.scratch/calibration-check/attributes.mjs';
-import { combineExactOrdinaryShards, exactOrdinaryDomainContains, planExactOrdinaryPartitions, runExactOrdinaryPhases,
-  solveExactOrdinary } from '../tools/exact_ordinary.mjs';
-import { DOMAIN_REDUCTION_REASONS } from '../tools/exact_ordinary_domain.mjs';
-import { crossCheckCertificate } from '../tools/coordinate_cross_check.mjs';
-import { runExactOrdinaryNodePool } from '../tools/exact_ordinary_node_pool.mjs';
-import { createProgressCompactor } from '../tools/proof_progress_line.mjs';
-import { createBranchScoreBound } from '../tools/branch_score_bounds.mjs';
-import { compileMounts } from '../tools/scip_mount_model.mjs';
-import { createExactOrdinaryMountBound } from '../tools/exact_ordinary_mount_bounds.mjs';
-import { createMountSearch } from '../tools/mount_search.mjs';
-import { timedRecoil } from '../tools/timed_recoil.mjs';
+import { configKey as ordinaryConfigKey, crossCheckCertificate } from '../tools/coordinate_cross_check.mjs';
 import { presets } from '../tools/optimizer_presets.mjs';
 import { detailedStats, detailedValue } from '../builder/detailed-stats.mjs';
 import { removeBestSockets, selections, statWeapon } from './oracle_stat_fixtures.mjs';
 import { addDetailedValues, detailedStatValues } from '../tools/detailed_stat_values.mjs';
-import { createExactOrdinaryPhase, ordinaryBalancedMerit, ordinaryConfigKey,
-  ordinaryTunesKey } from '../tools/exact_ordinary_phase.mjs';
-import { sharedExactIncumbents } from '../tools/exact_ordinary_incumbents.mjs';
 import { deterministicNorm } from '../docs/optimization/deterministic-norm.mjs';
-import { nodeNormRuntime, v8NormFloorFor } from '../docs/optimization/v8-norm-floor.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildAcceleratedModel } from '../tools/accelerated_model.mjs';
 import { exactOrdinaryResult, solveAccelerated } from '../tools/accelerated_solve.mjs';
 import { defaultRecoilWeights } from '../builder/optimizer_weights.mjs';
+import { objectiveValues } from '../tools/custom_objective.mjs';
 // Mixed weights (pattern, camera and kick all scored): the perceived recoil default (2026-12-21).
 const mixedWeights = defaultRecoilWeights;
 
 const [data, ...options] = process.argv.slice(2);
 if (!data) throw Error('Pass a local Pages export data directory, optionally with --catalog or --full-budget-catalog');
-const reportPath = options.find(option => !option.startsWith('--'));
 const optionValue = (name, fallback) => options.find(option => option.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
-const runtime = new URL('../.scratch/calibration-check/', import.meta.url);
-const variableNormLower = v8NormFloorFor(nodeNormRuntime(process));
 
 function read(path) {
   const bytes = readFileSync(path);
@@ -51,25 +39,18 @@ const loadPack = id => read(join(data, 'weapons', id + '.json'));
 const modules = { curves, kernel, calculate };
 const targets = { control: '3', handling: '5', stability: '6', accuracy: '4' };
 const compare = (a, b) => a.loss - b.loss || a.handling - b.handling || a.cost - b.cost;
-
-{
-  const maximum = {score: 60, cost: 600};
-  const minimum = {score: 36, cost: 200};
-  const incumbent = {score: 55, cost: 400};
-  const stage = createExactOrdinaryPhase({kind: 'balanced', maximum, minimum, incumbent}, 800, () => Infinity);
-  const merit = ordinaryBalancedMerit(maximum, minimum);
-  const ceiling = stage.priceAtLoss(48);
-  assert(ceiling < stage.priceCeiling());
-  assert(merit(52, ceiling) >= merit(incumbent.score, incumbent.cost));
-  assert(merit(52, ceiling + 1) < merit(incumbent.score, incumbent.cost));
-}
+const identityOrder = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+// Canonical tuning key: sorted slot and control keys, empty slots omitted.
+const ordinaryTunesKey = (tunes = {}) => JSON.stringify(Object.keys(tunes).sort(identityOrder)
+  .filter(path => Object.keys(tunes[path] ?? {}).length)
+  .map(path => [path, Object.keys(tunes[path]).sort(identityOrder).map(id => [id, tunes[path][id]])]));
 
 function equipmentKey(config) {
   return JSON.stringify(config.map(({ slotPath, itemId }) => [slotPath, itemId]).sort());
 }
 
 // The weight-free part of a score (mounts, fold, raw components, stats, detailed values) for one pack, request (less its
-// weights) and norm: the fixtures enumerate the same builds once per weight set and once more for Exact ordinary.
+// weights) and norm: the fixtures enumerate the same builds once per weight set.
 const weightFree = new WeakMap();
 
 function native(pack, request, portableLegacyNorm) {
@@ -192,67 +173,6 @@ function oracleCategories(rows) {
     .sort((a, b) => value(b) - value(a) || compare(a, b))[0];
   if (balanced) result.set('Balanced', balanced);
   return result;
-}
-
-function replay(row, model) {
-  const exact = model.score(row.config, row.tunes);
-  assert(exact.eligible, 'Generated witness violates the native budget, stat floors or pattern cap');
-  assert.deepEqual([row.cost, row.loss, row.handling, row.score],
-    [exact.cost, exact.loss, exact.handling, exact.gain]);
-  assert.deepEqual(row.stats, exact.stats);
-  assert.deepEqual(row.components, exact.components);
-  if (row.detailedValues) assert.deepEqual(row.detailedValues, exact.detailedValues);
-}
-
-// Every removal from the search domain must name a documented reason
-// (tools/exact_ordinary_domain.mjs); an unlisted or unexplained one fails here.
-function verifyDomainReductions(solver) {
-  for (const row of [solver, ...(solver.phases ?? [])]) {
-    assert(row.domain_reductions && typeof row.domain_reductions === 'object', 'Missing solver.domain_reductions');
-    for (const [reason, count] of Object.entries(row.domain_reductions)) {
-      assert(Object.hasOwn(DOMAIN_REDUCTION_REASONS, reason),
-        `Unexplained search-domain reduction "${reason}" (${count}); prove it and list it in tools/exact_ordinary_domain.mjs`);
-      assert(Number.isSafeInteger(count) && count > 0, `Invalid domain reduction count for ${reason}`);
-    }
-  }
-}
-
-function verifyCertificate(result) {
-  const { solver, results } = result;
-  verifyDomainReductions(solver);
-  const phases = solver.phases ?? [{ exhausted: solver.exhausted, partitions: solver.partitions }];
-  for (const phase of phases) {
-    if (phase.exhausted) {
-      assert(phase.partitions.length && phase.partitions.every(part => part.exhausted && !part.error),
-        'Completed proof has an open or failed partition');
-    }
-  }
-  if (solver.exhausted) assert(phases.length && phases.every(phase => phase.exhausted));
-  const labels = { Max: 'maximum', Min: 'minimum', Balanced: 'balanced' };
-  if (solver.phases) {
-    const order = Object.values(labels);
-    const indices = phases.map(({ phase }) => order.indexOf(phase));
-    assert(indices[0] === 0 && indices.every((index, offset) => !offset || index > indices[offset - 1]),
-      'Invalid proof phase order');
-    for (const [index, phase] of phases.entries()) {
-      if (index) assert(phases[index - 1].exhausted, 'Proof phase started before its prerequisite closed');
-      if (phase.phase === 'balanced') assert.equal(phases[index - 1].phase, 'minimum');
-      if (solver.proven[phase.phase]) assert(phase.exhausted, 'Proven result has an open phase');
-    }
-    for (const label of Object.values(labels)) {
-      if (solver.proven[label]) assert(phases.some(phase => phase.phase === label));
-    }
-  }
-  for (const row of results) {
-    if (row.status === 'best_found') {
-      assert(labels[row.label], 'Unknown result category');
-      assert.equal(row.proof, solver.proven[labels[row.label]] ? 'Proven optimal' : 'Best found');
-      if (!solver.phases && !solver.exhausted) assert.equal(row.proof, 'Best found');
-      if (solver.exhausted) assert.equal(row.proof, 'Proven optimal');
-    }
-    if (row.label === 'Max' && row.status === 'not_found') assert(solver.exhausted || solver.infeasible);
-  }
-  if (solver.infeasible) assert(!results.some(row => row.status === 'best_found'));
 }
 
 const fixtures = [
@@ -458,17 +378,13 @@ function cloneAttachment(pack, original, twin, surcharge = 0) {
   prices[twin] = prices[original] + surcharge;
 }
 
-const certificate = result => result.results.filter(row => row.status === 'best_found')
-  .map(row => ({ label: row.label, cost: row.cost, loss: row.loss, handling: row.handling,
-    config: ordinaryConfigKey(row.config), tunes: ordinaryTunesKey(row.tunes) }));
-
 const report = [];
 
-// --accelerated (spec §9 check 2): every fixture is also solved by the Accelerated solver (no skips: every
+// Spec §9 check 2: every fixture is solved by the Accelerated solver (no skips: every
 // constraint Exact ordinary accepts, Warfare, and the portable legacy norm, whose scores are the same numbers), on the
 // same three-position tune grid, at the default weights (camera weighted), at camera 0, at kick only and at camera only. Every phase must be
 // certified, match the exhaustive optimum's price and scores, take the canonical (smallest key) tied build, and
-// replay natively. --accelerated-only skips the Exact ordinary checks.
+// replay natively.
 const acceleratedBinary = fileURLToPath(new URL('../solver/target/release/accelerated' +
   (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
 let acceleratedCase = 0;
@@ -584,6 +500,11 @@ const customObjectives = [
   { objective: [{ stat: 'velocity', direction: 'higher' }] },
   { objective: [{ stat: 'control', direction: 'lower' }] },
   { objective: [{ stat: 'hipMaxSpread', direction: 'lower' }], limitMedian: 'hipMaxSpread' },
+  // 2026-12-21: perceived recoil first and as a tie-break (its inputs are then tie-break inputs), and a camera-shake
+  // entry (curve-mapped mains: main-only pins and plateau pins under Custom).
+  { objective: [{ stat: 'perceivedRecoil', direction: 'lower' }] },
+  { objective: [{ stat: 'adsTime', direction: 'lower' }, { stat: 'perceivedRecoil', direction: 'lower' }] },
+  { objective: [{ stat: 'adsCameraShakeVertical', direction: 'lower' }] },
 ];
 function verifyCustomObjectives(fixture, pack, request, sockets, file) {
   const { id, mode } = fixture;
@@ -608,9 +529,12 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file) {
     for (const tunes of tuneGrid(controls)) builds.push({ config, build, tunes: structuredClone(tunes), cost, configKey: ordinaryConfigKey(config) });
   }
   const scorer = native(pack, { ...request, weights: mixedWeights }, fixture.portableLegacyNorm);
+  // Perceived recoil's value is Lowest Recoil's loss at the default weights (tools/custom_objective.mjs).
+  const value = (stat, b) => stat === 'perceivedRecoil'
+    ? objectiveValues([{ stat }], pack, mode, b.build, b.tunes, modules)[0] : raw(stat, b.build, b.tunes);
   const checked = [];
   for (const { objective, limitMedian } of customObjectives) {
-    const stock = raw(objective[0].stat, resolve([]), {});
+    const stock = value(objective[0].stat, { config: [], build: resolve([]), tunes: {} });
     const valid = Number.isFinite(stock) && stock > 0;
     const key = (term, v) => term.direction === 'higher' ? -v : v;
     let stat_limits = { ...(request.stat_limits ?? {}) };
@@ -630,7 +554,7 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file) {
         return Number.isFinite(v) && (detailedStats[sid].direction === 'min' ? v >= limit : v <= limit);
       });
       if (!limitsMet) continue;
-      const values = objective.map(term => raw(term.stat, b.build, b.tunes));
+      const values = objective.map(term => value(term.stat, b));
       if (!values.every(Number.isFinite)) continue;
       const keys = objective.map((term, i) => key(term, values[i]));
       const loss = !valid ? keys[0] : objective[0].direction === 'higher' ? 200 - 100 * values[0] / stock : 100 * values[0] / stock;
@@ -795,22 +719,6 @@ async function verifyFixture(fixture) {
     // tuning position: its limit is checked as non-binding.
     constantLimit = Boolean(metric) && seen.size === 1;
   }
-  let schedules;
-  // Node's branch bound (its timing contexts) is an Exact ordinary check: --accelerated-only skips it.
-  if (!options.includes('--accelerated-only') && (allowed.has('13120000400') || (id === '18040000004' && allowed.has('13120000380')))) {
-    if (id === '18040000003') {
-      assert(pack.combat?.specialFire?.itemOverrides?.['13120000400'],
-        'M250 schedule fixture requires the Monolith special-fire override; use a source export containing that override');
-    }
-    const compiled = compileMounts({pack, request, shop, prices}, kernel);
-    const preset = presets.recoil.create({pack, request, mode, resolve: model.resolve, ...modules});
-    const bound = createBranchScoreBound({pack, request, compiled, preset, ...modules,
-      nativeContexts: true, nativeTimingOrders: true, nativeChartIntervals: true,
-      nativeStatIntervals: true, discreteStatCurves: true, portableScore: true});
-    assert(bound, 'Special schedules must retain mount bounds');
-    schedules = new Set(bound.nativeContextManifest.timelines.map(times => times.join(',')));
-    assert(schedules.size > 1);
-  }
   const rows = [];
   let layouts = 0;
   let evaluations = 0;
@@ -824,11 +732,6 @@ async function verifyFixture(fixture) {
     }
     if (equipmentKey(config) !== equipmentKey(build.config)) continue;
     if (fixed.some(lock => !build.mounted.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId))) continue;
-    if (schedules) {
-      const chart = timedRecoil(pack, build, {}, {mode, shot_count: 20}, modules, {abstractProfile: true});
-      assert.equal(chart.status, 'modeled');
-      assert(schedules.has(chart.points.map(point => point.time_ms).join(',')), 'Missing native timing context');
-    }
     layouts++;
     const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(id => {
       const control = curves.c(pack, row, id);
@@ -847,274 +750,8 @@ async function verifyFixture(fixture) {
       assert(rows.length < evaluations, 'The limits must reject a legal tuning position: ' + JSON.stringify(stat_limits));
     }
   }
-  if (options.includes('--accelerated')) {
-    const checked = verifyAccelerated(fixture, pack, request, sockets);
-    if (options.includes('--accelerated-only')) {
-      return { id, mode, layouts, evaluations, eligible: rows.length, categories: [...expected.keys()], accelerated: checked };
-    }
-  }
-  const input = { pack, request, shop, prices, portableLegacyNorm:fixture.portableLegacyNorm };
-  if (stat_limits) {
-    // Supply an otherwise legal, infeasible start to the staged coordinator.
-    const tunes = {};
-    if (!model.score(fixed, tunes).eligible) input.ordinary_starts = [{config: fixed, tunes}];
-  }
-  const runtime = { ...modules, curves: { ...curves, n: positions } };
-  function verifyResult(result) {
-    assert(result.solver.exhausted);
-    verifyDomainReductions(result.solver);
-    if (fixture.portableLegacyNorm) assert.equal(result.recoil_norm, deterministicNorm.version);
-    if (stat_limits) assert.deepEqual(result.stat_limits, stat_limits);
-    const present = result.results.filter(row => row.status === 'best_found');
-    assert.equal(present.length, expected.size,
-      JSON.stringify({ id, mode, sockets, got: result.results, oracle: [...expected.entries()] }));
-    for (const row of present) {
-      const optimum = expected.get(row.label);
-      assert(optimum, 'Unexpected generated category ' + row.label);
-      assert.equal(row.proof, 'Proven optimal');
-      assert.deepEqual([row.cost, row.loss, row.handling], [optimum.cost, optimum.loss, optimum.handling]);
-      replay(row, model);
-    }
-    if (!expected.size) {
-      assert.equal(result.results[0].status, 'not_found');
-      assert(result.solver.infeasible);
-    }
-  }
-  const direct = solveExactOrdinary(input, runtime);
-  verifyResult(direct);
-  // A thrown bound or evaluator fast path degrades silently into slower search; none may occur here.
-  // Every caught bound or check exception is counted as pruning.*_errors (layout_bound_errors,
-  // stat_check_errors, kick_tree_errors, handling_program_errors, cover_program_errors, ...).
-  const thrown = Object.entries(direct.solver.pruning).filter(([key, value]) => key.endsWith('_errors') && value);
-  assert.deepEqual(thrown, [], 'a bound or check threw: ' + JSON.stringify(thrown));
-  const mounts = direct.solver.mount_pruning ?? {};
-  for (const [name, stats] of [['loss', mounts], ['price', mounts.price_bound], ['handling', mounts.handling_bound],
-    ['stat', mounts.stat_feasibility]]) assert.equal(stats?.declined ?? 0, 0, `mount ${name} bound threw`);
-  assert.equal(direct.solver.calibration?.native_fallbacks ?? 0, 0, 'calibration fast path fell back');
-  if (fixture.verifyOpticReduction) assert(direct.solver.evaluated < evaluations);
-  if (fixture.verifyPatchSymmetry) {
-    // The optimum uses a panel, permuted placements tie, and the reduction cuts
-    // them without changing any certified build (docs/optimization/pruning_proofs.md).
-    const panels = new Set(sockets.slice(2).flatMap(([, ...items]) => items));
-    assert(expected.get('Max').configKey && JSON.parse(expected.get('Max').configKey)
-      .some(([, item]) => panels.has(item)), 'The patch fixture optimum must mount a panel');
-    const reference = certificate(direct);
-    for (const row of reference) {
-      const tied = rows.filter(other => compare(other, expected.get(row.label)) === 0).map(other => other.configKey).sort();
-      assert.equal(row.config, tied[0], 'Not the canonical tied build');
-    }
-    assert(rows.some(row => rows.some(other => other !== row && compare(row, other) === 0 &&
-      other.configKey !== row.configKey)), 'The patch fixture must have permuted ties');
-    assert(direct.solver.pruning.symmetric_patch_cuts > 0, 'Patch-slot symmetry made no cut');
-    // Layer 1 patch packages also drop permuted placements (equal totals), so compare with packages off.
-    const symmetryOnly = solveExactOrdinary(input, runtime, {patchPackages: false});
-    const plain = solveExactOrdinary(input, runtime, {patchSymmetry: false, patchPackages: false});
-    verifyResult(symmetryOnly);
-    verifyResult(plain);
-    assert.equal(plain.solver.pruning.symmetric_patch_cuts, undefined);
-    assert.deepEqual(certificate(symmetryOnly), reference, 'Patch-slot symmetry changed a certificate');
-    assert.deepEqual(certificate(plain), reference, 'Patch-slot symmetry changed a certificate');
-    assert(symmetryOnly.solver.layouts < plain.solver.layouts);
-    for (const jobs of [1, 4, 8]) {
-      const parts = planExactOrdinaryPartitions(input, runtime, { workers: Math.min(jobs, 4), jobs, staged: true });
-      for (const patchSymmetry of [true, false]) {
-        const result = await runExactOrdinaryPhases(parts, phase => parts.map(partition => solveExactOrdinary(input,
-          runtime, { phase, partition, collectArchive: true, variableNormLower, patchSymmetry })), input, runtime);
-        verifyCertificate(result);
-        verifyResult(result);
-        assert.deepEqual(certificate(result), reference, `staged ${parts.length} (symmetry ${patchSymmetry})`);
-      }
-    }
-  }
-  if (fixture.verifyPatchPackages) {
-    // Equal-total and dominated packages are dropped and the forecast cuts whole rests,
-    // without changing any certified build (docs/optimization/pruning_proofs.md#patch-packages).
-    const reference = certificate(direct);
-    for (const row of reference) {
-      const tied = rows.filter(other => compare(other, expected.get(row.label)) === 0).map(other => other.configKey).sort();
-      assert.equal(row.config, tied[0], 'Not the canonical tied build');
-    }
-    const cuts = direct.solver.pruning;
-    if (fixture.verifyPatchPackages === 'floor') {
-      // 015 is the only patch that raises Accuracy: it must stay, and with it the floor's optimum.
-      assert(JSON.parse(reference[0].config).some(([, item]) => item === '13320000015'), 'The floor needs 015');
-    } else {
-      assert(cuts.equal_patch_package_cuts > 0, 'Layer 1 made no cut');
-      assert(cuts.dominated_patch_package_cuts > 0, 'Layer 3 made no cut');
-    }
-    for (const options of [{patchPackages: false}, {patchDominance: false}, {patchForecast: false},
-      {patchPackages: false, patchSymmetry: false}]) {
-      const plain = solveExactOrdinary(input, runtime, options);
-      verifyResult(plain);
-      assert.deepEqual(certificate(plain), reference, 'Patch packages changed a certificate ' + JSON.stringify(options));
-      if (options.patchPackages === false && fixture.verifyPatchPackages !== 'floor') {
-        assert(direct.solver.layouts < plain.solver.layouts);
-      }
-      if (options.patchDominance === false) assert.equal(plain.solver.pruning.dominated_patch_package_cuts, 0);
-    }
-    // Forecast soundness: every optimistic bound is at most the exhaustive best loss of its rest
-    // (the layouts that differ from it only in free patch slots). Mount bounds off, so many rests reach it.
-    const patches = new Set(sockets.slice(3).flatMap(([, ...items]) => items));
-    const restOf = key => JSON.stringify(JSON.parse(key).filter(([, item]) => !patches.has(item)));
-    const bestByRest = new Map();
-    for (const row of rows) bestByRest.set(restOf(row.configKey), Math.min(bestByRest.get(restOf(row.configKey)) ?? Infinity, row.loss));
-    let forecastCuts = 0, forecasts = 0;
-    const onPatchForecast = ({config, lower}) => {
-      if (!config || lower === undefined) return;
-      forecasts++;
-      const best = bestByRest.get(restOf(ordinaryConfigKey(config)));
-      assert(best !== undefined && lower <= best, 'Patch forecast above its rest optimum ' + JSON.stringify({lower, best}));
-    };
-    const maxRow = direct.results.find(row => row.label === 'Max');
-    for (const phase of [{kind: 'maximum'}, {kind: 'maximum', incumbent: maxRow}]) {
-      const partitions = planExactOrdinaryPartitions(input, runtime, { workers: 1, jobs: 1, staged: true });
-      const shard = solveExactOrdinary(input, runtime, { phase, partition: partitions[0], collectArchive: true,
-        variableNormLower, pruneMounts: false, onPatchForecast });
-      forecastCuts += shard.solver.pruning.patch_forecast_cuts;
-    }
-    assert(forecasts > 0, 'No patch forecast was evaluated');
-    for (const jobs of [1, 4, 8]) {
-      const parts = planExactOrdinaryPartitions(input, runtime, { workers: Math.min(jobs, 4), jobs, staged: true });
-      for (const patchPackages of [true, false]) {
-        const result = await runExactOrdinaryPhases(parts, phase => parts.map(partition => solveExactOrdinary(input,
-          runtime, { phase, partition, collectArchive: true, variableNormLower, patchPackages })), input, runtime);
-        verifyCertificate(result);
-        verifyResult(result);
-        assert.deepEqual(certificate(result), reference, `staged ${parts.length} (patch packages ${patchPackages})`);
-        if (patchPackages) forecastCuts += result.solver.phases.reduce((sum, pass) => sum + (pass.pruning.patch_forecast_cuts ?? 0), 0);
-      }
-    }
-    if (fixture.verifyPatchPackages !== 'floor') assert(forecastCuts > 0, 'The patch forecast made no cut');
-  }
-  if (fixture.verifyProductSets) {
-    // Every fully decided branch: the staged mount bound (finite norms on) is at most the layout's
-    // exhaustive best loss, and the riser layouts use exact Mult_C product sets.
-    const compiled = compileMounts({pack, shop, prices, request, allowEmptyRisers: true}, kernel);
-    const scorer = presets.recoil.create({pack, request, ...runtime, mode, resolve: model.resolve});
-    let lastLower;
-    const mountBound = createExactOrdinaryMountBound({pack, request, compiled, modules: runtime, scorer,
-      phaseCut: loss => { lastLower = loss; return false; }, finiteKick: true, variableNormLower});
-    const bestByLayout = new Map();
-    for (const row of rows) bestByLayout.set(row.configKey, Math.min(bestByLayout.get(row.configKey) ?? Infinity, row.loss));
-    const search = createMountSearch(compiled);
-    let leaves = 0, risers = 0;
-    for (const config of search.enumerate(new Map(), undefined, {prune: mountBound.prune, pruneLeaves: true})) {
-      const best = bestByLayout.get(ordinaryConfigKey(config));
-      if (best === undefined) continue;
-      assert(Number.isFinite(lastLower) && lastLower <= best, 'Mount bound above a layout optimum ' +
-        JSON.stringify({config, lastLower, best}));
-      // Tight on risers too: with camera at its zero floor the riser stacks were about 10 points below.
-      assert(best - lastLower < 2, 'Loose mount bound ' + JSON.stringify({config, lastLower, best}));
-      leaves++;
-      if (config.some(row => row.slotPath === '11/50' && row.itemId === '13210000012')) risers++;
-    }
-    assert(leaves > 0 && risers > 0, 'The riser fixture bounded no riser layout');
-    const priced = mountBound.getStats().price_bound;
-    assert(priced?.product_sets > 0 && priced.discrete_norms > 0, 'No exact product set was used ' + JSON.stringify(priced));
-    const reference = certificate(direct);
-    for (const jobs of [1, 4]) {
-      const parts = planExactOrdinaryPartitions(input, runtime, { workers: jobs, jobs, staged: true });
-      const result = await runExactOrdinaryPhases(parts, phase => parts.map(partition => solveExactOrdinary(input,
-        runtime, { phase, partition, collectArchive: true, variableNormLower })), input, runtime);
-      verifyCertificate(result);
-      verifyResult(result);
-      assert.deepEqual(certificate(result), reference, `staged ${parts.length} (riser product sets)`);
-      assert(result.solver.phases.some(pass => pass.partitions.some(part =>
-        part.mount_pruning?.price_bound?.product_sets > 0)), 'No staged partition used a product set');
-    }
-  }
-  if (fixture.deriveAdsLimits) assert(direct.solver.pruning.stat_restricted_score_controls > 0);
-  if (fixture.deriveAdsLimits || fixture.deriveLimit || fixture.verifyStatCuts) {
-    const calibrationOnly = solveExactOrdinary(input, runtime, {pruneMounts: false});
-    const unpruned = solveExactOrdinary(input, runtime, {pruneCalibration: false});
-    verifyResult(calibrationOnly);
-    verifyResult(unpruned);
-    if (!constantLimit) {
-      assert(calibrationOnly.solver.pruning.stat_limit_cuts > 0, fixture.deriveLimit);
-      assert(calibrationOnly.solver.evaluated < unpruned.solver.evaluated);
-    }
-    for (const id of fixture.deriveAdsLimits ? ['adsTime', 'adsSpeed'] : [fixture.deriveLimit]) {
-      const impossible = fixture.verifyStatCuts ? input : {...input, request: {...request, stat_limits: {
-        [id]: detailedStats[id].direction === 'min' ? 1e6 : 0,
-      }}};
-      const result = solveExactOrdinary(impossible, runtime);
-      assert(result.solver.infeasible);
-      const stats = result.solver.mount_pruning.stat_feasibility;
-      assert(stats?.cuts > 0, JSON.stringify({id, stats}));
-    }
-  }
-  if (options.includes('--staged-reduced')) {
-    const partitions = planExactOrdinaryPartitions(input, runtime, { workers: fixture.verifyHandlingBound ? 1 : 4, staged: true });
-    const result = await runExactOrdinaryPhases(partitions, phase => partitions.map(partition =>
-      solveExactOrdinary(input, runtime, { phase, partition, collectArchive: true, variableNormLower })), input, runtime);
-    verifyCertificate(result);
-    verifyResult(result);
-    if (id === '18040000003' && allowed.has('13160000008')) {
-      assert(result.solver.pruning.equivalent_cover_choices > 0);
-    }
-    if (fixture.verifyBalancedCovers) {
-      const balanced = result.solver.phases.find(pass => pass.phase === 'balanced');
-      assert(balanced?.exhausted && balanced.pruning.equivalent_cover_choices > 0);
-    }
-    if (fixture.verifyHandlingBound) {
-      assert(result.solver.phases[0].partitions.some(part => part.mount_pruning?.handling_bound?.handling_tightenings > 0));
-    }
-  }
-  if (options.includes('--partitions')) {
-    const parts = planExactOrdinaryPartitions(input, runtime, { workers: 4 });
-    const shards = parts.map(partition => solveExactOrdinary(input, runtime, { partition, collectArchive: true }));
-    verifyResult(combineExactOrdinaryShards(parts, shards, input, runtime));
-    const partial = combineExactOrdinaryShards(parts, shards.slice(1), input, runtime);
-    assert(!partial.solver.exhausted);
-    assert(partial.results.every(row => row.proof !== 'Proven optimal' && row.status !== 'not_found'));
-    for (const row of partial.results.filter(row => row.status === 'best_found')) replay(row, model);
-  }
-  if (fixture.verifyTies) {
-    // On an exact (loss, handling, cost) tie the certified build is the smallest canonical
-    // configuration, whatever the partitioning, shard arrival order or incumbent timing.
-    const tied = label => rows.filter(row => compare(row, expected.get(label)) === 0);
-    assert([...expected.keys()].some(label => new Set(tied(label).map(row => row.configKey)).size > 1),
-      'The tie fixture must have exactly tied configurations');
-    const reference = certificate(direct);
-    for (const row of reference) {
-      assert.equal(row.config, tied(row.label).map(row => row.configKey).sort()[0], 'Not the canonical tied build');
-    }
-    const runs = [];
-    for (const reverse of [false, true]) {
-      const parts = planExactOrdinaryPartitions(input, runtime, { workers: 4 });
-      const shards = parts.map(partition => solveExactOrdinary(input, runtime, { partition, collectArchive: true }));
-      runs.push(['partitions', reverse, combineExactOrdinaryShards(parts, reverse ? shards.reverse() : shards, input, runtime)]);
-    }
-    // Seed every legal layout (as hardware-ranked starts would) in one of the two orders.
-    const starts = [...selections(sockets)].reverse().filter(config =>
-      equipmentKey(model.resolve(config).config) === equipmentKey(config) &&
-      fixed.every(lock => config.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId)));
-    async function staged(input) {
-      const results = [];
-      for (const jobs of [1, 4, 8]) {
-        for (const reverse of [false, true]) {
-          const parts = planExactOrdinaryPartitions(input, runtime, { workers: Math.min(jobs, 4), jobs, staged: true });
-          // Solve in either order against one shared incumbent, so cuts differ between runs.
-          const result = await runExactOrdinaryPhases(parts, phase => {
-            const sharedIncumbents = sharedExactIncumbents(new SharedArrayBuffer((budget + 2) * 8));
-            const order = reverse ? parts.slice().reverse() : parts;
-            const shards = order.map(partition => solveExactOrdinary(input, runtime, { phase, partition,
-              collectArchive: true, variableNormLower, sharedIncumbents, rankedStarts: reverse ? starts : [] }));
-            return reverse ? shards : shards.reverse();
-          }, input, runtime);
-          verifyCertificate(result);
-          verifyResult(result);
-          results.push(['staged ' + parts.length, reverse, result]);
-        }
-      }
-      return results;
-    }
-    runs.push(...await staged(input));
-    for (const [name, reverse, result] of runs) {
-      assert.deepEqual(certificate(result), reference, `${name} (reverse ${reverse}) reported another tied build`);
-    }
-  }
-  return { id, mode, layouts, evaluations, eligible: rows.length, categories: [...expected.keys()] };
+  const checked = verifyAccelerated(fixture, pack, request, sockets);
+  return { id, mode, layouts, evaluations, eligible: rows.length, categories: [...expected.keys()], accelerated: checked };
 }
 
 // --fixture-filter=<text>: only fixtures whose JSON contains the text (for development).
@@ -1148,88 +785,14 @@ for (const [index, fixture] of (skipFixtures ? [] : fixtures).entries()) {
   const row = await verifyFixture(fixture);
   report.push({ ...row, fixture_ms: Math.round(performance.now() - started) });
 }
-if (options.includes('--accelerated') && !fixtureFilter && !skipFixtures) {
+if (!fixtureFilter && !skipFixtures) {
   // Known failure: camera at weight 0 vs weighted. Dropping the camera term must change some certificate.
   if (!shard) assert(acceleratedCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');
   report.push({ accelerated_camera_changes: acceleratedCameraDiffers });
 }
 
-if (!shard || shard.index === 0) {
-  // Search scope: every reason is documented, and a request without exclusions keeps
-  // the CI-19 handguard panels in the domain (the 2026-11-30 sweep searched without them).
-  assert(Object.isFrozen(DOMAIN_REDUCTION_REASONS));
-  for (const [reason, proof] of Object.entries(DOMAIN_REDUCTION_REASONS)) {
-    assert(typeof proof === 'string' && /pruning_proofs\.md#|equivalent_attachment_groups\.md#|request\.|shop\.|price/.test(proof),
-      `Reason ${reason} must point to its proof or request field`);
-  }
-  const id = '18010000038';
-  const request = { mode: 'bd', budget: shop.weapons[id].gunsmithLimit, time_limit_seconds: 0 };
-  const panels = ['13320000001', '13320000020'];
-  const keys = [...compileMounts({ pack: loadPack(id), request, shop, prices }, kernel).players.keys()]
-    .filter(key => panels.includes(key.split('|')[1]));
-  assert(keys.length >= panels.length, 'CI-19 must offer the handguard panels');
-  for (const staged of [false, true]) {
-    const { contains, domain_reductions } = exactOrdinaryDomainContains({ pack: loadPack(id), request, shop, prices },
-      modules, keys, { staged });
-    for (const key of keys) assert(contains[key], `CI-19 ${key} left the Exact ordinary domain (staged ${staged})`);
-    verifyDomainReductions({ domain_reductions });
-  }
-  report.push({ search_scope: { id, panel_choices: keys.length } });
-}
-
-if (options.includes('--staged-parity')) {
-  const pack = loadPack('18010000001');
-  const allowed = new Set(['13030000109', '13120000342', '13130000224', '13340000001']);
-  for (const [part, display] of Object.entries(pack.display.objects)) {
-    if (!allowed.has(part)) display.playerSelectable = false;
-  }
-  const request = { mode: 'bd', budget: 800, time_limit_seconds: 0,
-    fixed: [{ slotPath: '2/6', itemId: '13130000224' }], minimum_stats: { control: 20 },
-    pattern_reduction_percent: 5 };
-  const input = { pack, request, shop, prices };
-  const model = native(pack, request);
-  const direct = solveExactOrdinary(input, modules, { pruneCalibration: false, pruneMounts: false });
-  const progress = [];
-  const staged = await runExactOrdinaryNodePool({...input, onProgress: event => {
-    if (event.proof) progress.push(event.proof);
-  }}, modules, runtime, { workers: 4, staged: true });
-  if (options.includes('--require-gpu-starts')) {
-    assert.equal(staged.solver.gpu_starts?.status, 'ranked', JSON.stringify(staged.solver.gpu_starts));
-    assert(staged.solver.gpu_starts.shortlisted > 0);
-  }
-  assert(direct.solver.exhausted && staged.solver.exhausted);
-  verifyCertificate(staged);
-  assert.deepEqual(staged.solver.phases.map(row => row.phase), ['maximum', 'minimum', 'balanced']);
-  const objectives = rows => rows.map(({ label, cost, loss, handling }) => [label, cost, loss, handling]);
-  assert.deepEqual(objectives(staged.results), objectives(direct.results));
-  const maxLoss = direct.results.find(row => row.label === 'Max').loss;
-  assert(progress.length);
-  for (const event of progress) {
-    assert(event.lower_loss <= maxLoss);
-    assert(event.incumbent_loss === null || event.incumbent_loss >= maxLoss);
-  }
-  const closed = progress.at(-1);
-  assert.equal(closed.closed_partitions, closed.partitions);
-  assert.equal(closed.lower_loss, maxLoss);
-  assert.equal(closed.absolute_gap, 0);
-  for (const row of staged.results) replay(row, model);
-  const partitions = planExactOrdinaryPartitions(input, modules, { workers: 4, staged: true });
-  const interrupted = await runExactOrdinaryPhases(partitions, phase => {
-    const completed = phase.kind === 'balanced' ? partitions.slice(1) : partitions;
-    return completed.map(partition => solveExactOrdinary(input, modules, { phase, partition, collectArchive: true }));
-  }, input, modules);
-  verifyCertificate(interrupted);
-  assert(!interrupted.solver.exhausted);
-  assert.deepEqual(interrupted.solver.proven, { maximum: true, minimum: true, balanced: false });
-  for (const row of interrupted.results) replay(row, model);
-  report.push({ staged_parity: { objectives: objectives(staged.results), partitions: partitions.length,
-    phases: staged.solver.phases, gpu_starts: staged.solver.gpu_starts, proof_progress: progress,
-    interrupted: interrupted.solver.proven } });
-}
-
 if (options.includes('--catalog')) {
   const cases = [];
-  let uncappedStock = 0;
   for (const { id } of weapons) {
     const pack = loadPack(id);
     for (const mode of ['bd', 'sol', 'mp']) {
@@ -1246,48 +809,25 @@ if (options.includes('--catalog')) {
       const choice = slot?.options.find(item => eligible(slot, item));
       const budget = mode === 'bd' ? shop.weapons[id].gunsmithLimit : (cost[choice] ?? 0);
       cases.push(await verifyFixture({ id, mode, budget, cap: 5, sockets: slot ? [[slot.slotPath, choice]] : [] }));
-      if (mode === 'mp') continue;
-      const request = { mode, budget: 0, time_limit_seconds: 0 };
-      const stockResult = solveExactOrdinary({ pack, request, shop, prices }, modules);
-      assert(stockResult.solver.exhausted);
-      assert(stockResult.results.some(row => row.status === 'best_found'), 'Missing uncapped stock for ' + id + ' ' + mode);
-      for (const row of stockResult.results.filter(row => row.status === 'best_found')) replay(row, native(pack, request));
-      uncappedStock++;
     }
   }
-  report.push({ catalog: { cases: cases.length, uncappedStock, selections: cases.filter(row => row.layouts > 1).length,
+  report.push({ catalog: { cases: cases.length, selections: cases.filter(row => row.layouts > 1).length,
     evaluations: cases.reduce((sum, row) => sum + row.evaluations, 0),
     feasible: cases.filter(row => row.eligible > 0).length, details: cases } });
 }
 
-// Run serial cases so each worker pool gets the machine's full time allowance.
-// Detonation uses each weapon's cap, Operations uses the builder default unless
-// specified, and Warfare has no price cap.
+// Run serial cases, each through the Accelerated solver's front door (tools/accelerated_solve.mjs; native JS replay
+// of every witness; --threads=N, default every logical CPU). Detonation uses each weapon's cap, Operations the
+// builder default unless specified, and Warfare has no price cap. Each case keeps the Exact ordinary report shape
+// (solver.exhausted, solver.phases[].elapsed_ms, witnesses), and every witness is replayed again here.
 if (options.includes('--full-budget-catalog')) {
   const weapon = optionValue('weapon');
   const mode = optionValue('mode');
   const time_limit_seconds = Number(optionValue('seconds', '300'));
-  const workers = Number(optionValue('workers', '4'));
-  const jobs = Number(optionValue('partitions', workers));
-  assert(Number.isSafeInteger(workers) && workers >= 1 && workers <= 16, 'Workers must be between 1 and 16');
-  assert(Number.isSafeInteger(jobs) && jobs >= workers && jobs <= 128, 'Partitions must be between workers and 128');
   const operationsBudget = Number(optionValue('operations-budget', '300000'));
   const overridesPath = optionValue('request-overrides');
-  const subtreeReference = optionValue('max-subtree-reference');
-  const stock = optionValue('stock');
   const caseLog = optionValue('case-log');
-  const startReport = optionValue('start-report');
-  // --solver=accelerated (spec §8): each case runs the Accelerated solver through its front door (native JS replay of
-  // every witness) instead of the Node pool; --threads=N (default: every logical CPU). The case keeps today's report
-  // shape (solver.exhausted, solver.phases[].elapsed_ms, witnesses) with solver.name "accelerated", and every
-  // witness is also replayed through this oracle's own native model. Workers, partitions, --staged, start reports
-  // and subtree timing are Node pool options and are not used.
-  const solverName = optionValue('solver', 'node');
-  assert(['node', 'accelerated'].includes(solverName), 'Use --solver=node or --solver=accelerated');
   const acceleratedThreads = optionValue('threads');
-  assert(solverName === 'accelerated' || acceleratedThreads === undefined, '--threads needs --solver=accelerated');
-  assert(solverName === 'node' || !startReport && !optionValue('max-subtree-reference'),
-    'Start reports and subtree timing are Node pool options');
   assert(time_limit_seconds === 0 ? weapon && mode :
     Number.isFinite(time_limit_seconds) && time_limit_seconds >= 1 && time_limit_seconds <= 1000,
   'Use 1–1000 seconds, or 0 for an unlimited single weapon and mode');
@@ -1295,13 +835,6 @@ if (options.includes('--full-budget-catalog')) {
   assert(!mode || ['bd', 'sol', 'mp'].includes(mode));
   assert(!weapon || weapons.some(({ id }) => id === weapon), 'Unknown weapon ID');
   assert(!overridesPath || (weapon && mode), 'Request overrides require one weapon and mode');
-  assert(!subtreeReference || (weapon && mode && options.includes('--staged')),
-    'Max subtree timing requires one staged weapon and mode');
-  assert(!startReport || (weapon && mode && options.includes('--staged')),
-    'Start report requires one staged weapon and mode');
-  const ordinary_starts = startReport ? read(startReport).at(-1).full_budget_catalog.cases
-    .find(row => row.id === weapon && row.request.mode === mode)?.witnesses : undefined;
-  assert(!startReport || ordinary_starts?.length, 'Start report has no matching witnesses');
   const { config, tunes, fixed, minimum_stats, pattern_reduction_percent } = overridesPath ? read(overridesPath) : {};
   const cap = optionValue('pattern-cap', pattern_reduction_percent);
   const modes = mode ? [mode] : ['bd', 'sol', 'mp'];
@@ -1315,87 +848,31 @@ if (options.includes('--full-budget-catalog')) {
       const request = { mode, budget, preset: 'recoil', shot_count: 20, time_limit_seconds,
         config, tunes, fixed, minimum_stats, pattern_reduction_percent: cap === undefined ? undefined : Number(cap) };
       const start = performance.now();
-      let lastProgress = start, lastPhase, loggedGpu = false;
-      const compactProgress = createProgressCompactor();
-      const onProgress = time_limit_seconds === 0 ? progress => {
-        const now = performance.now();
-        if (!loggedGpu && progress.gpu_starts) {
-          loggedGpu = true;
-          console.error('GPU starts ' + JSON.stringify(progress.gpu_starts));
-        }
-        if (!progress.phase_complete && progress.category === lastPhase && now - lastProgress < 60_000) return;
-        lastProgress = now;
-        lastPhase = progress.category;
-        console.error(`${id} ${mode} ${lastPhase ?? 'search'} at ${Math.round((now - start) / 1000)}s: ${progress.tree_nodes} nodes, ${progress.evaluated} full evaluations`);
-        if (progress.proof) console.error('Max proof ' + JSON.stringify(progress.proof));
-        console.error('Progress ' + JSON.stringify(compactProgress(progress, now - start)));
-      } : undefined;
       try {
-        if (subtreeReference) {
-          const saved = read(subtreeReference).at(-1).full_budget_catalog.cases
-            .find(row => row.id === id && row.request.mode === mode);
-          const incumbent = saved?.witnesses.find(row => row.label === 'Max' && row.proof === 'Proven optimal');
-          assert(incumbent, 'Subtree timing requires a certified Max reference');
-          if (stock) assert.equal(incumbent.config.find(row => row.slotPath === '3')?.itemId, stock,
-            'Subtree stock must contain the reference Max witness');
-          const model = native(pack, request);
-          const exact = model.score(incumbent.config, incumbent.tunes);
-          assert(exact.eligible);
-          assert.deepEqual([exact.cost, exact.loss, exact.handling, exact.components.pattern],
-            [incumbent.cost, incumbent.loss, incumbent.handling, incumbent.pattern]);
-          const parent = planExactOrdinaryPartitions({pack, request, shop, prices}, modules, {workers: 4, staged: true})
-            .find(row => row.path === '2' && row.choices.length === 1 &&
-              row.choices[0] === incumbent.config.find(row => row.slotPath === '2')?.itemId);
-          assert(parent, 'Expected a dedicated Max barrel partition');
-          const partition = stock ? {...parent, secondary_path: '3', secondary_choices: [stock]} : parent;
-          const shard = solveExactOrdinary({pack, request, shop, prices, onProgress}, modules, {
-            partition, phase: {kind: 'maximum', incumbent}, collectArchive: true,
-            diagnoseRootCuts: options.includes('--diagnose-root-cuts'),
-          });
-          for (const row of shard.price_archive) replay(row, model);
-          const winner = shard.price_archive.sort(compare)[0];
-          if (shard.solver.exhausted) {
-            assert(winner && compare(winner, incumbent) === 0, 'Subtree must replay the incumbent optimum');
-          }
-          report.push({max_subtree: {id, request, partition, solver: shard.solver,
-            winner: winner ? {config: winner.config, tunes: winner.tunes, cost: winner.cost, loss: winner.loss,
-              handling: winner.handling, pattern: winner.components.pattern} : null}});
-          if (!shard.solver.exhausted) process.exitCode = 1;
-          continue;
-        }
         const cpuStart = process.cpuUsage();
-        let result;
-        if (solverName === 'accelerated') {
-          const weights = request.weights ?? { ...defaultRecoilWeights };
-          const constraints = Object.fromEntries(Object.entries({ budget: request.budget, config, tunes, fixed, minimum_stats,
-            pattern_reduction_percent: request.pattern_reduction_percent }).filter(([, value]) => value !== undefined));
-          let lastLine = 0;
-          const out = await solveAccelerated({ weapon: id, mode, weights, request: constraints, seconds: time_limit_seconds,
-            data, threads: acceleratedThreads, progressSeconds: 10, onProgress: row => {
-              const now = performance.now();
-              if (row.done || now - lastLine >= 60_000) {
-                lastLine = now;
-                console.error('Progress ' + JSON.stringify(row));
-              }
-            } });
-          assert.notEqual(out.exit, 1, `Accelerated replay mismatch: ${JSON.stringify(out.results.map(row => row.replay))}`);
-          result = exactOrdinaryResult(out, { weights });
-        } else {
-          result = await runExactOrdinaryNodePool({ pack, request, shop, prices, onProgress, ordinary_starts }, modules, runtime,
-            { workers, jobs, staged: options.includes('--staged') });
-        }
+        const weights = request.weights ?? { ...defaultRecoilWeights };
+        const constraints = Object.fromEntries(Object.entries({ budget: request.budget, config, tunes, fixed, minimum_stats,
+          pattern_reduction_percent: request.pattern_reduction_percent }).filter(([, value]) => value !== undefined));
+        let lastLine = 0;
+        const out = await solveAccelerated({ weapon: id, mode, weights, request: constraints, seconds: time_limit_seconds,
+          data, threads: acceleratedThreads, progressSeconds: 10, onProgress: row => {
+            const now = performance.now();
+            if (row.done || now - lastLine >= 60_000) {
+              lastLine = now;
+              console.error('Progress ' + JSON.stringify(row));
+            }
+          } });
+        assert.notEqual(out.exit, 1, `Accelerated replay mismatch: ${JSON.stringify(out.results.map(row => row.replay))}`);
+        const result = exactOrdinaryResult(out, { weights });
         const cpu = process.cpuUsage(cpuStart);
-        if (solverName === 'node') verifyCertificate(result);
         const model = native(pack, request);
         assert.equal(result.pattern_constraint?.reference, cap === undefined ? undefined : model.reference);
         assert.equal(result.pattern_constraint?.maximum, cap === undefined ? undefined : model.cap);
         for (const row of result.results.filter(row => row.status === 'best_found')) {
-          if (solverName === 'accelerated') {
-            // The Accelerated rows carry no components or stats: replay the score, price and eligibility.
-            const exact = model.score(row.config, row.tunes);
-            assert(exact.eligible, 'Accelerated witness violates the native budget, stat floors or pattern cap');
-            assert.deepEqual([row.cost ?? exact.cost, row.loss, row.handling, row.score], [exact.cost, exact.loss, exact.handling, exact.gain]);
-          } else replay(row, model);
+          // The Accelerated rows carry no components or stats: replay the score, price and eligibility.
+          const exact = model.score(row.config, row.tunes);
+          assert(exact.eligible, 'Accelerated witness violates the native budget, stat floors or pattern cap');
+          assert.deepEqual([row.cost ?? exact.cost, row.loss, row.handling, row.score], [exact.cost, exact.loss, exact.handling, exact.gain]);
           if (mode === 'mp') assert.equal(row.label, 'Max', 'Warfare should return only unpriced Max');
         }
         const wall_ms = performance.now() - start;
@@ -1426,44 +903,9 @@ if (options.includes('--full-budget-catalog')) {
   }
   const errors = cases.filter(row => row.error).length;
   const certified = cases.filter(row => row.solver?.exhausted && !row.error).length;
-  if (!subtreeReference || errors) report.push({ full_budget_catalog: { certified,
+  report.push({ full_budget_catalog: { certified,
     open: cases.length - certified - errors, errors, total: cases.length, planned, cases } });
   if (errors || options.includes('--require-certificates') && certified !== cases.length) process.exitCode = 1;
-}
-
-if (reportPath) {
-  const saved = read(reportPath);
-  const id = saved.weapon_id;
-  const pack = loadPack(id);
-  const request = saved.request ?? { mode: saved.mode, budget: shop.weapons[id].gunsmithLimit };
-  const model = native(pack, request);
-  const rows = saved.results.filter(row => row.status === 'best_found');
-  for (const row of rows) {
-    replay(row, model);
-    if (saved.pattern_constraint) assert(row.components.pattern <= saved.pattern_constraint.maximum);
-    assert.equal(row.proof, saved.solver.exhausted ? 'Proven optimal' : 'Best found');
-  }
-  report.push({ id, mode: saved.mode, replayed: rows.length, exhausted: saved.solver.exhausted });
-}
-
-if (options.includes('--ci19-baseline')) {
-  const pack = loadPack('18010000038');
-  const referencePath = options.find(option => option.startsWith('--reference='))?.slice('--reference='.length);
-  if (!referencePath) throw Error('Pass the original tuned reference report with --reference=path');
-  const equipped = read(referencePath).results.find(row => row.label === 'Max');
-  const request = { mode: 'bd', budget: 2000, preset: 'recoil', shot_count: 20,
-    time_limit_seconds: Number(options.find(option => option.startsWith('--seconds='))?.slice('--seconds='.length) ?? '30'),
-    pattern_reduction_percent: 5, config: equipped.config, tunes: equipped.tunes };
-  const input = { pack, request, shop, prices };
-  const result = options.includes('--node-workers')
-    ? await runExactOrdinaryNodePool(input, modules, runtime, { workers: 4, staged: options.includes('--staged') })
-    : solveExactOrdinary(input, modules, { pruneMounts: false });
-  const witnesses = result.results.filter(row => row.status === 'best_found');
-  assert(Math.abs(result.pattern_constraint.reference - equipped.components.pattern) < 1e-12);
-  for (const row of witnesses) replay(row, native(pack, request));
-  report.push({ ci19: { request, solver: result.solver, pattern_constraint: result.pattern_constraint,
-    witnesses: witnesses.map(({ label, cost, proof, components, config, tunes }) =>
-      ({ label, cost, proof, pattern: components.pattern, config, tunes })) } });
 }
 
 console.log(JSON.stringify(report, null, 2));

@@ -3309,30 +3309,6 @@ header {
 #optimizer-time-options>label:first-child {
   flex: 1 1 110px;
 }
-/* Its own full-width row under the selectors, so showing it for Exact ordinary
-   never resizes the search budget dropdown. */
-#hardware-acceleration-option:not([hidden]) {
-  grid-column: 1/-1;
-  display: flex;
-  margin: 0;
-  align-items: center;
-  gap: 6px;
-  line-height: 1.3;
-  cursor: pointer;
-}
-#hardware-acceleration-option span {
-  white-space: nowrap;
-}
-#hardware-acceleration {
-  inline-size: 1.7333em;
-  block-size: 1.7333em;
-  font-size: inherit;
-  min-height: 0;
-  aspect-ratio: 1;
-  margin: 0;
-  padding: 0;
-  accent-color: var(--accent);
-}
 #graph {
   touch-action: none;
 }

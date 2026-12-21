@@ -15,8 +15,8 @@ class ReachTest(unittest.TestCase):
     def test_js_imports_and_solver(self):
         reached = run_tests.reach('tests/accelerated_custom_objective.mjs')
         self.assertIn('tools/custom_objective.mjs', reached)  # imported through accelerated_core.mjs
-        self.assertIn('tools/prove_weapon.mjs', reached)       # spawned by path
         self.assertIn('solver/', reached)                       # names the Rust binary
+        self.assertIn('tools/proof_digest.mjs', run_tests.reach('tests/proof_digest.mjs'))  # spawned by path
 
     def test_python_imports(self):
         self.assertIn('tools/worker_workspace.py', run_tests.reach('tests/test_worker_workspace.py'))

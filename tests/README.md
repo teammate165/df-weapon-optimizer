@@ -5,7 +5,7 @@ There is no package manager. CI (`.github/workflows/check.yml`) runs only the sy
 ```powershell
 python tools/run_tests.py                                   # fast Node + Python suite
 python tools/run_tests.py --data .scratch/<export>/data     # + data-dependent solver tests
-python tools/run_tests.py exact_ordinary                    # name filter
+python tools/run_tests.py accelerated                       # name filter
 ```
 
 Prerequisites: the calibration runtime in `.scratch/calibration-check/` (see [builder setup](../builder/README.md)) and, for `--data`, a **current** Pages export built with `python tools/build_github_pages.py --output .scratch/<dir>`. A stale export trips the oracle's fixture self-checks.
@@ -14,10 +14,10 @@ Prerequisites: the calibration runtime in `.scratch/calibration-check/` (see [bu
 
 | Area | Tests |
 |---|---|
-| Exact ordinary solver (`tools/exact_ordinary*.mjs`) | `exact_ordinary_native_oracle` (fixtures, exact-tie determinism + certified catalog runs; also the sweep engine), `exact_ordinary_bounds`, `exact_ordinary_stat_checks` (layout stat checks after skipped and memoized range changes equal a fresh bound's), `exact_ordinary_mount_bounds`, `exact_ordinary_choice_groups`, `exact_ordinary_workers`, `exact_ordinary_awp_handling`, `full-ordinary-search-pruning`, `subtree_counting`, `stat_directions` (`--data`; guardrail for the declared main-stat directions in `tools/stat_directions.mjs` that patch-package dominance and the forecast use: moves each main and display attribute by ±1 natively on sample builds of 10 weapons, both presets and every detailed stat, and checks every pack's attribute rules; `--builds N --weapons a,b` widen it, ~6 s), `coordinate_cross_check` (`--data`; the sweep cross-check must flag the wrong 2026-11-30 CI-19 Max in `.scratch/detonation-unlimited-20261130-103714`, ~15 s; the oracle also fails any `solver.domain_reductions` reason not listed in `tools/exact_ordinary_domain.mjs`) |
-| Bounds and pruning | `branch_screening`, `branch_native_ranges`, `integer_addend_fold` (fast-path fold equals the general fold), `native_chart_intervals`, `scoring_bounds`, `bounded_gate`, `deterministic-recoil-norm`, `v8-norm-floor` (`--jitless`) |
+| Exact search (the Accelerated solver; Node Exact ordinary retired 2026-12-21) | `native_oracle` (brute-force fixtures vs certified Accelerated rows, exact-tie determinism, Custom lists; also the sweep engine; run sharded by `tools/verify_accelerated.mjs`), `stat_directions` (`--data`; guardrail for the declared main-stat directions in `tools/stat_directions.mjs` that patch-package dominance and the forecast use: moves each main and display attribute by ±1 natively on sample builds of 10 weapons, both presets and every detailed stat, and checks every pack's attribute rules; `--builds N --weapons a,b` widen it, ~6 s), `coordinate_cross_check` (`--data`; the sweep cross-check must flag the wrong 2026-11-30 CI-19 Max in `.scratch/detonation-unlimited-20261130-103714`, ~15 s) |
+| Norms | `deterministic-recoil-norm`, `v8-norm-floor` (`--jitless`) |
 | Coordinate passes | `optimizer_constraints`, `optimizer_selection`, `agility_optimizer` |
-| Shared model and stats | `shared_stats`, `shared_gate`, `choice_groups`, `exhaustive_attachment_gate`, `exhaustive_screening_study`, `screening_ranking_workers`, `scoring_fast_paths`, `detailed_stat_limit_order`, `detailed_stat_registry` (each registered stat vs the calculator; each stat moves on its oracle sockets in `oracle_stat_fixtures.mjs`), `calibration_reference` |
+| Shared model and stats | `choice_groups`, `scoring_fast_paths`, `detailed_stat_limit_order`, `detailed_stat_registry` (each registered stat vs the calculator; each stat moves on its oracle sockets in `oracle_stat_fixtures.mjs`), `calibration_reference` |
 | Accelerated solver (`solver/`, `tools/accelerated_model.mjs`) | `accelerated_scoring` (`--data`; random legal builds per weapon scored in JS and Rust must be bit-identical, default MP5 + CI-19 × 3,000, ~5 s; needs `cargo build --release` in `solver/`, else skipped), `accelerated_interface` (`--data`; `solve --stdin` protocol and progress lines, the stop command, pause in Max, Min and Balanced resumed to identical certificates at 1 and all threads, refused checkpoints, the front door's Best found and `--out` schema; MP5 + CI-19, ~60 s; needs the release binary, else skipped), `cargo test --release` in `solver/`; `accelerated_wasm_imports` (fast suite, when the wasm32-wasip1 build exists: that build is no older than the `solver/` sources, and the browser shim provides every WASI call it imports) |
 | Builder UI modules | `build_code`, `dfapi_worker`, `generate_run`, `part_comparisons`, `saved_builds` |
 | Proof logs (`tools/proof_progress_line.mjs`, `tools/proof_digest.mjs`) | `proof_digest` (compact progress lines stay short; the digest prints at most 10 lines for a progress file, a sweep case with its report, and an unfinished case) |
@@ -33,10 +33,9 @@ These need Playwright from `.scratch/browser-qa/node_modules` and installed Chro
 | Test | Checks |
 |---|---|
 | `github_pages.cjs` | release smoke: load, presets, worker graph, no `/api/` calls, desktop + mobile. Run for every deploy |
-| `builder_ui_browser.cjs` | Workshop UI regressions: socket rails at 1920/1440/1366/1024 and mobile, slot-group switch, registry stat labels, dialog closing, saving an Exact ordinary result, build-code import, Legacy toggle. Run for every UI change ([standards](../docs/builder/ui_standards.md)) |
-| `exact_ordinary_browser.cjs --staged` | staged proof, replay, timeout, cancel |
-| `exact_ordinary_webgpu_browser.cjs` | hardware acceleration vs CPU vs forced GPU failure |
-| `accelerated_workshop_browser.cjs` | the **local** Workshop, not an export: starts `builder_server.py --dev` (port 8791, `DF_ACCELERATED_THREADS=1`; or `LOCAL_SITE_URL`) and drives Accelerated (local): MP5 certificates equal Exact ordinary's in the same page, a stopped CI-19 solve gives Best found rows with gaps, Highest Agility is refused. Needs the solver binary |
+| `builder_ui_browser.cjs` | Workshop UI regressions: socket rails at 1920/1440/1366/1024 and mobile, slot-group switch, registry stat labels, dialog closing, saving an exact (WebAssembly) result, build-code import, Legacy toggle. Run for every UI change ([standards](../docs/builder/ui_standards.md)) |
+| `accelerated_wasm_browser.cjs` | Lowest Recoil Exact on WebAssembly: certificates equal native, stop and time limit give Best found, a load failure is an error, routing |
+| `accelerated_workshop_browser.cjs` | the **local** Workshop, not an export: starts `builder_server.py --dev` (port 8791, `DF_ACCELERATED_THREADS=1`; or `LOCAL_SITE_URL`) and drives Accelerated (local): MP5 certifies every row, a stopped CI-19 solve gives Best found rows with gaps, Highest Agility is refused. Needs the solver binary |
 | `preset_weights_browser.cjs` | feature-specific checks |
 
 ## Known failures

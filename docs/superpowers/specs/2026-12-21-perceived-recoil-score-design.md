@@ -123,7 +123,7 @@ Docs: `docs/optimization/agility_optimizer.md` moves to the archive with a dated
 
 ## Follow-on work (in order, each its own plan)
 
-1. **Drop Node Exact ordinary entirely** (user, 2026-12-21): remove the `tools/exact_ordinary*.mjs` solver, its
+1. **Drop Node Exact ordinary entirely** (user, 2026-12-21; done 2026-12-21): remove the `tools/exact_ordinary*.mjs` solver, its
    builder and server paths and its tests; the Rust solver (native) and its WebAssembly build (browser,
    `builder/accelerated-wasm*.mjs`) become the only exact solvers. Supersedes the TODO item "Retire Node Exact
    ordinary (phase 2)" and phase 2 of the [live WASM solver design](2026-12-07-live-wasm-solver-design.md). About 54

@@ -1,11 +1,10 @@
 """Set up and tear down a subagent's git worktree: local inputs in, leftover processes and links out.
 
-    python tools/worker_workspace.py setup <worktree> [--gpu] [--snapshot]
+    python tools/worker_workspace.py setup <worktree> [--snapshot]
     python tools/worker_workspace.py teardown <worktree> [--keep-worktree] [--force] [--dry-run]
 
 setup copies the gitignored local inputs (tools/local_inputs.py: SQLite dataset, calibration runtime, stat
-curves; then builds the default export) from the primary checkout into the worktree. --gpu links the primary
-checkout's .scratch/node-gpu-benchmark into the worktree as a junction (132 MB, read-only); --snapshot then runs
+curves; then builds the default export) from the primary checkout into the worktree. --snapshot then runs
 `node tools/snapshot_code.mjs .scratch/old` in the worktree, a frozen copy of its starting code for old/new runs.
 
 teardown stops the processes it can attribute to the worktree: node and python processes whose working
@@ -32,28 +31,13 @@ import local_inputs  # noqa: E402
 import remove_worktree  # noqa: E402
 from remove_worktree import Refused, inside  # noqa: E402
 
-GPU = '.scratch/node-gpu-benchmark'
 KILLABLE_NAMES = ('node', 'python', 'pythonw', 'py')
 
 
-def setup(worktree, gpu=False, snapshot=False):
+def setup(worktree, snapshot=False):
     worktree = Path(worktree).resolve()
-    primary = Path(remove_worktree.check_target(worktree))
+    remove_worktree.check_target(worktree)
     local_inputs.provide(worktree)
-    if gpu:
-        module, link = primary / GPU, worktree / GPU
-        if os.path.lexists(link):
-            print(f'{GPU} already present')
-        elif not (module / 'node_modules/webgpu').is_dir():
-            print(f'WARNING: {module} has no node_modules/webgpu; GPU start ranking will fall back to CPU')
-        else:
-            link.parent.mkdir(parents=True, exist_ok=True)
-            if os.name == 'nt':
-                import _winapi
-                _winapi.CreateJunction(str(module), str(link))
-            else:
-                os.symlink(module, link, target_is_directory=True)
-            print(f'linked {GPU} -> {module} (teardown unlinks it)')
     if snapshot:
         subprocess.run(['node', 'tools/snapshot_code.mjs', '.scratch/old'], cwd=worktree, check=True)
     ok = local_inputs.report(worktree)
@@ -193,7 +177,6 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     up = commands.add_parser('setup', help='copy local inputs into the worktree')
     up.add_argument('worktree')
-    up.add_argument('--gpu', action='store_true', help=f'link the primary checkout\'s {GPU} as a junction')
     up.add_argument('--snapshot', action='store_true', help='node tools/snapshot_code.mjs .scratch/old')
     down = commands.add_parser('teardown', help='stop the worktree\'s processes, then remove it')
     down.add_argument('worktree')
@@ -203,7 +186,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == 'setup':
-            sys.exit(0 if setup(args.worktree, gpu=args.gpu, snapshot=args.snapshot) else 1)
+            sys.exit(0 if setup(args.worktree, snapshot=args.snapshot) else 1)
         teardown(args.worktree, keep_worktree=args.keep_worktree, force=args.force, dry_run=args.dry_run)
     except Refused as error:
         sys.exit(str(error))
