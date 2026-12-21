@@ -1,13 +1,15 @@
-// Lowest Recoil with the kick score (docs/superpowers/specs/2026-12-07-lowest-recoil-kick-design.md):
-// default weights kick only, kick never divided by the stock baseline, pattern-only weights unchanged,
-// and Highest Agility pinned to its legacy recoil term (values captured on the pre-change code).
+// Lowest Recoil's kick term (docs/superpowers/specs/2026-12-07-lowest-recoil-kick-design.md), inside the perceived
+// recoil score since 2026-12-21 (tests/perceived_recoil.mjs has its defaults): kick-only weights, kick mixed with
+// camera shake, pattern-only weights, and Highest Agility pinned to its legacy recoil term (values captured on the
+// pre-change code).
 //
 //   node tests/kick_preset.mjs <export>/data
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {presets} from '../tools/optimizer_presets.mjs';
-import {defaultRecoilWeights, legacyRecoilWeights, recoilWeightNote} from '../builder/optimizer_weights.mjs';
+import {legacyRecoilWeights, recoilWeightNote} from '../builder/optimizer_weights.mjs';
+import {PERCEIVED_REFERENCE} from '../tools/perceived_recoil.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
@@ -20,7 +22,6 @@ const near = (actual, expected, tolerance, message) =>
   assert(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} vs ${expected}`);
 const contextOf = (pack, request) => ({pack, kernel, curves, calculate, mode, request, resolve: config => curves.o(pack, config, mode)});
 
-assert.deepEqual({...defaultRecoilWeights}, {pattern: 0, camera: 0, kick: 1});
 assert.deepEqual({...legacyRecoilWeights}, {pattern: 0.4, camera: 0.2, kick: 0.4});
 
 const akm = load('18010000006');
@@ -33,9 +34,9 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   2: {'authoring:part:13020000491:tune:length:0': -10, 'authoring:part:13020000491:tune:weight:1': 50},
   3: {'authoring:part:13040000182:tune:stockPadPosition:1': 98}, '4/8': {'authoring:part:13140000040:tune:position:1': 0}}};
 
-// Default weights: stock scores 100 and the loss is 100 × kick / stock kick.
+// Kick-only weights: stock scores 100 and the loss is 100 × kick / stock kick.
 {
-  const recoil = presets.recoil.create(contextOf(akm, {}));
+  const recoil = presets.recoil.create(contextOf(akm, {weights: {pattern: 0, camera: 0, kick: 1}}));
   const stock = recoil.raw(curves.o(akm, [], mode), {});
   near(stock.kick, 41.9225, 1e-3, 'AKM stock kick');
   assert.equal(stock.kick_model, 'felt-v1+rows');
@@ -45,12 +46,12 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   assert(min.kick < stock.kick);
 }
 
-// Mixed weights: kick enters absolute (against L), camera relative; the sum is divided by its stock value.
+// Mixed weights: kick and camera shake each against the reference scale; the sum is divided by its stock value.
 {
   const recoil = presets.recoil.create(contextOf(akm, {weights: {pattern: 0, camera: 1, kick: 1}}));
   const stock = recoil.raw(curves.o(akm, [], mode), {});
   const min = recoil.raw(curves.o(akm, minKick.config, mode), minKick.tunes);
-  const sum = c => c.kick + c.camera / stock.camera;
+  const sum = c => c.shake2 / PERCEIVED_REFERENCE.shake2 + c.kick * 0.04 / PERCEIVED_REFERENCE.kick2;
   near(recoil.score(min), 100 * sum(min) / sum(stock), 1e-9, 'mixed loss');
 }
 

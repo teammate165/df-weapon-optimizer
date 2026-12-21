@@ -3,6 +3,7 @@ import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_spe
 import {createRecoilScreeningBound} from './scoring_bounds.mjs';
 import {defaultRecoilWeights,defaultAgilityWeights,legacyRecoilWeights,validateWeights} from '../builder/optimizer_weights.mjs';
 import {kickCoefficients,kickScore} from './kick_score.mjs';
+import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs';
 // Each preset supplies lower-is-better normalized loss plus diagnostic components.
 // The engine is independent of the particular game metrics being optimized.
 export const horizontalPatternLoss=(vertical,horizontal,speed)=>vertical+horizontalSpeedMultiplier(speed)*horizontal;
@@ -73,12 +74,16 @@ export const presets = {
       // Kick: squared against the felt level in units, or relative to stock without a firing-kick profile
       // (tools/kick_score.mjs). It is never divided by the stock baseline in `score`.
       const kickModel=oldKick?'legacy-v1':(pack.firingKickProfile?.randomKick?'felt-v1':'gunkick-v1')+(pack.firingKickRows?'+rows':'');
-      const kickParams=oldKick?null:kickCoefficients(pack,kernel.u(pack,stock,{tacticalEffective:true,mode,tunes:{}}));
+      const stockState=kernel.u(pack,stock,{tacticalEffective:true,mode,tunes:{}});
+      const kickParams=oldKick?null:kickCoefficients(pack,stockState);
+      // Camera shake: the ADS row's amplitudes, or the multipliers alone on a weapon with no ADS shake amplitude.
+      const shakeForm=shakeSquared(pack,stockState.references,(t,f)=>stockState.value(t,f),'amplitude')>0?'amplitude':'multiplier';
       const otherComponents = s => {
         const behavior=pack.handling.weaponBehaviorProfiles?.[pack.weapon.references.weaponBehaviorProfileId];
         const aiming=pack.handling.aimingProfiles[s.references.aimingProfileId];
         return {
           camera:norm(s.value('GRecoil_HShake',1),s.value('GRecoil_VShake',1)),
+          shake2:shakeSquared(pack,s.references,(t,f)=>s.value(t,f),shakeForm),
           kick:kickParams?kickScore(kickParams,(target,fallback)=>s.value(target,fallback))
             :norm(s.value('GGunkickRandom',behavior?.kickScales?.randomKickScale??1),s.value('GGunkickSpring',behavior?.kickScales?.springKickScale??1)),
           kick_model:kickModel,
@@ -128,23 +133,23 @@ export const presets = {
         return {...diagnostics,pattern,...otherComponents(s)};
       };
       const baseline=raw(stock,{});
-      const absolute=key=>key==='kick'&&!oldKick;
-      for(const [key] of weighted)if(!absolute(key)&&baseline[key]===0)throw Error('Cannot normalize zero baseline');
-      const terms=weighted.map(([key,weight])=>[key,weight,absolute(key)?1:baseline[key]]);
-      const weightedSum=components=>{
+      // Perceived recoil (tools/perceived_recoil.mjs): each term squared against the reference scale, the sum divided
+      // by its stock value, so stock scores 100. The legacy form (Highest Agility, M4 fixtures) keeps stock-relative
+      // linear terms divided by the weight total.
+      const perceived=oldKick?null:{patternScale:patternModel==='ads-chart-speed-tier-v2'?PERCEIVED_REFERENCE.pattern:baseline.pattern,
+        shakeForm,shakeScale:shakeForm==='amplitude'?PERCEIVED_REFERENCE.shake2:baseline.shake2};
+      if(oldKick)for(const [key] of weighted)if(baseline[key]===0)throw Error('Cannot normalize zero baseline');
+      const weightedSum=perceived?components=>perceivedSum(components,weights,perceived):components=>{
         let sum=0;
-        for(const [key,weight,base] of terms)sum+=weight*components[key]/base;
+        for(const [key,weight] of weighted)sum+=weight*components[key]/baseline[key];
         return sum;
       };
-      // With an absolute kick term the whole sum is divided by its stock value, so stock still scores 100 and
-      // `100 - loss` stays the percent reduction from stock; the felt level still sets kick against camera/pattern.
-      // Without one, every term is stock-relative and the sum is divided by the weight total, as before.
-      const normalizer=terms.some(([key])=>absolute(key))?weightedSum(baseline):total;
+      const normalizer=perceived?weightedSum(baseline):total;
       if(!(normalizer>0)||!Number.isFinite(normalizer))throw Error('Cannot normalize zero baseline');
       const score=components=>100*weightedSum(components)/normalizer;
       const objectives=c=>[score(c),handlingLoss(c,baseline)];
       const screeningBound=recoilNorm?undefined:createRecoilScreeningBound({pack,request:r,kernel,curves,calculate,raw,score,objectives,chartPattern,kickOf:s=>otherComponents(s).kick});
-      return {raw,score,baseline,weights,norm,normVersion,triggerPattern,randomMultiplier,screeningBound,otherComponents,kickCoefficients:kickParams,stateReuse:{raw},branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline,absolute:terms.filter(([key])=>absolute(key)).map(([key])=>key),normalizer},calibrationPriorities:[['GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunkickRandom','GGunkickSpring'],['GAiming_ADSTime','GSprintToFireTime']],objectives,
+      return {raw,score,baseline,weights,norm,normVersion,triggerPattern,randomMultiplier,screeningBound,otherComponents,kickCoefficients:kickParams,stateReuse:{raw},branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline,perceived,normalizer},calibrationPriorities:[['GRecoil_H','GRecoil_V','GRecoil_HShake','GRecoil_VShake','GGunkickRandom','GGunkickSpring'],['GAiming_ADSTime','GSprintToFireTime']],objectives,
         objectiveNames:['ads_recoil','handling'],allowTargets:true,
         limitations:triggerPattern?[triggerPattern.kind.endsWith('-chart-v1')
           ?'The pattern uses native post-shot displacements for one trigger pull, with no horizontal-speed tier or between-trigger recovery.'

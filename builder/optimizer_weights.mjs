@@ -1,5 +1,6 @@
-// Lowest Recoil scores kick only by default (kick in units squared against the felt level; 2026-12-07).
-export const defaultRecoilWeights=Object.freeze({pattern:0,camera:0,kick:1});
+// Lowest Recoil's perceived recoil weights (tools/perceived_recoil.mjs; user's in-game ranking, 2026-12-21): shares of
+// the score on a stock AKM, the reference scale.
+export const defaultRecoilWeights=Object.freeze({pattern:60,camera:25,kick:15});
 // Highest Agility's recoil component keeps the earlier Lowest Recoil weights and multiplier kick.
 export const legacyRecoilWeights=Object.freeze({pattern:0.4,camera:0.2,kick:0.4});
 // Lowest Recoil's kick term is absolute (units squared against a felt level), so its weight is not a share of the
