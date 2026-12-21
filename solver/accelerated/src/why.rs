@@ -1,5 +1,5 @@
 //! `ACCEL_WHY=1`: why the search keeps nodes and why nodes fail to pin, printed to stderr with every progress line
-//! and at the end. For stalls and slow proofs (the `diagnose-slow-solve` skill): a node kept on a near-tie loss bound
+//! and at the end. For stalls and slow proofs (the `diagnose-accelerated-stall` skill): a node kept on a near-tie loss bound
 //! is pruned by the Handling tiebreak only once it pins (its exact loss is known), so these two tallies say where a
 //! search spends its nodes. Counting is off unless the variable is set; the deferral count is always kept (progress
 //! key `df`).

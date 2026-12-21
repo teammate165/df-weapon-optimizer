@@ -73,11 +73,17 @@ pub struct Sched {
     /// The ADS recoil profile every build in the box uses (index into `Evaluator::profiles`), when every writer
     /// of `adsRecoilProfileId` is decided; None: any reachable profile.
     pub profile: Option<usize>,
+    /// Every profile reference (`adsSpreadProfileId`, …) the box's builds share, when every reference writer is
+    /// decided; None: any reachable one. Read by `read(...)` stat expressions (`BExpr::Read`).
+    pub refs: Option<Refs>,
 }
+
+/// A decided build's profile references (`State::references`).
+pub type Refs = Arc<HashMap<String, String>>;
 
 impl Sched {
     pub fn unknown() -> Sched {
-        Sched { chart: Timing::Unknown, profile: None }
+        Sched { chart: Timing::Unknown, profile: None, refs: None }
     }
 }
 
@@ -93,6 +99,8 @@ pub struct BoxIn {
     pub timing: Timing,
     /// See `Sched::profile`.
     pub profile: Option<usize>,
+    /// See `Sched::refs`.
+    pub refs: Option<Refs>,
     /// Joint kick sums (`JointKick`): per parameter set, a lower bound of the build's log-linear kick term.
     pub joint: [f64; NJ],
 }
@@ -134,6 +142,8 @@ pub struct Evaluator {
     pub objective: crate::objective::Objective,
     /// Custom: each entry's enclosure over a box, priority 1 first, with its direction (higher: maximized).
     obj_terms: Vec<(ObjBound, bool)>,
+    /// Does a limit or entry read a profile reference with more than one reachable value (`Sched::refs` worth computing)?
+    pub reads_refs: bool,
     /// Custom: the targets the entries read (loss inputs for pinning and tuning).
     obj_reads: Vec<u32>,
     /// Custom: an entry reads the firing schedule or recoil (a 20-shot span), which are not
@@ -201,6 +211,8 @@ impl JIv {
 #[derive(Clone, Debug)]
 enum BExpr {
     Const(JIv),
+    /// read(reference, values) with more than one reachable profile: each profile's value, and their hull.
+    Read { reference: String, values: Vec<(String, JIv)>, hull: JIv },
     /// value(target, fallback): numeric slot, optional velocity-layer slot, the kernel default's range.
     Value { slot: usize, layer: Option<usize>, fallback: Box<BExpr>, default: Iv },
     Or(Box<BExpr>, Box<BExpr>),
@@ -238,12 +250,29 @@ fn fold_box(t: &TargetBox, start: Iv) -> Iv {
 }
 
 impl BExpr {
-    fn eval(&self, tb: &[TargetBox; SCORED], profile: Option<usize>) -> JIv {
+    /// Does the expression read a profile reference with more than one reachable value?
+    fn reads_refs(&self) -> bool {
+        match self {
+            BExpr::Read { .. } => true,
+            BExpr::Const(_) => false,
+            BExpr::Value { fallback, .. } => fallback.reads_refs(),
+            BExpr::Or(a, b) | BExpr::Add(a, b) | BExpr::Mul(a, b) | BExpr::Div(a, b) => a.reads_refs() || b.reads_refs(),
+            BExpr::Fround(a) | BExpr::Floor(a) | BExpr::Ratio(a, _) => a.reads_refs(),
+            BExpr::Span { scale, .. } => scale.reads_refs(),
+        }
+    }
+
+    fn eval(&self, tb: &[TargetBox; SCORED], profile: Option<usize>, refs: Option<&Refs>) -> JIv {
         match self {
             BExpr::Const(v) => *v,
+            // A decided reference reads its own profile's value; otherwise the hull over every reachable profile.
+            BExpr::Read { reference, values, hull } => refs
+                .and_then(|r| r.get(reference))
+                .and_then(|id| values.iter().find(|(k, _)| k == id))
+                .map_or(*hull, |(_, v)| *v),
             BExpr::Value { slot, layer, fallback, default } => {
                 // `A(bucket, target, Number(fallback) || 0)`, an undefined fallback being the kernel default.
-                let f = fallback.eval(tb, profile);
+                let f = fallback.eval(tb, profile, refs);
                 let mut start: Option<Iv> = f.iv.map(|x| if x.lo <= 0.0 && x.hi >= 0.0 { x.hull(Iv::point(0.0)) } else { x });
                 if f.nan {
                     start = Some(start.map_or(Iv::point(0.0), |x| x.hull(Iv::point(0.0))));
@@ -262,22 +291,22 @@ impl BExpr {
                 JIv { iv: Some(v), nan: false, undef: false }
             }
             BExpr::Or(a, b) => {
-                let a = a.eval(tb, profile);
+                let a = a.eval(tb, profile, refs);
                 let falsy = a.nan || a.undef || a.iv.is_some_and(|x| x.contains(0.0));
                 let truthy = JIv { iv: a.iv.filter(|x| !(x.lo == 0.0 && x.hi == 0.0)), nan: false, undef: false };
-                if falsy { truthy.hull(b.eval(tb, profile)) } else { truthy }
+                if falsy { truthy.hull(b.eval(tb, profile, refs)) } else { truthy }
             }
-            BExpr::Add(a, b) => JIv::arith(a.eval(tb, profile), b.eval(tb, profile), |x, y| Some(x.add(y))),
-            BExpr::Mul(a, b) => JIv::arith(a.eval(tb, profile), b.eval(tb, profile), |x, y| Some(x.mul(y))),
-            BExpr::Div(a, b) => JIv::arith(a.eval(tb, profile), b.eval(tb, profile), div_iv),
-            BExpr::Fround(a) => JIv::map(a.eval(tb, profile), jsmath::fround),
-            BExpr::Floor(a) => JIv::map(a.eval(tb, profile), f64::floor),
+            BExpr::Add(a, b) => JIv::arith(a.eval(tb, profile, refs), b.eval(tb, profile, refs), |x, y| Some(x.add(y))),
+            BExpr::Mul(a, b) => JIv::arith(a.eval(tb, profile, refs), b.eval(tb, profile, refs), |x, y| Some(x.mul(y))),
+            BExpr::Div(a, b) => JIv::arith(a.eval(tb, profile, refs), b.eval(tb, profile, refs), div_iv),
+            BExpr::Fround(a) => JIv::map(a.eval(tb, profile, refs), jsmath::fround),
+            BExpr::Floor(a) => JIv::map(a.eval(tb, profile, refs), f64::floor),
             BExpr::Ratio(a, base) => match base {
-                Some(d) if jsmath::truthy(*d) => JIv::arith(a.eval(tb, profile), JIv::point(Some(*d)), div_iv),
+                Some(d) if jsmath::truthy(*d) => JIv::arith(a.eval(tb, profile, refs), JIv::point(Some(*d)), div_iv),
                 _ => JIv::point(Some(1.0)),
             },
             BExpr::Span { scale, horizontal, variants } => {
-                let s = scale.eval(tb, profile);
+                let s = scale.eval(tb, profile, refs);
                 let Some(range) = s.iv else { return JIv { iv: None, nan: true, undef: false } };
                 let candidates = match profile {
                     Some(i) => &variants[i..=i],
@@ -499,8 +528,12 @@ impl Evaluator {
                     if ids.is_empty() {
                         return BExpr::Const(JIv::full());
                     }
-                    BExpr::Const(ids.iter().map(|id| JIv::point(values.get(id).copied().flatten()))
-                        .reduce(JIv::hull).unwrap_or_else(JIv::full))
+                    let values: Vec<(String, JIv)> = ids.iter().map(|id| (id.clone(), JIv::point(values.get(id).copied().flatten()))).collect();
+                    let hull = values.iter().map(|(_, v)| *v).reduce(JIv::hull).unwrap_or_else(JIv::full);
+                    if values.len() == 1 {
+                        return BExpr::Const(hull);
+                    }
+                    BExpr::Read { reference: reference.clone(), values, hull }
                 }
                 StatExpr::Or { args } => BExpr::Or(c(&args[0]), c(&args[1])),
                 StatExpr::Add { args } => BExpr::Add(c(&args[0]), c(&args[1])),
@@ -547,11 +580,11 @@ impl Evaluator {
                 }
             }
         }
-        let stat_bounds = limits.stats.iter()
+        let stat_bounds: Vec<(BExpr, f64, bool)> = limits.stats.iter()
             .map(|s| (compile(&m.detailed_stats[s.stat].value, p, reachable, &slot_of, &velocity_layers, &default_of, &profiles), s.limit, s.minimum))
             .collect();
         let mut mains_left = obj_main_index.into_iter();
-        let obj_terms = obj_list.iter().map(|term| match term {
+        let obj_terms: Vec<(ObjBound, bool)> = obj_list.iter().map(|term| match term {
             crate::objective::Term::Detailed { stat, higher, .. } =>
                 (ObjBound::Expr(compile(&m.detailed_stats[*stat].value, p, reachable, &slot_of, &velocity_layers, &default_of, &profiles)), *higher),
             crate::objective::Term::Main { base, higher, .. } => (ObjBound::Main(mains_left.next().unwrap(), *base), *higher),
@@ -594,6 +627,8 @@ impl Evaluator {
             main_range,
             limits,
             velocity_layers,
+            reads_refs: stat_bounds.iter().any(|(e, _, _)| e.reads_refs())
+                || obj_terms.iter().any(|(t, _)| matches!(t, ObjBound::Expr(e) if e.reads_refs())),
             stat_bounds,
             floor_mains,
             limit_reads,
@@ -623,15 +658,13 @@ impl Evaluator {
     /// (pattern weight exactly 0, 2026-12-07).
     pub fn core_loss_targets(&self) -> Vec<usize> {
         let mut v = Vec::new();
-        if self.weight("pattern") > 0.0 || self.limits.pattern_max.is_some() {
+        // Custom: perceived recoil below the first entry is a tiebreak (`tail_targets`). As loss inputs, every recoil
+        // slider of M4A1 [ADS time, perceived recoil] became a loss control: no certificate in 150 s (2026-12-21).
+        if !self.objective.custom || matches!(self.objective.primary, crate::objective::Term::RecoilLoss) {
+            self.recoil_targets(&mut v);
+        }
+        if self.limits.pattern_max.is_some() && !v.contains(&H) {
             v.extend([H, V]);
-        }
-        if self.weight("kick") > 0.0 {
-            // The row picks the coefficients, so a pin with it open could keep the wrong row's best tuning.
-            v.extend([KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V, FIRE_ANIM]);
-        }
-        if self.camera() {
-            v.extend([H_SHAKE, V_SHAKE]);
         }
         if self.objective.custom {
             // A span reads its own scale (in `obj_reads`), the schedule (`uses_timing`) and the profile (references);
@@ -657,9 +690,31 @@ impl Evaluator {
         v
     }
 
+    /// Targets the first Custom entry reads (empty for Lowest Recoil).
+    pub fn primary_reads(&self) -> &[u32] {
+        &self.obj_reads
+    }
+
+    /// The perceived recoil score's inputs at these weights (a zero-weight term reads nothing).
+    fn recoil_targets(&self, v: &mut Vec<usize>) {
+        if self.weight("pattern") > 0.0 {
+            v.extend([H, V]);
+        }
+        if self.weight("kick") > 0.0 {
+            // The row picks the coefficients, so a pin with it open could keep the wrong row's best tuning.
+            v.extend([KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V, FIRE_ANIM]);
+        }
+        if self.camera() {
+            v.extend([H_SHAKE, V_SHAKE]);
+        }
+    }
+
     /// Custom: scored targets only later entries read (tiebreak inputs; the primary's are in `core_loss_targets`).
     pub fn tail_targets(&self) -> Vec<usize> {
         let mut v = Vec::new();
+        if self.objective.tail.iter().any(|t| matches!(t, crate::objective::Term::RecoilLoss)) {
+            self.recoil_targets(&mut v);
+        }
         if self.tail_span {
             v.extend([H, V]);
         }
@@ -719,6 +774,18 @@ impl Evaluator {
             values.push(v);
         }
         Some(values)
+    }
+
+    /// Do the loss mappings on main `k` map its offsets `a` and `b` (as `BoxIn::mains`) to the same values? False
+    /// when either leaves a table.
+    pub fn loss_mappings_equal(&self, k: usize, a: i64, b: i64) -> bool {
+        let targets = self.loss_targets();
+        self.mappings.iter().filter(|m| m.main == k && targets.contains(&m.target)).all(|map| {
+            let base = self.main_bases[map.main] as i64;
+            let (x, y) = (base + a - map.lo, base + b - map.lo);
+            x >= 0 && y >= 0 && (x as usize) < map.table.len() && (y as usize) < map.table.len()
+                && map.table[x as usize].to_bits() == map.table[y as usize].to_bits()
+        })
     }
 
     /// Does the loss read the firing schedule: the chart pattern, weighted or capped? At pattern weight 0 without a cap
@@ -840,7 +907,7 @@ impl Evaluator {
         for (i, (t, higher)) in self.obj_terms.iter().enumerate() {
             let (lo, hi) = match t {
                 ObjBound::Expr(e) => {
-                    let iv = e.eval(tb, b.profile).iv?;
+                    let iv = e.eval(tb, b.profile, b.refs.as_ref()).iv?;
                     (iv.lo, iv.hi)
                 }
                 ObjBound::Main(k, base) => {
@@ -869,7 +936,7 @@ impl Evaluator {
     /// main-attribute curve mappings already applied to `tb`), and floors use each main's largest value.
     fn limits_possible(&self, tb: &[TargetBox; SCORED], b: &BoxIn) -> bool {
         for (e, limit, minimum) in &self.stat_bounds {
-            if limit_impossible(e.eval(tb, b.profile), *limit, *minimum) {
+            if limit_impossible(e.eval(tb, b.profile, b.refs.as_ref()), *limit, *minimum) {
                 return false;
             }
         }
@@ -1313,8 +1380,10 @@ fn trigger_pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, si
     if mx == f64::NEG_INFINITY {
         return f64::NEG_INFINITY;
     }
-    // The scorer: jsmath::max(0, max) and jsmath::min(0, min), then mx + my - ny.
-    jsmath::max(0.0, mx) + jsmath::max(0.0, my) - jsmath::min(0.0, ny)
+    // The scorer: jsmath::max(0, max) and jsmath::min(0, min), then mx·m_h + my·m_v − ny·m_v in its order. Each
+    // product of a non-negative lower value with m ≥ 0 is monotone (pruning_proofs.md, random recoil).
+    let [mh, mv] = profile.random;
+    jsmath::max(0.0, mx) * mh + jsmath::max(0.0, my) * mv - jsmath::min(0.0, ny) * mv
 }
 
 /// Lower bound of the chart pattern loss `vertical + tier(speed) · horizontal` for H in `h`, V in `v`.
@@ -1344,7 +1413,9 @@ fn pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bo
         Some(times) => speed_lower(times, &xs).map_or(1.0, |s| chart::speed_multiplier(s).unwrap_or(1.0)),
         None => 1.0,
     };
-    vertical + tier * horizontal
+    // The scorer's `vertical·m_v + tier·(horizontal·m_h)`, on non-negative lower values: monotone.
+    let [mh, mv] = profile.random;
+    vertical * mv + tier * (horizontal * mh)
 }
 
 /// Real interval of x/10 for a float x (division is correctly rounded: within one ulp).
@@ -1412,7 +1483,8 @@ fn pattern_lower_affine(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, sin
         Some(times) => speed_lower_affine(times, h, &ss, &mx).map_or(1.0, |sp| chart::speed_multiplier(sp).unwrap_or(1.0)),
         None => 1.0,
     };
-    down(vertical + down(tier * horizontal))
+    let [mh, mv] = profile.random;
+    down(down(vertical * mv) + down(tier * down(horizontal * mh)))
 }
 
 /// `fastestHorizontalSpeed` lower bound with x_i = H·S_i + e_i, |e_i| ≤ m_i.

@@ -122,6 +122,10 @@ pub struct TuneStats {
     /// `ties` (at most `TIE_RECORD_CAP`; more sets `ties_overflow`). A combination whose loss equals the returned
     /// row's is never pruned on loss, so filtering by that loss gives `loss_ties`'s list without a second walk.
     pub record_ties: bool,
+    /// Custom pinned tunings (`search.rs` `pinned_loss`) read only the loss, its loss-optimal combinations and the
+    /// primary key: once the loss is fixed, the tiebreak-only controls stay at default instead of `tail_tuning`
+    /// (M4A1 [ADS time, perceived recoil]: 2 s per pin). The row's later entries are then not the layout's best.
+    pub loss_only: bool,
     /// When set, tunings with loss above it are not explored (`cut` records that one was skipped): a None result
     /// with `cut` then means "every tuning's loss exceeds the cutoff", not "cannot be scored".
     pub cutoff: Option<f64>,
@@ -274,25 +278,35 @@ fn restrict(
 ) -> Option<(Vec<Contrib>, Vec<Contrib>)> {
     let n = slots.len();
     let mut h = hulls.to_vec();
-    let mut post = vec![Contrib::zero(); n + 1];
-    for i in (depth..n).rev() {
-        post[i] = post[i + 1].plus(&h[i]);
-    }
-    let mut pre = acc.plus(&h[depth]);
-    for j in depth + 1..end.min(n) {
-        let others = pre.plus(&post[j + 1]);
-        let mut hull: Option<Contrib> = None;
-        for &k in &slots[j].positions {
-            *bounds += 1;
-            if b.eval.bound(p, &others.plus(&slots[j].points[k]).to_box(&b.weapon, timing.clone(), mains)).is_some() {
-                hull = Some(match hull {
-                    None => slots[j].points[k],
-                    Some(x) => x.hull(&slots[j].points[k]),
-                });
-            }
+    // Repeat until no hull narrows (at most 8 passes): a narrowed hull tightens every other control's test. One pass
+    // left two-sided bands (each limit with a floor) to an exhaustive walk: 2M bounds per pinned tuning (2026-12-21).
+    for _ in 0..8 {
+        let mut post = vec![Contrib::zero(); n + 1];
+        for i in (depth..n).rev() {
+            post[i] = post[i + 1].plus(&h[i]);
         }
-        h[j] = hull?;
-        pre = pre.plus(&h[j]);
+        let mut pre = acc.plus(&h[depth]);
+        let mut narrowed = false;
+        for j in depth + 1..end.min(n) {
+            let others = pre.plus(&post[j + 1]);
+            let mut hull: Option<Contrib> = None;
+            for &k in &slots[j].positions {
+                *bounds += 1;
+                if b.eval.bound(p, &others.plus(&slots[j].points[k]).to_box(&b.weapon, timing.clone(), mains)).is_some() {
+                    hull = Some(match hull {
+                        None => slots[j].points[k],
+                        Some(x) => x.hull(&slots[j].points[k]),
+                    });
+                }
+            }
+            let hull = hull?;
+            narrowed |= hull != h[j];
+            h[j] = hull;
+            pre = pre.plus(&h[j]);
+        }
+        if !narrowed {
+            break;
+        }
     }
     let mut suffix = vec![Contrib::zero(); n + 1];
     for i in (depth + 1..n).rev() {
@@ -349,6 +363,9 @@ fn tail_tuning(
         order: &'w [usize],
         keyed: &'w [Vec<usize>],
         suffix: &'w [Contrib],
+        /// Pass 1: the layout's best tail at this same loss, if any. A tail above it cannot win `compare_rows`
+        /// (equal loss, worse tail), so neither can a child whose tail bound is above it.
+        ceiling: Option<Tail>,
     }
     #[allow(clippy::too_many_arguments)]
     fn walk(
@@ -405,7 +422,8 @@ fn tail_tuning(
             };
             let keep = match target {
                 Some(t) => tail_lb.cmp_lex(t) != Ordering::Greater,
-                None => bt.as_ref().is_none_or(|x| tail_lb.cmp_lex(x) == Ordering::Less),
+                None => bt.as_ref().is_none_or(|x| tail_lb.cmp_lex(x) == Ordering::Less)
+                    && w.ceiling.as_ref().is_none_or(|c| tail_lb.cmp_lex(c) != Ordering::Greater),
             };
             if !keep {
                 continue;
@@ -417,7 +435,8 @@ fn tail_tuning(
         }
         Ok(false)
     }
-    let w = Walk { order: &order, keyed: &keyed, suffix: &suffix };
+    let ceiling = best.as_ref().filter(|bst| bst.loss == loss).map(|bst| bst.tail);
+    let w = Walk { order: &order, keyed: &keyed, suffix: &suffix, ceiling };
     let mut bt: Option<Tail> = None;
     walk(0, acc, &w, None, &mut bt, slots, chosen, stats, p, b, timing, mains, tunes_of, exact)?;
     let Some(t) = bt else { return Ok(()) };
@@ -430,6 +449,10 @@ fn tail_tuning(
         }
     }
     if !walk(0, acc, &w, Some(&t), &mut None, slots, chosen, stats, p, b, timing, mains, tunes_of, exact)? {
+        // A stop during this pass leaves the walk short of the tail: nothing found, not an error.
+        if stats.stopped {
+            return Ok(());
+        }
         return Err("tail tuning: no tuning reaches the best tail".into());
     }
     let tunes = tunes_of(chosen, slots.len());
@@ -525,7 +548,16 @@ pub fn best_tuning(
             }
         }
         if b.eval.objective.custom && depth == ctx.limit_end && depth < slots.len() && depth >= loss_controls && ctx.exact_loss.is_some() {
-            if !(stats.stopped || stats.over_budget) {
+            if stats.loss_only {
+                // Tiebreak-only controls write no loss or limit input: every completion meets the limits or none does.
+                let tunes = tunes_of(chosen, depth);
+                if let Some((loss, tail)) = exact(&tunes)? {
+                    let row = Row { loss, tail, cost, config: config.to_vec(), tunes_key: tunes_key(&tunes), tunes, config_key: config_key.to_string() };
+                    if best.as_ref().is_none_or(|bst| compare_rows(&row, bst) == Ordering::Less) {
+                        *best = Some(row);
+                    }
+                }
+            } else if !(stats.stopped || stats.over_budget) {
                 tail_tuning(depth, acc, slots, chosen, best, stats, p, b, timing, mains, tunes_of, exact, config, config_key, cost, ctx.exact_loss.unwrap())?;
             }
             return Ok(());
@@ -657,7 +689,7 @@ pub fn best_tuning(
         return Ok(best);
     }
     recurse(0, fixed, &mut ctx, &slots, &hulls, &suffix, loss_controls, &mut chosen, &mut best, stats, p, b, &timing, mains, &tunes_of, &exact, config, &config_key, cost)?;
-    trace(&best, stats, "full");
+    trace(&best, stats, if stats.loss_only { "pinned" } else { "full" });
     Ok(best)
 }
 

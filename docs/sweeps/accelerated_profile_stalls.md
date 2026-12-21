@@ -19,7 +19,7 @@ The first all-mode Accelerated sweep (`.scratch/arsenal-accel-20261206-170632`, 
 
 ## Cause 2: per-case oracle startup (fixed 2026-12-07)
 
-Each sweep case runs `tests/exact_ordinary_native_oracle.mjs`, which verifies every brute-force fixture before its one catalog case. SG 552 took 173 s of wall time for a 0.97 s solve, so a 204-case sweep would spend about 10 hours on startup. A 30-second skip rule therefore skipped SG 552, K416, M16A4, AUG, M4A1 and AK-12 before they printed a progress line, and those skips say nothing about the solver. Fixed: `run_sweep.py run` now verifies the fixtures once per sweep (with `--accelerated` for Accelerated sweeps; result in `fixtures.json` and `fixtures.log`), and each case passes `--skip-fixtures`. The same SG 552 case then took 1.5 s instead of 173 s.
+Each sweep case runs `tests/native_oracle.mjs`, which verifies every brute-force fixture before its one catalog case. SG 552 took 173 s of wall time for a 0.97 s solve, so a 204-case sweep would spend about 10 hours on startup. A 30-second skip rule therefore skipped SG 552, K416, M16A4, AUG, M4A1 and AK-12 before they printed a progress line, and those skips say nothing about the solver. Fixed: `run_sweep.py run` now verifies the fixtures once per sweep (with `--accelerated` for Accelerated sweeps; result in `fixtures.json` and `fixtures.log`), and each case passes `--skip-fixtures`. The same SG 552 case then took 1.5 s instead of 173 s.
 
 The next run also found a front-door bug: Warfare replays priced the build with the Operations table (`cost js=320554 rust=null`), so AKM Warfare failed. Warfare cost is now null in `tools/accelerated_solve.mjs`, as in `builder_model` and the Coordinate cross-check.
 
@@ -38,7 +38,7 @@ Fixes and evidence: [pruning_proofs.md](../optimization/pruning_proofs.md#accele
 
 - **Fixture step 340 s → 65 s.**
   - **Cause:** one fixture (CI-19 patch packages, 1,736 layouts, 544,600 builds) took 280 s. That was almost all in the oracle's brute-force reference, enumerated three times: once per Accelerated weight set and once for Exact ordinary.
-  - **Fix in `tests/exact_ordinary_native_oracle.mjs`:** each build's weight-free part (fold, raw components, stats, detailed values) is computed once per pack and request, then weighted per pass. Each layout's resolved build, mount checks and tuning grids are shared by its tunings, and `tuneGrid` computes each control's positions once.
+  - **Fix in `tests/native_oracle.mjs`:** each build's weight-free part (fold, raw components, stats, detailed values) is computed once per pack and request, then weighted per pass. Each layout's resolved build, mount checks and tuning grids are shared by its tunings, and `tuneGrid` computes each control's positions once.
   - **Checks:** the fixture report is identical apart from timings. Every fixture's build compared equal before and after scoring (608,828 builds), and the Node-only and `--accelerated-only` oracles pass. The CI-19 fixture now takes 34 s. Each fixture's time is `fixture_ms` in the report.
 - **Queue gaps.** Most Accelerated cases take 1–3 s, but `run_sweep.py` refilled slots on a 2 s tick, so one case started every 2–4 s. It now polls every 0.1 s, and Accelerated sweeps default to 4 cases at once with a quarter of the logical CPUs each (results do not depend on the thread count).
 
@@ -116,3 +116,67 @@ Still open at 10 s:
 - **M4A1 vertical camera shake:** stalls even with one entry. The kept nodes are unpinned (`loss< unpinned`, `open loss slot` on the six rail slots 4/17–4/35) and their bound sits about 3e-14 below the optimum: exact ties that only a pin can drop, and the rail slots are decided last.
 - **Fire rate, then ADS time:** on M4A1 and CI-19.
 - **Two-sided bands** (the isolation research's ±5% on every other element): pinned tunings take the time (190 s summed in 8 s, 40 deferrals, 430 pins). Under stat limits, every limit input is a loss input for pinning, so each pin's tuning searches 18 limits at once. This needs its own design, not a pruning patch.
+
+## 2026-12-21: perceived recoil, Custom stall classes and camera only
+
+Three TODO items from the 2026-12-21 review, fixed in this order. Proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#accelerated-solver-perceived-recoil-custom-stall-classes-and-plateau-pins-2026-12-21).
+
+**SR9 at the default weights (60/25/15).**
+- **Report:** about 283 s to certify; at 10 s Best found with a gap of 4.17 in both Detonation and Operations.
+- **Cause:** the pattern bounds ignored random recoil's multipliers (`m ≥ 1`), so every trigger-pattern node was bounded as if `m = 1`. The 2026-12-20 note had listed this as "not needed for soundness". On SR9 it is the whole gap.
+- **Fix:** the chart, affine and trigger pattern bounds multiply by the profile's own `m` (`boxeval.rs` `pattern_lower`, `pattern_lower_affine`, `trigger_pattern_lower`).
+
+**M4A1 Operations, Custom [ADS time, perceived recoil] with vertical camera shake ≤ 0.6.**
+- **Report:** Best found (ADS 153) at 15 s; 88 certified in 98 s by the old Node solver.
+- **Causes, and fixes, in order:**
+  1. *Perceived recoil's inputs were never tie-break inputs.* With perceived recoil below the first entry, its pattern, kick and shake inputs reached neither the loss targets nor `tail_targets`, so its sliders went unread. They now join the tail targets (`boxeval.rs` `recoil_targets`); the primary reads them only when perceived recoil is first.
+  2. *Every pin tuned the tie-break.* A pinned node's value needs only the exact loss; the tail it reports is the node bound's, raised by the tie bounds. Pins and proposals now tune the loss and limit controls and score the tie-break controls at their defaults (`TuneStats::loss_only`).
+  3. *One worker dove alone.* The last open subtree ran on one worker while the others slept. A dive now hands its remaining siblings to the pool when a worker sleeps and the queue is empty (`search.rs` `dive`).
+- **After:** ADS 88 found at once, certified in 20–24 s over five runs (was 16–52 s before fix 3), cost 276,668, objective [88, 75.1398], identical every run.
+
+**Custom: hip spread lower (M4A1, AKM).**
+- **Cause:** barrel 13020000355 swaps the waist-spread profile, and the bound took the hull over every reachable profile even when the writers were decided.
+- **Fix:** the ADS-profile tracking of 2026-12-06 generalized to every reference a loss or limit reads (`BExpr::Read`, `Bounder::refs_of`).
+- **After:** AKM Operations certified in 0.31 s (Best found 1.9165 with gap 10 before). It found a better build than the old Best found: 1.8344 at cost 299,138. M4A1 Operations went from 5 s to 1.3 s with the same certificate (1.8665, cost 276,640).
+
+**Custom: M4A1 lowest vertical camera shake.**
+- **Cause:** the optimum sits on a stability plateau (0.645 × 0.76³ × 0.12). The bound is about 3e-14 below it, so only a pin can drop the ties, and the six rail slots stayed open.
+- **Fixes:**
+  - The tie bounds are skipped for a one-entry list, whose tail is its exact key after the lift.
+  - Nodes whose open parts move only curve-mapped mains may pin under Custom too (main-only pins), when the primary reads no mapped main directly.
+  - The plateau pins below also apply.
+- **After:** Operations 13.3 s → 8.1 s (12.3 M nodes), Detonation 1.6 s; same certificate (0.0339767424 at cost 169,462).
+
+**Camera only, M4A1 `{0, 1, 0}`.**
+- **Cause:** see "Still open" in the 2026-12-07 section. Nodes whose stability range straddles the curve's clamp are neither flat nor prunable.
+- **Fix:** plateau pins (`Bounder::plateau`). The plateau around the decided part's own value is flat, so every completion on it shares the representative's exact loss. Every completion off it is bounded in slabs, and the pin holds only when each slab's bound is strictly above that loss.
+- **After:** Detonation Max 1,056 ms → 829 ms (all three phases 0.91 s). Operations Max 6.3 s → 5.1 s. Certificates identical.
+- **What remains in Operations:** `open loss slot` now leads the pin failures, from the rail slots of other attachments.
+
+**Two-sided stat-limit bands** (isolation research, ±5 % on every other element): still open at 10 s on M4A1 (vertical spring kick, fire rate lower, horizontal gun kick higher, shake, vertical pattern).
+- The restrict step now iterates to a fixpoint (`tune.rs` `restrict`). With it, fire rate lower finds a build, but none of these cases certifies.
+- In vertical spring kick lower, each slow pin evaluates about 2 M bounds over 5 s, and its single loss leaf has no feasible completion: the time goes to proving the limits infeasible.
+- This still needs its own design: tuning the limit controls jointly, with bounds per limit pair, and not as a pruning patch.
+
+**Caught in review.**
+- *Plateau representative off its plateau.* The first plateau pin anchored on the decided part's range, which counts an open slot's default part that the representative does not mount. On QJB 201 Operations, kick only, it certified a Max with worse Handling (100.06 against 98.81, same loss). `diff_accelerated` flagged it as `different`. The pin now checks the representative itself before claiming, and the case is a benchmark.
+- *Stop during the tail tuning's second pass.* A run stopped in that pass exited with "no tuning reaches the best tail". This predates the changes, but perceived recoil's tie-break inputs make the pass long enough to hit it (3 errors in the Custom grid). A stopped pass now returns nothing.
+
+**Gate:**
+- `verify_accelerated` 13/13: the 16 standing benchmark certificates are identical, and 5 cases were added (SR9 default weights, M4A1 ADS time then perceived recoil under a shake limit, AKM hip spread, QJB 201 Operations kick only, M4A1 vertical camera shake).
+- The oracle now also brute-forces perceived recoil, first and as a tie-break, and vertical camera shake.
+- `diff_accelerated` against `ff5c918`, benchmark weapons × bd/sol/mp × default/pattern/camera/kick, 30 s: 132 cases, 123 identical, 9 new (SR9), 0 different or lost; wall time ×1.02.
+- Custom grid against `ff5c918`, 10 s: 4 weapons (M4A1, AKM, MP5, CI-19) × bd/sol × 17 lists (8 single entries, each also with an ADS-time tie-break, plus [ADS time, perceived recoil]). Results:
+  - 102 identical, 21 new, 7 open in both, 0 different.
+  - The 3 errors are the stop race above (fixed).
+  - 3 "lost" are slowdowns with unchanged certificates, rerun at 30 s.
+
+**Slower, certificates unchanged** (CI-19; the main-only pins under Custom pin 197 k more nodes, and their tunings cost more than the splits they save: pinned tunings 73 → 128 core-s, deferrals 308 → 1,231):
+
+| CI-19 case | Before | After |
+|---|---|---|
+| Detonation, horizontal higher | 3.5 s | 5.8 s |
+| Detonation, horizontal higher, then ADS time | 3.2 s | 6.3 s |
+| Operations, fire rate lower, then ADS time | 6.7 s | 10.9 s |
+
+The trade is kept for M4A1 shake (11.0 → 8.1 s) and the plateau pins under Custom; a cheaper pinned tuning for flat cores would recover it.

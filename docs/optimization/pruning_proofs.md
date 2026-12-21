@@ -348,7 +348,7 @@ reached a deadline supplies no reusable exclusion.
 
 A timeout or failed shard closes no new phase. Earlier completed phases
 remain proven. An interrupted Max phase can return provisional price
-categories from its witnessed rows. [Independent oracle and phase parity](../../tests/exact_ordinary_native_oracle.mjs).
+categories from its witnessed rows. [Independent oracle and phase parity](../../tests/native_oracle.mjs).
 
 ## Fixed-factor product sets
 
@@ -413,7 +413,7 @@ of its 20 layouts. Each leaf bound must be at most the layout's exhaustive
 best loss and within 2 of it; the earlier enclosure left the double-riser
 layout 17 points below. The fixture also asserts that product sets were used
 and that staged results with 1 and 4 jobs match the exhaustive certificate.
-[Native oracle](../../tests/exact_ordinary_native_oracle.mjs). Measured
+[Native oracle](../../tests/native_oracle.mjs). Measured
 effect: [solver performance](solver_performance.md#changes-and-measured-effect).
 
 ## Interchangeable patch slots
@@ -502,7 +502,7 @@ The oracle's panel fixture (CI-19, barrel `13020000514`, two panels on three
 slots) asserts that the optimum mounts a panel, that permuted builds tie,
 that the reduction cuts, and that direct and staged (1, 4 and 8 jobs)
 certificates equal the exhaustive smallest tied build with the reduction on
-and off. [Panel fixture](../../tests/exact_ordinary_native_oracle.mjs).
+and off. [Panel fixture](../../tests/native_oracle.mjs).
 
 ## Patch packages
 
@@ -630,7 +630,7 @@ throws is counted in `patch_forecast_errors`): each turns the part off. Undeclar
 preset, an unknown detailed stat) make every stat `any`, which leaves layer 1
 only. Seeds and stored starts are not filtered.
 
-**Evidence.** Oracle fixtures ([native oracle](../../tests/exact_ordinary_native_oracle.mjs)):
+**Evidence.** Oracle fixtures ([native oracle](../../tests/native_oracle.mjs)):
 CI-19 with four muzzles and five patches on three patch-only slots, where
 `{001, 005, -}` and `{020, 010, 010}` have equal totals at different prices
 and 015 (+4 Accuracy) is dominated by 001 under Lowest Recoil; and the same
@@ -705,7 +705,7 @@ with reversed partition shards, and staged with 1, 4 and 8 requested jobs,
 each in both shard orders with a shared incumbent and seeded starts.
 Every run must report the same builds and tunes,
 with the exhaustive smallest tied configuration.
-[Tie regression](../../tests/exact_ordinary_native_oracle.mjs).
+[Tie regression](../../tests/native_oracle.mjs).
 
 ## Search-scope accounting
 
@@ -740,7 +740,7 @@ Three shard-level reductions have no section above:
   gives a legal build with the same state at a lower price, which is better in
   Max and Min. In Balanced it has higher merit or would contradict certified
   Min. A tie is impossible because the prices differ.
-  [Cover fixtures](../../tests/exact_ordinary_native_oracle.mjs).
+  [Cover fixtures](../../tests/native_oracle.mjs).
 
 ## 20-shot recoil span
 
@@ -863,7 +863,7 @@ most the row's handling. Results: 0 violations on MP5 Detonation (3,000
 samples, 1,746 pinned prefixes) and CI-19 Detonation (500 samples, 247
 pinned prefixes). The
 brute-force fixtures in
-[the oracle](../../tests/exact_ordinary_native_oracle.mjs) (`--accelerated`)
+[the oracle](../../tests/native_oracle.mjs) (`--accelerated`)
 certify the exhaustive optimum, including the twin fixture where two grips
 reach the same loss only after tuning and the cheaper one wins, and the
 legacy-pattern fixture that caught the schedule bug.
@@ -1058,7 +1058,7 @@ certificate is identical. AN-94 limited takes 94 s instead of 334 s, M4A1
 automorphism check rejects it.
 
 **Evidence.** See the milestone 3 block in the solver-rebuild map and
-`tests/exact_ordinary_native_oracle.mjs --accelerated` (stat-limit fixtures,
+`tests/native_oracle.mjs --accelerated` (stat-limit fixtures,
 including a limit just below the unconstrained optimum's value, and the
 patch-symmetry fixture), and `accelerated solve --check-bound N`, which
 under limits also checks that a layout's best tuning is no worse than each
@@ -1159,7 +1159,7 @@ these conditions, checked on the compiled model:
   full domain, which is finite, so the build a phase certifies without the
   reduction is kept. More than 2^15 packages turns the reduction off.
 
-**Evidence.** `tests/exact_ordinary_native_oracle.mjs --accelerated`: 57
+**Evidence.** `tests/native_oracle.mjs --accelerated`: 57
 fixtures, all solved (no skips), each equal to brute force at two weightings,
 including Warfare, the portable legacy norm (whose `deterministicHypot` is the
 same number as V8's formula), one fixture per registered stat with a limit
@@ -1482,8 +1482,56 @@ Random recoil enters the Lowest Recoil pattern as the user's chosen model ([deci
   - so each pattern is at least its unmultiplied value, which the chart, affine and trigger bounds already bound from below.
 
   The pattern cap and the normalized loss read the same components, and the stock baseline carries the stock profile's `m`.
-- **Not done:** taking the smallest `m` among a box's reachable profiles would tighten the bound. It is not needed for soundness.
+- **Done 2026-12-21:** the bounds now multiply by each profile's own `m` ([below](#accelerated-solver-perceived-recoil-custom-stall-classes-and-plateau-pins-2026-12-21)); SR9 at the default weights needed it.
 - **Evidence:**
   - the oracle's Accelerated fixtures match brute force under the new score;
   - `tests/accelerated_scoring.mjs` gives bit-identical JS and Rust results on ASh-12, M16A4, QJB 201 and QCQ171;
   - in the benchmark, kick-only, camera-only and Custom gun-kick cases keep identical certificates, and the pattern-weighted cases changed and were re-accepted.
+
+## Accelerated solver: perceived recoil, Custom stall classes and plateau pins (2026-12-21)
+
+Stall reports and numbers: [stall report](../sweeps/accelerated_profile_stalls.md#2026-12-21-perceived-recoil-custom-stall-classes-and-camera-only). Each rule below answers the checklist; a rule that changes no bound or pin (scheduling, a skipped refinement) says so.
+
+**Random multipliers in the pattern bounds** (`boxeval.rs` `pattern_lower`, `pattern_lower_affine`, `trigger_pattern_lower`).
+- *Claim:* for each ADS profile, `vertical·m_v + tier·(horizontal·m_h)` and `mx·m_h + my·m_v − ny·m_v`, evaluated on the existing lower bounds of their inputs, bound the multiplied pattern from below.
+- *Proof:* the inputs' bounds are non-negative (span terms, `max(0, ·)`, `−min(0, ·)`) and `m ≥ 1 > 0`. A float product with a fixed non-negative factor is monotone in the other factor, and so are float addition and the outward `down` rounding of the affine form. The bound is evaluated per profile and the least taken over the box's reachable profiles, as before. Each profile's `m` is that profile's exported constant, the one the scorer multiplies by.
+- *Checklist:* inputs: the profile, already tracked (2026-12-06). Zero weights: the pattern term is skipped when unweighted and uncapped. No cache, representative or tie change. Rounding: monotone, shown above.
+
+**Perceived recoil's inputs as tie-break inputs** (`boxeval.rs` `recoil_targets`, `core_loss_targets`, `tail_targets`).
+- *Claim:* in a Custom list, the pattern, kick and shake inputs are loss targets only when perceived recoil is the first entry. When it is a later entry, they are tail targets.
+- *Proof:* the primary's loss reads only its own inputs (`primary_reads`), so an input it does not read cannot change the loss or invalidate a pin. Tail targets play Handling's role ([2026-12-20](../sweeps/accelerated_profile_stalls.md#2026-12-20-custom-exact-ties-and-tie-break-entries-fixed-in-part)): they are bounded in the tail and tuned by `tail_tuning`, so the leaf rows' tails are exact. Before the change these inputs were in neither set, so tie-break tuning left the perceived-recoil sliders unread. A pattern cap still adds H and V to the loss targets.
+- *Checklist:* zero weights: `recoil_targets` adds a term's inputs only when its default weight is positive. Evidence: the oracle now brute-forces `[perceivedRecoil]` and `[adsTime, perceivedRecoil]`.
+
+**Loss-only pinned tunings and proposals** (`tune.rs` `TuneStats::loss_only`, `search.rs` `pinned_loss`, `propose`).
+- *Claim:* a pin's value needs the exact least loss over the representative's tunings and its set of loss-optimal tunings (the ties). It does not need the best tail.
+- *Proof:* the loss and limit controls are still searched completely. Only the controls after `limit_end`, which write no loss and no limit input, are scored at their defaults. So a loss leaf is feasible at the defaults exactly when some completion of those controls is (`tune.rs`, the `loss_only` branch). The pinned node's tail is still the node bound's tail, raised only by the tie bounds (`search.rs` `Pin::Exact`), so it never takes the default-slider row's tail. The row found is a real build, so it may serve as an incumbent.
+- *Checklist:* cache: the cached pin holds the loss and the ties, both unchanged by this rule. Representative: unscorable is handled as before.
+
+**Decided references** (`boxeval.rs` `BExpr::Read`, `Refs`; `bound.rs` `ref_nodes`, `refs_of`).
+- *Claim:* the 2026-12-06 profile argument ([above](#accelerated-solver-the-boxs-ads-recoil-profile-2026-12-06)) holds for every reference a loss or limit reads, for example the waist-spread profile that a barrel swaps.
+- *Proof:* with every reference-writing node's activation decided, folding the active writers alone, in native order, gives every completion's references. Each reference is the last write among the active writers, tunes carry none, and other nodes do not write them. `BExpr::Read` then evaluates the decided id's value. While any writer is undecided, it evaluates the hull over every reachable id, which is the old behaviour. A laser operation that carries a reference turns tracking off (`ref_nodes` is None), as for profiles. A read with only one reachable id stays a constant.
+- *Checklist:* inputs: references, now decided or hulled. Cache: `ref_cache` is keyed on the sorted active writers, which determine the fold.
+
+**Main-only pins under Custom** (`bound.rs` `custom_ok`).
+- *Claim:* the 2026-12-07 flat-mapping pin ([above](#accelerated-solver-unread-terms-and-flat-main-attribute-mappings-2026-12-07)) holds for a Custom list whose first entry is a detailed stat that reads no curve-mapped main directly, when no stat limit is set.
+- *Proof:* the loss is a function of the primary's inputs. When the primary reads mains only through the mappings, constant mapped values give bit-identical inputs and the same loss, as in the original proof. A primary that is itself a main stat, or perceived recoil, keeps main-only pins off. Limits keep them off as before.
+
+**Plateau pins** (`bound.rs` `Bounder::plateau`, `Bounder::on_plateau`, `NodeBound::plateau`; `search.rs` at `claim`).
+- *Claim:* suppose a node's open choices move only curve-mapped mains, and the mappings are not constant over the node's range `R`. Take, for each main, the largest stretch `P_k ⊆ R_k` that contains the decided part's own range and over which every loss mapping is constant. Let `off` be the least box bound over the slabs `bx` with one main restricted to `bx_k \ P_k`. Then, if the representative's exact loss is `v` and `off > v`, the node's least completion loss is exactly `v`, and its loss-optimal tunings are among the representative's ties.
+- *Proof:*
+  - A completion at a tuning τ whose mains all lie in `P` has the representative's mapped values. Its other loss inputs come from the decided part and τ. Main values are integer sums, so these inputs are bit-identical to the representative's at τ, and so is its loss.
+  - The representative's mains under every τ lie inside `P`. This is checked on the representative itself (`on_plateau`: the weapon plus each mounted node's contribution, which spans its control positions) before a pin is computed. A representative off the plateau gets no pin and nothing is cached. The decided part's range (`alone`) is not enough: it counts an open slot's default part, which the representative does not mount. A review differential caught this. On QJB 201 Operations, kick only, the representative of a rail node lacked the stock's +8 stability, so it sat off the plateau. Its higher loss then cut the node, and the run certified a Max with worse Handling (100.06 against 98.81).
+  - A completion at τ with some main `k` outside `P_k` lies in the slab for `k` and that side, so its loss is at least `off`, which is greater than `v`.
+  - Every completion's loss is therefore at least `v`. One reaching `v` does so at a τ on the plateau, where τ is loss-optimal for the representative, so it is one of the ties. That is all the tie bounds and the first-entry lift use.
+  - If `off ≤ v`, the pin is dropped and the node keeps its plain bound. `Pin::Above(c)` becomes the bound `min(next_up(c), off)`. An unscorable representative keeps the plain bound.
+- *Checklist:*
+  - Inputs: mains only, the same precondition as flat pins (`table_loss_free || table_main_only`).
+  - Cache: the plateau's mapped constants join the core key. A value is cached only from a representative on its plateau (or a flat range) with those constants, and it equals the loss of any completion on another node's plateau with the same core and constants. So a cache hit needs no representative check. `off` is never cached; each node computes its own.
+  - Rounding: bit equality on the plateau, and outward box bounds on the slabs.
+  - Scope: off wherever flat pins are off (floors, limits).
+  - Ties: `off > v` is strict.
+
+**Not bound changes:**
+- *The restrict fixpoint* (`tune.rs` `restrict`) repeats the existing sound narrowing, at most 8 passes or until no hull narrows. Each pass narrows hulls that already enclose every feasible tuning, so their intersection does too.
+- *Dive donation* (`search.rs` `dive`) hands the remaining siblings to the pool when a worker sleeps and the queue is empty. Every child is either dived or settled, so none is dropped; only the order changes.
+- *Skipping the tie bounds for a one-entry list* (`exact_tail`) leaves the tail at its lifted value. That value is a lower bound already, and the tie bounds could only raise it, so the bound is weaker, never wrong.

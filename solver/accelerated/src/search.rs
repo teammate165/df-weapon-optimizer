@@ -880,6 +880,15 @@ impl<'a> Worker<'a> {
             let t_pin = std::time::Instant::now();
             let exact = match self.pinned.claim(&core, reuse) {
                 Claim::Hit(v) => v,
+                // A plateau pin's value holds only when its representative lies on the plateau; a cached value
+                // already came from one that did, with the same mapped constants (`pruning_proofs.md`).
+                Claim::Mine(_) if nb.plateau.as_ref().is_some_and(|(plat, _)| {
+                    let config = self.config_of(assign);
+                    !self.p.graph.mount(&self.p.model.mounts, &config).is_ok_and(|(mounted, _)| self.b.on_plateau(&mounted, plat))
+                }) => {
+                    self.pinned.finish(&core, None);
+                    Pin::Failed
+                }
                 Claim::Mine(prior) => {
                     // The claim may have waited on another worker's tuning: tune against today's incumbents.
                     self.refresh_view();
@@ -908,6 +917,17 @@ impl<'a> Worker<'a> {
                 }
             };
             self.prof[1] += t_pin.elapsed().as_secs_f64();
+            // A plateau pin covers the completions on the plateau; the rest must be strictly worse (`Bounder::plateau`).
+            let exact = match (exact, nb.plateau.as_ref().map(|x| x.1)) {
+                (Pin::Exact(v, ..), Some(off)) if !(off > v) => Pin::Failed,
+                // Off-plateau completions map other values than the representative: keep the plain bound.
+                (Pin::Unscorable, Some(_)) => Pin::Failed,
+                (Pin::Above(c), Some(off)) => {
+                    loss = loss.max(next_up(c).min(off));
+                    Pin::Failed
+                }
+                (e, _) => e,
+            };
             match exact {
                 // The core's representative layout cannot be scored. With the firing schedule unread by the loss, the
                 // schedule writers are loss-free and left out of the core, so a completion may schedule (and score)
@@ -924,10 +944,13 @@ impl<'a> Worker<'a> {
                     if let Some(x) = first {
                         tail = tail.lift_first(x);
                     }
+                    // A one-entry Custom list's tail is its key, already exact after the lift: the tie bounds below
+                    // could not raise it (M4A1 lowest vertical camera shake: 40 of 230 core-seconds).
+                    let exact_tail = first.is_some() && tail.len() == 1;
                     if let Some(t) = t {
                         // Only loss-optimal tunings can be best: the handling bound under each, fixed.
                         let mut h: Option<Tail> = None;
-                        for tie in t.iter() {
+                        for tie in t.iter().filter(|_| !exact_tail) {
                             let mut ov: HashMap<usize, Contrib> = HashMap::new();
                             let mut per: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
                             for &(n, c, k) in tie {
@@ -990,7 +1013,10 @@ impl<'a> Worker<'a> {
         let config = self.config_of(&assign);
         let Ok((mounted, price)) = self.p.graph.mount(&self.p.model.mounts, &config) else { return };
         let t = Instant::now();
+        // A genuine row at the core's exact loss is what prunes; its leaf tunes the tiebreak in full later.
+        self.tune.loss_only = true;
         let tuned = best_tuning(self.p, self.b, &config, &mounted, price, &mut self.tune, n.ties.as_deref());
+        self.tune.loss_only = false;
         self.prof[3] += t.elapsed().as_secs_f64();
         if let Ok(Some(row)) = tuned {
             self.offer(row);
@@ -1047,7 +1073,9 @@ impl<'a> Worker<'a> {
         let cutoff = self.view.loss_cutoff(cost);
         self.tune.cutoff = cutoff;
         self.tune.cut = false;
+        self.tune.loss_only = true;
         let tuned = best_tuning(self.p, self.b, &config, &mounted, cost, &mut self.tune, None);
+        self.tune.loss_only = false;
         self.tune.record_ties = false;
         self.tune.cutoff = None;
         match tuned {
@@ -1273,7 +1301,17 @@ impl<'a> Worker<'a> {
             let (x, y) = (self.view.keys(a), self.view.keys(b));
             x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1))
         });
-        for k in kids {
+        let mut rest = kids.into_iter();
+        while let Some(k) = rest.next() {
+            // Others sleep on an empty frontier: hand them this subtree's other children. A dive keeps its subtree, so
+            // one worker finished M4A1 [ADS time, perceived recoil]'s last subtree alone for up to 30 s (2026-12-21).
+            // `pending` counts this held node, so the phase cannot end before the pushed children are taken.
+            if rest.len() > 0 && self.pool.sleepers.load(AtomicOrdering::Relaxed) > 0 && self.pool.queued.load(AtomicOrdering::Relaxed) == 0 {
+                for x in rest.by_ref() {
+                    self.settle(x);
+                }
+                self.flush();
+            }
             self.dive(k)?;
         }
         Ok(())

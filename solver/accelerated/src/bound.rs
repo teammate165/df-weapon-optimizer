@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 pub const MAX_MAINS: usize = 6;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Contrib {
     pub add: [Sum; SCORED],
     pub mult_a: [Sum; SCORED],
@@ -110,7 +110,7 @@ impl Contrib {
                 mult_c: self.mult_c[i].widen(),
             };
         }
-        BoxIn { targets, mains: self.mains[..mains].to_vec(), timing: sched.chart, profile: sched.profile, joint: self.joint }
+        BoxIn { targets, mains: self.mains[..mains].to_vec(), timing: sched.chart, profile: sched.profile, refs: sched.refs, joint: self.joint }
     }
 }
 
@@ -365,6 +365,10 @@ pub struct Bounder {
     /// kept-or-dropped rule depends on other nodes, so the profile is left open).
     profile_nodes: Option<Vec<usize>>,
     profile_cache: Sharded<Vec<usize>, Option<usize>>,
+    /// Nodes whose operations write any profile reference, when a limit or entry reads one (`Sched::refs`); None
+    /// otherwise or when a laser operation writes one (its kept-or-dropped rule depends on other nodes).
+    ref_nodes: Option<Vec<usize>>,
+    ref_cache: Sharded<Vec<usize>, Option<crate::boxeval::Refs>>,
     pub relevant_mains: usize,
     /// The weapon's own operations (fold order: before every item), enclosed like an item's.
     pub weapon: Contrib,
@@ -563,8 +567,14 @@ impl Bounder {
         let mut nodes = Vec::with_capacity(mounts.nodes.len());
         let mut timing_nodes = Vec::new();
         let mut profile_nodes = Some(Vec::new());
+        let mut ref_nodes = Some(Vec::new());
         for (i, n) in mounts.nodes.iter().enumerate() {
             let item = m.items.get(&n.item).ok_or_else(|| format!("model has no item {}", n.item))?;
+            if item.ops.iter().any(|op| op.laser.is_some() && op.reference.is_some()) {
+                ref_nodes = None;
+            } else if let Some(list) = ref_nodes.as_mut().filter(|_| item.ops.iter().any(|op| op.reference.is_some())) {
+                list.push(i);
+            }
             let mut c = Contrib::zero();
             let mut timing_writer = item.r#override.is_some() || item.unmodeled;
             let mut writes_reference = false;
@@ -703,6 +713,7 @@ impl Bounder {
 
         // With one reachable profile every box already uses it: no tracking (it costs a lookup per node).
         let profile_nodes = profile_nodes.filter(|_| eval.profile_count() > 1);
+        let ref_nodes = ref_nodes.filter(|_| eval.reads_refs);
         let mut b = Bounder {
             eval,
             levels,
@@ -716,6 +727,8 @@ impl Bounder {
             timing_cache: Sharded::new(usize::MAX),
             profile_nodes,
             profile_cache: Sharded::new(usize::MAX),
+            ref_nodes,
+            ref_cache: Sharded::new(usize::MAX),
             relevant_mains: router.mains.len(),
             weapon,
             root_table: None,
@@ -794,9 +807,14 @@ impl Bounder {
             .map(|n| n.contrib.loss_free(&lt, &lm) && (!n.timing_writer || !schedule_read) && !n.timing_tuned && !n.writes_reference)
             .collect();
         // Main-only: loss-free apart from curve-mapped mains. Off under floors and stat limits, which read mains (or
-        // more) for eligibility, so a flat mapping would not make completions interchangeable.
+        // more) for eligibility, so a flat mapping would not make completions interchangeable. Custom: only when the
+        // first entry is a detailed stat that reads no main target, so it reads mains through the curve mappings
+        // `loss_mappings_flat` checks (later entries play Handling's part, as for Lowest Recoil).
         let no_mains = vec![false; lm.len()];
-        let main_only_allowed = !b.eval.limits.any() && !b.eval.objective.custom;
+        let custom_ok = !b.eval.objective.custom
+            || (matches!(b.eval.objective.primary, crate::objective::Term::Detailed { .. })
+                && b.eval.primary_reads().iter().all(|t| !router.mains.contains_key(t)));
+        let main_only_allowed = !b.eval.limits.any() && custom_ok;
         b.node_main_only = b
             .nodes
             .iter()
@@ -1070,6 +1088,8 @@ impl Bounder {
         // decided part alone (the representative `pinned_loss` scores): main values are integer sums, so the mapped
         // inputs are the same constant, and these choices write no other loss input.
         let main_open = uncertain & 2 != 0 || open.iter().any(|&(g, k)| !self.table_loss_free[g][k]);
+        let bx = acc.to_box(&self.weapon, timing.clone(), self.relevant_mains);
+        let mut plateau = None;
         let pinned = uncertain & 1 == 0
             && (matches!(timing.chart, Timing::Known(_)) || !self.eval.uses_timing())
             && open.iter().all(|&(g, k)| self.table_loss_free[g][k] || self.table_main_only[g][k])
@@ -1080,7 +1100,12 @@ impl Bounder {
                     .collect();
                 // The constants join the pin cache key: a core shares its exact loss only with nodes whose mapped
                 // loss inputs are the same constants (another flat stretch of a curve has another value).
-                match self.eval.loss_mappings_flat(&range) {
+                let flat = self.eval.loss_mappings_flat(&range).or_else(|| {
+                    let (values, plat, off) = self.plateau(p, &bx, &range, &alone)?;
+                    plateau = Some((plat, off));
+                    Some(values)
+                });
+                match flat {
                     Some(values) => {
                         core.push(usize::MAX);
                         core.extend(values.iter().map(|v| v.to_bits() as usize));
@@ -1108,7 +1133,7 @@ impl Bounder {
                 format!("open loss slots {}", slots.join(" "))
             });
         }
-        let bound = self.eval.bound(p, &acc.to_box(&self.weapon, timing, self.relevant_mains));
+        let bound = self.eval.bound(p, &bx);
         match bound {
             None => NodeBound::infeasible(),
             Some(b) => NodeBound {
@@ -1117,6 +1142,7 @@ impl Bounder {
                 selected,
                 costs,
                 feasible: true,
+                plateau,
                 core: pinned.then(|| {
                     // Sort the items only; a flat-mapping suffix (after `usize::MAX`) keeps its order.
                     let items = core.iter().position(|&x| x == usize::MAX).unwrap_or(core.len());
@@ -1200,6 +1226,56 @@ impl Bounder {
         acc
     }
 
+    /// Plateau pin (`pruning_proofs.md`, "Plateau pins"): the open choices move only curve-mapped mains, and the
+    /// loss mappings are not constant over `range` but are over the largest box around the decided part alone (the
+    /// representative `pinned_loss` scores). Returns that box's mapped values and the least loss bound over the rest
+    /// of `bx` (one slab per main and side, others at their full range). Every completion in the box shares the
+    /// representative's exact loss; the caller keeps the pin only when every other completion is bounded above it.
+    /// None when the decided part alone is not on a flat stretch. `alone` can count an open slot's default part,
+    /// which the representative does not mount, so the caller must also check the representative
+    /// (`on_plateau`). M4A1 camera only: nodes whose rail patches push stability past the curve's clamp stayed open
+    /// (2026-12-07 stall report).
+    fn plateau(&self, p: &Prepared, bx: &BoxIn, range: &[(i64, i64)], alone: &Contrib) -> Option<(Vec<f64>, Vec<(i64, i64)>, f64)> {
+        let mut plat = range.to_vec();
+        for k in 0..range.len() {
+            let (lo, hi) = range[k];
+            let (mut a, mut z) = (alone.mains[k].0.max(lo), alone.mains[k].1.min(hi));
+            if a > z || !(a..z).all(|t| self.eval.loss_mappings_equal(k, t, t + 1)) {
+                return None;
+            }
+            while a > lo && self.eval.loss_mappings_equal(k, a - 1, a) {
+                a -= 1;
+            }
+            while z < hi && self.eval.loss_mappings_equal(k, z, z + 1) {
+                z += 1;
+            }
+            plat[k] = (a, z);
+        }
+        let values = self.eval.loss_mappings_flat(&plat)?;
+        let mut off = f64::INFINITY;
+        for k in 0..range.len() {
+            let (lo, hi) = bx.mains[k];
+            for (x, y) in [(lo, plat[k].0 - 1), (plat[k].1 + 1, hi)] {
+                if x > y {
+                    continue;
+                }
+                let mut slab = bx.clone();
+                slab.mains[k] = (x, y);
+                if let Some(b) = self.eval.bound(p, &slab) {
+                    off = off.min(b.loss);
+                }
+            }
+        }
+        Some((values, plat, off))
+    }
+
+    /// Do a layout's mains lie inside `plat` under every tuning? Its range is the weapon plus each mounted node's
+    /// contribution, which spans the node's control positions.
+    pub fn on_plateau(&self, mounted: &[MountedNode], plat: &[(i64, i64)]) -> bool {
+        let c = mounted.iter().fold(self.weapon, |a, m| a.plus(&self.nodes[m.node].contrib));
+        plat.iter().enumerate().all(|(k, &(lo, hi))| lo <= c.mains[k].0 && c.mains[k].1 <= hi)
+    }
+
     /// The firing schedules shared by every completion, when every timing writer's activation is decided.
     fn timing(&self, p: &Prepared, s: &mut Session) -> Sched {
         let profile = self.profile_nodes.as_ref().and_then(|list| {
@@ -1215,17 +1291,30 @@ impl Bounder {
             }
             self.profile_of(p, active)
         });
+        let refs = self.ref_nodes.as_ref().and_then(|list| {
+            let mut active = Vec::new();
+            for &n in list {
+                let (lo, hi) = s.atom_bounds(self.nodes[n].active);
+                if lo != hi {
+                    return None;
+                }
+                if lo == 1 {
+                    active.push(n);
+                }
+            }
+            self.refs_of(p, active)
+        });
         let mut active = Vec::new();
         for &n in &self.timing_nodes {
             let (lo, hi) = s.atom_bounds(self.nodes[n].active);
             if lo != hi {
-                return Sched { profile, ..Sched::unknown() };
+                return Sched { profile, refs, ..Sched::unknown() };
             }
             if lo == 1 {
                 active.push(n);
             }
         }
-        Sched { profile, ..self.timing_of(p, active) }
+        Sched { profile, refs, ..self.timing_of(p, active) }
     }
 
     /// The firing schedules of a layout whose mounted nodes are `mounted` (any order).
@@ -1233,7 +1322,22 @@ impl Bounder {
         let active = mounted.iter().copied().filter(|n| self.timing_nodes.contains(n)).collect();
         let profile = self.profile_nodes.as_ref()
             .and_then(|list| self.profile_of(p, mounted.iter().copied().filter(|n| list.contains(n)).collect()));
-        Sched { profile, ..self.timing_of(p, active) }
+        let refs = self.ref_nodes.as_ref()
+            .and_then(|list| self.refs_of(p, mounted.iter().copied().filter(|n| list.contains(n)).collect()));
+        Sched { profile, refs, ..self.timing_of(p, active) }
+    }
+
+    /// The profile references when exactly the reference writers `active` are mounted: references fold in native
+    /// order from the weapon's own, and no other node writes one (as `profile_of`).
+    fn refs_of(&self, p: &Prepared, mut active: Vec<usize>) -> Option<crate::boxeval::Refs> {
+        active.sort_by_key(|&n| self.rank[n]);
+        if let Some(r) = self.ref_cache.get(&active) {
+            return r;
+        }
+        let mounted: Vec<MountedNode> = active.iter().map(|&n| MountedNode { node: n, equipped: true }).collect();
+        let r = fold::evaluate(p, &mounted, &Tunes::new()).ok().map(|state| Arc::new(state.references));
+        self.ref_cache.insert(active, r.clone());
+        r
     }
 
     /// The ADS recoil profile when exactly the profile writers `active` are mounted: the reference folds in native
@@ -1273,7 +1377,7 @@ impl Bounder {
                 Err(_) => Timing::Unknown,
             },
         };
-        let t = Sched { chart, profile: None };
+        let t = Sched { chart, profile: None, refs: None };
         self.timing_cache.insert(active, t.clone());
         t
     }
@@ -1334,11 +1438,15 @@ pub struct NodeBound {
     /// When every completion has the same loss (nothing open can change a loss input): the mounted items that
     /// determine it.
     pub core: Option<Vec<usize>>,
+    /// A plateau pin (`Bounder::plateau`): the plateau's main ranges and the loss bound of the completions off it.
+    /// The pin holds only when the representative lies on the plateau (`Bounder::on_plateau`) and that bound is
+    /// above the core's exact loss (those completions are then strictly worse).
+    pub plateau: Option<(Vec<(i64, i64)>, f64)>,
 }
 
 impl NodeBound {
     pub fn infeasible() -> NodeBound {
-        NodeBound { loss: f64::INFINITY, tail: crate::objective::Tail::infinite(crate::objective::MAX_TERMS as u8), selected: 0, costs: Bits::new(1), feasible: false, core: None }
+        NodeBound { loss: f64::INFINITY, tail: crate::objective::Tail::infinite(crate::objective::MAX_TERMS as u8), selected: 0, costs: Bits::new(1), feasible: false, core: None, plateau: None }
     }
 }
 
