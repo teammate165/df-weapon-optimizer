@@ -10,7 +10,7 @@ export const RECOIL_SCORING='perceived-v1';
 export function savedScoringNote(build){
  if(build?.preset==='agility')return ' Saved with Highest Agility, which was removed; not rescored.';
  return build?.preset==='recoil'&&build.recoil_scoring!==RECOIL_SCORING
-  ?' This build was saved under an earlier Lowest Recoil scoring; it now scores pattern, camera shake and kick.':'';
+  ?' This build was saved under an earlier Lowest Recoil scoring; its saved weights load as saved (the new default is pattern 60, camera shake 25, kick 15).':'';
 }
 
 function encode(value){

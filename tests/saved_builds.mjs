@@ -75,7 +75,8 @@ const stamped=optimizerStore.read(optimizerStore.save(exactBuild,'Stamped').id).
 assert.equal(stamped.recoil_scoring,'perceived-v1');
 assert.equal(savedScoringNote(stamped),'');
 const {recoil_scoring:_,...older}=stamped;
-assert.match(savedScoringNote(older),/saved under an earlier Lowest Recoil scoring; it now scores pattern, camera shake and kick/);
+// Its saved weights load as saved (often kick only), so the note must not claim the new mix applies.
+assert.match(savedScoringNote(older),/saved under an earlier Lowest Recoil scoring; its saved weights load as saved \(the new default is pattern 60, camera shake 25, kick 15\)/);
 assert.match(savedScoringNote({...stamped,recoil_scoring:'kick-felt-v1'}),/earlier Lowest Recoil scoring/);
 // A Highest Agility save (removed 2026-12-21) still loads, shown as from the removed preset, not rescored.
 assert.equal(optimizerStore.read(optimizerStore.save(passBuild,'Agility').id).build.recoil_scoring,undefined);
