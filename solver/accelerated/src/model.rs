@@ -2,7 +2,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 8;
+pub const SCHEMA: u32 = 9;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -165,6 +165,19 @@ pub struct RecoilProfile {
     pub r#loop: Option<Phase>,
     /// Random recoil's pattern multiplier [H, V] (`tools/timed_recoil.mjs` `randomMultipliers`; 1 without a chart).
     pub random: [f64; 2],
+    /// ADS camera-shake amplitude [pitch, yaw] of this row (`tools/perceived_recoil.mjs` `shakeSquared`).
+    pub shake: [f64; 2],
+}
+
+/// `tools/perceived_recoil.mjs`: the per-weapon scale of the perceived recoil score and the reference kick.
+#[derive(Deserialize, Debug)]
+pub struct Perceived {
+    pub pattern_scale: f64,
+    /// "amplitude" (the ADS row's amplitudes times the multipliers) or "multiplier" (the multipliers alone).
+    pub shake_form: String,
+    pub shake_scale: f64,
+    pub kick2_ref: f64,
+    pub kick_to_units2: f64,
 }
 
 #[derive(Deserialize, Debug)]
@@ -397,6 +410,8 @@ pub struct Model {
     pub baseline: HashMap<String, serde_json::Value>,
     /// Lowest Recoil kick coefficients (`tools/kick_score.mjs`).
     pub kick_score: KickScore,
+    /// Perceived recoil scale (`tools/perceived_recoil.mjs`).
+    pub perceived: Perceived,
     pub mounts: Mounts,
     /// Every registered detailed stat (`builder/detailed-stats.mjs`) the Accelerated solver supports.
     pub detailed_stats: Vec<DetailedStat>,

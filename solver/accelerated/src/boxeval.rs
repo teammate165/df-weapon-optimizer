@@ -803,10 +803,12 @@ impl Evaluator {
         } else {
             0.0
         };
-        let camera = if self.camera() { hypot_lower(value(H_SHAKE).min_abs(), value(V_SHAKE).min_abs()) } else { 0.0 };
+        let shake2 = if self.camera() { self.shake_lower(p, value(V_SHAKE), value(H_SHAKE), b.profile) } else { 0.0 };
         let lower = Components {
-            pattern,
-            camera,
+            // Every build's pattern is non-negative, so a negative (or undefined) lower bound squares as 0.
+            pattern: if pattern > 0.0 { pattern } else { 0.0 },
+            camera: 0.0,
+            shake2,
             kick,
             ads_seconds: value(ADS).lo,
             sprint_to_fire_seconds: value(SPRINT).lo,
@@ -816,7 +818,7 @@ impl Evaluator {
         if check_limits && self.limits.pattern_max.is_some_and(|cap| pattern > cap) {
             return None;
         }
-        let (loss, handling) = objectives(&lower, &p.baseline, &self.weights).ok()?;
+        let (loss, handling) = objectives(&lower, &p.baseline, &self.weights, &p.model.perceived).ok()?;
         Some(Bound { loss: if loss.is_nan() { f64::NEG_INFINITY } else { loss }, tail: crate::objective::Tail::one(if handling.is_nan() { f64::NEG_INFINITY } else { handling }) })
     }
 
@@ -894,6 +896,30 @@ impl Evaluator {
             best = best.min(trigger_pattern_lower(profile, h, v, single, shots as usize));
         }
         if best == f64::INFINITY { f64::NEG_INFINITY } else { best }
+    }
+
+    /// A lower bound of `scorer::components`' shake2 over the box: each operation (product, square, sum) is monotone
+    /// in the absolute multipliers, so the formula at their least absolute values is exact-or-lower; least over the
+    /// ADS recoil rows the box can select (a decided row bounds that row only).
+    fn shake_lower(&self, p: &Prepared, v: Iv, h: Iv, profile: Option<usize>) -> f64 {
+        let (mv, mh) = (v.min_abs(), h.min_abs());
+        if !(mv >= 0.0 && mh >= 0.0) {
+            return 0.0;
+        }
+        if p.model.perceived.shake_form == "multiplier" {
+            return mv * mv + mh * mh;
+        }
+        let ids = match profile {
+            Some(i) => &self.profiles[i..=i],
+            None => &self.profiles[..],
+        };
+        let mut best = f64::INFINITY;
+        for id in ids {
+            let [pitch, yaw] = p.model.recoil_profiles.get(id).map_or([0.0, 0.0], |r| r.shake);
+            let (sv, sh) = (pitch.abs() * mv, yaw.abs() * mh);
+            best = best.min(sv * sv + sh * sh);
+        }
+        if best.is_finite() { best } else { 0.0 }
     }
 
     fn chart_lower(&self, p: &Prepared, h: Iv, v: Iv, timing: &Timing, profile: Option<usize>) -> f64 {

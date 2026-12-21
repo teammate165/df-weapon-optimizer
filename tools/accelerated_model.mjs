@@ -10,6 +10,7 @@
 // Contract with the Rust side (solver/src/model.rs). Rust refuses any other schema.
 import {compileMounts} from './scip_mount_model.mjs';
 import {presets} from './optimizer_presets.mjs';
+import {KICK_TO_UNITS2, PERCEIVED_REFERENCE} from './perceived_recoil.mjs';
 import {createChoiceGroups} from './choice_groups.mjs';
 import {detailedStatDirections, floorStatDirections, mainStatIds, mainStatKeys, patternStatDirections, presetObjectiveReaders,
   statRuleMatches} from './stat_directions.mjs';
@@ -22,10 +23,11 @@ import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDet
 // Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs`).
 // Schema 6: `kick_score`, the Lowest Recoil kick coefficients (`tools/kick_score.mjs`); kick is absolute in the loss.
 // Schema 7: Gun Stability RMS retired (no firing-kick profile); `row_read`, pack data by firing-animation row.
+// Schema 9: perceived recoil (`tools/perceived_recoil.mjs`): `perceived` scale, each recoil row's camera `shake`.
 // Schema 8: each recoil profile's `random`, random recoil's pattern multiplier [H, V] (the scorer's `randomMultiplier`);
 // fields the game client supplies carry its names (WeaponRecoilTable sections, WeaponAttributeTable timing fields,
 // AimingOnAnimTime), mapped here from the pack's dfttk layout. Fields with no client source keep their names.
-export const ACCELERATED_MODEL_SCHEMA = 8;
+export const ACCELERATED_MODEL_SCHEMA = 9;
 
 export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
@@ -289,7 +291,11 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
   }
 
   const recoilProfiles = {};
-  for (const [id, p] of Object.entries(handling.recoilProfiles ?? {})) recoilProfiles[id] = {...recoilProfile(p), random: scorer.randomMultiplier(id)};
+  for (const [id, p] of Object.entries(handling.recoilProfiles ?? {})) {
+    recoilProfiles[id] = {...recoilProfile(p), random: scorer.randomMultiplier(id),
+      // [pitch, yaw] ADS camera-shake amplitude (`shakeSquared`); 0 when absent.
+      shake: [p.cameraShake?.pitch?.amplitude ?? 0, p.cameraShake?.yaw?.amplitude ?? 0]};
+  }
 
   // Exact ordinary's automatic-search policy (excluded accessory sockets, the bipod grip), applied as
   // `prepareExactOrdinary` does, so the Accelerated solver answers the same question.
@@ -326,6 +332,9 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
     fire_control: fireControl, pattern, baseline: scorer.baseline, mounts,
     // Lowest Recoil kick (`tools/kick_score.mjs` `kickScore`): Rust repeats its operation order bit for bit.
     kick_score: scorer.kickCoefficients,
+    // Perceived recoil (`tools/perceived_recoil.mjs` `perceivedSum`): the scale and the reference kick.
+    perceived: {pattern_scale: scorer.solverPlan.perceived.patternScale, shake_form: scorer.solverPlan.perceived.shakeForm,
+      shake_scale: scorer.solverPlan.perceived.shakeScale, kick2_ref: PERCEIVED_REFERENCE.kick2, kick_to_units2: KICK_TO_UNITS2},
   };
   // Detailed stats (builder/detailed-stats.mjs), each with its computation compiled for Rust (solver/accelerated/src/
   // stats.rs): parts that read no build state are evaluated here with the registry's own interpreter; pack data read

@@ -13,7 +13,9 @@ export const removeBestSockets = {
   fireRate: [['2', '13020000347'], ['2/6', '13130000169', '13130000155']],
   // Gun kick moves only on the compensators: the horizontal and vertical ones, so each axis has a lower build.
   gunKickHorizontal: [['2', '13020000347'], ['2/6', '13130000167', '13130000168']],
-  gunKickVertical: [['2', '13020000347'], ['2/6', '13130000167', '13130000168']],
+  // Muzzles only: with the barrel, its 168-muzzle build is best on pattern, shake and kick and has the least vertical
+  // gun kick, so no recoil weighting leaves a build past it (camera shake by row amplitude, 2026-12-21).
+  gunKickVertical: [['2/6', '13130000167', '13130000168']],
   // Hit sway: only the AR grip patch moves the gun's (+50%), and it moves the camera's on top of Stability.
   hitGunSway: [['1', '13030000191'], ['1/30', '13540000003']],
   hitCameraSway: [['1', '13030000191'], ['1/30', '13540000003']],

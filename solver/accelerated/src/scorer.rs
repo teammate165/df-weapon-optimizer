@@ -4,7 +4,7 @@ use crate::chart::{self, Point};
 use crate::fire;
 use crate::fold::{self, State, Tunes};
 use crate::jsmath;
-use crate::model::{Model, ProfileTargets};
+use crate::model::{Model, Perceived, ProfileTargets};
 pub use crate::mounts::MountedNode;
 use crate::mounts::MountGraph;
 use std::collections::HashMap;
@@ -50,21 +50,12 @@ pub struct Prepared {
 pub struct Components {
     pub pattern: f64,
     pub camera: f64,
+    /// Camera shake squared (`tools/perceived_recoil.mjs` `shakeSquared`).
+    pub shake2: f64,
     pub kick: f64,
     pub ads_seconds: f64,
     pub sprint_to_fire_seconds: f64,
     pub horizontal_speed: Option<f64>,
-}
-
-impl Components {
-    fn get(&self, key: &str) -> Result<f64, String> {
-        match key {
-            "pattern" => Ok(self.pattern),
-            "camera" => Ok(self.camera),
-            "kick" => Ok(self.kick),
-            other => Err(format!("unknown weight {other}")),
-        }
-    }
 }
 
 pub struct Scored {
@@ -134,6 +125,7 @@ impl Prepared {
         for (key, value) in [
             ("pattern", baseline.pattern),
             ("camera", baseline.camera),
+            ("shake2", baseline.shake2),
             ("kick", baseline.kick),
             ("ads_seconds", baseline.ads_seconds),
             ("sprint_to_fire_seconds", baseline.sprint_to_fire_seconds),
@@ -152,7 +144,7 @@ impl Prepared {
         let (mounted, cost) = self.graph.mount(&self.model.mounts, config)?;
         let state = fold::evaluate(self, &mounted, tunes)?;
         let components = components(self, &state)?;
-        let (loss, handling) = objectives(&components, &self.baseline, weights)?;
+        let (loss, handling) = objectives(&components, &self.baseline, weights, &self.model.perceived)?;
         Ok(Scored { components, loss, handling, cost, mounted })
     }
 }
@@ -266,9 +258,18 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
     };
     let aiming = state.references.get("aimingProfileId").ok_or("no aiming profile reference")?;
     let ads_fallback = m.aiming_ads_seconds.get(aiming).ok_or("missing aiming profile")?.unwrap_or(f64::NAN);
+    let (mv, mh) = (state.value(p.t.v_shake, Some(1.0)), state.value(p.t.h_shake, Some(1.0)));
+    let shake2 = if m.perceived.shake_form == "multiplier" {
+        mv * mv + mh * mh
+    } else {
+        let [pitch, yaw] = state.references.get("adsRecoilProfileId").and_then(|id| m.recoil_profiles.get(id)).map_or([0.0, 0.0], |r| r.shake);
+        let (sv, sh) = (pitch * mv, yaw * mh);
+        sv * sv + sh * sh
+    };
     Ok(Components {
         pattern,
-        camera: jsmath::hypot(state.value(p.t.h_shake, Some(1.0)), state.value(p.t.v_shake, Some(1.0))),
+        camera: jsmath::hypot(mh, mv),
+        shake2,
         kick: kick_score(p, &|id, fallback| state.value(id, Some(fallback)))?,
         ads_seconds: state.value(p.t.ads_time, Some(ads_fallback)),
         sprint_to_fire_seconds: state.value(p.t.sprint_to_fire, Some(m.fallbacks.sprint_to_fire)),
@@ -289,10 +290,30 @@ pub fn kick_score(p: &Prepared, value: &dyn Fn(u32, f64) -> f64) -> Result<f64, 
     Ok(h * h + v * v)
 }
 
-/// `score` and `handlingLoss`: the weighted loss (lower is better) and the handling tiebreak. Kick enters the sum
-/// absolute; when it is weighted the sum is divided by its stock value (stock scores 100), otherwise by the weight
-/// total (`tools/optimizer_presets.mjs` `score`).
-pub fn objectives(c: &Components, baseline: &Components, weights: &[(String, f64)]) -> Result<(f64, f64), String> {
+/// `tools/perceived_recoil.mjs` `perceivedSum`, in its operation order: the terms in the order pattern, camera, kick
+/// whatever the weights' order; a zero weight (or a zero scale) adds nothing.
+pub fn perceived_sum(c: &Components, weights: &[(String, f64)], s: &Perceived) -> f64 {
+    let w = |key: &str| weights.iter().find(|(k, _)| k == key).map_or(0.0, |(_, w)| *w);
+    let mut sum = 0.0;
+    let wp = w("pattern");
+    if wp != 0.0 && s.pattern_scale != 0.0 {
+        let ratio = c.pattern / s.pattern_scale;
+        sum += wp * (ratio * ratio);
+    }
+    let wc = w("camera");
+    if wc != 0.0 && s.shake_scale != 0.0 {
+        sum += wc * (c.shake2 / s.shake_scale);
+    }
+    let wk = w("kick");
+    if wk != 0.0 {
+        sum += wk * ((c.kick * s.kick_to_units2) / s.kick2_ref);
+    }
+    sum
+}
+
+/// `score` and `handlingLoss`: the perceived recoil loss (lower is better; stock scores 100) and the handling tiebreak
+/// (`tools/optimizer_presets.mjs` `score`).
+pub fn objectives(c: &Components, baseline: &Components, weights: &[(String, f64)], perceived: &Perceived) -> Result<(f64, f64), String> {
     let mut keys: Vec<&str> = weights.iter().map(|(k, _)| k.as_str()).collect();
     keys.sort();
     if keys != ["camera", "kick", "pattern"] || weights.iter().any(|(_, w)| !w.is_finite() || *w < 0.0) {
@@ -302,27 +323,11 @@ pub fn objectives(c: &Components, baseline: &Components, weights: &[(String, f64
     if !total.is_finite() || total <= 0.0 {
         return Err("Weights must have a finite, positive total".into());
     }
-    let weighted_sum = |comp: &Components| -> Result<f64, String> {
-        let mut sum = 0.0;
-        for (key, weight) in weights {
-            if *weight == 0.0 {
-                continue;
-            }
-            let base = if key == "kick" { 1.0 } else { baseline.get(key)? };
-            if base == 0.0 {
-                return Err("Cannot normalize zero baseline".into());
-            }
-            sum += weight * comp.get(key)? / base;
-        }
-        Ok(sum)
-    };
-    let sum = weighted_sum(c)?;
-    let kick_weighted = weights.iter().any(|(k, w)| k == "kick" && *w != 0.0);
-    let normalizer = if kick_weighted { weighted_sum(baseline)? } else { total };
+    let normalizer = perceived_sum(baseline, weights, perceived);
     if !(normalizer > 0.0) || !normalizer.is_finite() {
         return Err("Cannot normalize zero baseline".into());
     }
-    let loss = 100.0 * sum / normalizer;
+    let loss = 100.0 * perceived_sum(c, weights, perceived) / normalizer;
     let ratio = |value: f64, base: f64| if base > 0.0 { value / base } else { value };
     let handling = 50.0 * (ratio(c.ads_seconds, baseline.ads_seconds) + ratio(c.sprint_to_fire_seconds, baseline.sprint_to_fire_seconds));
     Ok((loss, handling))

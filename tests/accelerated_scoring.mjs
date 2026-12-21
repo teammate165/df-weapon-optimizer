@@ -29,7 +29,7 @@ if (!existsSync(flags.binary)) {
 }
 const count = Number(flags.count), mode = flags.mode;
 const WEIGHTS = [{pattern: 0.4, camera: 0.2, kick: 0.4}, {pattern: 0.5, camera: 0, kick: 0.5}, {pattern: 0.2, camera: 0.5, kick: 0.3},
-  {pattern: 1, camera: 0, kick: 0}, {pattern: 0, camera: 0, kick: 1}];
+  {pattern: 1, camera: 0, kick: 0}, {pattern: 0, camera: 0, kick: 1}, {pattern: 60, camera: 25, kick: 15}, {pattern: 0, camera: 1, kick: 0}];
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -142,7 +142,7 @@ for (const weapon of flags.weapons.split(',')) {
     else {
       scored++;
       for (const key of ['loss', 'handling', 'cost']) if (!same(expected[key], got[key])) problems.push(`${key} js=${expected[key]} rust=${got[key]}`);
-      for (const key of ['pattern', 'camera', 'kick', 'ads_seconds', 'sprint_to_fire_seconds']) {
+      for (const key of ['pattern', 'camera', 'shake2', 'kick', 'ads_seconds', 'sprint_to_fire_seconds']) {
         if (!same(expected.components[key], got.components[key])) problems.push(`${key} js=${expected.components[key]} rust=${got.components[key]}`);
       }
       if ('horizontal_speed' in expected.components && !same(expected.components.horizontal_speed, got.components.horizontal_speed)) {
