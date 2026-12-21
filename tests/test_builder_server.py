@@ -79,6 +79,8 @@ class BuilderTests(unittest.TestCase):
             ('exact_ordinary_staged', {'time_limit_seconds': 2}),
         ):
             with self.subTest(method=method):
+                if method != 'coordinate_passes' and not RUST_BINARY.exists():
+                    self.skipTest('Rust solver not built (cargo build --release --manifest-path solver/Cargo.toml)')
                 result = execute('optimize', dict(weapon_id='18010000001', mode='bd', preset='recoil',
                     search_method=method, stat_limits=limits, **options))
                 rows = [row for row in result['results'] if row['status'] == 'best_found']

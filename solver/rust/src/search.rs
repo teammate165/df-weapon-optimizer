@@ -41,6 +41,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering as AtomicOr
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
+/// `ACCEL_TARGET=slot=item,slot=item,…`: trace every node whose decided items all belong to that build (a
+/// certificate that should have been found, say), with its bound before and after pinning. Read once.
+fn target_build() -> Option<&'static [String]> {
+    static TARGET: std::sync::OnceLock<Option<Vec<String>>> = std::sync::OnceLock::new();
+    TARGET.get_or_init(|| std::env::var("ACCEL_TARGET").ok().map(|t| t.split(',').map(str::to_string).collect())).as_deref()
+}
+
 /// A pinned core's exact loss.
 #[derive(Clone)]
 enum Pin {
@@ -868,6 +875,7 @@ impl<'a> Worker<'a> {
         let mut ties = None;
         let mut tuned_here = false;
         let mut deferred = false;
+        let mut pin_note = String::new();
         if let Some(core) = nb.core {
             // Every completion shares this loss: the best tuning of the decided purchases gives it exactly.
             // A cached "above c" still decides the node when c is at least this phase's cutoff.
@@ -918,6 +926,15 @@ impl<'a> Worker<'a> {
             };
             self.prof[1] += t_pin.elapsed().as_secs_f64();
             // A plateau pin covers the completions on the plateau; the rest must be strictly worse (`Bounder::plateau`).
+            if target_build().is_some() {
+                pin_note = format!("bound {} pin {}", nb.loss, match &exact {
+                    Pin::Exact(v, ..) => format!("exact {v}"),
+                    Pin::Above(c) => format!("above {c}"),
+                    Pin::Failed => "failed".into(),
+                    Pin::Deferred(_) => "deferred".into(),
+                    Pin::Unscorable => "unscorable".into(),
+                });
+            }
             let exact = match (exact, nb.plateau.as_ref().map(|x| x.1)) {
                 (Pin::Exact(v, ..), Some(off)) if !(off > v) => Pin::Failed,
                 // Off-plateau completions map other values than the representative: keep the plain bound.
@@ -985,6 +1002,13 @@ impl<'a> Worker<'a> {
             open_costs: nb.costs.0.into_boxed_slice(),
             deferred,
         };
+        if let Some(target) = target_build() {
+            let config = self.config_of(&node.assign);
+            if config.iter().all(|(slot, item)| target.iter().any(|t| *t == format!("{slot}={item}"))) {
+                eprintln!("target d{} loss {} tail {:?} pinned {} plateau-off {:?} alive {} {} decided {:?}", node.depth, node.loss,
+                    node.tail.values(), node.pinned, nb.plateau.as_ref().map(|x| x.1), self.view.alive(&node), pin_note, config);
+            }
+        }
         // A pinned node whose loss-optimal tunings overflowed the tie record (ties None) still proposes: its full
         // tuning is slower, but without it a run whose every pin overflows never gets an incumbent.
         if tuned_here && node.pinned && node.depth < self.legality.groups.len() && self.opts.propose && self.view.alive(&node) {

@@ -9,31 +9,36 @@
 // --control is the build before the change (copy it to .scratch/rust/control-<sha>.exe before rebuilding);
 // --binary defaults to solver/target/release. --weapons bench (default) takes the benchmark file's weapons; all
 // takes every weapon in the export except the Compound Bow (no recoil). Weight sets by name:
-//   default {.5,0,.5}, pattern, camera, kick (one term alone), pattern+camera, camera+kick, pattern+kick, even
-// or an inline JSON object. Each case runs both builds with --seconds as the cutoff; every witness is replayed in
+//   default (the builder's, builder/optimizer_weights.mjs), pattern, camera, kick (one term alone), pattern+camera,
+//   camera+kick, pattern+kick {.5,0,.5}, even
+// or an inline JSON object. --objectives replaces the weight sets with Custom priority lists (Max only): grid (the
+// 17-list Custom grid below), names such as hipMaxSpread:lower>adsTime:lower, or an inline JSON list. Each case runs both builds with --seconds as the cutoff; every witness is replayed in
 // JavaScript (tools/rust_solve.mjs), so a replay mismatch is an error, not a difference.
 //
 // Outcomes per case: identical (both certified, same certificates), tie (same cost, loss and Handling per
 // category but another build or tune: an equally optimal witness, e.g. a tune that writes nothing the weights read;
 // worth a look only if the change was meant to keep tie-breaking), different (a certified value differs: a bug in
 // one of the builds), new (only the treatment certified: a stall fixed), lost (only the control
-// certified: a regression), open (neither certified within the cutoff), error.
+// certified: a regression; rerun it alone at a longer --seconds to tell a slowdown from a lost proof), open (neither
+// certified within the cutoff), error (prints the solver's last stderr lines).
 // Exit codes: 0 = no different, lost or error; 1 otherwise.
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import {cpus} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {DEFAULT_BINARY, solveRust} from './rust_solve.mjs';
 import {DEFAULT_DATA, fail, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
 
 const usage = `node tools/diff_rust.mjs --control <exe> [--binary <exe>] [--data <dir>] [--weapons <ids>|bench|all]
-  [--modes bd] [--weights default,pattern,camera,kick] [--seconds 30] [--concurrency 4] [--out <json>]`;
+  [--modes bd] [--weights default,pattern,camera,kick | --objectives grid|<name,...>|'<json list>'] [--seconds 30]
+  [--concurrency 4] [--out <json>]`;
 const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {control: undefined, binary: DEFAULT_BINARY,
   data: undefined, weapons: 'bench', modes: 'bd', weights: 'default,pattern,camera,kick', seconds: '30',
-  concurrency: '4', out: undefined}});
+  concurrency: '4', out: undefined, objectives: undefined}});
 if (!flags.control) fail('Missing --control <exe>', usage);
 
 const SETS = {
-  default: {pattern: 0.5, camera: 0, kick: 0.5},
+  default: {...defaultRecoilWeights},
   pattern: {pattern: 1, camera: 0, kick: 0},
   camera: {pattern: 0, camera: 1, kick: 0},
   kick: {pattern: 0, camera: 0, kick: 1},
@@ -44,6 +49,16 @@ const SETS = {
 };
 const weightSets = flags.weights.startsWith('{') ? [['inline', JSON.parse(flags.weights)]]
   : flags.weights.split(',').map(name => [name, SETS[name] ?? fail(`Unknown weight set ${name}; known: ${Object.keys(SETS).join(', ')}`)]);
+
+// Custom priority lists (Max only), in place of weight sets. grid: 8 single entries, each also with an ADS-time
+// tie-break, plus [ADS time, perceived recoil] (the 2026-12-21 Custom grid). A name is `stat:direction`, `>`-joined.
+const SINGLES = ['vertical:lower', 'horizontal:higher', 'gunKickHorizontal:lower', 'fireRate:lower', 'hipMaxSpread:lower',
+  'adsCameraShakeVertical:lower', 'adsSpeed:higher', 'perceivedRecoil:lower'];
+const parseList = name => name.split('>').map(e => { const [stat, direction = 'lower'] = e.split(':'); return {stat, direction}; });
+const objectiveSets = flags.objectives === undefined ? null
+  : flags.objectives.startsWith('[') ? [['inline', JSON.parse(flags.objectives)]]
+  : (flags.objectives === 'grid' ? [...SINGLES.flatMap(n => [n, n + '>adsTime:lower']), 'adsTime:lower>perceivedRecoil:lower']
+    : flags.objectives.split(',')).map(name => [name, parseList(name)]);
 
 function weaponList() {
   if (flags.weapons === 'bench') {
@@ -57,21 +72,22 @@ function weaponList() {
   return flags.weapons.split(',');
 }
 
-const certificate = out => JSON.stringify(out.results.map(({label, cost, loss, handling, config, tunes}) =>
-  [label, cost, loss, handling, (config ?? []).map(m => m.slotPath + '=' + m.itemId).sort().join(','), tunes ?? {}]));
+const certificate = out => JSON.stringify(out.results.map(({label, cost, loss, handling, tail, config, tunes}) =>
+  [label, cost, loss, tail ?? handling, (config ?? []).map(m => m.slotPath + '=' + m.itemId).sort().join(','), tunes ?? {}]));
 /** The certified values alone (label, cost, loss, Handling), bit for bit. */
 const values = key => JSON.stringify(JSON.parse(key).map(row => row.slice(0, 4)));
 
 const concurrency = Math.max(1, Number(flags.concurrency));
 const threads = Math.max(1, Math.floor(cpus().length / concurrency));
 const seconds = Number(flags.seconds);
-const cases = weaponList().flatMap(weapon => flags.modes.split(',').flatMap(mode =>
-  weightSets.map(([set, weights]) => ({weapon, mode, set, weights}))));
+const cases = weaponList().flatMap(weapon => flags.modes.split(',').flatMap(mode => objectiveSets
+  ? objectiveSets.map(([set, objective]) => ({weapon, mode, set, request: {preset: 'custom', objective, max_only: true}}))
+  : weightSets.map(([set, weights]) => ({weapon, mode, set, weights}))));
 
 async function side(c, binary) {
   const started = performance.now();
   try {
-    const out = await solveRust({weapon: c.weapon, mode: c.mode, weights: c.weights, seconds, binary,
+    const out = await solveRust({weapon: c.weapon, mode: c.mode, ...(c.weights ? {weights: c.weights} : {request: c.request}), seconds, binary,
       data: flags.data, threads});
     return {exit: out.exit, wall_s: (performance.now() - started) / 1e3, nodes: out.stats.nodes,
       certificate: out.exit === 0 ? certificate(out) : null};
