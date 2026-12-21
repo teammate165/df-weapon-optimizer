@@ -3,12 +3,12 @@ import {MAX_CUSTOM_ENTRIES} from './custom-objective.js';
 const PREFIX='dfw_saved_v1_';
 const CHUNK_SIZE=3300,MAX_CHUNKS=4,MAX_STORAGE=32000;
 const YEAR=365*24*60*60;
-// The Lowest Recoil scoring a save was made under: kick in units squared against the felt level (2026-12-07).
-export const RECOIL_SCORING='kick-felt-v1';
+// The Lowest Recoil scoring a save was made under: perceived recoil, pattern, camera shake and kick (2026-12-21).
+export const RECOIL_SCORING='perceived-v1';
 // A one-time note for a Lowest Recoil save made before the current scoring; its weights load as saved.
 export function savedScoringNote(build){
  return build?.preset==='recoil'&&build.recoil_scoring!==RECOIL_SCORING
-  ?' This build was saved under the previous Lowest Recoil scoring; its weights now score kick in units.':'';
+  ?' This build was saved under an earlier Lowest Recoil scoring; it now scores pattern, camera shake and kick.':'';
 }
 
 function encode(value){

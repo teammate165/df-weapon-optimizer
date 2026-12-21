@@ -10,7 +10,7 @@ import {majorStatGroups,recoilSpanMetrics,cardSections,statLabel} from './stat-d
 import {createStatResponseView} from './stat-response-view.js';
 import {createRecoilChart} from './recoil-chart.js';
 import {createWeaponImage} from './weapon-layers.js';
-import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints,recoilWeightNote} from './optimizer_weights.mjs';
+import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs';
 import {detailedStats} from './detailed-stats.mjs';
 import {createDetailedLimits,formatDetailed} from './detailed-limits.js';
 import {createCustomObjective,customStatLabel} from './custom-objective.js';
@@ -390,7 +390,7 @@ function drawGraph(){
 }
 // Presets share controls, constraints and solution rendering; add display metadata here.
 const presetTemplates={
- recoil:{title:'Lowest Recoil',priorities:'ADS recoil, then Handling for ties',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Stability'},field:'weights'},
+ recoil:{title:'Lowest Recoil',priorities:'ADS recoil, then Handling for ties',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  agility:{title:'Highest Agility',priorities:'Weighted Handling, hip-fire spread and ADS recoil',defaults:defaultAgilityWeights,labels:{handling:'Handling',accuracy:'Hip-fire accuracy',recoil:'ADS recoil'},field:'objective_weights'},
  // No weights: the priority list (custom-objective.js) is the objective.
  custom:{title:'Custom',priorities:'Your priority list, first stat first',defaults:{},labels:{},field:'objective'}
@@ -700,7 +700,7 @@ function showAccuracyInfo(button,objective){
  const template=presetTemplates[objective.preset],weights=objective[template.field];
  const total=Object.values(weights).reduce((sum,value)=>sum+value,0);
  const mix=total>0?Object.entries(template.labels).map(([key,label])=>`${label} ${fmt(100*weights[key]/total)}%`).join(' / '):'Set at least one weight above zero.';
- scoreInfo.show(button,`<strong>Preset scoring</strong><p>${mix}</p>${objective.preset==='recoil'&&recoilWeightNote(weights)?`<p>${esc(recoilWeightNote(weights))}</p>`:''}<p>Relative score measures weighted improvement over the default build. Higher is better. ${objective.preset==='agility'?'Handling averages normalized ADS and sprint-to-fire times. Hip-fire accuracy uses idle spread.':'Handling breaks equal-recoil ties.'}</p>`);
+ scoreInfo.show(button,`<strong>Preset scoring</strong><p>${mix}</p>${objective.preset==='recoil'?'<p>Each term is squared against a fixed reference scale (the stock AKM), so cutting a large term earns more than cutting a small one; the weights are each term\'s share on a stock AKM.</p>':''}<p>Relative score measures weighted improvement over the default build. Higher is better. ${objective.preset==='agility'?'Handling averages normalized ADS and sprint-to-fire times. Hip-fire accuracy uses idle spread.':'Handling breaks equal-recoil ties.'}</p>`);
 }
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.optimizer-score-info'))hideAccuracyInfo();});
 window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('scroll',hideAccuracyInfo,true);

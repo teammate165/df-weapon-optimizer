@@ -45,7 +45,7 @@ export const presets = {
   },
   recoil: {
     label:'Lowest Recoil',
-    description:'Scores kick by default: horizontal and vertical kick in units, squared against a felt level of 0.2 (relative to stock on weapons without firing-kick data). Weights can add the 20-point ADS Recoil Pattern and Camera Stability; recoil ties break by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
+    description:'Perceived recoil: the 20-point ADS Recoil Pattern, ADS Camera Shake (the recoil row\'s amplitude) and Kick (units), each squared against the stock AKM as a fixed reference scale, weighted 60/25/15 by default; the loss is relative to this weapon\'s stock build. Recoil ties break by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
     // legacyRecoil: Highest Agility's recoil term (legacy pattern, 40/20/40, multiplier kick). legacyKick: the same
     // weights and multiplier kick with the chart pattern, for the M4 research fixtures (docs/optimization/m4-*).
     create({pack,request:r,kernel,resolve,mode,calculate,curves,legacyRecoil=false,legacyKick=false,recoilNorm=null}) {
