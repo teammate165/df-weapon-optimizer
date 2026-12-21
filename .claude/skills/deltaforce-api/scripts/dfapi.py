@@ -4,6 +4,7 @@
   python dfapi.py --refresh-spec
 
 Prints compact one-line JSON without createdAt/updatedAt; --full prints the raw indented response.
+Unpicked output over 5 KB prints only a warning and each top-level field's size.
 --pick keeps only the dotted paths (lists are mapped over: item.weaponPart.tunes.name).
 --out saves the raw response to FILE, so later picks need no new call.
 The key comes from DF_API_KEY, else (Windows) the user-scope DF_API_KEY a stale terminal has not inherited.
@@ -129,7 +130,20 @@ def main(argv):
         paths = picks.split(",")
         result = {p: get(result, p.split(".")) for p in paths}
         result = result[paths[0]] if len(paths) == 1 else result
-    print(json.dumps(slim(result), separators=(",", ":"), ensure_ascii=False))
+    text = json.dumps(slim(result), separators=(",", ":"), ensure_ascii=False)
+    if not picks and len(text) > LARGE:
+        return print(outline(slim(result), len(text)))
+    print(text)
+
+
+LARGE = 5000  # bytes; ~1.4k tokens
+
+
+def outline(o, size):
+    """Top-level fields and their sizes, printed instead of a large unpicked response."""
+    sizes = {k: len(json.dumps(v, separators=(",", ":"), ensure_ascii=False)) for k, v in o.items()} if isinstance(o, dict) else {}
+    return (f"warning: {size} bytes unpicked; body withheld. Re-run with --pick <paths> "
+            f"(or --out FILE and pick from the file; --full prints everything). Fields: {json.dumps(sizes)}")
 
 
 def self_test():
@@ -137,6 +151,7 @@ def self_test():
     assert get(doc, ["item", "tunes", "name"]) == ["A", "B"]
     assert get(doc, ["item", "missing"]) is None
     assert slim(doc)["item"]["tunes"][0] == {"name": "A"}
+    assert outline({"a": [1, 2], "b": "x"}, 9999).endswith('{"a": 5, "b": 3}')
     print("ok")
 
 

@@ -3992,6 +3992,22 @@ components:
             $ref: '#/components/schemas/deltaforceapi.gateway.resources.ItemConflict'
           title: conflicts
           description: Mutual exclusion conflict rules scoped to this weapon.
+        mainAttributeCurves:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponMainAttributeCurve'
+          title: main_attribute_curves
+          description: Resolved main-stat curves for this weapon and game mode.
+        ammo:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponAmmo'
+          title: ammo
+          description: Compatible ammunition types and their damage/penetration multipliers.
+        simulationRules:
+          title: simulation_rules
+          description: Global attribute fold order and active-effect stacking rules.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponSimulationRules'
       title: GetItemWeaponResponse
       additionalProperties: false
       description: Response containing full weapon specifications, sockets, conflicts, and mechanics.
@@ -4050,6 +4066,17 @@ components:
             $ref: '#/components/schemas/deltaforceapi.gateway.resources.Socket'
           title: socket_guests
           description: Attachment socket types that this weapon part fits into.
+        attributeRules:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponPartAttributeRule'
+          title: attribute_rules
+          description: Full per-mode attribute effect rules and profile swaps for this part.
+        boundAmmo:
+          title: bound_ammo
+          description: Bound ammunition profile when this part overrides the weapon's ammo.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponAmmo'
       title: GetItemWeaponPartResponse
       additionalProperties: false
       description: Response containing full weapon part specifications, sockets, tunes, and sub-stats.
@@ -5177,6 +5204,12 @@ components:
           title: socket_id
           format: uuid
           description: Optional unique identifier (UUID) of the hosted socket to filter by.
+          nullable: true
+        weaponItemId:
+          type: string
+          title: weapon_item_id
+          format: uuid
+          description: Optional owning weapon UUID for weapon-scoped child-socket legality.
           nullable: true
         pageToken:
           type: string
@@ -6675,6 +6708,47 @@ components:
       title: DetonationMatchTeam
       additionalProperties: false
       description: DetonationMatchTeam represents a team in a Detonation match.
+    deltaforceapi.gateway.resources.FloatCurveInterpMode:
+      type: string
+      title: FloatCurveInterpMode
+      enum:
+        - FLOAT_CURVE_INTERP_MODE_UNSPECIFIED
+        - FLOAT_CURVE_INTERP_MODE_LINEAR
+        - FLOAT_CURVE_INTERP_MODE_CONSTANT
+        - FLOAT_CURVE_INTERP_MODE_CUBIC
+      description: |-
+        FloatCurveInterpMode identifies the Unreal FloatCurve interpolation mode
+         between adjacent control points.
+    deltaforceapi.gateway.resources.FloatCurveKey:
+      type: object
+      properties:
+        time:
+          type: number
+          title: time
+          format: double
+          description: Input axis value (stat value, slider value, or shot index).
+        value:
+          type: number
+          title: value
+          format: double
+          description: Output value at this control point.
+        arriveTangent:
+          type: number
+          title: arrive_tangent
+          format: double
+          description: Incoming cubic tangent slope.
+        leaveTangent:
+          type: number
+          title: leave_tangent
+          format: double
+          description: Outgoing cubic tangent slope.
+        interpMode:
+          title: interp_mode
+          description: Interpolation mode between this key and the next control point.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.FloatCurveInterpMode'
+      title: FloatCurveKey
+      additionalProperties: false
+      description: FloatCurveKey represents a single control point on an Unreal FloatCurve.
     deltaforceapi.gateway.resources.GameMode:
       type: string
       title: GameMode
@@ -7060,6 +7134,18 @@ components:
         - LANGUAGE_VI
         - LANGUAGE_ZH_HANS
       description: Supported languages for localization and translation.
+    deltaforceapi.gateway.resources.MainAttributeCurveMappingType:
+      type: string
+      title: MainAttributeCurveMappingType
+      enum:
+        - MAIN_ATTRIBUTE_CURVE_MAPPING_TYPE_UNSPECIFIED
+        - MAIN_ATTRIBUTE_CURVE_MAPPING_TYPE_ABSOLUTE_MAPPING
+        - MAIN_ATTRIBUTE_CURVE_MAPPING_TYPE_ABSOLUTE_MAPPING_THEN_SCALE
+        - MAIN_ATTRIBUTE_CURVE_MAPPING_TYPE_DELTA_MAPPING
+        - MAIN_ATTRIBUTE_CURVE_MAPPING_TYPE_DELTA_MAPPING_THEN_SCALE
+      description: |-
+        MainAttributeCurveMappingType identifies how a main-attribute curve's
+         sampled output maps onto the target substat.
     deltaforceapi.gateway.resources.Map:
       type: object
       properties:
@@ -8342,6 +8428,12 @@ components:
             $ref: '#/components/schemas/deltaforceapi.gateway.resources.TuneDisplayAttribute'
           title: display_attributes
           description: Localized attribute labels affected by adjusting this tune.
+        functions:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.TuneAttributeFunction'
+          title: functions
+          description: Underlying attribute modification curves driven by this tune slider.
         sliderType:
           title: slider_type
           description: Slider interaction behavior for this tune.
@@ -8349,6 +8441,32 @@ components:
       title: Tune
       additionalProperties: false
       description: A tune attachment modifier in the game system.
+    deltaforceapi.gateway.resources.TuneAttributeFunction:
+      type: object
+      properties:
+        targetAttribute:
+          type: string
+          title: target_attribute
+          description: Target attribute key modified by this tune slider.
+        functionType:
+          type: string
+          title: function_type
+          description: Unreal part function category (e.g. StaticAttributeModify).
+        curveKeys:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.FloatCurveKey'
+          title: curve_keys
+          description: Ordered control points mapping slider position to attribute change.
+        operation:
+          title: operation
+          description: Operation applied to target_attribute using the sampled curve value.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponAttributeOperation'
+      title: TuneAttributeFunction
+      additionalProperties: false
+      description: |-
+        TuneAttributeFunction defines one attribute modification curve driven by a
+         calibration tune slider.
     deltaforceapi.gateway.resources.TuneDisplayAttribute:
       type: object
       properties:
@@ -8793,6 +8911,95 @@ components:
         - WARFARE_MODE_VYRON_RED_ENVELOPE
         - WARFARE_MODE_WINDCHASER
       description: Mode of a warfare match.
+    deltaforceapi.gateway.resources.WeaponActiveEffectStackingRule:
+      type: string
+      title: WeaponActiveEffectStackingRule
+      enum:
+        - WEAPON_ACTIVE_EFFECT_STACKING_RULE_UNSPECIFIED
+        - WEAPON_ACTIVE_EFFECT_STACKING_RULE_DEDUPLICATE_IDENTICAL
+      description: |-
+        WeaponActiveEffectStackingRule describes how active tactical attachment
+         bonuses combine when multiple attachments provide the same active effect.
+    deltaforceapi.gateway.resources.WeaponAmmo:
+      type: object
+      properties:
+        itemId:
+          type: string
+          title: item_id
+          format: uuid
+          description: Unique identifier (UUID) of the ammunition item.
+        caliber:
+          type: string
+          title: caliber
+          description: Caliber classification string.
+        bulletInitSpeedRate:
+          type: number
+          title: bullet_init_speed_rate
+          format: double
+          description: Muzzle velocity multiplier applied by this ammunition.
+        damageRate:
+          type: number
+          title: damage_rate
+          format: double
+          description: Flesh damage multiplier applied by this ammunition.
+        armorDamageRate:
+          type: number
+          title: armor_damage_rate
+          format: double
+          description: Armor damage multiplier applied by this ammunition.
+        limbsDamageRate:
+          type: number
+          title: limbs_damage_rate
+          format: double
+          description: Limb damage multiplier applied by this ammunition.
+        perPartDamageRates:
+          type: object
+          title: per_part_damage_rates
+          additionalProperties:
+            type: number
+            title: value
+            format: double
+          description: Optional per-body-part damage multipliers when enabled by the ammo.
+        penetrateLevel:
+          type: integer
+          title: penetrate_level
+          format: int32
+          description: Armor penetration level of this ammunition.
+        projectileNum:
+          type: integer
+          title: projectile_num
+          format: int32
+          description: Number of projectiles per round (for buckshot/flechette rounds).
+      title: WeaponAmmo
+      additionalProperties: false
+      description: WeaponAmmo describes an ammunition type compatible with a weapon or bound to a part.
+    deltaforceapi.gateway.resources.WeaponAmmo.PerPartDamageRatesEntry:
+      type: object
+      properties:
+        key:
+          type: string
+          title: key
+        value:
+          type: number
+          title: value
+          format: double
+      title: PerPartDamageRatesEntry
+      additionalProperties: false
+    deltaforceapi.gateway.resources.WeaponAttributeOperation:
+      type: string
+      title: WeaponAttributeOperation
+      enum:
+        - WEAPON_ATTRIBUTE_OPERATION_UNSPECIFIED
+        - WEAPON_ATTRIBUTE_OPERATION_ADDEND
+        - WEAPON_ATTRIBUTE_OPERATION_MULT_A
+        - WEAPON_ATTRIBUTE_OPERATION_MULT_C
+        - WEAPON_ATTRIBUTE_OPERATION_INITIAL
+        - WEAPON_ATTRIBUTE_OPERATION_FINAL
+        - WEAPON_ATTRIBUTE_OPERATION_ADD
+        - WEAPON_ATTRIBUTE_OPERATION_REM
+      description: |-
+        WeaponAttributeOperation identifies how a weapon part or tune modifies an
+         attribute during build simulation.
     deltaforceapi.gateway.resources.WeaponBuildSlot:
       type: object
       properties:
@@ -8852,6 +9059,98 @@ components:
       title: WeaponBuildTune
       additionalProperties: false
       description: Represents an individual tuning calibration.
+    deltaforceapi.gateway.resources.WeaponDamageFalloffBand:
+      type: object
+      properties:
+        distanceMeters:
+          type: number
+          title: distance_meters
+          format: double
+          description: Distance threshold in meters where this attenuation band applies.
+        damageRate:
+          type: number
+          title: damage_rate
+          format: double
+          description: Damage multiplier applied at this distance band.
+        blendMode:
+          type: string
+          title: blend_mode
+          description: Interpolation blend mode used toward this band (e.g. BlendMode_Dest).
+      title: WeaponDamageFalloffBand
+      additionalProperties: false
+      description: WeaponDamageFalloffBand defines damage attenuation at a distance threshold.
+    deltaforceapi.gateway.resources.WeaponDamageProfile:
+      type: object
+      properties:
+        healthDamage:
+          type: number
+          title: health_damage
+          format: double
+          description: Base flesh damage per projectile.
+        armorDamage:
+          type: number
+          title: armor_damage
+          format: double
+          description: Base armor damage per projectile.
+        effectiveRangeMeters:
+          type: number
+          title: effective_range_meters
+          format: double
+          description: Effective range in meters before attenuation begins.
+        headDamageRate:
+          type: number
+          title: head_damage_rate
+          format: double
+          description: Head hitbox damage multiplier.
+        thoraxDamageRate:
+          type: number
+          title: thorax_damage_rate
+          format: double
+          description: Lower thorax hitbox damage multiplier.
+        thoraxUpperRate:
+          type: number
+          title: thorax_upper_rate
+          format: double
+          description: Upper thorax hitbox damage multiplier.
+        legDamageRate:
+          type: number
+          title: leg_damage_rate
+          format: double
+          description: Lower leg hitbox damage multiplier.
+        legUpperDamageRate:
+          type: number
+          title: leg_upper_damage_rate
+          format: double
+          description: Upper leg hitbox damage multiplier.
+        armDamageRate:
+          type: number
+          title: arm_damage_rate
+          format: double
+          description: Lower arm hitbox damage multiplier.
+        armUpperDamageRate:
+          type: number
+          title: arm_upper_damage_rate
+          format: double
+          description: Upper arm hitbox damage multiplier.
+        falloffBands:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponDamageFalloffBand'
+          title: falloff_bands
+          description: Ordered distance falloff bands beyond effective range.
+        penetrateLevel:
+          type: integer
+          title: penetrate_level
+          format: int32
+          description: Base armor penetration level.
+        pelletCount:
+          type: integer
+          title: pellet_count
+          format: int32
+          description: Number of projectiles/pellets fired per shot.
+      title: WeaponDamageProfile
+      additionalProperties: false
+      description: WeaponDamageProfile defines per-shot flesh/armor damage, hitboxes, and falloff.
     deltaforceapi.gateway.resources.WeaponDetailedStats:
       type: object
       properties:
@@ -8879,6 +9178,41 @@ components:
           title: handling
           description: Equip, ADS transition, and handling timings.
           $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponHandlingStats'
+        damageProfile:
+          title: damage_profile
+          description: Base flesh/armor damage, hitbox multipliers, and distance falloff profile.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponDamageProfile'
+        randomGunKick:
+          title: random_gun_kick
+          description: Random gun kick animation parameters applied on firing.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponRandomGunKick'
+        firingAnimKick:
+          title: firing_anim_kick
+          description: Firing animation kick offset and per-axis scale arrays.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponFiringAnimKick'
+        swayProfile:
+          title: sway_profile
+          description: Breath, hold-breath, hit-sway, and ADS movement sway base values.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponSwayProfile'
+        variableFireRateCurves:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponVariableFireRateCurve'
+          title: variable_fire_rate_curves
+          description: Ramping/variable fire-rate curves indexed by VariableFireRateCurveIndex.
+        variableFireRateAxisType:
+          type: string
+          title: variable_fire_rate_axis_type
+          description: Axis type for variable fire-rate curves (e.g. ShotCount, FireTime).
+        variableFireRateCurveIndex:
+          type: integer
+          title: variable_fire_rate_curve_index
+          format: int32
+          description: Default variable fire-rate curve index for the stock weapon.
         gameMode:
           title: game_mode
           description: Game mode to which these detailed mechanics apply.
@@ -8886,6 +9220,46 @@ components:
       title: WeaponDetailedStats
       additionalProperties: false
       description: Detailed weapon mechanics for a specific game mode.
+    deltaforceapi.gateway.resources.WeaponFiringAnimKick:
+      type: object
+      properties:
+        baseOffset:
+          type: number
+          title: base_offset
+          format: double
+          description: Base firing animation fixed offset.
+        dimensionScales:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponFiringAnimScale'
+          title: dimension_scales
+          description: Per-dimension firing animation scale arrays.
+      title: WeaponFiringAnimKick
+      additionalProperties: false
+      description: WeaponFiringAnimKick defines firing-animation kick offset and per-axis scales.
+    deltaforceapi.gateway.resources.WeaponFiringAnimScale:
+      type: object
+      properties:
+        dimension:
+          type: string
+          title: dimension
+          description: Animation dimension name (e.g. FixedOffset, Dim_Rot_Pitch, Dim_Trans_Right).
+        scales:
+          type: array
+          items:
+            type: number
+            format: double
+          title: scales
+          description: Ordered per-shot scale values along this dimension.
+        isScaleBack:
+          type: boolean
+          title: is_scale_back
+          description: True when this dimension is listed in ScaleBackList.
+      title: WeaponFiringAnimScale
+      additionalProperties: false
+      description: |-
+        WeaponFiringAnimScale defines per-shot additive animation scale multipliers
+         for one rotation or translation dimension.
     deltaforceapi.gateway.resources.WeaponFiringSchedule:
       type: object
       properties:
@@ -8992,6 +9366,80 @@ components:
       title: WeaponHandlingStats
       additionalProperties: false
       description: Weapon equip, ADS transition, and reload mode handling timings.
+    deltaforceapi.gateway.resources.WeaponMainAttributeCurve:
+      type: object
+      properties:
+        targetAttribute:
+          type: string
+          title: target_attribute
+          description: Target substat attribute key driven by this curve (e.g. GRecoil_H).
+        scale:
+          type: number
+          title: scale
+          format: double
+          description: Post-curve scalar multiplier applied after sampling the curve.
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.FloatCurveKey'
+          title: keys
+          description: Ordered control points forming the curve.
+        mainAttrId:
+          type: integer
+          title: main_attr_id
+          format: int32
+          description: Main attribute identifier (2=Range, 3=Control, 4=Accuracy, 5=Handling, 6=Stability).
+        mappingType:
+          title: mapping_type
+          description: Curve mapping mode defining how sampled output applies to the substat.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.MainAttributeCurveMappingType'
+      title: WeaponMainAttributeCurve
+      additionalProperties: false
+      description: WeaponMainAttributeCurve maps a weapon main attribute to a target substat.
+    deltaforceapi.gateway.resources.WeaponPartAttributeRule:
+      type: object
+      properties:
+        targetAttribute:
+          type: string
+          title: target_attribute
+          description: Target attribute key modified by this rule (e.g. GRecoil_H, AttackerValueId).
+        functionType:
+          type: string
+          title: function_type
+          description: Unreal part function category (e.g. StaticAttributeModify, StaticAttributeReplace).
+        rawValue:
+          type: string
+          title: raw_value
+          description: Raw string value from PartsFunctionDataTable Param3.
+        numericValue:
+          type: number
+          title: numeric_value
+          format: double
+          description: Parsed numeric value when Param3 is numeric.
+          nullable: true
+        swappedRecoilProfile:
+          title: swapped_recoil_profile
+          description: Resolved recoil profile when this rule swaps a recoil profile ID.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponRecoilProfile'
+        swappedDamageProfile:
+          title: swapped_damage_profile
+          description: Resolved damage profile when this rule swaps a damage/attacker profile ID.
+          nullable: true
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponDamageProfile'
+        operation:
+          title: operation
+          description: Mathematical or replacement operation applied to target_attribute.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponAttributeOperation'
+        scope:
+          title: scope
+          description: Activation scope indicating whether this rule is always on or tactical-only.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponPartEffectScope'
+      title: WeaponPartAttributeRule
+      additionalProperties: false
+      description: |-
+        WeaponPartAttributeRule describes one raw attribute modification or profile
+         swap applied by a weapon part in a specific game mode.
     deltaforceapi.gateway.resources.WeaponPartDetailedStats:
       type: object
       properties:
@@ -9132,6 +9580,16 @@ components:
       title: WeaponPartEffect
       additionalProperties: false
       description: WeaponPartEffect represents a localized pro or con entry displayed on a weapon attachment.
+    deltaforceapi.gateway.resources.WeaponPartEffectScope:
+      type: string
+      title: WeaponPartEffectScope
+      enum:
+        - WEAPON_PART_EFFECT_SCOPE_UNSPECIFIED
+        - WEAPON_PART_EFFECT_SCOPE_ALWAYS
+        - WEAPON_PART_EFFECT_SCOPE_TACTICAL_ACTIVE
+      description: |-
+        WeaponPartEffectScope indicates whether a part attribute rule is always
+         active or only active when the attachment's tactical state is enabled.
     deltaforceapi.gateway.resources.WeaponPartEffectType:
       type: string
       title: WeaponPartEffectType
@@ -9235,6 +9693,42 @@ components:
       title: WeaponPartStats
       additionalProperties: false
       description: WeaponPartStats represents attachment stat modifiers and effects for a game mode.
+    deltaforceapi.gateway.resources.WeaponRandomGunKick:
+      type: object
+      properties:
+        triggerType:
+          type: string
+          title: trigger_type
+          description: Firing event trigger type (e.g. EveryFire).
+        duration:
+          type: number
+          title: duration
+          format: double
+          description: Total duration of the gun kick curve in seconds.
+        rotationAmplitude:
+          type: number
+          title: rotation_amplitude
+          format: double
+          description: Peak rotation amplitude scalar for the gun kick.
+        blendInTime:
+          type: number
+          title: blend_in_time
+          format: double
+          description: Blend-in time in seconds.
+        blendOutTime:
+          type: number
+          title: blend_out_time
+          format: double
+          description: Blend-out time in seconds.
+        rotationCurve:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.FloatCurveKey'
+          title: rotation_curve
+          description: Ordered control points of the rotation kick curve.
+      title: WeaponRandomGunKick
+      additionalProperties: false
+      description: WeaponRandomGunKick defines the random gun kick animation applied on firing.
     deltaforceapi.gateway.resources.WeaponRecoilPattern:
       type: object
       properties:
@@ -9407,6 +9901,24 @@ components:
       title: WeaponRecoilShake
       additionalProperties: false
       description: Camera recoil shake parameters along a single axis (pitch or yaw).
+    deltaforceapi.gateway.resources.WeaponSimulationRules:
+      type: object
+      properties:
+        attributeFoldOrder:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponAttributeOperation'
+          title: attribute_fold_order
+          description: Ordered sequence of attribute operations folded during build evaluation.
+        activeEffectStackingRule:
+          title: active_effect_stacking_rule
+          description: Stacking rule applied when multiple active tactical attachments are enabled.
+          $ref: '#/components/schemas/deltaforceapi.gateway.resources.WeaponActiveEffectStackingRule'
+      title: WeaponSimulationRules
+      additionalProperties: false
+      description: |-
+        WeaponSimulationRules defines the global attribute fold order and active
+         tactical effect stacking behavior used by the weapon simulator.
     deltaforceapi.gateway.resources.WeaponSpreadProfile:
       type: object
       properties:
@@ -9545,7 +10057,7 @@ components:
           type: number
           title: fire_rate_rpm
           format: double
-          description: Cyclic rate of fire in rounds per minute.
+          description: Cyclic intra-burst rate of fire in rounds per minute (60 / fire_interval_seconds).
         reloadTimeSeconds:
           type: number
           title: reload_time_seconds
@@ -9571,6 +10083,31 @@ components:
           title: muzzle_velocity_mps
           format: double
           description: Projectile muzzle velocity in meters per second.
+        mainRange:
+          type: number
+          title: main_range
+          format: double
+          description: Underlying main range rating read by main-attribute curves.
+        mainControl:
+          type: number
+          title: main_control
+          format: double
+          description: Underlying main recoil control rating read by main-attribute curves.
+        mainAccuracy:
+          type: number
+          title: main_accuracy
+          format: double
+          description: Underlying main accuracy rating read by main-attribute curves.
+        mainHandling:
+          type: number
+          title: main_handling
+          format: double
+          description: Underlying main handling rating read by main-attribute curves.
+        mainStability:
+          type: number
+          title: main_stability
+          format: double
+          description: Underlying main stability rating read by main-attribute curves.
         clipCapacity:
           type: integer
           title: clip_capacity
@@ -9583,6 +10120,103 @@ components:
       title: WeaponStats
       additionalProperties: false
       description: WeaponStats represents base weapon performance statistics for a game mode.
+    deltaforceapi.gateway.resources.WeaponSwayProfile:
+      type: object
+      properties:
+        breathAttenSpeed:
+          type: number
+          title: breath_atten_speed
+          format: double
+          description: Breath meter attenuation speed while holding breath.
+        breathAttenOnFire:
+          type: number
+          title: breath_atten_on_fire
+          format: double
+          description: Additional breath meter cost consumed per shot fired.
+        breathRecoverSpeed:
+          type: number
+          title: breath_recover_speed
+          format: double
+          description: Breath meter recovery speed after releasing hold-breath.
+        holdBreathCooldown:
+          type: number
+          title: hold_breath_cooldown
+          format: double
+          description: Cooldown duration in seconds before hold-breath can be triggered again.
+        standBreathFactor:
+          type: number
+          title: stand_breath_factor
+          format: double
+          description: Base standing breath sway amplitude factor.
+        crouchBreathFactor:
+          type: number
+          title: crouch_breath_factor
+          format: double
+          description: Base crouching breath sway amplitude factor.
+        proneBreathFactor:
+          type: number
+          title: prone_breath_factor
+          format: double
+          description: Base prone breath sway amplitude factor.
+        heldRecoilScaleX:
+          type: number
+          title: held_recoil_scale_x
+          format: double
+          description: Horizontal recoil multiplier while holding breath.
+        heldRecoilScaleY:
+          type: number
+          title: held_recoil_scale_y
+          format: double
+          description: Vertical recoil multiplier while holding breath.
+        hitSwayIntensity:
+          type: number
+          title: hit_sway_intensity
+          format: double
+          description: Base weapon hit-flinch sway intensity when taking damage.
+        hitCameraMoveVertical:
+          type: number
+          title: hit_camera_move_vertical
+          format: double
+          description: Vertical camera displacement applied when hit.
+        hitCameraMoveHorizontal:
+          type: number
+          title: hit_camera_move_horizontal
+          format: double
+          description: Horizontal camera displacement applied when hit.
+        hitCameraShakeFactor:
+          type: number
+          title: hit_camera_shake_factor
+          format: double
+          description: Camera shake scale applied when hit.
+        adsMovementSwayScale:
+          type: number
+          title: ads_movement_sway_scale
+          format: double
+          description: Base ADS idle/movement sway scale.
+      title: WeaponSwayProfile
+      additionalProperties: false
+      description: |-
+        WeaponSwayProfile defines breath, hold-breath, hit-sway, and ADS movement
+         sway base parameters for a weapon.
+    deltaforceapi.gateway.resources.WeaponVariableFireRateCurve:
+      type: object
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/deltaforceapi.gateway.resources.FloatCurveKey'
+          title: keys
+          description: Ordered control points mapping shot count or fire time to fire interval scale.
+        index:
+          type: integer
+          title: index
+          format: int32
+          description: Zero-based curve index referenced by VariableFireRateCurveIndex.
+      title: WeaponVariableFireRateCurve
+      additionalProperties: false
+      description: |-
+        WeaponVariableFireRateCurve defines one ramping/variable fire-rate curve
+         selected by VariableFireRateCurveIndex.
     deltaforceapi.gateway.stream_item_auction_prices.StreamItemAuctionPricesRequest:
       type: object
       properties:
