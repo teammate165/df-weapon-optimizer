@@ -36,15 +36,17 @@ class SearchStreamTests(unittest.TestCase):
             children.append(child)
             return child
 
-        started = time.perf_counter()
+        # Promptness is timed from the disconnect, not from start: a cold Node start alone takes ~3 s.
+        started, disconnected = time.perf_counter(), []
         def disconnect(event):
             if event and event['phase'] == 'coordinate_passes' and event['evaluated'] > 0 and time.perf_counter() - started > .3:
+                disconnected.append(time.perf_counter())
                 raise BrokenPipeError('browser cancelled during search')
 
         with patch('builder_server.subprocess.Popen', side_effect=record_child):
             with self.assertRaises(BrokenPipeError):
                 execute('optimize', dict(weapon_id='18010000001', mode='bd', passes=20), disconnect)
-        self.assertLess(time.perf_counter() - started, 4, 'Cancellation did not stop the search promptly')
+        self.assertLess(time.perf_counter() - disconnected[0], 1, 'Cancellation did not stop the search promptly')
         self.assertEqual(len(children), 1)
         self.assertIsNotNone(children[0].poll(), 'Cancelled search Node process was left running')
         recovered = execute('evaluate', dict(weapon_id='18070000005', mode='bd'))

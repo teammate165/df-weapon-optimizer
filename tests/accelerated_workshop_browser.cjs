@@ -3,23 +3,23 @@
 //   node tests/accelerated_workshop_browser.cjs        (needs the solver binary: cargo build --release --manifest-path solver/Cargo.toml)
 //
 // Starts tools/builder_server.py --dev (Exact ordinary on the server, so both searches stream through /api/optimize)
-// on a spare port with DF_ACCELERATED_THREADS=1 (so the M4A1 stop lands mid-search: Balanced runs ~30 s at the default weights; CI-19 certified in 4 s once the perceived recoil score landed, 2026-12-21),
+// on a spare port with DF_ACCELERATED_THREADS=1 and ACCEL_TEST_NODE_DELAY_US=1000 (1 ms per node, so the CI-19 stop lands mid-search however fast it solves),
 // unless LOCAL_SITE_URL names a running server. Checks: the option exists locally; MP5 Detonation solved by
 // Accelerated (local) at the page's default weights certifies every row (no Exact ordinary comparison since the perceived
-// recoil score, 2026-12-21: Node Exact ordinary has no bound for it and is being retired); a stopped M4A1 solve shows Best found rows with their gaps; Highest Agility is not offered.
+// recoil score, 2026-12-21: Node Exact ordinary has no bound for it and is being retired); a stopped CI-19 solve shows Best found rows with their gaps; Highest Agility is not offered.
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const path = require('node:path');
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
 
 const ROOT = path.join(__dirname, '..');
-const MP5 = '18020000001', M4A1 = '18010000001';
+const MP5 = '18020000001', CI19 = '18010000038';
 
 async function startServer() {
   if (process.env.LOCAL_SITE_URL) return {url: process.env.LOCAL_SITE_URL, stop() {}};
   const port = 8791;
   const server = spawn('python', ['tools/builder_server.py', '--dev', '--port', String(port)], {cwd: ROOT,
-    env: {...process.env, DF_ACCELERATED_THREADS: process.env.DF_ACCELERATED_THREADS ?? '1'},
+    env: {...process.env, DF_ACCELERATED_THREADS: process.env.DF_ACCELERATED_THREADS ?? '1', ACCEL_TEST_NODE_DELAY_US: '1000'},
     stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true});
   await new Promise((resolve, reject) => {
     server.on('exit', status => reject(Error(`builder_server.py exited ${status}`)));
@@ -92,11 +92,11 @@ async function run() {
     });
     assert(certificate(accelerated.result).every(row => row.proof === 'Proven optimal'));
 
-    // M4A1: stop mid-search; every phase's best build so far comes back as Best found with its gap.
-    await chooseWeapon(M4A1);
+    // CI-19: stop mid-search; every phase's best build so far comes back as Best found with its gap.
+    await chooseWeapon(CI19);
     await page.locator('#optimizer-tab').click();
     const stopped = await generate({method: 'accelerated', onSearching: async () => {
-      await page.waitForFunction(() => / nodes/.test(document.querySelector('.search-progress')?.innerText ?? ''), null, {timeout: 120000});
+      await page.waitForFunction(() => / Best /.test(document.querySelector('.search-progress')?.innerText ?? ''), null, {timeout: 120000});
       assert.equal(await page.locator('#cancel-generate').innerText(), 'Stop search');
       await page.locator('#cancel-generate').click();
       assert.match(await page.locator('#cancel-generate').innerText(), /Stopping/);
@@ -125,9 +125,9 @@ async function run() {
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({passed: true, url: server.url,
       mp5: certificate(accelerated.result).map(row => `${row.label} ${row.proof} ${row.cost} ${row.loss}`),
-      m4a1_stopped: rows.map(row => `${row.label} ${row.proof}${row.certified ? '' : ` gap ${row.gap}`}`),
+      ci19_stopped: rows.map(row => `${row.label} ${row.proof}${row.certified ? '' : ` gap ${row.gap}`}`),
       checks: ['option shown by the local client', 'MP5 certified at the default weights',
-        'stopped M4A1 gives Best found rows with gaps', 'no Highest Agility in the page']}, null, 2));
+        'stopped CI-19 gives Best found rows with gaps', 'no Highest Agility in the page']}, null, 2));
   } finally {
     await browser.close();
     server.stop();

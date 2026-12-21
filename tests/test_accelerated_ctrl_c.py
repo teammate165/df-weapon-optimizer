@@ -19,9 +19,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get('DF_ACCELERATED_BINARY', ROOT / 'solver/target/release/accelerated.exe'))
 DATA = Path(os.environ.get('DF_TEST_DATA', ROOT / '.scratch/github-pages-site/data'))
-# M4A1 Detonation at the perceived recoil defaults: about 29 s on one thread (2026-12-21; the QJB 201 now certifies in
-# 2 s), so a stop after two seconds always lands mid-search.
-WEAPON = '18010000001'
+# QJB 201 at the default weights. The stopped run sleeps 1 ms per node (ACCEL_TEST_NODE_DELAY_US), so the stop after
+# two seconds lands mid-search however fast the solver gets; the resume runs at full speed.
+WEAPON = '18040000004'
 REQUEST = json.dumps({'weights': {'pattern': 0.6, 'camera': 0.25, 'kick': 0.15}})
 
 
@@ -44,7 +44,8 @@ class AcceleratedCtrlC(unittest.TestCase):
         checkpoint = Path(self.tmp.name) / 'stopped.ckpt.json'
         base = [str(BINARY), 'solve', '--model', str(self.model), '--request', REQUEST]
         proc = subprocess.Popen(base + ['--threads', '1', '--checkpoint', str(checkpoint)], stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+                                stderr=subprocess.PIPE, text=True, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+                                env=dict(os.environ, ACCEL_TEST_NODE_DELAY_US='1000'))
         try:
             time.sleep(2.0)
             self.assertIsNone(proc.poll(), 'the search should still be running')

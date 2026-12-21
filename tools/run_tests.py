@@ -62,7 +62,7 @@ ACCELERATED_BINARY = ROOT / 'solver/target/release' / ('accelerated.exe' if sys.
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_accelerated_ctrl_c', 'test_run_sweep',
-          'test_run_tests_changed', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_doc_edit']
+          'test_run_tests_changed', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_doc_edit', 'test_build_github_pages']
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
@@ -258,24 +258,41 @@ def stamp_hit(stamp, force):
     return False
 
 
+def kill_tree(process):
+    """Kill a test and everything it started (a Node solve outlives its parent otherwise)."""
+    if os.name == 'nt':
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True)
+    else:
+        os.killpg(process.pid, 9)
+    process.wait()
+
+
 def run_one(name, command, timeout, env):
-    start, log = time.time(), ''
-    try:
-        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
-                                encoding='utf-8', errors='replace', timeout=timeout, env=env)
-        ok = result.returncode == 0
-        lines = (result.stderr or result.stdout).strip().splitlines()
+    """Runs one test, its output streamed to .scratch/test-logs/<name>.log (kept on failure or timeout)."""
+    start, log = time.time(), ROOT / '.scratch/test-logs' / f'{name}.log'
+    log.parent.mkdir(parents=True, exist_ok=True)
+    new_group = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True}
+    with open(log, 'w', encoding='utf-8', errors='replace') as out, \
+            open(log.with_suffix('.stderr'), 'w', encoding='utf-8', errors='replace') as err:
+        process = subprocess.Popen(command, cwd=ROOT, stdout=out, stderr=err, env=env, **new_group)
+        try:
+            ok, detail = process.wait(timeout=timeout) == 0, []
+        except subprocess.TimeoutExpired:
+            kill_tree(process)
+            ok, detail = False, ['timeout']
+    stderr = log.with_suffix('.stderr').read_text('utf-8', errors='replace')
+    log.with_suffix('.stderr').unlink()
+    stdout = log.read_text('utf-8', errors='replace')
+    if ok:
+        log.unlink()
+        return name, ok, detail, '', time.time() - start
+    if not detail:
+        lines = (stderr or stdout).strip().splitlines()
         errors = [line for line in lines if 'Error' in line or line.startswith('FAILED')]
-        detail = '' if ok else (errors or lines)[-1:]
-        if not ok:
-            # The summary keeps one line; the full output goes to a log, so a failure needs no rerun.
-            path = ROOT / '.scratch/test-logs' / f'{name}.log'
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(f'{result.stdout}\n--- stderr ---\n{result.stderr}', 'utf-8')
-            log = f'  (log: {path.relative_to(ROOT).as_posix()})'
-    except subprocess.TimeoutExpired:
-        ok, detail = False, ['timeout']
-    return name, ok, detail, log, time.time() - start
+        detail = (errors or lines)[-1:]
+    # The summary keeps one line; the full output stays in the log, so a failure needs no rerun.
+    log.write_text(f'{stdout}\n--- stderr ---\n{stderr}', 'utf-8')
+    return name, ok, detail, f'  (log: {log.relative_to(ROOT).as_posix()})', time.time() - start
 
 
 def run_jobs(jobs, timeout, env, browser, data=None, stamp=None, parallel=1):
@@ -287,7 +304,11 @@ def run_jobs(jobs, timeout, env, browser, data=None, stamp=None, parallel=1):
         durations = {}
     jobs = sorted(jobs, key=lambda job: -durations.get(job[0], 30))
     with ThreadPoolExecutor(max_workers=parallel) as pool:
-        futures = [pool.submit(run_one, name, command, timeout, env) for name, command in jobs]
+        def started(name, command):
+            if parallel == 1:  # serial runs (the browser tests) say which test is running; its log grows meanwhile
+                print(f'{"start":>10}  {name}  (log: .scratch/test-logs/{name}.log)', flush=True)
+            return run_one(name, command, timeout, env)
+        futures = [pool.submit(started, name, command) for name, command in jobs]
         for future in as_completed(futures):
             name, ok, detail, log, seconds = future.result()
             durations[name] = round(seconds, 1)

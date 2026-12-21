@@ -219,19 +219,22 @@ class AcceleratedLocalTests(unittest.TestCase):
         self.assertIn('not built', refusal)
 
     def test_stop_returns_best_found_rows_with_gaps(self):
-        # One thread, so the stop sent at the first progress event lands mid-search on CI-19.
+        # One thread and 1 ms per node (ACCEL_TEST_NODE_DELAY_US), so the stop sent once a build is found lands
+        # mid-search on CI-19 however fast it solves.
         os.environ['DF_ACCELERATED_THREADS'] = '1'
+        os.environ['ACCEL_TEST_NODE_DELAY_US'] = '1000'
         try:
             run_id = 'test-stop-' + uuid.uuid4().hex
             sent = []
 
             def progress(event):
-                if event and event.get('solver') == 'accelerated' and not sent:
+                if event and event.get('solver') == 'accelerated' and event.get('incumbent') is not None and not sent:
                     sent.append(stop_run(run_id))
             result = execute('optimize', dict(self.request, weapon_id='18010000038', search_method='accelerated',
                                               run_id=run_id), progress)
         finally:
             del os.environ['DF_ACCELERATED_THREADS']
+            del os.environ['ACCEL_TEST_NODE_DELAY_US']
         self.assertEqual(sent, [True])
         self.assertTrue(result['solver']['interrupted'])
         self.assertFalse(result['solver']['exhausted'])

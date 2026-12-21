@@ -85,6 +85,14 @@ async function run() {
     const stuck = () => ({...slow(), stat_limits: {adsTime: 300, randomKickVertical: 0.35, springKickVertical: 0.5,
       adsCameraShakeVertical: 0.08}});
 
+    // routes to WebAssembly: a short limit first, so a load failure (a 404'd import) fails here in seconds instead of
+    // the untimed searches below hanging on the Node fallback.
+    {
+      const {page} = await open();
+      const out = await solve(page, {...base(AKM), time_limit_seconds: 5});
+      assert.equal(out.solver.engine, 'wasm', `fell back to Node: ${out.solver.engine_reason}`);
+      await page.close();
+    }
     // certifies
     {
       const {page, errors} = await open();

@@ -14,7 +14,8 @@
 // --baseline): every benchmark certificate must equal the baseline's; a case the baseline lacks is reported as missing.
 // Timings from one run under no other load are indicative only; use --runs 3 alone for speed claims. --accept, after
 // everything passes, makes this run's summary the standing baseline (when a change is meant to keep certificates, or
-// after reviewing a deliberate certificate change, or when benchmark cases were added).
+// after reviewing a deliberate certificate change, or when benchmark cases were added). Under --accept, certificates
+// that differ from the old baseline are listed, not failed; every case must still certify with identical replays.
 // Each process gets its own ACCEL_SCRATCH directory under the logs, so parallel runs never share model files.
 // The Accelerated solver is the reference for certification: no Node (Exact ordinary) proofs run here.
 import {spawn} from 'node:child_process';
@@ -93,6 +94,12 @@ if ((baseline || flags.accept) && results.every(r => r.code === 0)) {
   const summary = existsSync(join(out, 'bench.json')) ? JSON.parse(readFileSync(join(out, 'bench.json'), 'utf8')) : undefined;
   const missing = baseline && summary ? summary.cases.filter(c => c.baseline?.status === 'missing').map(c => c.name) : [];
   if (missing.length) console.log(`not in the baseline (rerun with --accept to add): ${missing.join(', ')}`);
+  const bench = results.at(-1), changed = summary?.cases.filter(c => c.baseline?.status === 'different').map(c => c.name) ?? [];
+  if (flags.accept && bench.code !== 0 && summary?.cases.every(c => c.exit === 0)) {
+    // Every case certified and replayed; the only failure is a certificate change, which --accept is for.
+    bench.code = 0;
+    console.log(`certificates changed from the old baseline (accepting): ${changed.join(', ')}`);
+  }
 }
 if (flags.accept && results.every(r => r.code === 0)) {
   mkdirSync(join(REPO, '.scratch/accelerated'), {recursive: true});

@@ -40,11 +40,12 @@ node tests/accelerated_scoring.mjs [--weapons a,b] [--count 3000]   # JS vs Rust
 node tools/accelerated_solve.mjs --weapon <id> [--weights <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--out <json>] [--progress]   # solve + native JS replay; Ctrl+C stops with Best found; exit 0 = all certified
 node tools/prove_weapon.mjs --weapon <id> --solver accelerated [--request <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--progress <file>] [--out <json>]   # today's --out schema; compare_proofs.mjs reads it
 node tools/bench_accelerated.mjs [--only <name,...>] [--runs N] [--baseline <json>] [--out <json>]   # benchmark cases (data/accelerated_benchmarks.json) with replay; --runs adds a min/max/SD spread line; waits for other proofs
-node tools/verify_accelerated.mjs [--data <dir>] [--accept]   # build + every Accelerated check in parallel (~2 min), certificates vs the standing baseline
+node tools/verify_accelerated.mjs [--data <dir>] [--accept]   # build + every Accelerated check in parallel (~2 min), certificates vs the standing baseline; --accept takes deliberate certificate changes
 node tools/diff_accelerated.mjs --control <old exe> [--weapons bench|all|ids] [--modes bd,sol,mp] [--weights default,pattern,camera,kick]   # two builds over a request grid: identical/tie/different/new/lost
 ACCEL_WHY=1 ACCEL_PROFILE=1   # solver env: why nodes are kept and fail to pin; time split (stderr)
+ACCEL_TEST_NODE_DELAY_US=1000   # solver env for tests: sleep per node, so a stop lands mid-search on any weapon
 python tools/run_sweep.py new <name> --solver accelerated [--threads N] ...           # Accelerated sweep (binary frozen into the snapshot, 1 case at a time)
-node tests/accelerated_workshop_browser.cjs          # local Workshop: Accelerated (local) MP5 vs Exact ordinary, stopped CI-19, refusal (starts its own server)
+node tests/accelerated_workshop_browser.cjs          # local Workshop: Accelerated (local) MP5 certified, stopped CI-19 (starts its own server)
 node tests/accelerated_interface.mjs [--data <dir>]   # stdin protocol, progress lines, stop, pause/resume in every phase, refusals
 node tests/exact_ordinary_native_oracle.mjs <export>/data --accelerated --accelerated-only   # Accelerated vs brute-force fixtures + known failures
 solver/target/release/accelerated solve --model <json> --check-bound 3000   # bound soundness: random layouts, prefixes, pinned loss and tie sets; slow

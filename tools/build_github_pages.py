@@ -50,6 +50,20 @@ def version_browser_assets(destination):
     return version
 
 
+IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*)(['"])(\.{1,2}/[^'"?]+)(?:\?[^'"]*)?\1""")
+
+
+def check_imports(destination):
+    """Fail the build when a shipped module imports a relative path the export lacks (it would 404 on the site and
+    silently push WebAssembly solves onto Node)."""
+    missing = [f'{path.relative_to(destination).as_posix()} -> {match[2]}'
+               for path in sorted(destination.rglob('*')) if path.suffix in ('.js', '.mjs')
+               for match in IMPORT.finditer(path.read_text('utf-8', errors='replace'))
+               if not (path.parent / match[2]).resolve().is_file()]
+    if missing:
+        sys.exit('Export imports missing files:\n  ' + '\n  '.join(missing))
+
+
 def export_optimization_modules(destination):
     """Ship the docs/optimization modules that the Exact ordinary solver imports."""
     target = destination / 'optimization'
@@ -201,6 +215,7 @@ jobs:
         id: deployment
 ''', 'utf-8')
     version_browser_assets(destination)
+    check_imports(destination)
     files = [p for p in destination.rglob('*') if p.is_file() and '.git' not in p.relative_to(destination).parts]
     print(json.dumps(dict(directory=str(destination), weapons=len(data['weapons']), files=len(files), bytes=sum(p.stat().st_size for p in files))))
 

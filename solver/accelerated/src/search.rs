@@ -137,6 +137,15 @@ fn check_legality() -> bool {
     *ON.get_or_init(|| std::env::var_os("ACCEL_CHECK_LEGALITY").is_some())
 }
 
+/// Test hook (`ACCEL_TEST_NODE_DELAY_US`): sleep this many microseconds per node, so a stop or Ctrl+C test lands
+/// mid-search whatever the weapon's natural solve time.
+fn test_node_delay() -> Option<std::time::Duration> {
+    static DELAY: std::sync::OnceLock<Option<std::time::Duration>> = std::sync::OnceLock::new();
+    *DELAY.get_or_init(|| {
+        std::env::var("ACCEL_TEST_NODE_DELAY_US").ok()?.parse().ok().filter(|&us: &u64| us > 0).map(std::time::Duration::from_micros)
+    })
+}
+
 /// Order-preserving map of finite floats to integers (and back), for bisection over floats.
 /// The decided choices of an assignment as (slot path, item id) rows.
 fn config_from(legality: &Legality, assign: &[u16]) -> Vec<(String, String)> {
@@ -833,6 +842,9 @@ impl<'a> Worker<'a> {
         self.nodes += 1;
         self.unflushed += 1;
         self.stats[self.view.stage_index()].nodes += 1;
+        if let Some(delay) = test_node_delay() {
+            std::thread::sleep(delay);
+        }
         self.s.assignment.copy_from_slice(assign);
         self.s.touch();
         let t_legal = std::time::Instant::now();
