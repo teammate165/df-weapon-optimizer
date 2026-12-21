@@ -10,7 +10,7 @@ import {createBranchScoreBound} from '../tools/branch_score_bounds.mjs';
 import {exhaustiveAttachmentGate as gate} from '../tools/exhaustive_attachment_gate.mjs';
 const catalog=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/catalog.json')),pack=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/weapons/18010000001.json')),modules={curves,kernel,calculate},reports=[];
 const same=(a,b)=>{assert.deepEqual(a.candidates,b.candidates);assert.deepEqual(a.diagnostics.attachments,b.diagnostics.attachments);assert.deepEqual(a.diagnostics.tactical,b.diagnostics.tactical);};
-for(const [mode,budget,name,extra] of [['bd',40,'recoil',{}],['bd',40,'agility',{}],['bd',50,'recoil',{}],['bd',20,'recoil',{minimum_stats:{control:55}}],['bd',40,'agility',{fixed:[{slotPath:'11',itemId:'13110000043'}]}],['sol',14000,'recoil',{}]]){
+for(const [mode,budget,name,extra] of [['bd',40,'recoil',{}],['bd',50,'recoil',{}],['bd',20,'recoil',{minimum_stats:{control:55}}],['sol',14000,'recoil',{}]]){
  // bd 50 and sol 14000 (2026-12-12, were 60 and 20000: test 62 s -> 27 s) still prune branches with several survivors.
  const request={mode,budget,...extra},resolve=c=>curves.o(pack,c,mode),preset=presets[name].create({pack,request,mode,resolve,...modules}),input={pack,shop:catalog.shop,prices:catalog.prices,request};
  const full=gate(input,modules,preset,{incremental:false,branchBounds:false}),incremental=gate(input,modules,preset,{branchBounds:false}),bounded=gate(input,modules,preset),uncapped=gate(input,modules,preset,{branchBudgetFraction:Infinity});
@@ -26,7 +26,7 @@ for(const [mode,budget,name,extra] of [['bd',40,'recoil',{}],['bd',40,'agility',
 // Independent partial Boolean evaluator: compare a bound with every legal
 // completion, including tactical devices, rather than trusting the pruned walk.
 let comparisons=0,sourceScores=0;
-for(const name of ['recoil','agility']){
+for(const name of ['recoil']){
  const mode='bd',request={mode,budget:40},input={pack,shop:catalog.shop,prices:catalog.prices,request},compiled=compileMounts(input,kernel),resolve=c=>curves.o(pack,c,mode),preset=presets[name].create({pack,request,mode,resolve,...modules});
  const all=[...createMountSearch(compiled,{incremental:false}).enumerate()].map(config=>({config,selected:new Set(config.map(c=>c.slotPath+'|'+c.itemId)),score:preset.score(preset.raw(resolve(config),{}))}));sourceScores+=all.length;
  const paths=[...new Set([...compiled.players.values()].filter(p=>typeof p.value==='string').map(p=>p.path))].sort((a,b)=>a.split('/').length-b.split('/').length||a.localeCompare(b));

@@ -55,7 +55,7 @@ for(const mode of ['bd','sol','mp']){
  if(mode==='bd')assert.equal(raw.length,582);
  const fixed=raw.find(c=>c.length)?.slice(0,1)??[];
  for(const locks of [[],fixed]){
-  for(const presetName of ['recoil','agility']){
+  for(const presetName of ['recoil']){
    const request={...input.request,fixed:locks},resolve=c=>curves.o(pack,c,mode),preset=presets[presetName].create({pack,request,mode,resolve,...modules});
    const all=raw.filter(c=>locks.every(f=>resolve(c).mounted.some(n=>n.slotPath===f.slotPath&&n.itemId===f.itemId))),better=(a,b)=>screeningComparator({})(a,b)<0;
    const score=config=>{const b=resolve(config),state=kernel.u(pack,b,{mode,tacticalEffective:true,tunes:{}}),components=preset.raw(b,{},state);return {config,stats:Object.fromEntries(Object.entries(statIds).map(([k,id])=>[k,state.numeric.mainAttr[id]])),objectives:preset.objectives(components),score:preset.score(components),cost:mode==='mp'?null:b.mounted.filter(n=>n.source==='equipped').reduce((n,m)=>n+(mode==='bd'?catalog.shop.partCosts:catalog.prices)[m.itemId],0),signature:configKey(config)};};

@@ -88,7 +88,7 @@ for(const mode of ['sol','mp','bd'])for(const mount of [
  const off=kernel.u(pack,build,{mode,tacticalEffective:false});
  const actual=kernel.u(pack,build,{mode,tacticalEffective:true});
  assert(!actual.operations.some(op=>op.sourceItemId===mount.itemId&&op.scope==='TacticalEffective'));
- for(const presetName of ['recoil','agility']){
+ for(const presetName of ['recoil']){
   const preset=presets[presetName].create({pack,request:{mode},mode,kernel,curves,calculate,
    resolve:config=>curves.o(pack,config,mode)});
   assert.deepEqual(preset.raw(build,{}),preset.raw(build,{},off),presetName+' excludes deployed bipod effects');

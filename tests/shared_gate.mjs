@@ -9,10 +9,9 @@ const baselineGate=(input,modules,preset)=>optimizedGate(input,modules,{...prese
 const catalog=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/catalog.json')),modules={curves,kernel,calculate},rows=[];
 const median=values=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
 for(const [id,budget,name,mode,floor] of [
- ['18020000002',80,'recoil','bd'],['18020000002',80,'agility','bd'],
+ ['18020000002',80,'recoil','bd'],
  ['18010000001',40,'recoil','bd'],['18070000005',200,'recoil','bd'],
- ['18070000005',200,'agility','bd'],['18070000005',200,'recoil','sol'],
- ['18070000005',5000000,'agility','sol'],['18070000005',200,'agility','mp'],
+ ['18070000005',200,'recoil','sol'],
  ['18020000002',20,'recoil','bd',true]]){
  const pack=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/weapons/'+id+'.json')),request={mode,budget},resolve=c=>curves.o(pack,c,mode);
  if(floor)request.minimum_stats={control:kernel.u(pack,resolve([]),{mode,tacticalEffective:true,tunes:{}}).numeric.mainAttr[3]+1};

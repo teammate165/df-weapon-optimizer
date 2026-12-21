@@ -120,16 +120,9 @@ def build(destination, local=False):
                'accelerated_core', 'accelerated_model']
     (destination / 'model').mkdir(exist_ok=True)
     for name in modules:
-        target = destination / f'model/{name}.mjs'
-        if name == 'optimizer_presets':
-            source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
-            target.write_text(source.replace('../builder/optimizer_weights.mjs', '../optimizer_weights.mjs'), 'utf-8')
-        elif '../builder/detailed-stats.mjs' in (ROOT / f'tools/{name}.mjs').read_text('utf-8'):
-            # Modules reading the detailed-stat registry import it from the site root.
-            source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
-            target.write_text(source.replace('../builder/detailed-stats.mjs', '../detailed-stats.mjs'), 'utf-8')
-        else:
-            shutil.copyfile(ROOT / f'tools/{name}.mjs', target)
+        # builder/ modules ship at the site root, so model/ imports them from '../'.
+        source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
+        (destination / f'model/{name}.mjs').write_text(source.replace('../builder/', '../'), 'utf-8')
     for name in ('exact_ordinary', 'exact_ordinary_bounds', 'exact_ordinary_mount_bounds',
                  'exact_ordinary_partitions', 'exact_ordinary_phase', 'exact_ordinary_subtrees', 'exact_ordinary_symmetry', 'exact_ordinary_patch_packages', 'exact_ordinary_domain',
                  'ordinary_gpu_rank', 'ordinary_gpu_pattern', 'exact_ordinary_progress', 'exact_ordinary_incumbents'):

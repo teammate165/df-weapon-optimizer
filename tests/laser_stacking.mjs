@@ -37,7 +37,7 @@ for(const mode of ['bd','sol','mp']) {
 if(process.argv.includes('--optimizer')) {
  const {generate}=await import('../tools/optimizer_engine.mjs');
  const shop=JSON.parse(fs.readFileSync('data/dfttk/catalog/bd-shop.json'));
- for(const preset of ['recoil','agility']) {
+ for(const preset of ['recoil']) {
   const result=await generate({...input,shop,request:{mode:'bd',preset,passes:1}},modules);
   for(const r of result.results.filter(r=>r.status==='best_found'))assert(r.mounted.filter(m=>kernel.l(pack,m.itemId,'bd')).length<=1);
  }

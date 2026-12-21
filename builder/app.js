@@ -10,7 +10,7 @@ import {majorStatGroups,recoilSpanMetrics,cardSections,statLabel} from './stat-d
 import {createStatResponseView} from './stat-response-view.js';
 import {createRecoilChart} from './recoil-chart.js';
 import {createWeaponImage} from './weapon-layers.js';
-import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints} from './optimizer_weights.mjs';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs';
 import {detailedStats} from './detailed-stats.mjs';
 import {createDetailedLimits,formatDetailed} from './detailed-limits.js';
 import {createCustomObjective,customStatLabel} from './custom-objective.js';
@@ -391,7 +391,6 @@ function drawGraph(){
 // Presets share controls, constraints and solution rendering; add display metadata here.
 const presetTemplates={
  recoil:{title:'Lowest Recoil',priorities:'ADS recoil, then Handling for ties',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
- agility:{title:'Highest Agility',priorities:'Weighted Handling, hip-fire spread and ADS recoil',defaults:defaultAgilityWeights,labels:{handling:'Handling',accuracy:'Hip-fire accuracy',recoil:'ADS recoil'},field:'objective_weights'},
  // No weights: the priority list (custom-objective.js) is the objective.
  custom:{title:'Custom',priorities:'Your priority list, first stat first',defaults:{},labels:{},field:'objective'}
 };
@@ -405,7 +404,6 @@ function objectiveRequest(r){
  const preset=r.preset??'recoil',template=presetTemplates[preset];
  if(preset==='custom')return {preset,objective:structuredClone(r.objective??[]),...(r.search_method?{search_method:'accelerated'}:{})};
  return {preset,[template.field]:{...(r[template.field]??template.defaults)},
-  ...(preset==='agility'&&r.weights?{weights:{...r.weights}}:{}),
   ...(r.firing?{firing:r.firing}:{}),
   ...(r.search_method?{search_method:['exact_ordinary','exact_ordinary_staged'].includes(r.search_method)?'exact_ordinary_staged':r.search_method==='accelerated'?'accelerated':'coordinate_passes',
    ...(r.search_method==='coordinate_passes'?{passes:r.passes}:{})}:{})};
@@ -700,7 +698,7 @@ function showAccuracyInfo(button,objective){
  const template=presetTemplates[objective.preset],weights=objective[template.field];
  const total=Object.values(weights).reduce((sum,value)=>sum+value,0);
  const mix=total>0?Object.entries(template.labels).map(([key,label])=>`${label} ${fmt(100*weights[key]/total)}%`).join(' / '):'Set at least one weight above zero.';
- scoreInfo.show(button,`<strong>Preset scoring</strong><p>${mix}</p>${objective.preset==='recoil'?'<p>Each term is squared against a fixed reference scale (the stock AKM), so cutting a large term earns more than cutting a small one; the weights are each term\'s share on a stock AKM.</p>':''}<p>Relative score measures weighted improvement over the default build. Higher is better. ${objective.preset==='agility'?'Handling averages normalized ADS and sprint-to-fire times. Hip-fire accuracy uses idle spread.':'Handling breaks equal-recoil ties.'}</p>`);
+ scoreInfo.show(button,`<strong>Preset scoring</strong><p>${mix}</p>${objective.preset==='recoil'?'<p>Each term is squared against a fixed reference scale (the stock AKM), so cutting a large term earns more than cutting a small one; the weights are each term\'s share on a stock AKM.</p>':''}<p>Relative score measures weighted improvement over the default build. Higher is better. Handling breaks equal-recoil ties.</p>`);
 }
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.optimizer-score-info'))hideAccuracyInfo();});
 window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('scroll',hideAccuracyInfo,true);
@@ -755,7 +753,8 @@ async function applyBuild(build,mismatch){
   if(build.config.some(c=>!model.build.mounted.some(m=>m.slotPath===c.slotPath&&m.itemId===c.itemId))||Object.entries(build.tunes).some(([slot,values])=>Object.entries(values).some(([key,value])=>!(Math.abs(model.tunes[slot]?.[key]-value)<1e-6))))throw Error(mismatch);
   $('weapon').value=build.weapon_id;$('mode').value=build.mode;$('shots').value=build.shot_count;
   clearPreview();state.locks.clear();state.slot=null;adopt(model);
-  state.appliedObjective=build.preset?objectiveRequest(build):null;
+  // A Highest Agility save (preset removed 2026-12-21) loads its build only.
+  state.appliedObjective=build.preset&&build.preset!=='agility'?objectiveRequest(build):null;
   if(state.appliedObjective){
    const {preset}=state.appliedObjective,field=presetTemplates[preset].field;
    if(preset==='custom'&&!$('optimizer-preset').querySelector('option[value="custom"]'))throw Error('This build was saved from a Custom search, which runs only in the local Workshop.');

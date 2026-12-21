@@ -60,11 +60,14 @@ class GeneratorTests(unittest.TestCase):
             mh, mv = c['random_multiplier']  # random recoil (docs/recoil/random_recoil.md#decision-2026-12-20)
             self.assertGreaterEqual(min(mh, mv), 1)
             self.assertAlmostEqual(c['pattern'], vertical * mv + multiplier * distance * mh)
-            # Kick is absolute (squared against the felt level), pattern and camera relative to stock; with kick weighted
-            # the sum is divided by its stock value, otherwise by the weight total.
-            weighted = lambda comp: sum(w * comp[k] / (1 if k == 'kick' else result['baseline'][k]) for k, w in result['weights'].items() if w)
-            normalizer = weighted(result['baseline']) if result['weights'].get('kick') else sum(result['weights'].values())
-            expected_loss = 100 * weighted(c) / normalizer
+            # Perceived recoil (tools/perceived_recoil.mjs): each term squared against the stock AKM reference scale (the
+            # chart pattern model, ADS shake amplitudes), the sum divided by its stock value.
+            reference = {'pattern': 28.30644688687803, 'shake2': 0.7274450000000001, 'kick2': 1.6769}
+            term = {'pattern': lambda comp: (comp['pattern'] / reference['pattern']) ** 2,
+                    'camera': lambda comp: comp['shake2'] / reference['shake2'],
+                    'kick': lambda comp: comp['kick'] * 0.04 / reference['kick2']}
+            weighted = lambda comp: sum(w * term[k](comp) for k, w in result['weights'].items() if w)
+            expected_loss = 100 * weighted(c) / weighted(result['baseline'])
             self.assertAlmostEqual(row['loss'], expected_loss)
             self.assertTrue(all(any(m['slotPath']==f['slotPath'] and m['itemId']==f['itemId'] for m in row['mounted']) for f in fixed))
         process, repeat = self.run_request(fixed=fixed)
@@ -141,54 +144,11 @@ class GeneratorTests(unittest.TestCase):
         process, _ = self.run_request(budgets=[100, 500, 801])
         self.assertNotEqual(process.returncode, 0)
 
-    def test_agility_preset_and_source_replay(self):
-        checks = subprocess.run(['node', str(ROOT/'tests/agility_optimizer.mjs')], cwd=ROOT, capture_output=True, text=True)
-        self.assertEqual(checks.returncode, 0, checks.stderr)
-        import sys
-        sys.path.insert(0, str(ROOT/'tools'))
-        from builder_server import execute
-        for mode in ['detonation', 'warfare', 'operations']:
-            process, result = self.run_request(preset='agility', mode=mode, budget=300000, passes=1)
-            self.assertEqual(process.returncode, 0, process.stderr)
-            self.assertEqual(result['selection'], 'weighted')
-            self.assertEqual(result['recoil_context'], 'ads')
-            self.assertEqual(result['objective_names'], ['weighted_agility'])
-            self.assertEqual([r['label'] for r in result['results']], ['Max', 'Balanced', 'Min'])
-            self.assertEqual(result['output_standard'], 'max_balanced_min')
-            available=[r for r in result['results'] if r['status']=='best_found']
-            self.assertEqual(len({r['signature'] for r in available}), len(available))
-            if mode=='warfare':
-                self.assertEqual(len(available), 1)
-                self.assertTrue(all(r['status']=='unavailable' for r in result['results'][1:]))
-            else:
-                self.assertEqual(len(available), 3)
-                self.assertGreater(available[0]['cost'], available[1]['cost'])
-                self.assertGreater(available[1]['cost'], available[2]['cost'])
-                self.assertTrue(all(r['effectiveness_percent']+1e-7>=50 for r in available[1:]))
-            for alternative in available:
-                replay=execute('evaluate',dict(weapon_id=result['weapon_id'],mode=result['mode'],config=alternative['config'],tunes=alternative['tunes']))
-                c = alternative['components']
-                b = result['baseline']
-                expected = 25*(c['ads_seconds']/b['ads_seconds'] + c['sprint_to_fire_seconds']/b['sprint_to_fire_seconds']) + 30*c['accuracy']/b['accuracy'] + 0.2*c['recoil']
-                self.assertAlmostEqual(alternative['loss'], expected)
-                self.assertEqual(alternative['stats'],replay['effective_stats'])
-                self.assertEqual(alternative['cost'],replay['cost'])
-            row = result['results'][0]
-            self.assertEqual(row['status'], 'best_found')
-            replay = execute('evaluate', dict(weapon_id=result['weapon_id'], mode=result['mode'], config=row['config'], tunes=row['tunes']))
-            self.assertEqual(row['stats'], replay['effective_stats'])
-            self.assertEqual(row['cost'], replay['cost'])
-            self.assertLessEqual(row['score'], 100 + 1e-8)
-            self.assertEqual(row['objectives'][0], row['loss'])
-            self.assertAlmostEqual(row['score'], 100-row['loss'])
-            self.assertEqual(result['baseline_score'], 0)
-            self.assertEqual(result['score_direction'], 'higher')
-            self.assertAlmostEqual(row['components']['accuracy'], replay['stats']['current']['waist']['hipSpreadDeg'])
-            self.assertNotIn('jumping_spread_proxy_deg', row['components'])
-            self.assertEqual(row['label'], 'Max')
-            self.assertTrue(result['limitations'])
-        process, _ = self.run_request(preset='agility', effectiveness_targets=[50])
+    def test_agility_preset_refused(self):
+        # Highest Agility was removed (2026-12-21): a request for it is refused with a plain message.
+        process, _ = self.run_request(preset='agility')
         self.assertNotEqual(process.returncode, 0)
+        self.assertIn('Highest Agility was removed', process.stderr + process.stdout)
 
     def test_an94_timed_source_model(self):
         process, result = self.run_request(weapon_id='18010000052', shot_count=20)

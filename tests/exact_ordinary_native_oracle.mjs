@@ -29,10 +29,9 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildAcceleratedModel } from '../tools/accelerated_model.mjs';
 import { exactOrdinaryResult, solveAccelerated } from '../tools/accelerated_solve.mjs';
-import { defaultRecoilWeights, legacyRecoilWeights } from '../builder/optimizer_weights.mjs';
-// Mixed weights (pattern, camera and kick all scored): the earlier default, kept as the oracle's mixed case since the
-// default became kick only (2026-12-07).
-const mixedWeights = legacyRecoilWeights;
+import { defaultRecoilWeights } from '../builder/optimizer_weights.mjs';
+// Mixed weights (pattern, camera and kick all scored): the perceived recoil default (2026-12-21).
+const mixedWeights = defaultRecoilWeights;
 
 const [data, ...options] = process.argv.slice(2);
 if (!data) throw Error('Pass a local Pages export data directory, optionally with --catalog or --full-budget-catalog');

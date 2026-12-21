@@ -15,7 +15,7 @@ const setup=(pack=original,mode='bd',name='recoil',fixed=[])=>{
 };
 const state=(s,config,tunes={})=>{const build=s.resolve(config),numeric=kernel.u(s.pack,build,{mode:s.mode,tacticalEffective:true,tunes}),raw=s.preset.raw(build,tunes,numeric);return {stats:numeric.numeric.mainAttr,objectives:s.preset.objectives(raw)};};
 let sightChecks=0;const reports=[];
-for(const mode of ['bd','sol','mp'])for(const name of ['recoil','agility']){
+for(const mode of ['bd','sol','mp'])for(const name of ['recoil']){
  const s=setup(original,mode,name),build=s.resolve([]);assert(s.g.enabled);
  for(const slot of build.slots){
   const opts=s.g.options(slot.options,slot.slotPath);
@@ -37,7 +37,7 @@ for(const mode of ['bd','sol','mp'])for(const name of ['recoil','agility']){
 const s=setup(),base=s.resolve([]),configs=[...s.g.tacticalConfigs(base,{budget:800})];assert.equal(configs.length,630);assert.equal(new Set(configs.map(configKey)).size,630);
 // Search exclusions apply to imported starts as well as option/tree walks;
 // explicit accessory locks still override the automatic-search policy.
-for(const mode of ['bd','sol','mp'])for(const name of ['recoil','agility']){
+for(const mode of ['bd','sol','mp'])for(const name of ['recoil']){
  const s=setup(original,mode,name),optic={slotPath:'11',itemId:'13110000091'},side={slotPath:'31',itemId:'13110000076'},hood={slotPath:'11/45',itemId:'13370000001'};
  const bipod={slotPath:'4/10',itemId:'13170000004'},build=s.resolve([optic,side,hood,bipod]);
  assert.deepEqual(s.g.options(build.slots.find(x=>x.slotPath==='11/45').options,'11/45'),[]);

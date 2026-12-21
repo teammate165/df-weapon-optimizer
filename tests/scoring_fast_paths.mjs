@@ -37,9 +37,7 @@ for(const {id} of stockCatalog.weapons){
     const allProjected=createDetailedStatEvaluator(pack,mode,projectedLimits,modules);
     const mixed=createDetailedStatEvaluator(pack,mode,mixedLimits,modules);
     const fallback=createDetailedStatEvaluator(pack,mode,mixedLimits,{...modules,calculate:(...args)=>calculate(...args)});
-    const agility=presets.agility.create({pack,mode,resolve,request:{},...modules});
     const recoil=presets.recoil.create({pack,mode,resolve,request:{},...modules});
-    const legacy=presets.recoil.create({pack,mode,resolve,request:{},...modules,legacyRecoil:true});
     for(const build of builds){
       const tunes={};
       for(const node of build.mounted){
@@ -75,11 +73,6 @@ for(const {id} of stockCatalog.weapons){
           assert.deepEqual(evaluate(build,selection,state),{detailedValues,detailedViolation},context);
           if(evaluate===fallback)assert.deepEqual(evaluate(build,selection),{detailedValues,detailedViolation},context);
         }
-        const a=agility.raw(build,selection,state),l=legacy.raw(build,selection,state);
-        assert.equal(a.ads_seconds,l.ads_seconds,context);
-        assert.equal(a.sprint_to_fire_seconds,l.sprint_to_fire_seconds,context);
-        assert.equal(agility.objectives(a)[0],agility.score(a),context);
-        assert.deepEqual(agility.raw(build,selection,prepared),a,context);
         const request={mode,shot_count:20};
         const chart=timedRecoil(pack,build,selection,request,modules,{abstractProfile:true});
         const pointsOnly=timedRecoil(pack,build,selection,request,modules,{abstractProfile:true,state,pointsOnly:true});

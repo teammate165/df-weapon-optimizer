@@ -42,7 +42,8 @@ for(const profile of profiles)for(const scale of [0,1e-9,-1,.75,1000000]){
  for(const weights of [{pattern:.4,camera:.3,kick:.3},{pattern:1,camera:0,kick:0},{pattern:0,camera:.5,kick:.5}]){
   const request={mode,weights};let preset;
   try{preset=presets.recoil.create({pack,request,mode,resolve,...modules});}catch(error){assert(/zero baseline/.test(error.message));continue;}
-  if(weights.pattern>0&&preset.baseline.pattern===0){assert.throws(()=>preset.score(preset.baseline),/zero baseline/);continue;}
+  // Perceived recoil (2026-12-21): a zero stock pattern adds nothing; only an all-zero stock sum is refused (above).
+  if(weights.pattern>0&&preset.baseline.pattern===0){assert.equal(preset.score(preset.baseline),100);continue;}
   const build=resolve([]),state=kernel.u(pack,build,{mode,tacticalEffective:true,tunes:{}}),lower=preset.screeningBound?.lower(build,state);if(lower===undefined||lower===null)continue;
   const exact=preset.score(preset.raw(build,{},state));assert(lower<=exact);assert(exact-lower<1e-6*Math.max(1,Math.abs(exact)));checked++;
  }

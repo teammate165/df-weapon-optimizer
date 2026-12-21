@@ -254,7 +254,9 @@ export function integerAddendFold(plan,act){
 
 export function createBranchScoreBound({pack,request,compiled,kernel,curves,calculate,preset,calibrationRanges=null,kickCalibrationTable=null,nativeChartIntervals=false,nativeStatIntervals=false,discreteStatCurves=false,nativeContexts=false,portableScore=false,budgetMainStats=false,variableNormLower=null,patternOnly=false,nativeTimingOrders=false,maxEntries=2048,maxKeyChars=256*1024,refreshCache=false,reserveMountCache,onUnsupported=null,diagnoseComponents=false,statFeasibility=null,jointHandling=false,errors=null}){
  const certificate=preset.branchScoring,c=kernel.u?.screeningStateContract,chart=calculate?.screeningChartContract,plan=preset.solverPlan,mode=request.mode;
- if(c?.version!==1||c.evaluate!==kernel.u||certificate?.raw!==preset.raw||certificate?.score!==preset.score||certificate?.objectives!==preset.objectives||request.firing==='spam'||!['agility','recoil'].includes(plan?.kind))return null;
+ if(c?.version!==1||c.evaluate!==kernel.u||certificate?.raw!==preset.raw||certificate?.score!==preset.score||certificate?.objectives!==preset.objectives||request.firing==='spam'||plan?.kind!=='recoil'||plan.perceived)return null;
+ // Perceived recoil (2026-12-21) has no branch bound here (its shake term follows the recoil row): Node Exact ordinary
+ // is being retired, so the gate scores every branch instead.
  if(!statFeasibility&&plan.triggerPattern&&(!nativeStatIntervals||!portableScore||!preset.triggerPattern))return null;
  if(!statFeasibility&&preset.normVersion&&preset.normVersion!=='native-math-hypot'&&!portableScore)return null;
  if(!statFeasibility&&plan.kind==='recoil'&&plan.chartPattern&&(chart?.calculate!==calculate||chart.version!==1||!['s','r','n','t','d','u'].every(k=>chart.kernel?.[k]===kernel[k])))return null;
@@ -1140,10 +1142,10 @@ export function createBranchScoreBound({pack,request,compiled,kernel,curves,calc
       :Math.max(mappedNorm('GGunkickRandom','GGunkickSpring'),fixedKickLower()??0);
      if(portableScore)lower=preset.score({pattern,camera,kick});
      else{
-      const recoilPlan=plan.kind==='agility'?plan.recoil:plan;
+      const recoilPlan=plan;
       // The preset's normalization (optimizer_presets.mjs): absolute terms are not divided by the stock baseline.
       const recoil=100*Object.entries(recoilPlan.weights).reduce((sum,[k,w])=>sum+(w===0?0:w*({pattern,camera,kick})[k]/(recoilPlan.absolute?.includes(k)?1:recoilPlan.baseline[k])),0)/(recoilPlan.normalizer??Object.values(recoilPlan.weights).reduce((a,b)=>a+b,0));
-      lower=plan.kind==='agility'?preset.score({recoil,accuracy:values.GSpread_Hip[0],ads_seconds:values.GAiming_ADSTime[0],sprint_to_fire_seconds:values.GSprintToFireTime[0]}):recoil;
+      lower=recoil;
       lower-=1e-7*Math.max(1,Math.abs(lower));
      }
     }

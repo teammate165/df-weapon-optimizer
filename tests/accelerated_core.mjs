@@ -40,7 +40,7 @@ assert.deepEqual(prepared.patternConstraint, {reference: 21.29806185552556, maxi
   pattern_model: 'ads-chart-speed-tier-v2'});
 assert.throws(() => prepareSolve({pack, mode: 'bd', weights, modules, request: {search_method_unknown: 1}}),
   /does not model request keys: search_method_unknown/);
-assert.throws(() => prepareSolve({pack, mode: 'bd', weights, modules, request: {preset: 'agility'}}), /Lowest Recoil/);
+assert.throws(() => prepareSolve({pack, mode: 'bd', weights, modules, request: {preset: 'agility'}}), /Highest Agility was removed \(2026-12-21\); use Custom/);
 // Rows from a stopped run (hook lines) carry no native detailedValues or stats: with nativeValues false the replay still
 // checks limits and floors natively but does not compare against values the solver never sent.
 {

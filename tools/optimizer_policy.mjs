@@ -17,7 +17,8 @@ export function policy(request, {custom = false} = {}) {
   if(preset==='custom'){
     if(!custom)throw Error('Custom objectives need the Accelerated (local) solver');
     validateObjective(request.objective);
-  }else if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');
+  }else if(preset==='agility')throw Error('Highest Agility was removed (2026-12-21); use Custom');
+  else if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');
   const minimums=request.minimum_stats??{};
   if(!minimums || Array.isArray(minimums) || typeof minimums!=='object' || Object.entries(minimums).some(([k,v])=>!Object.hasOwn(statIds,k)||!Number.isFinite(v)||v<0))throw Error('minimum_stats accepts nonnegative control, handling, stability and accuracy only');
   const detailedLimits=request.stat_limits===undefined?{}:request.stat_limits;

@@ -1,5 +1,7 @@
 # Experimental agility preset
 
+> **Archived 2026-12-21:** Highest Agility was removed (perceived recoil score, [design](../superpowers/specs/2026-12-21-perceived-recoil-score-design.md)). A Custom priority list covers handling and hip-fire goals. Kept for history.
+
 Select **Highest Agility** or supply `"preset": "agility"` to the generator/API.
 
 As of 2026-11-16, agility minimizes one weighted, default-normalized loss:

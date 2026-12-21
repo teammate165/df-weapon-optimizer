@@ -1,14 +1,12 @@
 // Lowest Recoil's kick term (docs/superpowers/specs/2026-12-07-lowest-recoil-kick-design.md), inside the perceived
 // recoil score since 2026-12-21 (tests/perceived_recoil.mjs has its defaults): kick-only weights, kick mixed with
-// camera shake, pattern-only weights, and Highest Agility pinned to its legacy recoil term (values captured on the
-// pre-change code).
+// camera shake, and pattern-only weights.
 //
 //   node tests/kick_preset.mjs <export>/data
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {presets} from '../tools/optimizer_presets.mjs';
-import {legacyRecoilWeights} from '../builder/optimizer_weights.mjs';
 import {PERCEIVED_REFERENCE} from '../tools/perceived_recoil.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
@@ -22,7 +20,6 @@ const near = (actual, expected, tolerance, message) =>
   assert(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} vs ${expected}`);
 const contextOf = (pack, request) => ({pack, kernel, curves, calculate, mode, request, resolve: config => curves.o(pack, config, mode)});
 
-assert.deepEqual({...legacyRecoilWeights}, {pattern: 0.4, camera: 0.2, kick: 0.4});
 
 const akm = load('18010000006');
 const minKick = {config: [{slotPath: '2', itemId: '13020000491'}, {slotPath: '2/6', itemId: '13130000202'},
@@ -72,14 +69,4 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   near(stock.kick, 2, 1e-12, 'AWM gun-kick stock kick');
 }
 
-// Highest Agility: values captured on the pre-change code (commit 925c3a2).
-{
-  const agility = presets.agility.create(contextOf(akm, {}));
-  const stock = agility.raw(curves.o(akm, [], mode), {});
-  near(stock.recoil, 100, 1e-12, 'agility stock recoil');
-  near(agility.score(stock), 100, 1e-12, 'agility stock score');
-  const min = agility.raw(curves.o(akm, minKick.config, mode), minKick.tunes);
-  near(min.recoil, 54.55498712255569, 1e-12, 'agility min recoil');
-  near(agility.score(min), 70.72619633272645, 1e-12, 'agility min score');
-}
 console.log('kick_preset: ok');

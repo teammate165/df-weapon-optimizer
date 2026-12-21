@@ -1,12 +1,14 @@
-import {defaultAgilityWeights,defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs';
+import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs';
 import {MAX_CUSTOM_ENTRIES} from './custom-objective.js';
 const PREFIX='dfw_saved_v1_';
 const CHUNK_SIZE=3300,MAX_CHUNKS=4,MAX_STORAGE=32000;
 const YEAR=365*24*60*60;
 // The Lowest Recoil scoring a save was made under: perceived recoil, pattern, camera shake and kick (2026-12-21).
 export const RECOIL_SCORING='perceived-v1';
-// A one-time note for a Lowest Recoil save made before the current scoring; its weights load as saved.
+// A one-time note for a Lowest Recoil save made before the current scoring (its weights load as saved), or for a
+// Highest Agility save (removed 2026-12-21: its build loads, its objective does not).
 export function savedScoringNote(build){
+ if(build?.preset==='agility')return ' Saved with Highest Agility, which was removed; not rescored.';
  return build?.preset==='recoil'&&build.recoil_scoring!==RECOIL_SCORING
   ?' This build was saved under an earlier Lowest Recoil scoring; it now scores pattern, camera shake and kick.':'';
 }
@@ -32,7 +34,8 @@ function validate(build){
  if(build.search_method!==undefined&&!['anytime','exact_ordinary','exact_ordinary_staged','coordinate_passes','accelerated'].includes(build.search_method))throw Error('Invalid search method');
  if(build.search_method==='coordinate_passes'&&(!Number.isInteger(build.passes)||build.passes<1||build.passes>20))throw Error('Invalid coordinate pass settings');
  if(build.weights!==undefined)validateWeights(build.weights,defaultRecoilWeights);
- if(build.objective_weights!==undefined)validateWeights(build.objective_weights,defaultAgilityWeights);
+ // Highest Agility's weights (preset removed 2026-12-21; older saves still carry them).
+ if(build.objective_weights!==undefined)validateWeights(build.objective_weights,{handling:0,accuracy:0,recoil:0});
 }
 
 // The complete save/read/delete interface hides cookie chunking and rollback.

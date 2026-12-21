@@ -7,7 +7,7 @@ import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as sourceCalculate} from '../.scratch/calibration-check/attributes.mjs';
 const catalog=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/catalog.json')),reports=[];
-for(const [id,budget,presetName,floors] of [['18020000002',80,'recoil',false],['18020000003',40,'recoil',false],['18050000007',20,'recoil',false],['18020000002',20,'agility',false],['18020000002',80,'recoil',true]]){
+for(const [id,budget,presetName,floors] of [['18020000002',80,'recoil',false],['18020000003',40,'recoil',false],['18050000007',20,'recoil',false],['18020000002',80,'recoil',true]]){
  const pack=JSON.parse(fs.readFileSync('.scratch/github-pages-site/data/weapons/'+id+'.json')),mode='bd',request={mode,budget},resolve=c=>curves.o(pack,c,mode);let calls=0;
  const calculate=sourceCalculate,modules={curves,kernel,calculate};
  if(floors)request.minimum_stats={control:kernel.u(pack,resolve([]),{mode,tacticalEffective:true,tunes:{}}).numeric.mainAttr[3]+1};
@@ -28,7 +28,6 @@ for(const [id,budget,presetName,floors] of [['18020000002',80,'recoil',false],['
   }
  }
  if(floors)assert(optimized.diagnostics.counting.source_floor_fallbacks>0);
- if(presetName==='agility')assert(!optimized.diagnostics.scoring.supported);
  reports.push({id,budget,preset:presetName,floors,baseline_calls:baselineCalls,optimized_calls:optimizedCalls,scoring:optimized.diagnostics.scoring,counting:optimized.diagnostics.counting,candidates:optimized.candidates.map(c=>c.signature)});
 }
 // A bound provider that declines a protocol must preserve ordinary scoring.
@@ -38,4 +37,4 @@ for(const [id,budget,presetName,floors] of [['18020000002',80,'recoil',false],['
  assert.equal(result.diagnostics.scoring.pruned,0);assert(result.diagnostics.scoring.unsupported_fallbacks>0);assert.equal(result.diagnostics.scoring.full_evaluations,result.diagnostics.scoring.considered);
 }
 fs.mkdirSync('.scratch/subtree-counting',{recursive:true});fs.writeFileSync('.scratch/subtree-counting/bounded-parity.json',JSON.stringify({passed:true,reports},null,2));
-console.log('Bounded scoring preserves exact candidate sets and both-stage counts, including floors, Agility and unsupported fallbacks; full source scoring calls saved equal the reported prunes.');
+console.log('Bounded scoring preserves exact candidate sets and both-stage counts, including floors and unsupported fallbacks; full source scoring calls saved equal the reported prunes.');

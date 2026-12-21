@@ -75,8 +75,8 @@ for(const {pack} of input.weapons)for(const mode of ['bd','sol','mp']) {
     assert.equal(c.horizontal_speed,undefined);
     assert.deepEqual(preset.weights,defaultRecoilWeights);
     assert.deepEqual(preset.objectiveNames,['ads_recoil','handling']);
-    // Every weighted term raises the loss when it doubles (default weights: kick only since 2026-12-07).
-    for(const term of ['camera','kick'])if(preset.weights[term]>0&&c[term]>0)assert(preset.score({...c,[term]:c[term]*2})>100,term);
+    // Every weighted term raises the loss when it doubles (perceived recoil since 2026-12-21: camera scores shake2).
+    for(const [term,field] of [['camera','shake2'],['kick','kick']])if(preset.weights[term]>0&&c[field]>0)assert(preset.score({...c,[field]:c[field]*2})>100,term);
     assert(preset.objectives({...c,ads_seconds:c.ads_seconds/2})[1]<100);
     const path=timedRecoil(pack,resolve([]),{},{mode},{curves,kernel,calculate},{abstractProfile:true});
     const single=path.fire_control.selectedFireMode==='Single';
@@ -90,8 +90,6 @@ for(const {pack} of input.weapons)for(const mode of ['bd','sol','mp']) {
       near(c.pattern,Math.max(...points.map(({x})=>Math.abs(x)))*mh+(Math.max(...ys)-Math.min(...ys))*mv);
     }
   } else legacy++;
-  const agility=presets.agility.create(context);
-  near(agility.objectives(agility.baseline)[0],100);
 }
 assert(chart>108);
 assert(burst>0);
@@ -128,4 +126,4 @@ const build=resolve([]),modules={curves,kernel,calculate:smallCalculate};
 assert.equal(timedRecoil(small,build,{}, {mode,shot_count:20},modules).status,'unavailable');
 assert.equal(timedRecoil(small,build,{}, {mode,shot_count:20},modules,{abstractProfile:true}).points.length,20);
 assert.equal(presets.recoil.create({...context,calculate:smallCalculate,request:{}}).baseline.pattern_model,'ads-chart-speed-tier-v2');
-console.log(`Speed boundaries, exact Python audit parity, all ${chart+legacy+burst} default evaluations and agility baselines pass`);
+console.log(`Speed boundaries, exact Python audit parity, all ${chart+legacy+burst} default evaluations pass`);

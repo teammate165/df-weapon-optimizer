@@ -88,6 +88,6 @@ The audit also follows default hip references and every `WaistShootSpreadId` att
 
 ## Consequences for the experimental agility objective
 
-Because moving spread is proportional to idle (`1.25×`), the earlier three-state score (`0.6 × moving + 0.3 × jumping + 0.1 × idle = 1.225 × idle`) ranked builds identically to idle spread alone after default normalization. Per user decision, [Highest Agility](../optimization/agility_optimizer.md) now uses idle hip spread directly (excluding maximum spread) alongside handling and ADS recoil.
+Because moving spread is proportional to idle (`1.25×`), the earlier three-state score (`0.6 × moving + 0.3 × jumping + 0.1 × idle = 1.225 × idle`) ranked builds identically to idle spread alone after default normalization. Per user decision, [Highest Agility](../archive/agility_optimizer.md) (removed 2026-12-21) now uses idle hip spread directly (excluding maximum spread) alongside handling and ADS recoil.
 
 The moving-as-jumping approximation does not become validated by this audit. Range-aware hit probability additionally requires target size/shape, aim distribution, the angular convention (half-angle versus full width), spread distribution, shot cadence/window, and movement state. A useful next experiment records patch/client/mode, same build, distance, stance/movement/jump phase, frame timing and enough shots: compare idle first shots, sustained bursts, and delayed shots after release; separately time ADS while grounded and airborne.

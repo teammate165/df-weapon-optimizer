@@ -19,9 +19,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get('DF_ACCELERATED_BINARY', ROOT / 'solver/target/release/accelerated.exe'))
 DATA = Path(os.environ.get('DF_TEST_DATA', ROOT / '.scratch/github-pages-site/data'))
-# QJB 201: about 150 s on one thread, so a stop after a second always lands mid-search.
-WEAPON = '18040000004'
-REQUEST = json.dumps({'weights': {'pattern': 0.5, 'camera': 0, 'kick': 0.5}})
+# M4A1 Detonation at the perceived recoil defaults: about 29 s on one thread (2026-12-21; the QJB 201 now certifies in
+# 2 s), so a stop after two seconds always lands mid-search.
+WEAPON = '18010000001'
+REQUEST = json.dumps({'weights': {'pattern': 0.6, 'camera': 0.25, 'kick': 0.15}})
 
 
 @unittest.skipUnless(sys.platform == 'win32', 'console control events are Windows only')

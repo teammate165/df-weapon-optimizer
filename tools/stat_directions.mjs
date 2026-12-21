@@ -60,9 +60,6 @@ export const objectiveStatDirections = Object.freeze({
     // Recoil ties only: ADS and sprint-to-fire time.
     handling: {range: IGNORE, control: IGNORE, accuracy: IGNORE, handling: HIGHER, stability: IGNORE},
   }),
-  agility: freeze({
-    weighted_agility: {range: IGNORE, control: HIGHER, accuracy: HIGHER, handling: HIGHER, stability: HIGHER},
-  }),
 });
 
 // The pattern cap (request.pattern_reduction_percent) reads the pattern component alone.

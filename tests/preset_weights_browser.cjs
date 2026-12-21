@@ -39,10 +39,8 @@ const fs=require('node:fs/promises');
   assert.equal(await slider('pattern').inputValue(),'38');
   assert.deepEqual(await values(),[38,23,39]);
   assert(await page.locator('#generate').isEnabled());
-  await page.selectOption('#optimizer-preset','agility');
-  assert.deepEqual(await values(),[50,30,20]);
-  await page.selectOption('#optimizer-preset','recoil');
-  assert.deepEqual(await values(),[38,23,39]);
+  // Highest Agility was removed (2026-12-21): Lowest Recoil is the only weighted preset.
+  assert.equal(await page.locator('#optimizer-preset option[value="agility"]').count(),0);
   await page.click('#reset-optimizer-weights');
   assert.deepEqual(await values(),[60,15,25]);
   await number('pattern').fill('100');
@@ -80,8 +78,7 @@ const fs=require('node:fs/promises');
   assert.match(await page.locator('#results').innerText(),/Search cancelled/);
   const checked=[];
   for(const [preset,settings,expectedWeights] of [
-   ['recoil',{pattern:0,camera:100,kick:0},{pattern:0,camera:1,kick:0}],
-   ['agility',{handling:0,accuracy:100,recoil:0},{handling:0,accuracy:1,recoil:0}]
+   ['recoil',{pattern:0,camera:100,kick:0},{pattern:0,camera:1,kick:0}]
   ]){
    await page.setViewportSize({width:1440,height:900});
    await page.click('#builder-tab');

@@ -193,22 +193,20 @@ class AcceleratedLocalTests(unittest.TestCase):
     request = dict(weapon_id='18020000001', mode='bd', preset='recoil', time_limit_seconds=0,
                    weights=dict(pattern=0.5, camera=0, kick=0.5))
 
-    def test_certifies_mp5_with_exact_ordinary_rows(self):
+    def test_certifies_mp5(self):
+        # No Exact ordinary comparison since the perceived recoil score (2026-12-21): Node Exact ordinary has no branch
+        # bound for it and is being retired; brute-force parity is tests/exact_ordinary_native_oracle.mjs --accelerated.
         accelerated = execute('optimize', dict(self.request, search_method='accelerated'))
-        exact = execute('optimize', dict(self.request, search_method='exact_ordinary_staged'))
         self.assertEqual(accelerated['solver']['name'], 'accelerated')
         self.assertTrue(accelerated['solver']['exhausted'])
         self.assertEqual(accelerated['solver']['labels'], dict(Max='certified', Min='certified', Balanced='certified'))
-        key = lambda result: [(row['label'], row['proof'], row['cost'], row['loss'], row['handling'], row['score'],
-                               sorted((m['slotPath'], m['itemId']) for m in row['config'])) for row in result['results']]
-        self.assertEqual(key(accelerated), key(exact))
         for row in accelerated['results']:
             self.assertEqual((row['certified'], row['gap']), (True, 0))
             self.assertEqual(set(row['stats']), {'control', 'handling', 'stability', 'accuracy'})
             self.assertEqual(row['recoil_path']['status'], 'modeled')
 
     def test_refusals_reach_the_page(self):
-        for change, message in ((dict(preset='agility'), 'Lowest Recoil only'),
+        for change, message in ((dict(preset='agility'), 'Highest Agility was removed'),
                                 (dict(time_limit_seconds=0.5), 'search time')):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, message):
                 execute('optimize', dict(self.request, search_method='accelerated', **change))

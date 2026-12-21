@@ -3,17 +3,17 @@
 //   node tests/accelerated_workshop_browser.cjs        (needs the solver binary: cargo build --release --manifest-path solver/Cargo.toml)
 //
 // Starts tools/builder_server.py --dev (Exact ordinary on the server, so both searches stream through /api/optimize)
-// on a spare port with DF_ACCELERATED_THREADS=1 (so the CI-19 stop lands mid-search),
+// on a spare port with DF_ACCELERATED_THREADS=1 (so the M4A1 stop lands mid-search: Balanced runs ~30 s at the default weights; CI-19 certified in 4 s once the perceived recoil score landed, 2026-12-21),
 // unless LOCAL_SITE_URL names a running server. Checks: the option exists locally; MP5 Detonation solved by
-// Accelerated (local) and by Exact ordinary in the same page at the page's default weights gives identical certified
-// rows; a stopped CI-19 solve shows Best found rows with their gaps; Highest Agility is refused in the page.
+// Accelerated (local) at the page's default weights certifies every row (no Exact ordinary comparison since the perceived
+// recoil score, 2026-12-21: Node Exact ordinary has no bound for it and is being retired); a stopped M4A1 solve shows Best found rows with their gaps; Highest Agility is not offered.
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const path = require('node:path');
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
 
 const ROOT = path.join(__dirname, '..');
-const MP5 = '18020000001', CI19 = '18010000038';
+const MP5 = '18020000001', M4A1 = '18010000001';
 
 async function startServer() {
   if (process.env.LOCAL_SITE_URL) return {url: process.env.LOCAL_SITE_URL, stop() {}};
@@ -62,7 +62,7 @@ async function run() {
     assert.deepEqual(await page.locator('#optimizer-search-method option').evaluateAll(rows => rows.map(row => row.value)),
       ['accelerated', 'exact_ordinary_staged', 'coordinate_passes']);
 
-    // MP5: Accelerated (local) vs Exact ordinary, same page, same (default) weights.
+    // MP5: Accelerated (local) at the page's default weights.
     await chooseWeapon(MP5);
     await page.locator('#mode').selectOption('bd');
     await idle();
@@ -80,10 +80,6 @@ async function run() {
     assert.match(await page.locator('#accelerated-result').innerText(), new RegExp(accelerated.result.solver.stamp.data_hash));
     // Saving a result and the recoil chart work as for Exact ordinary.
     assert(await page.locator('#save-result-build').isVisible());
-    const exact = await generate({method: 'exact_ordinary_staged'});
-    assert(exact.result, exact.error);
-    // compare_proofs.mjs's rule: Node vs Accelerated tunes are compared on the Accelerated row's controls (it omits
-    // controls that write nothing scored; any scored difference shows in loss, handling or price).
     const sorted = object => Object.fromEntries(Object.entries(object).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0));
     const certificate = result => result.results.map(row => {
       const keep = accelerated.result.results.find(other => other.label === row.label)?.tunes ?? {};
@@ -94,11 +90,10 @@ async function run() {
         config: row.config.map(mount => mount.slotPath + '=' + mount.itemId).sort().join(' '),
         tunes: JSON.stringify(tunes), weights: JSON.stringify(result.weights)};
     });
-    assert.deepEqual(certificate(accelerated.result), certificate(exact.result));
-    assert(certificate(exact.result).every(row => row.proof === 'Proven optimal'));
+    assert(certificate(accelerated.result).every(row => row.proof === 'Proven optimal'));
 
-    // CI-19: stop mid-search; every phase's best build so far comes back as Best found with its gap.
-    await chooseWeapon(CI19);
+    // M4A1: stop mid-search; every phase's best build so far comes back as Best found with its gap.
+    await chooseWeapon(M4A1);
     await page.locator('#optimizer-tab').click();
     const stopped = await generate({method: 'accelerated', onSearching: async () => {
       await page.waitForFunction(() => / nodes/.test(document.querySelector('.search-progress')?.innerText ?? ''), null, {timeout: 120000});
@@ -112,7 +107,9 @@ async function run() {
     assert(rows.some(row => row.proof === 'Best found'), JSON.stringify(stopped.result.solver.labels));
     for (const row of rows) {
       assert.equal(row.certified, row.proof === 'Proven optimal');
-      if (!row.certified) assert(Number.isFinite(row.gap), `${row.label} has no gap`);
+      // A row whose own phase never started (a Max incumbent standing in for Min) has no bound, so no gap; the page omits it.
+      const ran = stopped.result.solver.phases.some(phase => phase.label === row.label);
+      if (!row.certified && ran) assert(Number.isFinite(row.gap), `${row.label} has no gap: ${JSON.stringify(stopped.result.solver.phases)}`);
     }
     assert.match(await page.locator('#status').innerText(), /Search stopped/);
     const open = rows.find(row => !row.certified);
@@ -120,20 +117,17 @@ async function run() {
     assert.match(await page.locator('.solution-context').innerText(), /Best found \(gap /);
     assert.match(await page.locator('#accelerated-result').innerText(), /Best found/);
 
-    // Refusal in the page: presets other than Lowest Recoil, with no fallback to another solver.
+    // Highest Agility was removed (2026-12-21): the page no longer offers it (the server refusal is in
+    // tests/test_builder_server.py).
     await openSettings();
-    await page.locator('#optimizer-preset').selectOption('agility');
-    const refused = await generate({method: 'accelerated'});
-    assert.equal(refused.result, undefined);
-    assert.match(refused.error, /Lowest Recoil only/);
-    assert.match(await page.locator('#results').innerText(), /Lowest Recoil only/);
+    assert.equal(await page.locator('#optimizer-preset option[value="agility"]').count(), 0);
 
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({passed: true, url: server.url,
       mp5: certificate(accelerated.result).map(row => `${row.label} ${row.proof} ${row.cost} ${row.loss}`),
-      ci19_stopped: rows.map(row => `${row.label} ${row.proof}${row.certified ? '' : ` gap ${row.gap}`}`),
-      checks: ['option shown by the local client', 'MP5 certificates equal Exact ordinary at the default weights',
-        'stopped CI-19 gives Best found rows with gaps', 'agility refused in the page']}, null, 2));
+      m4a1_stopped: rows.map(row => `${row.label} ${row.proof}${row.certified ? '' : ` gap ${row.gap}`}`),
+      checks: ['option shown by the local client', 'MP5 certified at the default weights',
+        'stopped M4A1 gives Best found rows with gaps', 'no Highest Agility in the page']}, null, 2));
   } finally {
     await browser.close();
     server.stop();

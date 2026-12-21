@@ -100,10 +100,6 @@ async function run() {
         assert.deepEqual(dimensions.slice(3), [1, true]);
       }
       await page.setViewportSize({width: 1440, height: 900});
-      await page.locator('#optimizer-preset').selectOption('agility');
-      assert.equal(await page.locator('#optimizer-search-method').inputValue(), 'coordinate_passes');
-      assert(await page.locator('#optimizer-search-method option[value="exact_ordinary_staged"]').isDisabled());
-      await page.locator('#optimizer-preset').selectOption('recoil');
       await page.locator('#optimizer-search-method').selectOption('exact_ordinary_staged');
     }
     await page.locator('#budget-0').fill('0');

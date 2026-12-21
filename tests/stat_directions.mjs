@@ -7,7 +7,7 @@
 // probe writes an Addend to WeaponMainAttribute.MainAttrValues.<id>, and separately to
 // DisplayAttrValues.<id> (a patch writes both; display must leave every reader bit-identical).
 // Then it checks every declared reader:
-// - both presets' objectives (recoil: ads_recoil, handling, also with `spam` firing; agility: weighted_agility),
+// - Lowest Recoil's objectives (ads_recoil, handling, also with `spam` firing),
 // - the pattern component (the pattern cap), the main stat itself (stat floors),
 // - every detailed stat in builder/detailed-stats.mjs (Gun Stability only with a firing-kick profile).
 // `higher`: +1 never worsens the reader and -1 never improves it; `ignore`: bit-identical;
@@ -119,7 +119,7 @@ function readers(pack, build, tunes, context) {
 }
 
 // Scorer variants: each preset, plus Lowest Recoil with single-shot (`spam`) firing.
-const variants = {recoil: {}, agility: {}, 'recoil:spam': {firing: 'spam'}};
+const variants = {recoil: {}, 'recoil:spam': {firing: 'spam'}};
 const presetOf = variant => variant.split(':')[0];
 const declarations = {
   ...Object.fromEntries(Object.entries(objectiveStatDirections).flatMap(([preset, table]) =>

@@ -11,7 +11,7 @@ from builder_server import execute
 
 class SearchStreamTests(unittest.TestCase):
     def test_progress_replay_and_all_modes(self):
-        for mode, preset in [('bd', 'recoil'), ('sol', 'agility'), ('mp', 'recoil')]:
+        for mode, preset in [('bd', 'recoil'), ('sol', 'recoil'), ('mp', 'recoil')]:
             with self.subTest(mode=mode, preset=preset):
                 events = []
                 request = dict(weapon_id='18070000005', mode=mode, preset=preset, budget=5000000, passes=1)
