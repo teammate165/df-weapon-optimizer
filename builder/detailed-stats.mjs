@@ -63,11 +63,13 @@ const springKick = (spring, axis, scales) => {
   return ['mul', amplitude, scales.reduce((product, key) => ['mul', product, axisScale(key)],
     ['mul', springIntensity, gunKickScale(axis)])];
 };
-// Camera shake, in the client's own units (WeaponRecoilTable, tools/import_client_rows.py): the weapon's mean band amplitude for
-// that phase and axis, times the build's shake factor. Parts carry no hip-specific shake target, so both phases use it.
+// Camera shake, in the client's own units (WeaponRecoilTable, tools/import_client_rows.py): the mean band amplitude of the
+// build's recoil row for that phase and axis (a part that swaps in its own row brings its shake, 2026-12-21), times the
+// build's shake factor. Parts carry no hip-specific shake target, so both phases use it.
 const cameraShake = (phase, axis, label) => ({label, unit: 'units', direction: 'max',
   path: ['stability', phase + 'CameraShake' + (axis === 'pitch' ? 'Vertical' : 'Horizontal')],
-  value: ['mul', read('cameraShake', phase, axis, 'amplitude'), value(axis === 'pitch' ? 'GRecoil_VShake' : 'GRecoil_HShake', num(1))],
+  value: ['mul', read(phase === 'ads' ? 'adsRecoil' : 'hipRecoil', 'cameraShake', axis, 'amplitude'),
+    value(axis === 'pitch' ? 'GRecoil_VShake' : 'GRecoil_HShake', num(1))],
   requires: ['cameraShakeProfile'], feeds: {stability: 'higher'}});
 const kickStat = (label, path, kick) => ({label, unit: 'units', direction: 'max', path: ['recoil', path], value: kick,
   requires: ['firingKickProfile'], feeds: {control: 'higher'}});
@@ -165,6 +167,9 @@ export const detailedStatSources = {
   // The ADS recoil profile (`recoilSpan` reads it from the state; mount bounds follow its replacements).
   adsRecoil: {reference: 'adsRecoilProfileId', table: ['handling', 'recoilProfiles'],
     referenceTargets: {bd: 'AimingId.RecoilId', sol: 'AimingId.RecoilId', mp: 'AimingId.RecoilId'}},
+  // The hip-fire recoil profile (its camera shake).
+  hipRecoil: {reference: 'waistRecoilProfileId', table: ['handling', 'recoilProfiles'],
+    referenceTargets: {bd: 'WaistShootRecoilId', sol: 'WaistShootRecoilId', mp: 'WaistShootRecoilId'}},
 };
 
 const dig = (object, keys) => keys.reduce((at, key) => at?.[key], object);

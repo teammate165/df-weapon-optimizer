@@ -167,6 +167,18 @@ assert(builds > 0 && values > 0);
   const factor = kernel.u(m4, ffc, {mode: 'sol', tacticalEffective: true, tunes: {}}).value('GRecoil_HShake', 1);
   assert(Math.abs(factor - 0.6195) < 1e-12, `FFC shake factor ${factor}`);
   assert.equal(withFfc.hipCameraShakeHorizontal, m4.cameraShakeProfile.hip.yaw.amplitude * factor);
+  // A part that swaps in its own recoil row brings that row's shake (2026-12-21): the AKM Performance Barrel Combo's
+  // row has 0.3965 / 0.157 against the AKM's 0.793 / 0.314.
+  const akm = JSON.parse(readFileSync(join(data, 'weapons', '18010000006.json'), 'utf8'));
+  const akmStock = detailedStatValues(akm, 'sol', curves.o(akm, [], 'sol'), {}, modules);
+  assert(Math.abs(akmStock.adsCameraShakeVertical - 0.793) < 1e-12 && Math.abs(akmStock.adsCameraShakeHorizontal - 0.314) < 1e-12);
+  const barrel = curves.o(akm, [{slotPath: '2', itemId: '13020000355'}], 'sol');
+  const barrelState = kernel.u(akm, barrel, {mode: 'sol', tacticalEffective: true, tunes: {}});
+  const withBarrel = detailedStatValues(akm, 'sol', barrel, {}, modules);
+  const row = akm.handling.recoilProfiles[barrelState.references.adsRecoilProfileId].cameraShake;
+  assert(Math.abs(row.pitch.amplitude - 0.3965) < 1e-12 && Math.abs(row.yaw.amplitude - 0.157) < 1e-12, 'barrel row shake');
+  assert.equal(withBarrel.adsCameraShakeVertical, row.pitch.amplitude * barrelState.value('GRecoil_VShake', 1));
+  assert.equal(withBarrel.adsCameraShakeHorizontal, row.yaw.amplitude * barrelState.value('GRecoil_HShake', 1));
   const an94 = JSON.parse(readFileSync(join(data, 'weapons', '18010000052.json'), 'utf8'));
   for (const id of ['adsCameraShakeVertical', 'adsCameraShakeHorizontal', 'hipCameraShakeVertical', 'hipCameraShakeHorizontal']) {
     assert(!ignoredStatIds(an94).includes(id), `AN-94 has ${id} (client shake, 2026-12-20)`);
