@@ -7,6 +7,20 @@ with the Accelerated solver's Custom objective, with and without a band that hol
 Grouping the stats that always move together (next section) makes four elements isolatable. The tables show exactly how
 far every element moved, so a test can account for what leaks.
 
+## In-game result (2026-12-21)
+
+User's in-game test of the isolation builds (Operations; the AKM test set). Ranked by how hard each element makes it to
+hold the sight picture: **pattern ≫ camera shake > kick.** Shake and kick are close, but shake is clearly the more
+annoying of the two. This reverses the 2026-12-07 conclusion, drawn from kick builds alone, that kick is what players
+feel; Lowest Recoil now scores all three at 60/25/15 ([perceived recoil score](../optimization/recoil_generator.md#perceived-recoil-score-2026-12-21)). Not yet recorded: which
+builds were fired, stance, distance and whether the pattern was compensated with the mouse.
+
+**Re-scored shake (2026-12-21):** the cards below recorded camera shake from the stock ADS row. Shake follows the
+build's recoil row, so a part that swaps the row moves it. Re-scored with the current registry (`.scratch/recoil-isolation/v2/rescore.mjs`):
+every AKM *Pattern H vs V down* build with the Performance Barrel Combo cuts shake by about half (−48% to −49%,
+recorded +2% to +4%), so those builds also test shake and do not isolate the pattern shape; the M16A4 *Pattern H vs V
+up* build raises shake (+14% V, +22% H, recorded +4%). Every other AKM card is unchanged.
+
 ## Summary (2026-12-21 rerun: current model, whole Operations arsenal)
 
 - **Rerun on the current model** (random recoil in the pattern, kick following firing-animation swaps, camera shake
@@ -136,11 +150,11 @@ Picked for variety (one weapon per test, certified where a near-best certified b
 | foregrip | Resonant MK III Grip | weight -20 |
 | scope | Adv. Thermal Fusion Holographic Sight |  |
 
-**AKM Assault Rifle: Pattern H vs V down** (certified, price 73,839)
+**AKM Assault Rifle: Pattern H vs V down** (certified, price 73,839; shake re-scored 2026-12-21, recorded +2%)
 
 | Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
 |---|---|---|---|---|---|---|---|
-| -5% | **-53%** | +5% | +2% | +2% | 0% | 0% | 0% |
+| -5% | **-53%** | +5% | -49% | -49% | 0% | 0% | 0% |
 
 | Slot | Part | Calibration |
 |---|---|---|
@@ -210,11 +224,11 @@ Picked for variety (one weapon per test, certified where a near-best certified b
 | functional | KC Hound Handguard Panel |  |
 | scope | Recon 1.5/5 Adjustable Scope |  |
 
-**M16A4 Assault Rifle: Pattern H vs V up** (best found, price 147,608)
+**M16A4 Assault Rifle: Pattern H vs V up** (best found, price 147,608; shake re-scored 2026-12-21, recorded +4%)
 
 | Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
 |---|---|---|---|---|---|---|---|
-| -4% | **+132%** | +5% | +4% | +4% | 0% | 0% | 0% |
+| -4% | **+132%** | +5% | +14% | +22% | 0% | 0% | 0% |
 
 | Slot | Part | Calibration |
 |---|---|---|
@@ -301,11 +315,11 @@ Script: `.scratch/recoil-isolation/v2/run5.mjs` (`FIXED`, `TAG`); picker `pick_v
 | foregrip | Resonant MK III Grip | weight -20 |
 | scope | VMX Frameless Sight |  |
 
-**AKM Assault Rifle: Pattern H vs V down** (certified, price 136,688)
+**AKM Assault Rifle: Pattern H vs V down** (certified, price 136,688; shake re-scored 2026-12-21, recorded +2%)
 
 | Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
 |---|---|---|---|---|---|---|---|
-| -5% | **-53%** | +5% | +2% | +2% | 0% | 0% | 0% |
+| -5% | **-53%** | +5% | -49% | -49% | 0% | 0% | 0% |
 
 | Slot | Part | Calibration |
 |---|---|---|
@@ -437,11 +451,11 @@ under the current model.
 | foregrip | Resonant MK III Grip | weight -20 |
 | scope | Adv. Thermal Fusion Holographic Sight |  |
 
-**AKM Assault Rifle: Pattern H vs V down** (certified, price 73,839)
+**AKM Assault Rifle: Pattern H vs V down** (certified, price 73,839; shake re-scored 2026-12-21, recorded +2%)
 
 | Pattern V | Pattern H | Kick | Shake V | Shake H | Fire rate | Gun kick H | Gun kick V |
 |---|---|---|---|---|---|---|---|
-| -5% | **-53%** | +5% | +2% | +2% | 0% | 0% | 0% |
+| -5% | **-53%** | +5% | -49% | -49% | 0% | 0% | 0% |
 
 | Slot | Part | Calibration |
 |---|---|---|

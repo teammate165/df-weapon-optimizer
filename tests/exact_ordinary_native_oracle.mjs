@@ -796,7 +796,8 @@ async function verifyFixture(fixture) {
     constantLimit = Boolean(metric) && seen.size === 1;
   }
   let schedules;
-  if (allowed.has('13120000400') || (id === '18040000004' && allowed.has('13120000380'))) {
+  // Node's branch bound (its timing contexts) is an Exact ordinary check: --accelerated-only skips it.
+  if (!options.includes('--accelerated-only') && (allowed.has('13120000400') || (id === '18040000004' && allowed.has('13120000380')))) {
     if (id === '18040000003') {
       assert(pack.combat?.specialFire?.itemOverrides?.['13120000400'],
         'M250 schedule fixture requires the Monolith special-fire override; use a source export containing that override');

@@ -42,13 +42,13 @@ Validation: `python -m unittest discover -s tests -p test_recoil_generator.py`.
 
 ## Strict Lowest Recoil priorities
 
-Lowest Recoil uses the shared lexicographic comparator ([Highest Agility](agility_optimizer.md) uses a single 50/30/20 weighted loss):
+Lowest Recoil uses the shared lexicographic comparator:
 
-1. Minimize the ADS-only pattern/camera/kick loss (**kick only** by default since 2026-12-07; see [Kick score](#kick-score-2026-12-07)).
+1. Minimize the ADS-only perceived recoil loss (pattern, camera shake and kick, 60/25/15 by default since 2026-12-21; see [Perceived recoil score](#perceived-recoil-score-2026-12-21)).
 2. Among equal recoil results (within `1e-12` relative tolerance), minimize `50 * (ADS_seconds / default_ADS_seconds + sprint_to_fire_seconds / default_sprint_to_fire_seconds)`.
 3. Among equal objective vectors, prefer lower cost.
 
-Reproduction: `node tests/agility_optimizer.mjs`, `node tests/optimizer_selection.mjs`.
+Reproduction: `node tests/optimizer_selection.mjs`.
 
 ## Current horizontal-speed tiers (2026-11-16)
 
@@ -72,7 +72,27 @@ Apply the multiplier to the whole H term, not just excess over a threshold. Tier
 
 Implementation: [`tools/horizontal_speed.mjs`](../../tools/horizontal_speed.mjs), [`tools/optimizer_presets.mjs`](../../tools/optimizer_presets.mjs). Validation: `node tests/horizontal_speed.mjs`.
 
+## Perceived recoil score (2026-12-21)
+
+The user fired the [recoil isolation builds](../research/2026-12-20-recoil-isolation-builds.md#in-game-result-2026-12-21) on the AKM and ranked what makes the sight picture hard to hold: **pattern ≫ camera shake > kick**, with diminishing returns. Lowest Recoil now scores all three ([design](../superpowers/specs/2026-12-21-perceived-recoil-score-design.md), [code](../../tools/perceived_recoil.mjs)):
+
+`S = w_p·(P/P_n)² + w_s·(Sh²/Sh_n²) + w_k·(K²/K_ref²)`, `loss = 100 × S(build) / S(stock)`
+
+- **P:** the pattern measure below (20-point ADS chart, speed tier, random multipliers).
+- **Sh²:** the two ADS camera-shake amplitudes squared and summed. The amplitude follows the build's ADS recoil row: a part that swaps the row brings its shake (AKM Performance Barrel Combo halves it).
+- **K²:** the [kick score](#kick-score-2026-12-07) × 0.2², kick in units squared.
+- **Reference scale:** the stock AKM (Operations), frozen: `P_ref = 28.30644688687803`, `Sh_ref² = 0.7274450000000001`, `K_ref² = 1.6769`. The weights are each term's share of the score on a stock AKM.
+- **Own-stock scales:** trigger-pattern and legacy patterns (other scales) use `P_n = P(stock)`; weapons without ADS shake amplitude (SR9, .357, Desert Eagle) score shake by its multipliers against their own stock.
+- **Default weights:** pattern 60, camera shake 25, kick 15 (stored as 0.6/0.25/0.15).
+- **Custom:** the entry *Perceived recoil* (`perceivedRecoil`, lower only) is this loss at the default weights.
+- **Highest Agility** was removed ([archived](../archive/agility_optimizer.md)); saves made with it load their build only.
+- **Node Exact ordinary** has no branch bound for this score (it is being retired); the Accelerated solver bounds each squared term from its base's lower bound.
+
+Saves are stamped `perceived-v1`; older Lowest Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/accelerated_scoring.mjs`.
+
 ## Kick score (2026-12-07)
+
+*Its weights (kick only) were superseded on 2026-12-21 by the [perceived recoil score](#perceived-recoil-score-2026-12-21); its kick inputs are that score's K.*
 
 In-game testing (AKM, APX Hybrid Sight, lowest-kick vs highest-kick builds) found that kick is what players feel as recoil. Two builds with the same kick feel the same at different fire rates. The pattern stops mattering once it is small. Gun Stability RMS gives slower fire credit for kick settling between shots, so it does not measure felt kick. The objective is now the [kick score](../../tools/kick_score.mjs). [Design](../superpowers/specs/2026-12-07-lowest-recoil-kick-design.md).
 
@@ -88,14 +108,13 @@ In-game testing (AKM, APX Hybrid Sight, lowest-kick vs highest-kick builds) foun
 - **Absolute kick:** kick is not divided by stock, so L keeps its meaning. Stock still scores 100.
 - **Default weights:** kick 1, pattern 0, camera 0. Pattern and camera stay settable.
 - **Pattern caps:** the 20-shot horizontal and vertical limits stay opt-in.
-- **Highest Agility** keeps the earlier recoil term: 40/20/40, with kick = `hypot(GGunkickRandom, GGunkickSpring)` divided by stock.
-  - *Proposal, shelved 2026-12-07:* `recoil = 100 × kick / kick₀`, kick only. Relative, so stock stays 100 and 50/30/20 keep their meaning; absolute kick (about 42 at AKM stock) would swamp handling and accuracy. A variant `max(kick, 2)` stops credit below the felt level. Needs the Node branch-bound kick gate extended to Agility, the Accelerated scorer if it scores Agility, and the pinned Agility test values re-captured.
+- **Highest Agility** kept the earlier recoil term (40/20/40, multiplier kick) until it was removed on 2026-12-21.
 
 Results certified under the earlier objective are stale for Lowest Recoil. Validation: `node tests/kick_score.mjs <export>/data`, `node tests/kick_preset.mjs <export>/data`.
 
 ## ADS recoil weights (2026-11-16, superseded 2026-12-07)
 
-Lowest Recoil and Highest Agility both used Recoil Pattern / Camera Stability / Gun Stability weights 40/20/40: `loss = 100 * (0.4 * pattern/default_pattern + 0.2 * camera/default_camera + 0.4 * kick/default_kick)`. Highest Agility's recoil component still does.
+Lowest Recoil and Highest Agility both used Recoil Pattern / Camera Stability / Gun Stability weights 40/20/40: `loss = 100 * (0.4 * pattern/default_pattern + 0.2 * camera/default_camera + 0.4 * kick/default_kick)`.
 
 ## Coordinate passes
 
