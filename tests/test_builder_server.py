@@ -183,24 +183,24 @@ class BuilderTests(unittest.TestCase):
         self.assertAlmostEqual(curve['series'][0]['values'][curve['xs'].index(curve['current_main'])], an94['stats']['current']['raw']['aimContinueVerticalRecoilScale'])
 
 
-ACCELERATED_BINARY = Path(__file__).resolve().parents[1] / 'solver/target/release' / (
-    'accelerated.exe' if sys.platform == 'win32' else 'accelerated')
+RUST_BINARY = Path(__file__).resolve().parents[1] / 'solver/target/release' / (
+    'solver.exe' if sys.platform == 'win32' else 'solver')
 
 
-@unittest.skipUnless(ACCELERATED_BINARY.exists(), 'Accelerated solver not built (cargo build --release --manifest-path solver/Cargo.toml)')
-class AcceleratedLocalTests(unittest.TestCase):
-    """Accelerated (local): the Workshop's route to the Rust solver (spec §10 milestone 7)."""
+@unittest.skipUnless(RUST_BINARY.exists(), 'Rust solver not built (cargo build --release --manifest-path solver/Cargo.toml)')
+class RustLocalTests(unittest.TestCase):
+    """Rust (local): the Workshop's route to the Rust solver (spec §10 milestone 7)."""
     request = dict(weapon_id='18020000001', mode='bd', preset='recoil', time_limit_seconds=0,
                    weights=dict(pattern=0.5, camera=0, kick=0.5))
 
     def test_certifies_mp5(self):
         # No Exact ordinary comparison since the perceived recoil score (2026-12-21): Node Exact ordinary has no branch
         # bound for it and is being retired; brute-force parity is tests/native_oracle.mjs.
-        accelerated = execute('optimize', dict(self.request, search_method='accelerated'))
-        self.assertEqual(accelerated['solver']['name'], 'accelerated')
-        self.assertTrue(accelerated['solver']['exhausted'])
-        self.assertEqual(accelerated['solver']['labels'], dict(Max='certified', Min='certified', Balanced='certified'))
-        for row in accelerated['results']:
+        rust = execute('optimize', dict(self.request, search_method='rust'))
+        self.assertEqual(rust['solver']['name'], 'rust')
+        self.assertTrue(rust['solver']['exhausted'])
+        self.assertEqual(rust['solver']['labels'], dict(Max='certified', Min='certified', Balanced='certified'))
+        for row in rust['results']:
             self.assertEqual((row['certified'], row['gap']), (True, 0))
             self.assertEqual(set(row['stats']), {'control', 'handling', 'stability', 'accuracy'})
             self.assertEqual(row['recoil_path']['status'], 'modeled')
@@ -209,11 +209,11 @@ class AcceleratedLocalTests(unittest.TestCase):
         for change, message in ((dict(preset='agility'), 'Highest Agility was removed'),
                                 (dict(time_limit_seconds=0.5), 'search time')):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, message):
-                execute('optimize', dict(self.request, search_method='accelerated', **change))
+                execute('optimize', dict(self.request, search_method='rust', **change))
         with self.assertRaisesRegex(ValueError, 'Invalid run id'):
-            execute('optimize', dict(self.request, search_method='accelerated', run_id='../x'))
+            execute('optimize', dict(self.request, search_method='rust', run_id='../x'))
         self.assertFalse(stop_run('no-such-run-0000'))
-        script = ("import('./tools/accelerated_workshop.mjs').then(m=>console.log(m.acceleratedRefusal("
+        script = ("import('./tools/rust_workshop.mjs').then(m=>console.log(m.rustRefusal("
                   "{preset:'recoil'},'missing.exe')))")
         refusal = subprocess.run(['node', '-e', script], cwd=ROOT, capture_output=True, text=True, check=True).stdout
         self.assertIn('not built', refusal)
@@ -221,19 +221,19 @@ class AcceleratedLocalTests(unittest.TestCase):
     def test_stop_returns_best_found_rows_with_gaps(self):
         # One thread and 1 ms per node (ACCEL_TEST_NODE_DELAY_US), so the stop sent once a build is found lands
         # mid-search on CI-19 however fast it solves.
-        os.environ['DF_ACCELERATED_THREADS'] = '1'
+        os.environ['DF_RUST_THREADS'] = '1'
         os.environ['ACCEL_TEST_NODE_DELAY_US'] = '1000'
         try:
             run_id = 'test-stop-' + uuid.uuid4().hex
             sent = []
 
             def progress(event):
-                if event and event.get('solver') == 'accelerated' and event.get('incumbent') is not None and not sent:
+                if event and event.get('solver') == 'rust' and event.get('incumbent') is not None and not sent:
                     sent.append(stop_run(run_id))
-            result = execute('optimize', dict(self.request, weapon_id='18010000038', search_method='accelerated',
+            result = execute('optimize', dict(self.request, weapon_id='18010000038', search_method='rust',
                                               run_id=run_id), progress)
         finally:
-            del os.environ['DF_ACCELERATED_THREADS']
+            del os.environ['DF_RUST_THREADS']
             del os.environ['ACCEL_TEST_NODE_DELAY_US']
         self.assertEqual(sent, [True])
         self.assertTrue(result['solver']['interrupted'])

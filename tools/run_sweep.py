@@ -1,6 +1,6 @@
 """Run, resume, inspect and control an arsenal sweep.
 
-A sweep solves one certified search per weapon and mode with the Accelerated
+A sweep solves one certified search per weapon and mode with the Rust
 solver (Rust, solver/) through tests/native_oracle.mjs --full-budget-catalog.
 Each sweep lives in its own directory
 under .scratch/ and runs against a frozen snapshot of the solver source, so
@@ -126,7 +126,7 @@ def cmd_new(args):
         shutil.copytree(ROOT / rel, source / rel, ignore=shutil.ignore_patterns('__pycache__', 'archive'))
     shutil.copytree(runtime, source / '.scratch/calibration-check')
     # Freeze the release binary with the source, so rebuilding solver/ never changes a running sweep.
-    name = 'accelerated.exe' if os.name == 'nt' else 'accelerated'
+    name = 'solver.exe' if os.name == 'nt' else 'solver'
     binary = ROOT / 'solver/target/release' / name
     if not binary.exists():
         sys.exit(f'No {binary}; build it: cargo build --release --manifest-path solver/Cargo.toml')
@@ -167,7 +167,7 @@ def cmd_new(args):
                   dirty=bool(subprocess.run(['git', 'status', '--porcelain'], cwd=ROOT,
                                             capture_output=True, text=True).stdout.strip()),
                   data=str(data), modes=args.mode, seconds=args.seconds, concurrency=args.concurrency,
-                  cross_check=args.cross_check, excluded=sorted(excluded), solver='accelerated',
+                  cross_check=args.cross_check, excluded=sorted(excluded), solver='rust',
                   threads=args.threads)
     write_json(sweep / 'config.json', config)
     write_json(sweep / 'plan.json', plan)
@@ -188,7 +188,7 @@ def read_report(path, weapon, mode):
 def cmd_run(args):
     sweep = Path(args.sweep).resolve()
     config = read_json(sweep / 'config.json')
-    if config.get('solver') != 'accelerated':
+    if config.get('solver') not in ('rust', 'accelerated'):  # 'accelerated': sweeps planned before the 2026-12-21 rename
         sys.exit('This sweep used the retired Node Exact ordinary solver; plan a new one with run_sweep.py new.')
     plan = read_json(sweep / 'plan.json')
     manifest = sweep / 'status.json'
@@ -293,7 +293,7 @@ def cmd_run(args):
             print('Started', row['weapon'], row['mode'], child.pid, flush=True)
             save('running')
         if active:
-            # Most Accelerated cases finish in 1-3 s: refill a freed slot within 0.1 s, not on a 2 s tick.
+            # Most Rust cases finish in 1-3 s: refill a freed slot within 0.1 s, not on a 2 s tick.
             time.sleep(0.1)
     failures = sum(not certified(row) for row in results)
     save('complete_with_errors' if failures else 'complete')
@@ -425,8 +425,8 @@ def main():
     new.add_argument('--data', help='existing export data dir (default: build a fresh export)')
     new.add_argument('--seconds', type=int, default=0, help='per-case time limit; 0 = no limit (default)')
     new.add_argument('--concurrency', type=int, default=4, help='cases at once (default 4)')
-    new.add_argument('--solver', choices=('accelerated',), default='accelerated',
-                     help='accelerated (Rust, solver/; the only solver, accepted for old command lines)')
+    new.add_argument('--solver', choices=('rust',), default='rust',
+                     help='rust (solver/; the only solver, accepted for old command lines)')
     new.add_argument('--threads', type=int, help='solver threads per case (default: logical CPUs / concurrency)')
     new.add_argument('--no-cross-check', dest='cross_check', action='store_false',
                      help='skip the Coordinate passes cross-check of each certified Max')

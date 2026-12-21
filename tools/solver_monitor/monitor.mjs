@@ -25,7 +25,7 @@ function element(tag, text, className) {
 
 function duration(value) {
   if (!Number.isFinite(value)) return '—';
-  // Most Accelerated cases finish within a second: show milliseconds below 1 s and seconds.milliseconds below 1 min.
+  // Most Rust cases finish within a second: show milliseconds below 1 s and seconds.milliseconds below 1 min.
   if (value < 1) return Math.round(Math.max(0, value) * 1000) + ' ms';
   if (value < 60) return value.toFixed(3) + ' s';
   const seconds = Math.max(0, Math.floor(value));

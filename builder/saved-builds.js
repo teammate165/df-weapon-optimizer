@@ -30,8 +30,8 @@ function validate(build){
  if(build.preset==='custom'&&(!Array.isArray(build.objective)||build.objective.length<1||build.objective.length>MAX_CUSTOM_ENTRIES
   ||build.objective.some(t=>typeof t?.stat!=='string'||!['lower','higher'].includes(t.direction))
   ||new Set(build.objective.map(t=>t.stat)).size!==build.objective.length))throw Error('Invalid saved priority list');
- // 'anytime' and 'exact_ordinary' are accepted from older saves and load as current methods.
- if(build.search_method!==undefined&&!['anytime','exact_ordinary','exact_ordinary_staged','coordinate_passes','accelerated'].includes(build.search_method))throw Error('Invalid search method');
+ // 'anytime', 'exact_ordinary' and 'accelerated' (the Rust solver before 2026-12-21) are accepted from older saves and load as current methods.
+ if(build.search_method!==undefined&&!['anytime','exact_ordinary','exact_ordinary_staged','coordinate_passes','rust','accelerated'].includes(build.search_method))throw Error('Invalid search method');
  if(build.search_method==='coordinate_passes'&&(!Number.isInteger(build.passes)||build.passes<1||build.passes>20))throw Error('Invalid coordinate pass settings');
  if(build.weights!==undefined)validateWeights(build.weights,defaultRecoilWeights);
  // Highest Agility's weights (preset removed 2026-12-21; older saves still carry them).

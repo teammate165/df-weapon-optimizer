@@ -17,9 +17,9 @@ The static export runs the same builder model and the Workshop search methods in
 module Web Workers: Coordinate passes (default) and Exact ordinary (see
 [catalog exact search](#catalog-exact-ordinary-preview)). The
 Anytime search was retired on 2026-12-06 ([archived guide](../archive/anytime_optimizer.md)); Coordinate passes runs in one Worker.
-Since 2026-12-08, **Lowest Recoil** with **Exact ordinary** runs the Accelerated (Rust) solver compiled to WebAssembly on one
+Since 2026-12-08, **Lowest Recoil** with **Exact ordinary** runs the Rust solver compiled to WebAssembly on one
 thread, with every returned build re-checked by the JavaScript calculator; **Stop search** keeps the best builds found as
-Best found. If `accelerated.wasm` fails to load or the request is one it does not model, the search reports that error:
+Best found. If `solver.wasm` fails to load or the request is one it does not model, the search reports that error:
 the Node Exact ordinary solver it used to fall back to was retired on 2026-12-21.
 The build compiles the module with Cargo: install Rust and run `rustup target add wasm32-wasip1` once
 ([design](../superpowers/specs/2026-12-07-live-wasm-solver-design.md)).
@@ -97,14 +97,14 @@ preserved. If CLI accounts change, first run
 Build an isolated local export with
 `python tools/build_github_pages.py --output .scratch/pages-catalog-exact`.
 Open the export, select **Lowest Recoil**, then select **Exact ordinary** in
-the search-method menu: the Accelerated solver runs as WebAssembly, proving
+the search-method menu: the Rust solver runs as WebAssembly, proving
 Max, then Min using Max's exact score, then Balanced inside the certified price
 window. Warfare has one unpriced Max. Every returned build replays through the
 native builder before Apply Build becomes available. Run
-`node tests/accelerated_wasm_browser.cjs` with `STATIC_SITE_URL` and
-`ACCELERATED_DATA` to check certificates, stop, time limit and load failure.
+`node tests/wasm_solver_browser.cjs` with `STATIC_SITE_URL` and
+`RUST_DATA` to check certificates, stop, time limit and load failure.
 
 For a certification run over the catalog use an arsenal sweep
 (`python tools/run_sweep.py new <name> --mode bd,sol,mp --data .scratch/pages-catalog-exact/data`, the
-`arsenal-sweep` skill): each case runs the native Accelerated solver and replays every witness. Detonation uses each
+`arsenal-sweep` skill): each case runs the native Rust solver and replays every witness. Detonation uses each
 weapon's full cap, Operations the builder's default 300,000 budget, and Warfare is unpriced.

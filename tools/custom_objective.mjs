@@ -1,5 +1,5 @@
 // Custom priority-list objectives (docs/superpowers/specs/2026-12-12-priority-objective-design.md): validation and the
-// engine's keys, exactly as the Accelerated solver computes them (solver/accelerated/src/objective.rs), so the front
+// engine's keys, exactly as the Rust solver computes them (solver/rust/src/objective.rs), so the front
 // door can replay every row bit for bit. Browser-safe: no Node APIs.
 import {detailedStats} from '../builder/detailed-stats.mjs';
 import {detailedStatValues, ignoredStatIds} from './detailed_stat_values.mjs';

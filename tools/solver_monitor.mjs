@@ -13,8 +13,8 @@ const staticFiles = new Map([
 ]);
 const modes = {bd: 'Detonation', sol: 'Operations', mp: 'Warfare'};
 const progressLine = /^(\d+) (bd|sol|mp) (\w+) at (\d+)s: (\d+) nodes, (\d+) full evaluations$/;
-// Accelerated (Rust) progress: `Progress {"t":..,"ph":"max|min|bal","inc":..,"lb"|"ub":..,"gap":..,"n":..,"done":1?}`.
-const acceleratedPhase = {max: 'maximum', min: 'minimum', bal: 'balanced'};
+// Rust progress: `Progress {"t":..,"ph":"max|min|bal","inc":..,"lb"|"ub":..,"gap":..,"n":..,"done":1?}`.
+const rustPhase = {max: 'maximum', min: 'minimum', bal: 'balanced'};
 const key = row => row.id + '-' + row.mode;
 
 async function optional(path) {
@@ -52,7 +52,7 @@ async function inspect(row, state, now) {
     if (line.startsWith('Progress {')) {
       try {
         const p = JSON.parse(line.slice('Progress '.length));
-        samples.push({phase: acceleratedPhase[p.ph] ?? p.ph, seconds: p.t, nodes: p.n, evaluated: null,
+        samples.push({phase: rustPhase[p.ph] ?? p.ph, seconds: p.t, nodes: p.n, evaluated: null,
           incumbent: p.inc, bound: p.lb ?? p.ub, gap: p.gap, frontier: p.fr, parked: p.pk, done: p.done === 1});
       } catch { /* The solver may still be writing its newest line. */ }
     }

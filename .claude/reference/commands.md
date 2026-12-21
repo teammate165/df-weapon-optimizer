@@ -3,7 +3,7 @@
 Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit, weapon-id literals in `tools/`, TODO.md may not grow while over 15 KB) runs as the pre-commit hook and in CI on `source`.
 
 ```powershell
-python tools/builder_server.py [--dev]               # http://127.0.0.1:8766: the live site (fresh export, WebAssembly Exact) + Accelerated (local) and Custom; --dev serves builder/ raw, searches on the server
+python tools/builder_server.py [--dev]               # http://127.0.0.1:8766: the live site (fresh export, WebAssembly Exact) + Rust (local) and Custom; --dev serves builder/ raw, searches on the server
 python tools/verify_calibration_reference.py         # (re)create the calibration runtime in .scratch/calibration-check
 python tools/build_github_pages.py --output .scratch/<dir>   # static site export (seconds)
 python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # serve an export (correct .mjs MIME)
@@ -32,28 +32,28 @@ node tools/compare_proofs.mjs <a.json> <b.json>      # identical certificates? p
 node tools/replay_build.mjs --result <json> --weapon <id> [--label Max] [--code <dir>]   # native replay
 node tools/compare_sweeps.mjs <new sweep dir> <old sweep dir>
 
-cargo build --release --manifest-path solver/Cargo.toml   # Accelerated solver (Rust); old shells need $HOME/.cargo/bin on PATH
-node tools/export_accelerated_model.mjs --weapon <id> [--mode bd] [--data <dir>]   # model JSON into .scratch/accelerated/models/
-node tests/accelerated_scoring.mjs [--weapons a,b] [--count 3000]   # JS vs Rust scores, bit for bit
-node tools/accelerated_solve.mjs --weapon <id> [--weights <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--out <json>] [--progress]   # solve + native JS replay; Ctrl+C stops with Best found; exit 0 = all certified
+cargo build --release --manifest-path solver/Cargo.toml   # Rust solver (Rust); old shells need $HOME/.cargo/bin on PATH
+node tools/export_rust_model.mjs --weapon <id> [--mode bd] [--data <dir>]   # model JSON into .scratch/rust/models/
+node tests/rust_scoring.mjs [--weapons a,b] [--count 3000]   # JS vs Rust scores, bit for bit
+node tools/rust_solve.mjs --weapon <id> [--weights <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--out <json>] [--progress]   # solve + native JS replay; Ctrl+C stops with Best found; exit 0 = all certified
 node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <dir>] [--request <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--progress <file>] [--out <json>]   # one whole proof; compare_proofs.mjs reads --out
-node tools/bench_accelerated.mjs [--only <name,...>] [--runs N] [--baseline <json>] [--out <json>]   # benchmark cases (data/accelerated_benchmarks.json) with replay; --runs adds a min/max/SD spread line; waits for other proofs
-node tools/verify_accelerated.mjs [--data <dir>] [--accept]   # build + every Accelerated check in parallel (~2 min), certificates vs the standing baseline; --accept takes deliberate certificate changes
-node tools/diff_accelerated.mjs --control <old exe> [--weapons bench|all|ids] [--modes bd,sol,mp] [--weights default,pattern,camera,kick]   # two builds over a request grid: identical/tie/different/new/lost
+node tools/bench_rust.mjs [--only <name,...>] [--runs N] [--baseline <json>] [--out <json>]   # benchmark cases (data/rust_benchmarks.json) with replay; --runs adds a min/max/SD spread line; waits for other proofs
+node tools/verify_rust.mjs [--data <dir>] [--accept]   # build + every Rust check in parallel (~2 min), certificates vs the standing baseline; --accept takes deliberate certificate changes
+node tools/diff_rust.mjs --control <old exe> [--weapons bench|all|ids] [--modes bd,sol,mp] [--weights default,pattern,camera,kick]   # two builds over a request grid: identical/tie/different/new/lost
 ACCEL_WHY=1 ACCEL_PROFILE=1   # solver env: why nodes are kept and fail to pin; time split (stderr)
 ACCEL_TEST_NODE_DELAY_US=1000   # solver env for tests: sleep per node, so a stop lands mid-search on any weapon
-python tools/run_sweep.py new <name> [--threads N] ...           # sweep on the Accelerated solver (binary frozen into the snapshot)
-node tests/accelerated_workshop_browser.cjs          # local Workshop: Accelerated (local) MP5 certified, stopped CI-19 (starts its own server)
-node tests/accelerated_interface.mjs [--data <dir>]   # stdin protocol, progress lines, stop, pause/resume in every phase, refusals
-node tests/native_oracle.mjs <export>/data [--shard=i/n]   # Accelerated vs brute-force fixtures + known failures (verify_accelerated runs it sharded)
-solver/target/release/accelerated solve --model <json> --check-bound 3000   # bound soundness: random layouts, prefixes, pinned loss and tie sets; slow
+python tools/run_sweep.py new <name> [--threads N] ...           # sweep on the Rust solver (binary frozen into the snapshot)
+node tests/rust_workshop_browser.cjs          # local Workshop: Rust (local) MP5 certified, stopped CI-19 (starts its own server)
+node tests/rust_interface.mjs [--data <dir>]   # stdin protocol, progress lines, stop, pause/resume in every phase, refusals
+node tests/native_oracle.mjs <export>/data [--shard=i/n]   # Rust vs brute-force fixtures + known failures (verify_rust runs it sharded)
+solver/target/release/solver solve --model <json> --check-bound 3000   # bound soundness: random layouts, prefixes, pinned loss and tie sets; slow
 node tools/custom_objective_sweep.mjs --objective '[{"stat":"<id>","direction":"lower"}]' --out .scratch/<dir> [--modes bd,sol]   # lowest/highest of any stat per weapon (Max only; resumable)
 ```
 
 Without `--data`, every tool reads `.scratch/github-pages-site/data` (`python tools/build_github_pages.py` rebuilds it in ~15 s; stale exports fail the oracle's fixture checks).
 A run over 2 min writes its output to a log, runs in the background and is watched through the log; piping it into `tail` hides every progress line until it ends. Solves in tests carry a time limit, so a stall fails with a message.
 
-On Windows a windowless process runs on efficiency cores only (about half speed); the Rust solver opts out of power throttling itself. For the Workshop's exact searches, `$env:DF_ACCELERATED_THREADS='8'` before `builder_server.py` caps the Rust solver's threads (default: one per logical CPU) ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).
+On Windows a windowless process runs on efficiency cores only (about half speed); the Rust solver opts out of power throttling itself. For the Workshop's exact searches, `$env:DF_RUST_THREADS='8'` before `builder_server.py` caps the Rust solver's threads (default: one per logical CPU) ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).
 
 Scripted edits across several docs (TODO, handoff, mechanics write-ups) go through `tools/doc_edit.py` (`edit`, `replace_line`): each match must be unique, else nothing is written.
 

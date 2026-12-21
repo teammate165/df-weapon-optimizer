@@ -3,7 +3,7 @@
     python tools/run_tests.py                 # fast suite (~3 min)
     python tools/run_tests.py --data [<export>/data] # also data-dependent solver tests (default export without a path)
     python tools/run_tests.py --changed [<ref>]      # only tests that reach a file changed since <ref> (default HEAD)
-    python tools/run_tests.py accelerated     # only tests whose name contains a substring
+    python tools/run_tests.py rust     # only tests whose name contains a substring
     python tools/run_tests.py --browser       # browser tests (*.cjs) on a fresh export (~2 min)
 
 Data-dependent tests need a current Pages export (python tools/build_github_pages.py
@@ -45,27 +45,27 @@ NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
 NODE_DATA = ['scoring_fast_paths',
              'detailed_stat_limit_order', 'detailed_stat_registry', 'stat_response_curves',
              'horizontal_speed', 'kick_preset', 'kick_score', 'perceived_recoil', 'laser_stacking', 'weapon_layers', 'coordinate_cross_check', 'stat_directions',
-             'accelerated_core']
-# Accelerated solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
-ACCELERATED = 'accelerated_scoring'
-ACCELERATED_INTERFACE = 'accelerated_interface'
+             'rust_core']
+# Rust solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
+RUST = 'rust_scoring'
+RUST_INTERFACE = 'rust_interface'
 # Progress hook lines (--hook-ms) leave the search unchanged; the overhead timing is a manual run.
-ACCELERATED_SESSION = 'accelerated_session'
+RUST_SESSION = 'rust_session'
 # The browser's WebAssembly runner vs native: needs the wasm32-wasip1 build (see docs/github_pages.md).
-ACCELERATED_WASM = 'accelerated_wasm'
-ACCELERATED_WASM_FILE = ROOT / 'solver/target/wasm32-wasip1/release/accelerated.wasm'
-ACCELERATED_BINARY = ROOT / 'solver/target/release' / ('accelerated.exe' if sys.platform == 'win32' else 'accelerated')
+WASM_SOLVER = 'wasm_solver'
+WASM_SOLVER_FILE = ROOT / 'solver/target/wasm32-wasip1/release/solver.wasm'
+RUST_BINARY = ROOT / 'solver/target/release' / ('solver.exe' if sys.platform == 'win32' else 'solver')
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
-          'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_accelerated_ctrl_c', 'test_run_sweep',
+          'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_rust_ctrl_c', 'test_run_sweep',
           'test_run_tests_changed', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_doc_edit', 'test_build_github_pages']
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
 KNOWN_FAILING = {}
-# Browser tests against the served export; accelerated_workshop_browser starts its own local Workshop.
-BROWSER = [['github_pages'], ['builder_ui_browser'], ['accelerated_wasm_browser'], ['preset_weights_browser'],
-           ['accelerated_workshop_browser'], ['accelerated_custom_workshop_browser']]
+# Browser tests against the served export; rust_workshop_browser starts its own local Workshop.
+BROWSER = [['github_pages'], ['builder_ui_browser'], ['wasm_solver_browser'], ['preset_weights_browser'],
+           ['rust_workshop_browser'], ['rust_custom_workshop_browser']]
 BROWSER_EXPORT = 'browser-export'
 
 
@@ -85,7 +85,7 @@ def browser_jobs(filter_text):
         except OSError:
             time.sleep(0.1)
     env = dict(os.environ, STATIC_SITE_URL=f'http://127.0.0.1:{port}/{BROWSER_EXPORT}/',
-               ACCELERATED_DATA=f'.scratch/{BROWSER_EXPORT}/data')
+               RUST_DATA=f'.scratch/{BROWSER_EXPORT}/data')
     jobs = [(name, ['node', f'tests/{name}.cjs', *extra]) for name, *extra in BROWSER if filter_text in name]
     return jobs, env, server
 
@@ -130,21 +130,21 @@ def main():
     jobs = [(name, ['node', f'tests/{name}.mjs']) for name in NODE]
     jobs += [(name, ['node', f'tests/{name}.mjs', *extra]) for name, extra in NODE_WITH_ARGS.items()]
     jobs += [(name, ['node', *flags, f'tests/{name}.mjs']) for name, flags in NODE_FLAGS.items()]
-    if ACCELERATED_WASM_FILE.exists():
-        jobs.append(('accelerated_wasm_imports', ['node', 'tests/accelerated_wasm_imports.mjs']))
+    if WASM_SOLVER_FILE.exists():
+        jobs.append(('wasm_solver_imports', ['node', 'tests/wasm_solver_imports.mjs']))
     if args.data:
         jobs += [(name, ['node', f'tests/{name}.mjs', args.data]) for name in NODE_DATA]
-        if ACCELERATED_BINARY.exists():
-            jobs.append((ACCELERATED, ['node', f'tests/{ACCELERATED}.mjs', '--data', args.data]))
-            jobs.append((ACCELERATED_INTERFACE, ['node', f'tests/{ACCELERATED_INTERFACE}.mjs', '--data', args.data]))
-            jobs.append((ACCELERATED_SESSION, ['node', f'tests/{ACCELERATED_SESSION}.mjs', '--data', args.data, '--skip-overhead']))
-            jobs.append(('accelerated_custom_objective', ['node', 'tests/accelerated_custom_objective.mjs', '--data', args.data]))
-            if ACCELERATED_WASM_FILE.exists():
-                jobs.append((ACCELERATED_WASM, ['node', f'tests/{ACCELERATED_WASM}.mjs', '--data', args.data]))
+        if RUST_BINARY.exists():
+            jobs.append((RUST, ['node', f'tests/{RUST}.mjs', '--data', args.data]))
+            jobs.append((RUST_INTERFACE, ['node', f'tests/{RUST_INTERFACE}.mjs', '--data', args.data]))
+            jobs.append((RUST_SESSION, ['node', f'tests/{RUST_SESSION}.mjs', '--data', args.data, '--skip-overhead']))
+            jobs.append(('rust_custom_objective', ['node', 'tests/rust_custom_objective.mjs', '--data', args.data]))
+            if WASM_SOLVER_FILE.exists():
+                jobs.append((WASM_SOLVER, ['node', f'tests/{WASM_SOLVER}.mjs', '--data', args.data]))
             else:
-                print(f'(skipped {ACCELERATED_WASM}: build solver/ for --target wasm32-wasip1)')
+                print(f'(skipped {WASM_SOLVER}: build solver/ for --target wasm32-wasip1)')
         else:
-            print(f'(skipped {ACCELERATED}: build the solver with cargo build --release in solver/)')
+            print(f'(skipped {RUST}: build the solver with cargo build --release in solver/)')
     jobs += [(name, [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', f'{name}.py'])
              for name in PYTHON]
     jobs = [job for job in jobs if args.filter in job[0]]
@@ -211,8 +211,8 @@ def changed_jobs(jobs, ref):
             covered |= hits
     print(f'--changed {ref}: {len(changed)} file(s) changed; {len(picked)} of {len(jobs)} tests reach them')
     gates = []
-    if any(key == 'solver/' for key in keys.values()) or any(p.startswith('tools/accelerated') for p in changed):
-        gates.append('node tools/verify_accelerated.mjs, then node tools/diff_accelerated.mjs --control <old binary>')
+    if any(key == 'solver/' for key in keys.values()) or any(p.startswith('tools/rust') for p in changed):
+        gates.append('node tools/verify_rust.mjs, then node tools/diff_rust.mjs --control <old binary>')
     if any(p.startswith('builder/') or p == 'tools/build_github_pages.py' for p in changed):
         gates.append('python tools/run_tests.py --browser')
     for gate in gates:
@@ -231,7 +231,7 @@ def green_stamp(parts, data):
     git('read-tree', 'HEAD', env=env)
     git('add', '-A', env=env)
     tree = git('write-tree', env=env).strip()
-    binaries = [ACCELERATED_BINARY, ACCELERATED_WASM_FILE]
+    binaries = [RUST_BINARY, WASM_SOLVER_FILE]
     times = [str(path.stat().st_mtime_ns) if path.exists() else '-' for path in binaries]
     if data:  # content, not mtime: the default export is rebuilt before every run
         times += [hashlib.sha1(path.read_bytes()).hexdigest() for path in sorted((ROOT / data).rglob('*.json'))]
@@ -318,7 +318,7 @@ def report(name, ok, detail, log, seconds, new_failures):
 
 def finish(new_failures, data, browser, stamp, count):
     if not data and not browser:
-        print(f'SKIPPED {len(NODE_DATA) + 5} data-dependent solver tests (Accelerated, stat registry):'
+        print(f'SKIPPED {len(NODE_DATA) + 5} data-dependent solver tests (Rust, stat registry):'
               ' pass --data to run them')
     print('FAILED: ' + ', '.join(new_failures) if new_failures else 'OK')
     if stamp and not new_failures:

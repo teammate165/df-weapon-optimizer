@@ -24,7 +24,7 @@
 - A profile whose `percent` list is shorter than its bands: the tool refuses it rather than guessing. Pinned in Task 1.
 - Shake that differs between modes: the tool refuses it. Pinned in Task 1.
 - Parts with an additive (`Mult_A`) shake effect (one exists): the kernel's `value()` folds it, and the registry test checks the evaluator path. Run in Task 3.
-- Accelerated model hash changes: the standing benchmark baseline must still pass `verify_accelerated`. Task 5.
+- Rust model hash changes: the standing benchmark baseline must still pass `verify_rust`. Task 5.
 
 ---
 
@@ -92,6 +92,6 @@
 - Modify: `docs/recoil/absolute_kick_and_sway_sources.md` (camera amplitude source found), `.claude/skills/deltaforce-api/SKILL.md` (tool and file), `TODO.md` if an item covers camera amplitudes
 
 - [ ] Step 1: `python tools/run_tests.py --data` is green, apart from the known failures it lists.
-- [ ] Step 2: `node tools/verify_accelerated.mjs` passes. The benchmark certificates are unchanged because the score is unchanged.
+- [ ] Step 2: `node tools/verify_rust.mjs` passes. The benchmark certificates are unchanged because the score is unchanged.
 - [ ] Step 3: Local preview (`local-preview` skill). Load the M4A1, see the four rows in the Stability card with the FFC changing them, and load the AN-94 to see Camera Stability × instead.
 - [ ] Step 4: Update the docs.

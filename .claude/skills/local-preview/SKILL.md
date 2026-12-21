@@ -7,7 +7,7 @@ description: Start, restart or stop the local builder and static-site previews. 
 
 | Server | Command (run in background) | URL |
 |---|---|---|
-| Local builder: the live site as it would deploy (export rebuilt at start, WebAssembly Exact) plus Accelerated (local) and Custom on the Rust solver. `--dev`: `builder/` served raw, every search on the server, Exact ordinary traces in `.scratch/exact-ordinary-tracking/` | `python tools/builder_server.py --port 8766` | http://127.0.0.1:8766/ |
+| Local builder: the live site as it would deploy (export rebuilt at start, WebAssembly Exact) plus Rust (local) and Custom on the Rust solver. `--dev`: `builder/` served raw, every search on the server, Exact ordinary traces in `.scratch/exact-ordinary-tracking/` | `python tools/builder_server.py --port 8766` | http://127.0.0.1:8766/ |
 | Static export preview (what the live site will run) | build, then `python tools/serve_github_pages_preview.py --directory .scratch --port <port>` | http://127.0.0.1:&lt;port&gt;/&lt;export-dir&gt;/ |
 | Translation desk | `python tools/translation_server.py` | http://127.0.0.1:8765/ |
 | Sweep monitor | `node tools/solver_monitor.mjs <sweep-dir> 8775` | http://127.0.0.1:8775/ |
@@ -20,7 +20,7 @@ Static preview build: `python tools/build_github_pages.py --output .scratch/prev
 - **Free the port first.** `Get-NetTCPConnection -LocalPort <port> -State Listen` → stop that PID. Reuse the documented ports. A new port per preview leaves orphan servers.
 - **Never serve an export with `python -m http.server`.** On Windows it sends `.mjs` as `text/plain` and the page hangs at "Loading weapon model…". Use `serve_github_pages_preview.py`.
 - **Code import and live prices** call the `dfwo-api` Worker, which answers only https://teammate165.github.io and ports 8766 and 8770; on any other port they fail with "Failed to fetch". To allow another, edit `ORIGINS` in `cloudflare/deploy.mjs` and redeploy it.
-- **Accelerated (local):** the builder's Accelerated method runs `solver/target/release/accelerated.exe`. After any `solver/` change, run `cargo build --release` inside `solver/` before the next Generate. `$env:DF_ACCELERATED_THREADS='8'` before starting the server caps its threads.
+- **Rust (local):** the builder's Rust method runs `solver/target/release/solver.exe`. After any `solver/` change, run `cargo build --release` inside `solver/` before the next Generate. `$env:DF_RUST_THREADS='8'` before starting the server caps its threads.
 - **Restarts:** a running solve never picks up edited code. A new Generate does. `builder_server.py` only needs a restart after editing `builder_server.py` itself or the catalog/overlay code it loads at import.
 - **Stopping "background terminals":** stop the servers and solver processes you started (`Stop-Process -Id <pid>`). Confirm each port no longer listens. Leave a running sweep alone unless it is named.
 

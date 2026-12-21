@@ -11,10 +11,10 @@ if(input.stream_progress)input.onProgress=progress=>process.stdout.write(JSON.st
 const modules={curves,kernel,calculate};
 const searchMethod=input.request.search_method;
 let result;
-// Exact searches (Accelerated (local), and Exact ordinary from `--dev`) run the Rust solver.
-if(input.action==='optimize'&&['accelerated','exact_ordinary','exact_ordinary_staged'].includes(searchMethod)){
+// Exact searches (Rust (local), and Exact ordinary from `--dev`) run the Rust solver.
+if(input.action==='optimize'&&['rust','exact_ordinary','exact_ordinary_staged'].includes(searchMethod)){
   // The server writes {"cmd":"stop"} to stdin for the Workshop's Stop button.
-  const {runAcceleratedWorkshop}=await import('./accelerated_workshop.mjs');
+  const {runRustWorkshop}=await import('./rust_workshop.mjs');
   const stop=new AbortController();
   let pending='';
   process.stdin.setEncoding('utf8');
@@ -26,7 +26,7 @@ if(input.action==='optimize'&&['accelerated','exact_ordinary','exact_ordinary_st
   });
   process.stdin.on('error',()=>{});
   try{
-    result=await runAcceleratedWorkshop(input,modules,runtime,{onProgress:input.onProgress,stop:stop.signal});
+    result=await runRustWorkshop(input,modules,runtime,{onProgress:input.onProgress,stop:stop.signal});
   }catch(error){
     console.error('Error: '+(error.message??error));
     process.exit(1);

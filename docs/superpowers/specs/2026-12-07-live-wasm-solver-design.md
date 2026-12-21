@@ -1,15 +1,15 @@
-# Live site: the Accelerated solver as WebAssembly (design, 2026-12-07)
+# Live site: the Rust solver as WebAssembly (design, 2026-12-07)
 
 ## Intent
 
-The live site's Lowest Recoil search (Node Exact ordinary in browser workers) is 5–90× slower than the Accelerated (Rust) solver run as WebAssembly on one thread, with identical certificates ([spike](../../optimization/accelerated_wasm_spike.md)). Ship the Rust solver to the site so visitors get certified Lowest Recoil builds in seconds. Once it matches the Node solver's coverage on the site, retire Node Exact ordinary, so each bound is written once, in Rust ([ADR 0002](../../adr/0002-accelerated-solver-rust-native-and-wasm.md)).
+The live site's Lowest Recoil search (Node Exact ordinary in browser workers) is 5–90× slower than the Rust solver run as WebAssembly on one thread, with identical certificates ([spike](../../optimization/wasm_solver_spike.md)). Ship the Rust solver to the site so visitors get certified Lowest Recoil builds in seconds. Once it matches the Node solver's coverage on the site, retire Node Exact ordinary, so each bound is written once, in Rust ([ADR 0002](../../adr/0002-rust-solver-rust-native-and-wasm.md)).
 
 ## Goals
 
 - Lowest Recoil on the live site certifies through the Rust solver compiled to WebAssembly, for every request Exact ordinary accepts today, in every mode (Detonation, Operations, Warfare).
-- Certificates identical to the native Accelerated binary.
+- Certificates identical to the native Rust binary.
 - Stop, progress and time limits work as they do now; a stopped search returns its rows as Best found.
-- Every returned row is re-checked by the JavaScript calculator; a disagreement downgrades it to Best found (as `accelerated_solve.mjs` does locally).
+- Every returned row is re-checked by the JavaScript calculator; a disagreement downgrades it to Best found (as `rust_solve.mjs` does locally).
 - Node Exact ordinary stays as the fallback until phase 2.
 
 ## Non-goals
@@ -46,18 +46,18 @@ The live site's Lowest Recoil search (Node Exact ordinary in browser workers) is
 
 The page checks for a stop between slices, and each slice reports progress. The slice is built on the existing pause/resume path, kept in memory, never serialized. Its overhead must be measured: under 5% on QJB 201 at 250 ms slices, or the slice grows.
 
-**Host-neutral JavaScript core.** Request mapping (pattern cap, stat limits, minimums), the row re-check (`replayRow`) and result conversion (`exactOrdinaryResult`, `workshopResult`) move out of the Node-only modules into a host-neutral `tools/accelerated_core.mjs`. The Node CLI and local Workshop import it from there.
+**Host-neutral JavaScript core.** Request mapping (pattern cap, stat limits, minimums), the row re-check (`replayRow`) and result conversion (`exactOrdinaryResult`, `workshopResult`) move out of the Node-only modules into a host-neutral `tools/rust_core.mjs`. The Node CLI and local Workshop import it from there.
 
-**Browser runner** (`builder/accelerated-wasm.mjs`). It does five things:
-- loads `accelerated.wasm`
+**Browser runner** (`builder/wasm-solver.mjs`). It does five things:
+- loads `solver.wasm`
 - provides the WASI shim
-- builds the model with `accelerated_model.mjs`, which already runs in Chrome and matches Node's output
+- builds the model with `rust_model.mjs`, which already runs in Chrome and matches Node's output
 - runs the session loop
 - re-checks each row
 
 **Routing** (`static-client.js` / `static-worker.js`). A Lowest Recoil Exact search runs on WebAssembly when the module loads and accepts the request; otherwise it runs Node Exact ordinary, and the result says which engine ran (`solver.engine`). `engine=node` in the URL forces the old path for tests and comparison. The menu keeps one exact method.
 
-**Build** (`build_github_pages.py`). It runs the stripped `wasm32-wasip1` release build and copies `accelerated.wasm` (about 0.5 MB gzipped) and the new modules into the export. A missing toolchain fails the build loudly.
+**Build** (`build_github_pages.py`). It runs the stripped `wasm32-wasip1` release build and copies `solver.wasm` (about 0.5 MB gzipped) and the new modules into the export. A missing toolchain fails the build loudly.
 
 ## Phases
 

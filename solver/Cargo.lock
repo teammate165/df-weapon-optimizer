@@ -3,17 +3,6 @@
 version = 4
 
 [[package]]
-name = "accelerated"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "pollster",
- "serde",
- "serde_json",
- "wgpu",
-]
-
-[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -761,6 +750,17 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "solver"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "pollster",
+ "serde",
+ "serde_json",
+ "wgpu",
+]
 
 [[package]]
 name = "spirv"

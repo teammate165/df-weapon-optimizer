@@ -1,5 +1,5 @@
 // Dedicated module workers require only ordinary static hosting and messages.
-// Lowest Recoil Exact runs the Accelerated solver as WebAssembly (static-worker.js accelerated-solve); this names the
+// Lowest Recoil Exact runs the Rust solver as WebAssembly (static-worker.js rust-solve); this names the
 // reason a request cannot, which the search then reports as its error.
 export function wasmRoute(request){
  if(typeof WebAssembly!=='object')return 'WebAssembly is unavailable in this browser';
@@ -49,8 +49,8 @@ export function createStaticClient(){
   if(optimizing)throw Error('A search is already running.');
   optimizing=true;
   const worker=main();
-  stops.set(runId,()=>worker.postMessage({action:'accelerated-stop',runId}));
-  try{return await send(worker,'accelerated-solve',request,{onProgress,runId});}
+  stops.set(runId,()=>worker.postMessage({action:'rust-stop',runId}));
+  try{return await send(worker,'rust-solve',request,{onProgress,runId});}
   finally{stops.delete(runId);optimizing=false;}
  };
  const client=async(action,request,{signal,onProgress}={})=>{

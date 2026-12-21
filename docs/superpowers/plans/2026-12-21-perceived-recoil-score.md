@@ -7,7 +7,7 @@ each squared against a fixed reference scale, weighted 60/25/15; camera shake fo
 Agility is removed.
 
 **Architecture:** One JS module holds the score's constants and formula; `presets.recoil` and the Custom engine call it.
-The Rust Accelerated solver gets the constants through the model export (schema 9) and repeats the formula bit for bit
+The Rust solver gets the constants through the model export (schema 9) and repeats the formula bit for bit
 in `scorer.rs`, with box lower bounds in `boxeval.rs`. The registry's camera-shake stats read the build's recoil row,
 which fixes the builder, limits and the score together.
 
@@ -44,7 +44,7 @@ which fixes the builder, limits and the score together.
 
 **Files:**
 - Modify: `builder/detailed-stats.mjs` (`cameraShake`, `detailedStatSources`)
-- Test: `tests/detailed_stat_registry.mjs`, `tests/accelerated_scoring.mjs` (detailed-stat parity, if it covers them; else `tests/accelerated_core.mjs`)
+- Test: `tests/detailed_stat_registry.mjs`, `tests/rust_scoring.mjs` (detailed-stat parity, if it covers them; else `tests/rust_core.mjs`)
 
 **Interfaces:**
 - Produces: `adsCameraShakeVertical/Horizontal` read `read('adsRecoil', 'cameraShake', axis, 'amplitude')` times the
@@ -58,9 +58,9 @@ which fixes the builder, limits and the score together.
   (read the multipliers from the same state); stock AKM still gives `0.793` and `0.31399999999999995`.
 - [ ] **Step 2: Run** `node tests/detailed_stat_registry.mjs .scratch/github-pages-site/data`. Expected: FAIL (0.793 read).
 - [ ] **Step 3: Implement** the source change in `builder/detailed-stats.mjs`. The Rust model exporter already
-  compiles `read` with a reference (`tools/accelerated_model.mjs` `rowRead`/reference reads); confirm the shake stats
+  compiles `read` with a reference (`tools/rust_model.mjs` `rowRead`/reference reads); confirm the shake stats
   still export and the Rust `StatExpr::Read` path evaluates them.
-- [ ] **Step 4: Run** the registry test, then `node tests/accelerated_scoring.mjs --weapons 18010000006,18010000014,18070000006`
+- [ ] **Step 4: Run** the registry test, then `node tests/rust_scoring.mjs --weapons 18010000006,18010000014,18070000006`
   and `cargo build --release --manifest-path solver/Cargo.toml`. Expected: PASS; JS and Rust shake values identical.
 - [ ] **Step 5: Commit** `git commit -m "Camera shake follows the build's recoil row"`.
 
@@ -101,10 +101,10 @@ which fixes the builder, limits and the score together.
 ### Task 3: The perceived recoil score in the Rust solver
 
 **Files:**
-- Modify: `tools/accelerated_model.mjs` (schema 9; export `perceived: {pattern_ref, shake2_ref, kick2_ref, pattern_scale, shake_stats: [v_index, h_index]}`),
-  `solver/accelerated/src/model.rs` (`SCHEMA = 9`, struct), `scorer.rs` (`Components.shake2`, `objectives`),
+- Modify: `tools/rust_model.mjs` (schema 9; export `perceived: {pattern_ref, shake2_ref, kick2_ref, pattern_scale, shake_stats: [v_index, h_index]}`),
+  `solver/rust/src/model.rs` (`SCHEMA = 9`, struct), `scorer.rs` (`Components.shake2`, `objectives`),
   `boxeval.rs` (lower bound of `shake2` and the squared pattern term)
-- Test: `tests/accelerated_scoring.mjs`, `cargo test --manifest-path solver/Cargo.toml`, `--check-bound`
+- Test: `tests/rust_scoring.mjs`, `cargo test --manifest-path solver/Cargo.toml`, `--check-bound`
 
 **Interfaces:**
 - Consumes: Task 2's formula and constants (exported, never duplicated as Rust literals).
@@ -115,27 +115,27 @@ which fixes the builder, limits and the score together.
   lower bound: pattern from the existing chart/trigger lower, `shake2` from the two shake stats' enclosures
   (`limit` machinery's detailed-stat `JIv` eval, row-aware), kick from `kick_lower`. Zero-weight terms read nothing.
 
-- [ ] **Step 1: Write the failing check**: bump `ACCELERATED_MODEL_SCHEMA` to 9 and run
-  `node tests/accelerated_scoring.mjs --weapons 18010000006,18010000001,18050000007,18040000004,18060000009 --count 3000`.
+- [ ] **Step 1: Write the failing check**: bump `RUST_MODEL_SCHEMA` to 9 and run
+  `node tests/rust_scoring.mjs --weapons 18010000006,18010000001,18050000007,18040000004,18060000009 --count 3000`.
   Expected: FAIL (schema / loss mismatch).
 - [ ] **Step 2: Implement** the export, model struct, `components`, `objectives` (same operation order as
   `perceivedSum`), and the box bound.
 - [ ] **Step 3: Run** `cargo test --manifest-path solver/Cargo.toml`, `cargo build --release --manifest-path solver/Cargo.toml`,
   the scoring command above (bit for bit), and for AKM and SR-25
-  `solver/target/release/accelerated solve --model <exported json> --check-bound 3000`
-  (`node tools/export_accelerated_model.mjs --weapon <id> --mode sol`). Expected: all PASS, no bound violation.
-- [ ] **Step 4: Run** `node tests/exact_ordinary_native_oracle.mjs .scratch/github-pages-site/data --accelerated --accelerated-only`.
-  Expected: Accelerated matches the brute-force fixtures (fixture losses change by design: regenerate them with the
+  `solver/target/release/solver solve --model <exported json> --check-bound 3000`
+  (`node tools/export_rust_model.mjs --weapon <id> --mode sol`). Expected: all PASS, no bound violation.
+- [ ] **Step 4: Run** `node tests/exact_ordinary_native_oracle.mjs .scratch/github-pages-site/data --rust --rust-only`.
+  Expected: Rust matches the brute-force fixtures (fixture losses change by design: regenerate them with the
   oracle's own fixture command if it pins old losses, and say so in the commit).
-- [ ] **Step 5: Commit** `git commit -m "Perceived recoil score in the Accelerated solver (schema 9)"`.
+- [ ] **Step 5: Commit** `git commit -m "Perceived recoil score in the Rust solver (schema 9)"`.
 
 ### Task 4: Custom entry `perceivedRecoil`
 
 **Files:**
-- Modify: `tools/custom_objective.mjs` (validate and value), `solver/accelerated/src/objective.rs` (`Objective::custom`:
+- Modify: `tools/custom_objective.mjs` (validate and value), `solver/rust/src/objective.rs` (`Objective::custom`:
   `perceivedRecoil` maps to `Term::RecoilLoss` with the default weights), `boxeval.rs` `custom_bound` (RecoilLoss entry
   uses the recoil bound), `builder/custom-objective.js` (label "Perceived recoil", direction `lower` only)
-- Test: `tests/accelerated_custom_objective.mjs`
+- Test: `tests/rust_custom_objective.mjs`
 
 **Interfaces:**
 - Consumes: Task 2 `perceivedSum`, Task 3 `objectives`.
@@ -146,7 +146,7 @@ which fixes the builder, limits and the score together.
   same loss as Lowest Recoil default weights (builds may differ on exact ties); `[perceivedRecoil lower, adsTime lower]`
   with `stat_limits: {adsTime: 300}` certifies and the JS replay of the returned row equals the solver's keys;
   `direction: 'higher'` is refused with the message above.
-- [ ] **Step 2: Run** `node tests/accelerated_custom_objective.mjs .scratch/github-pages-site/data`. Expected: FAIL.
+- [ ] **Step 2: Run** `node tests/rust_custom_objective.mjs .scratch/github-pages-site/data`. Expected: FAIL.
 - [ ] **Step 3: Implement** the entry in JS and Rust and the builder label.
 - [ ] **Step 4: Run** the custom test and `cargo test --manifest-path solver/Cargo.toml`. Expected: PASS.
 - [ ] **Step 5: Commit** `git commit -m "Custom objective entry: perceived recoil"`.
@@ -202,9 +202,9 @@ which fixes the builder, limits and the score together.
   leakage row by hand from `objectiveValues`)
 
 - [ ] **Step 1: Run** for AKM, M4A1, QJB201, SR-25, M700 (Operations, default weights)
-  `node tools/accelerated_solve.mjs --weapon <id> --mode sol --seconds 60 --out .scratch/perceived/<id>.json`.
+  `node tools/rust_solve.mjs --weapon <id> --mode sol --seconds 60 --out .scratch/perceived/<id>.json`.
   Expected: each certified within 60 s, native replay equal, stock 100.
-- [ ] **Step 2: Run** `node tools/verify_accelerated.mjs --data .scratch/github-pages-site/data`; certificates differ by
+- [ ] **Step 2: Run** `node tools/verify_rust.mjs --data .scratch/github-pages-site/data`; certificates differ by
   design; when every other check passes, re-run with `--accept` and record the per-weapon timings.
 - [ ] **Step 3: Write** the docs above.
 - [ ] **Step 4: Commit** `git commit -m "Perceived recoil score: verification, baseline and docs"`.

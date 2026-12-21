@@ -1,17 +1,17 @@
-// Spike (throwaway): time the Accelerated solver natively vs as WebAssembly (WASI, one thread).
+// Spike (throwaway): time the Rust solver natively vs as WebAssembly (WASI, one thread).
 //   node .scratch/wasm-spike/run.mjs <data> <weapon,...> [native|wasm|both]
 import {spawnSync} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync, existsSync} from 'node:fs';
 import {WASI} from 'node:wasi';
 import {join, resolve} from 'node:path';
-import {exportModel} from '../../../tools/export_accelerated_model.mjs';
+import {exportModel} from '../../../tools/export_rust_model.mjs';
 
 const [data, weapons, which = 'both'] = process.argv.slice(2);
 const dir = resolve('.scratch/wasm-spike');
 mkdirSync(join(dir, 'models'), {recursive: true});
 const request = JSON.stringify({weights: JSON.parse(process.env.WEIGHTS ?? '{"pattern":0,"camera":0,"kick":1}'), stat_limits: {}, minimum_stats: []});
-const native = resolve('solver/target/release/accelerated.exe');
-const wasmFile = resolve(process.env.WASM ?? 'solver/target/wasm32-wasip1/release/accelerated.wasm');
+const native = resolve('solver/target/release/solver.exe');
+const wasmFile = resolve(process.env.WASM ?? 'solver/target/wasm32-wasip1/release/solver.wasm');
 const module = await WebAssembly.compile(readFileSync(wasmFile));
 
 const summary = out => {
@@ -39,7 +39,7 @@ for (const weapon of weapons.split(',')) {
     const outFile = join(dir, `${weapon}-wasm.out`);
     const {openSync, closeSync} = await import('node:fs');
     const fd = openSync(outFile, 'w');
-    const wasi = new WASI({version: 'preview1', args: ['accelerated', 'solve', '--model', `/m/${weapon}.json`,
+    const wasi = new WASI({version: 'preview1', args: ['solver', 'solve', '--model', `/m/${weapon}.json`,
       '--request', request, '--seconds', '0', '--threads', '1'], preopens: {'/m': join(dir, 'models')}, stdout: fd,
       returnOnExit: true});
     const t = performance.now();

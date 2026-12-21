@@ -5,9 +5,9 @@
 //   node tools/proof_digest.mjs <sweep>/<id>-<mode>-N.log sweep case log (oracle stderr); reads the sibling .json report
 //   node tools/proof_digest.mjs <sweep dir> <weapon id> [--mode bd]   latest attempt of that case
 //   node tools/proof_digest.mjs .scratch/exact-ordinary-tracking/<run>.jsonl   Workshop UI solve trace
-//   node tools/proof_digest.mjs <bench summary.json>      tools/bench_accelerated.mjs summary: one line per case
+//   node tools/proof_digest.mjs <bench summary.json>      tools/bench_rust.mjs summary: one line per case
 //
-// Accelerated solver runs (prove_weapon --solver accelerated, sweeps with --solver accelerated) use the same
+// Rust solver runs (prove_weapon --solver rust, sweeps with --solver rust) use the same
 // inputs; their progress lines have no partitions but a live frontier (fr open nodes, pk parked) and a gap
 // computed from it (lb/ub over the open nodes, not partition root floors).
 // Several files may be given (e.g. a progress file and its --out json); a progress file X.progress.jsonl or
@@ -177,7 +177,7 @@ for (const file of files) {
     run.errors.push(`${basename(file)} empty or partial (${text.length} bytes)`);
     continue;
   }
-  if (json?.bench === 'accelerated') {
+  if (json?.bench === 'rust') {
     bench = [json, file];
     continue;
   }
@@ -208,10 +208,10 @@ for (const file of files) {
 
 // ---------------------------------------------------------------- digest
 
-/** tools/bench_accelerated.mjs summary: a verdict line, then one line per case (at most 10 lines in all). */
+/** tools/bench_rust.mjs summary: a verdict line, then one line per case (at most 10 lines in all). */
 function benchDigest(json, file) {
   const ok = json.cases.filter(row => row.certified).length;
-  const lines = [`Accelerated bench ${json.created?.slice(0, 16) ?? ''} (${json.threads} threads, git ${json.git_head?.slice(0, 7) ?? '?'}): ` +
+  const lines = [`Rust bench ${json.created?.slice(0, 16) ?? ''} (${json.threads} threads, git ${json.git_head?.slice(0, 7) ?? '?'}): ` +
     `${ok}/${json.cases.length} certified, exit ${json.exit} [${basename(file)}]`];
   for (const row of json.cases.slice(0, 9)) {
     if (row.error) {

@@ -34,7 +34,7 @@ Finish the deploy once asked. Unrelated dirty files are not a reason to stop: co
    $env:STATIC_SITE_URL = "http://127.0.0.1:8770/pages-release-$sha/"
    node tests/github_pages.cjs
    ```
-   Also run the browser test for the feature being shipped (e.g. `tests/accelerated_wasm_browser.cjs`). Done when the tests pass and the page finishes loading in Chrome with no console errors. HTTP 200 alone is not "loads".
+   Also run the browser test for the feature being shipped (e.g. `tests/wasm_solver_browser.cjs`). Done when the tests pass and the page finishes loading in Chrome with no console errors. HTTP 200 alone is not "loads".
 6. **Commit and push `main`.**
    ```powershell
    git -C .scratch/pages-release-$sha add -A

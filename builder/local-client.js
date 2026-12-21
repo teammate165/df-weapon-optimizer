@@ -18,8 +18,8 @@ export function createLocalClient(){
    consume(buffer);if(!result)throw Error('The search ended without a result. Try again.');return result;
   }finally{reader.releaseLock();}
  };
- // Accelerated (local): the Rust solver beside this server. POST /api/stop asks a run to stop with Best found rows.
- client.capabilities={defaultTimeLimit:'0',acceleratedSolver:true};
+ // Rust (local): the Rust solver beside this server. POST /api/stop asks a run to stop with Best found rows.
+ client.capabilities={defaultTimeLimit:'0',rustSolver:true};
  client.stop=async runId=>{
   const response=await fetch('/api/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run_id:runId})});
   if(!response.ok)throw Error((await response.json()).error??'Stop failed');

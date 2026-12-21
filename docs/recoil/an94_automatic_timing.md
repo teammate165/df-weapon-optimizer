@@ -53,7 +53,7 @@ To complete game validation:
 
 ## Software validation
 
-The generator now also combines the accelerated schedule with AN94's nonuniform source recoil profile. See [source trace](an94_automatic_timing.md#an94-opening-recoil-source-trace) and [timed paths and comparison plot](timed_recoil_paths.md). Two small opening recoil kicks plus the lab's hit-before-kick ordering support a hypothesis of three tight opening aim samples; source chart points and pre-shot aim proxies remain distinct. No extra tightness coefficient or unmeasured pause reset is added.
+The generator now also combines the Rust schedule with AN94's nonuniform source recoil profile. See [source trace](an94_automatic_timing.md#an94-opening-recoil-source-trace) and [timed paths and comparison plot](timed_recoil_paths.md). Two small opening recoil kicks plus the lab's hit-before-kick ordering support a hypothesis of three tight opening aim samples; source chart points and pre-shot aim proxies remain distinct. No extra tightness coefficient or unmeasured pause reset is added.
 
 Run `python -m unittest discover -s tests -v`.
 `tests/test_firing_timeline.py` checks the opening/sustained boundary, all three
@@ -130,7 +130,7 @@ A nominal uninterrupted timeline is 0, 33.333, 66.667, 166.667 ms under the pres
 <a id="an94-recoil-source--implementation-implications-and-remaining-validation"></a>
 ### Implementation implications and remaining validation
 
-Consume the resolved full profiles and axis multipliers, retaining distinct hip/ADS outputs; attach firing timestamps separately. Source-model support exists for the nonuniform opening increments and accelerated schedule. There is no sourced additional three-shot recoil discount to fit or invent. Keep camera shake and gun kick separate from pattern displacement.
+Consume the resolved full profiles and axis multipliers, retaining distinct hip/ADS outputs; attach firing timestamps separately. Source-model support exists for the nonuniform opening increments and Rust schedule. There is no sourced additional three-shot recoil discount to fit or invent. Keep camera shake and gun kick separate from pattern displacement.
 
 Global/Garena tests must record patch, region, mode, capture date, build/calibration, stance, FOV, distance, cadence and compensation. Compare shot impacts and frame-by-frame sight/camera motion, especially recoil after shots 1?3, the shot 3?4 interval and pause/reset boundary. Source comparisons alone do not complete those validation requirements.
 
@@ -165,4 +165,4 @@ The live [DataLibraryPage module](https://dfttk.com/static/DataLibraryPage-BVPha
 <a id="an94-reset-delay-research--validation-still-required"></a>
 ### Validation still required
 
-Record patch, region, mode, build/calibration, date and high-frame-rate capture. Fire past the opening sequence, vary release-to-press pause, and measure both last-shot-to-next-shot and release-to-next-press durations. Determine when the next three shots regain the accelerated cadence; repeat around the transition and report a bounded threshold with frame uncertainty. Repeat after releasing during the opening sequence. Until then, preserve an unknown reset threshold. See the [measurement procedure](an94_automatic_timing.md).
+Record patch, region, mode, build/calibration, date and high-frame-rate capture. Fire past the opening sequence, vary release-to-press pause, and measure both last-shot-to-next-shot and release-to-next-press durations. Determine when the next three shots regain the Rust cadence; repeat around the transition and report a bounded threshold with frame uncertainty. Repeat after releasing during the opening sequence. Until then, preserve an unknown reset threshold. See the [measurement procedure](an94_automatic_timing.md).

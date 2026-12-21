@@ -33,7 +33,7 @@ The release also adds recoil data beyond the patch. Existing recoil profile entr
 
 Other differences are the patch items (RM277 accuracy with every part, PSG-1 trigger, SVCH mag). Evidence (local): `.scratch/midseason-asval/`.
 
-Certificates: Accelerated Lowest Recoil (default request) on AS Val, SVCH, S12K and SR-25, in bd, sol and mp, computed with the same code on an old-data and a new-data export, are identical in all 12 cases (`tools/compare_proofs.mjs`). The current objective therefore does not change for these weapons, and no recorded certificate needs re-proving. The changed spans show in the Workshop's recoil chart and in limits on ADS span.
+Certificates: Rust Lowest Recoil (default request) on AS Val, SVCH, S12K and SR-25, in bd, sol and mp, computed with the same code on an old-data and a new-data export, are identical in all 12 cases (`tools/compare_proofs.mjs`). The current objective therefore does not change for these weapons, and no recorded certificate needs re-proving. The changed spans show in the Workshop's recoil chart and in limits on ADS span.
 
 Firing-kick profiles are now in every weapon pack (`handling.firingKickProfiles`). The 60 continuous profiles we ship in `data/dfttk_firing_kick_profiles.json` are identical to the release. Of the nine weapons without one, five (M870, SV98, R93, M700, AWM) now have `single`-mode profiles with only `endFireSpring` and intensities, which the kick model cannot use. The three pistols and the Compound Bow are `noFiringAnim`.
 

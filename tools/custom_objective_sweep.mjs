@@ -1,4 +1,4 @@
-// One Accelerated Custom-objective solve per weapon and mode, for an all-weapons table such as the lowest maximum hip
+// One Rust Custom-objective solve per weapon and mode, for an all-weapons table such as the lowest maximum hip
 // spread (docs/research/2026-12-12-lowest-max-hip-spread.md). Each solve writes one JSONL line to <out>/results.jsonl;
 // a rerun skips the weapon/mode pairs already there, so an interrupted sweep resumes.
 //
@@ -7,7 +7,7 @@
 // Max only by default (the table's answer); --categories also searches Min and Balanced, which can take far longer.
 import {appendFileSync, existsSync, mkdirSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
-import {solveAccelerated} from './accelerated_solve.mjs';
+import {solveRust} from './rust_solve.mjs';
 import {DEFAULT_DATA, fail, parseFlags} from './proof_cli.mjs';
 
 const usage = "node tools/custom_objective_sweep.mjs --objective '<json list>' --out <dir> [--modes bd,sol] [--weapons all|<ids>] [--seconds 600] [--categories] [--data <dir>]";
@@ -32,7 +32,7 @@ for (const weapon of weapons) {
     const started = Date.now();
     let line;
     try {
-      const out = await solveAccelerated({weapon: weapon.id, mode, data, request: {preset: 'custom', objective, ...(flags.categories ? {} : {max_only: true})},
+      const out = await solveRust({weapon: weapon.id, mode, data, request: {preset: 'custom', objective, ...(flags.categories ? {} : {max_only: true})},
         seconds: Number(flags.seconds)});
       const gaps = Object.fromEntries(out.phases.map(phase => [phase.phase, phase.gap]));
       line = {weapon_id: weapon.id, name: weapon.name, category: weapon.category, mode, objective,

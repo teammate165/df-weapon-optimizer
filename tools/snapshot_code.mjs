@@ -69,7 +69,7 @@ function clean() {
     execFileSync(process.env.PYTHON || 'python', [join(REPO, 'tools/remove_worktree.py'), dest, '--force'],
       {cwd: REPO, stdio: 'inherit'});
   } else {
-    if (!existsSync(join(dest, 'tools/accelerated_solve.mjs'))) fail(`${dest} does not look like a code snapshot`);
+    if (!existsSync(join(dest, 'tools/rust_solve.mjs'))) fail(`${dest} does not look like a code snapshot`);
     rmSync(dest, {recursive: true});
     console.log(`Removed ${dest}`);
   }

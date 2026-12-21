@@ -86,9 +86,9 @@ The user fired the [recoil isolation builds](../research/2026-12-20-recoil-isola
 - **Default weights:** pattern 60, camera shake 25, kick 15 (stored as 0.6/0.25/0.15).
 - **Custom:** the entry *Perceived recoil* (`perceivedRecoil`, lower only) is this loss at the default weights.
 - **Highest Agility** was removed ([archived](../archive/agility_optimizer.md)); saves made with it load their build only.
-- **Node Exact ordinary** has no branch bound for this score (it is being retired); the Accelerated solver bounds each squared term from its base's lower bound.
+- **Node Exact ordinary** has no branch bound for this score (it is being retired); the Rust solver bounds each squared term from its base's lower bound.
 
-Saves are stamped `perceived-v1`; older Lowest Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/accelerated_scoring.mjs`.
+Saves are stamped `perceived-v1`; older Lowest Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/rust_scoring.mjs`.
 
 ## Kick score (2026-12-07)
 

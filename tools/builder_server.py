@@ -1,7 +1,7 @@
 """Local builder and optimizer: python tools/builder_server.py [--port 8766] [--dev] (Python 3 + Node).
 
 Serves what the live site would be (a fresh Pages export of this checkout, WebAssembly solver included, rebuilt at
-start into .scratch/local-site) plus one local extra: Accelerated (local) and Custom run on the Rust solver here.
+start into .scratch/local-site) plus one local extra: Rust (local) and Custom run on the Rust solver here.
 --dev serves builder/ as is instead (no rebuild; edits show on reload; every search runs through this server).
 """
 import argparse
@@ -51,14 +51,14 @@ def catalog():
     return dict(weapons=weapons, names=names, slots=slots, shop=shop, prices=prices, legacy=sorted(LEGACY_ITEMS), provenance=dict(data_version=MANIFEST['dataVersion'], runtime_version=MANIFEST['version'], price_sources=sources, model_policies={'laser_bonus_stacking': 'strongest_per_stat_v1'}, global_verified=False))
 
 
-# Streamed Accelerated (local) runs by the page's run id, so POST /api/stop can reach the bridge's stdin.
+# Streamed Rust (local) runs by the page's run id, so POST /api/stop can reach the bridge's stdin.
 RUNS = {}
 RUNS_LOCK = threading.Lock()
 RUN_ID = re.compile(r'[A-Za-z0-9-]{8,64}')
 
 
 def stop_run(run_id):
-    """Ask a streamed Accelerated run to stop; it answers with Best found rows. False if no such run."""
+    """Ask a streamed Rust run to stop; it answers with Best found rows. False if no such run."""
     with RUNS_LOCK:
         process = RUNS.get(run_id)
     if process is None or process.poll() is not None:
@@ -276,7 +276,7 @@ if __name__ == '__main__':
     if not all((REFERENCE / name).exists() for name in ('curves.mjs', 'attributes.mjs', 'kernel.mjs')):
         raise SystemExit('Run python tools/verify_calibration_reference.py first.')
     if not args.dev:
-        print('Building the local site (live site + Accelerated (local))...', flush=True)
+        print('Building the local site (live site + Rust (local))...', flush=True)
         subprocess.run([sys.executable, str(ROOT / 'tools/build_github_pages.py'), '--local',
                         '--output', str(ROOT / '.scratch/local-site')], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
         Handler.site = ROOT / '.scratch/local-site'

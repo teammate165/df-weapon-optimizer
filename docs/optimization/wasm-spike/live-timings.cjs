@@ -2,28 +2,28 @@
 // Chrome on a local export, engine=wasm vs engine=node, Detonation kick only, one run at a time; certificates compared
 // with the native binary (one thread). Node runs stop at NODE_CAP seconds (default 300).
 //
-//   STATIC_SITE_URL=http://127.0.0.1:8798/<export>/ ACCELERATED_DATA=.scratch/<export>/data node docs/optimization/wasm-spike/live-timings.cjs [ids]
+//   STATIC_SITE_URL=http://127.0.0.1:8798/<export>/ RUST_DATA=.scratch/<export>/data node docs/optimization/wasm-spike/live-timings.cjs [ids]
 const {readFileSync} = require('node:fs');
 const {join, resolve} = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {chromium} = require(resolve('.scratch/browser-qa/node_modules/playwright'));
 
 const url = process.env.STATIC_SITE_URL ?? 'http://127.0.0.1:8798/pages-wasm/';
-const data = process.env.ACCELERATED_DATA ?? '.scratch/pages-wasm/data';
+const data = process.env.RUST_DATA ?? '.scratch/pages-wasm/data';
 const nodeCap = Number(process.env.NODE_CAP ?? 300);
 const kick = {pattern: 0, camera: 0, kick: 1};
 const weapons = (process.argv[2] ?? '18020000001,18010000038,18010000017,18010000006,18010000001,18040000004').split(',');
 const key = rows => JSON.stringify(rows.map(({label, cost, loss}) => [label, cost, loss]).sort());
 
 (async () => {
-  const {solveAccelerated} = await import(pathToFileURL(resolve('tools/accelerated_solve.mjs')).href);
+  const {solveRust} = await import(pathToFileURL(resolve('tools/rust_solve.mjs')).href);
   const {loadWeapon} = await import(pathToFileURL(resolve('tools/proof_cli.mjs')).href);
   const catalog = JSON.parse(readFileSync(join(data, 'catalog.json'), 'utf8'));
   const browser = await chromium.launch({channel: 'chrome'});
   try {
     for (const weapon of weapons) {
       const budget = catalog.shop.weapons[weapon].gunsmithLimit;
-      const native = await solveAccelerated({weapon, mode: 'bd', weights: kick, request: {budget}, data, threads: 1});
+      const native = await solveRust({weapon, mode: 'bd', weights: kick, request: {budget}, data, threads: 1});
       const expected = key(native.results);
       const row = {weapon, name: loadWeapon(data, weapon).name};
       for (const engine of ['wasm', 'node']) {

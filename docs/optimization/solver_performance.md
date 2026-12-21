@@ -1,6 +1,6 @@
 # Solver performance: standards and workflow
 
-How to make the solver engines faster without weakening their proofs, and what was measured on 2026-12-02. Most of this page measures the Node Exact ordinary solver, retired on 2026-12-21 (its modules are in git history); the Accelerated solver's workflow is the `solver-experiment` skill and [accelerated_cpu_speed.md](accelerated_cpu_speed.md). Exactness rules are in [working agreements](../../.claude/reference/working-agreements.md); bound soundness is in [pruning_proofs.md](pruning_proofs.md).
+How to make the solver engines faster without weakening their proofs, and what was measured on 2026-12-02. Most of this page measures the Node Exact ordinary solver, retired on 2026-12-21 (its modules are in git history); the Rust solver's workflow is the `solver-experiment` skill and [rust_cpu_speed.md](rust_cpu_speed.md). Exactness rules are in [working agreements](../../.claude/reference/working-agreements.md); bound soundness is in [pruning_proofs.md](pruning_proofs.md).
 
 ## Where proof time goes (2026-12-02)
 

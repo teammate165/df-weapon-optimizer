@@ -23,6 +23,8 @@ const saved=store.save(build,'M4 / ทดสอบ <saved>');
 assert(doc.data.size>3,'large builds must persist beyond a single cookie');
 assert.deepEqual(createSavedBuildStore({document:doc}).read(saved.id).build,build);
 assert.equal(store.read(saved.id).name,'M4 / ทดสอบ <saved>');
+// Saves from before the 2026-12-21 rename name the Rust solver 'accelerated'.
+assert.equal(store.read(store.save({...build,preset:'recoil',search_method:'accelerated'},'Old').id).build.search_method,'accelerated');
 const oldCount=doc.data.size;
 const simpler={...build,tunes:{'1':{weight:.4}}};
 store.save(simpler,'Replaced',saved.id);

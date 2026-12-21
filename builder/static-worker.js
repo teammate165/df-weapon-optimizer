@@ -38,33 +38,33 @@ async function loadCatalog() {
   return data;
 }
 const packs=new Map();
-// Lowest Recoil Exact as WebAssembly (accelerated-wasm.mjs): the module compiles once per worker; a failed load stays
-// failed, so later searches fail at once. `acceleratedStop` stops the running solve; a stop that arrives
+// Lowest Recoil Exact as WebAssembly (wasm-solver.mjs): the module compiles once per worker; a failed load stays
+// failed, so later searches fail at once. `rustStop` stops the running solve; a stop that arrives
 // before its solve starts (still loading) is kept in `stoppedRuns` by run id and applied when it starts.
-let acceleratedModule,acceleratedStop;
+let rustModule,rustStop;
 const stoppedRuns=new Set();
-async function acceleratedSolve(input,runId){
+async function rustSolve(input,runId){
   const controller=new AbortController();
   controller.runId=runId;
   if(stoppedRuns.delete(runId))controller.abort();
-  acceleratedStop=controller;
+  rustStop=controller;
   try{
     const {request,pack,shop,prices,provenance,onProgress}=input;
-    const [wasm,core,{buildAcceleratedModel},{defaultRecoilWeights},{ignoredStatLimits}]=await Promise.all([
-      import('./accelerated-wasm.mjs'),import('./model/accelerated_core.mjs'),import('./model/accelerated_model.mjs'),
+    const [wasm,core,{buildRustModel},{defaultRecoilWeights},{ignoredStatLimits}]=await Promise.all([
+      import('./wasm-solver.mjs'),import('./model/rust_core.mjs'),import('./model/rust_model.mjs'),
       import('./optimizer_weights.mjs'),import('./model/detailed_stat_values.mjs')]);
-    acceleratedModule??=wasm.compileAcceleratedWasm(new URL('./accelerated.wasm',import.meta.url))
+    rustModule??=wasm.compileWasm(new URL('./solver.wasm',import.meta.url))
       .catch(error=>{throw Error(`WebAssembly did not load: ${error.message}`);});
-    const module=await acceleratedModule;
+    const module=await rustModule;
     const {mode}=request;
     const {weights,constraints,budget}=core.workshopConstraints(request,defaultRecoilWeights);
     const {solverRequest,patternConstraint,limits,minimums}=core.prepareSolve({pack,mode,weights,request:constraints,modules});
-    // The runtime hash is the export's release version (?v=, a hash of every JS file and accelerated.wasm); an
+    // The runtime hash is the export's release version (?v=, a hash of every JS file and solver.wasm); an
     // unversioned local copy falls back to the data version.
     const dataVersion=provenance?.data_version??null;
     const runtimeHash=new URL(import.meta.url).searchParams.get('v')??dataVersion;
-    const model=buildAcceleratedModel({pack,shop,prices,mode,modules,request:constraints,stamp:{runtimeHash,dataVersion}});
-    const out=await wasm.solveAcceleratedWasm({module,model,solverRequest,seconds:request.time_limit_seconds??30,hookMs:250,
+    const model=buildRustModel({pack,shop,prices,mode,modules,request:constraints,stamp:{runtimeHash,dataVersion}});
+    const out=await wasm.solveWasm({module,model,solverRequest,seconds:request.time_limit_seconds??30,hookMs:250,
         signal:controller.signal,onProgress:line=>onProgress(core.workshopProgress(line.hook))});
     if(out.stopped)out.ignored_stat_limits=ignoredStatLimits(pack,limits);
     core.checkResult(out,{pack,mode,weights,modules,shop,prices,limits,minimums,patternConstraint});
@@ -76,14 +76,14 @@ async function acceleratedSolve(input,runId){
     result.search_method=request.search_method;
     result.solver.engine='wasm';
     return result;
-  }finally{if(acceleratedStop===controller)acceleratedStop=undefined;}
+  }finally{if(rustStop===controller)rustStop=undefined;}
 }
 // Serial execution bounds memory and preserves the local backend's arithmetic.
 let queue=Promise.resolve();
 self.onmessage=({data})=>{
   // Outside the queue: the solve it stops is holding the queue.
-  if(data.action==='accelerated-stop'){
-    if(acceleratedStop&&acceleratedStop.runId===data.runId)acceleratedStop.abort();
+  if(data.action==='rust-stop'){
+    if(rustStop&&rustStop.runId===data.runId)rustStop.abort();
     else stoppedRuns.add(data.runId);
     return;
   }
@@ -96,12 +96,12 @@ self.onmessage=({data})=>{
     if(!['bd','mp','sol'].includes(request.mode))throw Error('Unknown mode');
     if(!Number.isInteger(request.shot_count??20)||(request.shot_count??20)<2||(request.shot_count??20)>200)throw Error('Shot count must be 2–200');
     if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json`));
-    const searching=action==='optimize'||action==='accelerated-solve';
+    const searching=action==='optimize'||action==='rust-solve';
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const allowLegacy=request.allow_legacy===true;delete request.allow_legacy;
     const input={action,request,pack:allowLegacy?packs.get(request.weapon_id):withoutLegacy(packs.get(request.weapon_id)),shop:catalog.shop,prices:catalog.prices,provenance:catalog.provenance,onProgress:progress=>self.postMessage({id,progress})};
     let result;
-    if(action==='accelerated-solve')result=await acceleratedSolve(input,data.runId);
+    if(action==='rust-solve')result=await rustSolve(input,data.runId);
     else result=await executeModel(input,modules);
     self.postMessage({id,result});
   }catch(error){self.postMessage({id,error:error.message});}

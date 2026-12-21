@@ -22,14 +22,14 @@ The current percentile screen can only guarantee downstream optimality if it ret
 
 Answer each question in the change's section below, with the code line that makes it true. Each one comes from a bug or a near miss.
 1. **Inputs read.** List every input the rule treats as fixed or known, such as the firing schedule, a mapped main attribute, an open slot's writes or the ADS profile. Every open choice that can change one of them must be decided, or covered by the rule's range. (The firing schedule was required even with the pattern unread, 2026-12-07; the ADS profile was assumed single, 2026-12-06.)
-2. **Zero weights and caps.** At each weight set to 0, the rule neither reads nor waits on that term, and a cap or stat limit still reads it. Check `{1,0,0}`, `{0,1,0}` and `{0,0,1}` (`tools/diff_accelerated.mjs --weights pattern,camera,kick`). (Pattern weight 0 stalled forever, 2026-12-07.)
+2. **Zero weights and caps.** At each weight set to 0, the rule neither reads nor waits on that term, and a cap or stat limit still reads it. Check `{1,0,0}`, `{0,1,0}` and `{0,0,1}` (`tools/diff_rust.mjs --weights pattern,camera,kick`). (Pattern weight 0 stalled forever, 2026-12-07.)
 3. **Cache keys.** A cached value (pinned loss, tuning, table) is keyed on everything it depends on: the representative's decided core, plus any value the rule assumed, such as flat-mapping constants. Two nodes that share a key must have bit-identical inputs.
 4. **The representative.** If the rule scores one layout for a whole node, say what happens when that layout is unscorable or infeasible while a completion is not. The node must keep its plain bound, never be dropped.
 5. **Ties.** Losses compare exactly, with no tolerance. An outward-rounded interval bound cannot show a tie, so only a pinned node can prune on the Handling tiebreak. A rule that weakens pinning turns ties into searches.
 6. **Rounding.** Interval operations round outward. A shortcut that claims bit equality must show that the same float operations run on the same values (integer sums are exact).
 7. **Scope.** Name the condition that switches the rule off (stat limits, floors, RMS limits, Warfare, trigger patterns). A refusal must test the items that can actually mount, not every item in the model (ASh-12, 2026-12-07).
 
-Evidence for each answer: `tools/verify_accelerated.mjs` passes, and `tools/diff_accelerated.mjs` against the control build shows no `different` or `lost` cases.
+Evidence for each answer: `tools/verify_rust.mjs` passes, and `tools/diff_rust.mjs` against the control build shows no `different` or `lost` cases.
 
 ## Ordered native chart interval proof
 
@@ -748,7 +748,7 @@ The Horizontal and Vertical recoil limits (`horizontal`, `vertical` in `builder/
 
 Claim: for `s` in `[lo, hi]` with `lo >= 0`, `recoilSpanVariantRange` encloses the span. The exact sum `P_k(s) = s * A_k` is linear, so it lies between `P_k(lo)` and `P_k(hi)`. Twenty float additions put the computed `p_k(s)` within `20 * 2^-53` times the sum of term magnitudes of the exact value; that sum is at most its value at `hi`, and the code allows `1e-12` times the summed magnitudes at both ends (more than 1,000 times larger), once for `p_k(lo)`/`p_k(hi)` and once for `p_k(s)`. So `p_k(s)` lies in `[min(p_k(lo), p_k(hi)) - e, max(...) + e]`. The calculator's rounding (`Math.round((x + 2^-52) * 1e5) / 1e5`) is monotone and moves a point by at most `0.5e-5 + 2^-52`, covered by the added `1e-5`. The span is monotone in each enclosed point's upper and lower ends, which gives the returned `[low, high]`. A negative or non-finite scale, or a missing profile, declines the bound (the limit is then checked on each candidate).
 
-Preflight (`tools/exact_ordinary_bounds.mjs`): tunes write only recoil and other known targets (a layout with any other tuning target declines all stat checks), so the layout's ADS profile and fire modes are those of its fixed state, and only the scale varies, as an ordered-axis interval. Mount bounds (`tools/exact_ordinary_mount_bounds.mjs`): the box can reach the base ADS profile and every `AimingId.RecoilId` replacement an active item in it offers, and an unknown fire-mode set; the bound is the hull over those profiles of the Single-only, automatic and converted variants, with the widened scale range. Both are supersets of the reachable values, so a cut never removes a build that meets the limit. The Accelerated solver evaluates the span exactly per build (`stats.rs` `recoil_span`, bit for bit with JS) and, since 2026-12-14, bounds it over a box (`boxeval.rs` `BExpr::Span`, `span_range`). The scale is the box's enclosure of the axis' recoil value. The charts are those of the box's decided ADS profile, or of every reachable one, each in every variant `recoil_span` may plot for a reachable fire-mode set (Single-only opening, automatic opening and, for a stock Single-only weapon made automatic, the converted replot). `fire_control` starts from the stock modes and each applied override that has modes replaces them, so a build's set is the stock set or one override's set (`fire.rs` `reachable_mode_sets`, a superset because it ignores whether an override can apply). Point `k` is computed as the running sum of `fl(fl(c_i * s) / 10)` (subtracted on y). Each term is monotone in `s` whatever the sign of `c_i`, and float addition is monotone in both operands. So summing each term's smaller (larger) value at the scale's two ends gives a computed lower (upper) end that encloses the computed point for every `s` in the range, with no slack term. Rounding to 5 decimals and `max(0, max) - min(0, min)` are monotone, so `[max(0, max lo_k) - min(0, min hi_k), max(0, max hi_k) - min(0, min lo_k)]` encloses the span. A missing profile or a NaN/undefined scale marks the result undefined, which fails the limit on those builds as it does per build. A non-finite end declines the bound (full interval).
+Preflight (`tools/exact_ordinary_bounds.mjs`): tunes write only recoil and other known targets (a layout with any other tuning target declines all stat checks), so the layout's ADS profile and fire modes are those of its fixed state, and only the scale varies, as an ordered-axis interval. Mount bounds (`tools/exact_ordinary_mount_bounds.mjs`): the box can reach the base ADS profile and every `AimingId.RecoilId` replacement an active item in it offers, and an unknown fire-mode set; the bound is the hull over those profiles of the Single-only, automatic and converted variants, with the widened scale range. Both are supersets of the reachable values, so a cut never removes a build that meets the limit. The Rust solver evaluates the span exactly per build (`stats.rs` `recoil_span`, bit for bit with JS) and, since 2026-12-14, bounds it over a box (`boxeval.rs` `BExpr::Span`, `span_range`). The scale is the box's enclosure of the axis' recoil value. The charts are those of the box's decided ADS profile, or of every reachable one, each in every variant `recoil_span` may plot for a reachable fire-mode set (Single-only opening, automatic opening and, for a stock Single-only weapon made automatic, the converted replot). `fire_control` starts from the stock modes and each applied override that has modes replaces them, so a build's set is the stock set or one override's set (`fire.rs` `reachable_mode_sets`, a superset because it ignores whether an override can apply). Point `k` is computed as the running sum of `fl(fl(c_i * s) / 10)` (subtracted on y). Each term is monotone in `s` whatever the sign of `c_i`, and float addition is monotone in both operands. So summing each term's smaller (larger) value at the scale's two ends gives a computed lower (upper) end that encloses the computed point for every `s` in the range, with no slack term. Rounding to 5 decimals and `max(0, max) - min(0, min)` are monotone, so `[max(0, max lo_k) - min(0, min hi_k), max(0, max hi_k) - min(0, min lo_k)]` encloses the span. A missing profile or a NaN/undefined scale marks the result undefined, which fails the limit on those builds as it does per build. A non-finite end declines the bound (full interval).
 
 **Inputs of a Custom span entry (2026-12-20).** The loss-input set of a Custom objective (`boxeval.rs` `core_loss_targets`) decides which parts and sliders count as loss-free. It must include every target the entry's value can depend on. By the definition above, a span depends on its own scale `s` (collected into `obj_reads` by `value_targets`), the firing schedule (kept read by `uses_timing` through `obj_recoil`) and the ADS profile (a profile writer is never loss-free: `writes_reference`). Pattern H and V are added as before. The six kick inputs are added only for an entry that reads Gun Stability (`reads_gun_stability`). No detailed-stat expression reads `GRecoil_HShake`/`VShake` except through `value(...)`, which `obj_reads` already lists. Dropping inputs the entry cannot read changes no exact value, so pins and loss-free classes stay sound. Two related tuning rules: a pin whose tie record overflowed skips children whose lower bound equals the best loss found, because `pinned_loss` then keeps only the exact loss, which no tying child can lower. A pinned node also proposes its completion when its ties are unknown; `best_tuning` scores it like any leaf, so it is a genuine row.
 
@@ -759,9 +759,9 @@ Preflight (`tools/exact_ordinary_bounds.mjs`): tunes write only recoil and other
 - *Tie-break tuning in two passes (`tune.rs` `tail_tuning`).* Below the loss and limit controls, every remaining slider writes only tie-break inputs and the loss is fixed. Pass 1 finds the least tail T\* with `>=` pruning, and the tail bound's first entry is lifted to the fixed primary key. Pass 2 walks the same sliders in `tunes_key` order, pruning only children whose bound exceeds T\*, and stops at the first tuning whose exact tail equals T\*. The keys of these tunings differ only in these sliders' values. `tunes_key` sorts paths and then tune ids, and each value's text is followed by `]` (the path's last id) or `,`. Comparing two keys is therefore lexicographic over (path, tune id) of `js_number(value) + separator`: the first tuning reached is the smallest key with tail T\*. That is the row the full walk keeps, from the same representative positions.
 - *Decision order.* At equal loss influence, slots that move the first tie-break further go first (`slot_tail_influence`). Any order is exact.
 
-## Accelerated solver: pinned loss, tie sets and the affine chart bound
+## Rust solver: pinned loss, tie sets and the affine chart bound
 
-The Accelerated solver (`solver/accelerated`, milestone 2) bounds a search node
+The Rust solver (`solver/rust`, milestone 2) bounds a search node
 with budget-indexed summary tables (spec §5.1) and adds four rules that the
 Node solver does not have. A node is a partial assignment of the mount
 choices; its completions are the legal builds that extend it. Each certified
@@ -854,7 +854,7 @@ still reached, so the search domain is unchanged. When the pattern does not
 read the firing schedule (the legacy pattern), the schedule is reported as
 unknown, which is the unrestricted case: it never prunes.
 
-**Evidence.** `accelerated solve --check-bound N` samples random legal layouts
+**Evidence.** `solver solve --check-bound N` samples random legal layouts
 and tunings. It checks every complete point and one random prefix node per
 sample against the exact score. On a pinned prefix it also checks that the
 pinned loss equals the full layout's best loss, that the tie-restricted
@@ -863,17 +863,17 @@ most the row's handling. Results: 0 violations on MP5 Detonation (3,000
 samples, 1,746 pinned prefixes) and CI-19 Detonation (500 samples, 247
 pinned prefixes). The
 brute-force fixtures in
-[the oracle](../../tests/native_oracle.mjs) (`--accelerated`)
+[the oracle](../../tests/native_oracle.mjs) (`--rust`)
 certify the exhaustive optimum, including the twin fixture where two grips
 reach the same loss only after tuning and the cheaper one wins, and the
 legacy-pattern fixture that caught the schedule bug.
 
-## Accelerated solver: stat limits, Gun Stability bound, quantized prices and symmetry
+## Rust solver: stat limits, Gun Stability bound, quantized prices and symmetry
 
 **Gun Stability retired (2026-12-20).** The RMS was DFTTK's simulation over the kick parameters, not a client value, and was hidden since 2026-12-07. Its stats, limits, Custom entries, `rms.rs`/`exp.rs`, the RMS box bound and the Node vertical-RMS preflight are removed (model schema 7). The kick-size stats, read straight from the firing-kick rows, replace it. The Gun Stability paragraphs below are history.
 
-Milestone 3 of the Accelerated solver adds these rules on top of the section
-above. Code: `solver/accelerated/src/` (`boxeval.rs`, `rms.rs`, `bound.rs`,
+Milestone 3 of the Rust solver adds these rules on top of the section
+above. Code: `solver/rust/src/` (`boxeval.rs`, `rms.rs`, `bound.rs`,
 `search.rs`, `symmetry.rs`).
 
 **Stat limits.** (As first built; the next section generalizes them to every
@@ -1058,18 +1058,18 @@ certificate is identical. AN-94 limited takes 94 s instead of 334 s, M4A1
 automorphism check rejects it.
 
 **Evidence.** See the milestone 3 block in the solver-rebuild map and
-`tests/native_oracle.mjs --accelerated` (stat-limit fixtures,
+`tests/native_oracle.mjs --rust` (stat-limit fixtures,
 including a limit just below the unconstrained optimum's value, and the
-patch-symmetry fixture), and `accelerated solve --check-bound N`, which
+patch-symmetry fixture), and `solver solve --check-bound N`, which
 under limits also checks that a layout's best tuning is no worse than each
 sampled limit-meeting tuning and that a tuning with the cutoff at the
 sample's loss returns the same row.
 
-## Accelerated solver: every request constraint and patch packages
+## Rust solver: every request constraint and patch packages
 
-User rulings of 2026-12-05 extend milestone 3: the Accelerated solver accepts
+User rulings of 2026-12-05 extend milestone 3: the Rust solver accepts
 every constraint Exact ordinary accepts, and carries patch packages over.
-Code: `solver/accelerated/src/` (`stats.rs`, `boxeval.rs`, `packages.rs`).
+Code: `solver/rust/src/` (`stats.rs`, `boxeval.rs`, `packages.rs`).
 
 **Stats come from the registry.** The exporter compiles each stat of
 `builder/detailed-stats.mjs` into an expression tree (`detailed_stats` in the
@@ -1159,7 +1159,7 @@ these conditions, checked on the compiled model:
   full domain, which is finite, so the build a phase certifies without the
   reduction is kept. More than 2^15 packages turns the reduction off.
 
-**Evidence.** `tests/native_oracle.mjs --accelerated`: 57
+**Evidence.** `tests/native_oracle.mjs --rust`: 57
 fixtures, all solved (no skips), each equal to brute force at two weightings,
 including Warfare, the portable legacy norm (whose `deterministicHypot` is the
 same number as V8's formula), one fixture per registered stat with a limit
@@ -1167,14 +1167,14 @@ derived from the tuning grid, and one per registered stat, per floor and for
 the pattern cap where the constraint removes the unconstrained optimum. On the
 two patch-package fixtures the solver asserts layer-3 cuts and identical
 certificates with `--no-packages`, `--no-dominance` and `--no-packages
---no-symmetry`. `accelerated solve --check-bound 600` under five new limits,
+--no-symmetry`. `solver solve --check-bound 600` under five new limits,
 two floors and a pattern cap on MP5: 0 violations.
 
-## Accelerated solver: CPU speed changes (milestone 6)
+## Rust solver: CPU speed changes (milestone 6)
 
-Milestone 6 (spec §10 item 6, 2026-12-06) changed how the Accelerated solver
+Milestone 6 (spec §10 item 6, 2026-12-06) changed how the Rust solver
 schedules work, not what a bound or a reduction proves. Code:
-`solver/accelerated/src/search.rs`, `bound.rs`, `tune.rs`, `shard.rs`,
+`solver/rust/src/search.rs`, `bound.rs`, `tune.rs`, `shard.rs`,
 `symmetry.rs`. Each change below keeps every phase an exact search under the
 total order `compare_rows`, so certificates cannot depend on it.
 
@@ -1241,20 +1241,20 @@ the other rows, and returns what `possible` returns. Checked on all eight
 benchmark models with `ACCEL_CHECK_LEGALITY=1` (every incremental check
 compared with the full one): 0 mismatches.
 
-**Evidence.** `tools/bench_accelerated.mjs --baseline` against the frozen
+**Evidence.** `tools/bench_rust.mjs --baseline` against the frozen
 `solver-m5` binary: all eight benchmark certificates identical over every run;
-`tests/accelerated_interface.mjs` (pauses in each phase at 1 and 24 threads,
-stops inside tunings, refusals) and the brute-force oracle `--accelerated`.
+`tests/rust_interface.mjs` (pauses in each phase at 1 and 24 threads,
+stops inside tunings, refusals) and the brute-force oracle `--rust`.
 Mutations caught by the interface test: dropping a leaf tuning cut short by a
 stop (Max then finishes with a node lost), and caching a pinned tuning cut
 short by a stop (resumed certificate differs).
 
-## Accelerated solver: fresh incumbents for pinned tunings, exact zero sums (2026-12-06)
+## Rust solver: fresh incumbents for pinned tunings, exact zero sums (2026-12-06)
 
 Two speed fixes from the post-milestone gap research
-([accelerated_cpu_speed.md](accelerated_cpu_speed.md#gap-a-run-to-run-variance-stale-pinned-tuning-cutoffs),
-[Gap B](accelerated_cpu_speed.md#gap-b-node-bound-cost-at-24-threads-subnormal-interval-sums)). Code:
-`solver/accelerated/src/search.rs` (`Worker::refresh_view`), `interval.rs`
+([rust_cpu_speed.md](rust_cpu_speed.md#gap-a-run-to-run-variance-stale-pinned-tuning-cutoffs),
+[Gap B](rust_cpu_speed.md#gap-b-node-bound-cost-at-24-threads-subnormal-interval-sums)). Code:
+`solver/rust/src/search.rs` (`Worker::refresh_view`), `interval.rs`
 (`add_down`, `add_up`).
 
 **Pinned tunings read the current incumbents.** A worker re-reads the phase's
@@ -1280,15 +1280,15 @@ this machine's E-cores.
 
 **Evidence.** All eight benchmark certificates are identical to the
 milestone 6 baseline over three runs each, with replays and references
-identical. The `--accelerated` oracle passes on 59 fixtures with no
-mismatches. `tests/accelerated_interface.mjs` passes (57 checks), as do
-`accelerated_scoring` (bit-identical), the Ctrl+C test and `cargo test`
+identical. The `--rust` oracle passes on 59 fixtures with no
+mismatches. `tests/rust_interface.mjs` passes (57 checks), as do
+`rust_scoring` (bit-identical), the Ctrl+C test and `cargo test`
 (new: `empty_and_zero_sums_stay_exact`). 40 interleaved AN-94 limited runs,
 with and without the refresh, all gave one certificate.
 
-## Accelerated solver: the box's ADS recoil profile (2026-12-06)
+## Rust solver: the box's ADS recoil profile (2026-12-06)
 
-Weapons whose parts can swap the ADS recoil profile (`adsRecoilProfileId`) stalled: AKM Detonation ran 5.3 hours with Max open, and ASh-12 had its node count frozen with all 24 workers tuning. The chart bound took the least pattern over every reachable profile, even for a fully mounted layout. On ASh-12 the two profiles give pattern floors of 5.78 and 4.47. A layout on the first profile was therefore bounded 3.9–5.3 loss points below its exact loss, even at a single point, and its best tuning enumerated up to 440,000 of the 101⁵ grid positions. [Stall report](../sweeps/accelerated_profile_stalls.md). Code: `solver/accelerated/src/bound.rs` (`profile_nodes`, `profile_of`), `boxeval.rs` (`Sched::profile`, `BoxIn::profile`, `chart_lower`).
+Weapons whose parts can swap the ADS recoil profile (`adsRecoilProfileId`) stalled: AKM Detonation ran 5.3 hours with Max open, and ASh-12 had its node count frozen with all 24 workers tuning. The chart bound took the least pattern over every reachable profile, even for a fully mounted layout. On ASh-12 the two profiles give pattern floors of 5.78 and 4.47. A layout on the first profile was therefore bounded 3.9–5.3 loss points below its exact loss, even at a single point, and its best tuning enumerated up to 440,000 of the 101⁵ grid positions. [Stall report](../sweeps/rust_profile_stalls.md). Code: `solver/rust/src/bound.rs` (`profile_nodes`, `profile_of`), `boxeval.rs` (`Sched::profile`, `BoxIn::profile`, `chart_lower`).
 
 **Claim.** If every node whose operations write `adsRecoilProfileId` has a decided activation, then every completion of the box uses the profile that folding exactly those active writers gives. The chart bound may then enclose that profile alone.
 
@@ -1299,11 +1299,11 @@ Weapons whose parts can swap the ADS recoil profile (`adsRecoilProfileId`) stall
 - **AKM exactness:** with the default weights (0.4/0.2/0.4), AKM's three certificates equal Node Exact ordinary's from the 2026-12-03 sweep in loss, cost and handling (Max 30.984285353158803 at 800; Node took 29 min).
 - **Bound checks:** `--check-bound 3000` on both weapons found 0 violations, with a mean point gap of 2e-13 (it was several loss points before).
 - **Benchmarks:** all eight cases give identical certificates and node counts. The remaining time differences matched a rerun of the old binary, so they are run order, not the change.
-- **Suite:** the `--accelerated` oracle fixtures, `accelerated_scoring` (bit-identical), `accelerated_interface` and `cargo test` pass.
+- **Suite:** the `--rust` oracle fixtures, `rust_scoring` (bit-identical), `rust_interface` and `cargo test` pass.
 
-## Accelerated solver: trigger patterns and weapon-level main sets (2026-12-07)
+## Rust solver: trigger patterns and weapon-level main sets (2026-12-07)
 
-Found by the 2026-12-07 Accelerated sweep ([stall report](../sweeps/accelerated_profile_stalls.md#2026-12-07-sweep-trigger-patterns-and-a-warfare-refusal)). Code: `solver/accelerated/src/boxeval.rs` (`trigger_lower`, `trigger_pattern_lower`) and `bound.rs` (`Bounder::new`, weapon operations).
+Found by the 2026-12-07 Rust sweep ([stall report](../sweeps/rust_profile_stalls.md#2026-12-07-sweep-trigger-patterns-and-a-warfare-refusal)). Code: `solver/rust/src/boxeval.rs` (`trigger_lower`, `trigger_pattern_lower`) and `bound.rs` (`Bounder::new`, weapon operations).
 
 **Trigger pattern bound.** Burst and single-trigger weapons (`pattern.kind` `trigger` with a chart: M16A4, MK4, the shotguns, marksman and sniper rifles, the .357) score `mx + my − ny` over the first `shots` chart points, where mx = max(0, max|xᵢ|), my = max(0, max yᵢ) and ny = min(0, min yᵢ). The box evaluator had no case for this kind, so its pattern bound was −∞ and the loss bound never pruned.
 - **Point enclosure:** each point is a running float sum of fl(fl(c·H)/10) terms, or of −fl(fl(c·V)/10) for y, rounded to 5 decimals. Each term is monotone in H (or V) whatever the sign of c. Float addition and subtraction are monotone in each operand, and rounding is monotone. So the sums at the interval ends, accumulated in the trajectory's own order with each term's least (or greatest) end, enclose xᵢ and yᵢ.
@@ -1316,11 +1316,11 @@ Found by the 2026-12-07 Accelerated sweep ([stall report](../sweeps/accelerated_
 - **Trigger weapons:** all 19 skipped Detonation cases and 5 Operations cases now certify in 11–1,071 ms of search, with every replay identical. Before the fix, each was still open at 60 s. The 14 with a Node certificate from the 2026-12-03 sweep match it in loss, cost and handling for all three categories. The rest pass `--check-bound 1500` with 0 violations (mean point gap about 2e-13).
 - **ASh-12 Warfare:** certified in 42 ms of search, equal to Node's `prove_weapon` Max (39.6436933885275, Handling 162.82965234019616), with 0 violations in 1,500 samples.
 - **The other weapons with a Warfare main `Set`:** M7, K437, Vector, SR-3M and M14 now certify in Warfare, and each Max matches Node's `prove_weapon` in loss and Handling.
-- **Suite:** the `--accelerated` oracle fixtures, `cargo test`, `accelerated_scoring` (bit-identical) and `accelerated_interface` pass. All eight benchmark certificates and node counts are unchanged.
+- **Suite:** the `--rust` oracle fixtures, `cargo test`, `rust_scoring` (bit-identical) and `rust_interface` pass. All eight benchmark certificates and node counts are unchanged.
 
-## Accelerated solver: unread terms and flat main-attribute mappings (2026-12-07)
+## Rust solver: unread terms and flat main-attribute mappings (2026-12-07)
 
-Found on M4A1 Detonation at zero-weight objectives ([stall report](../sweeps/accelerated_profile_stalls.md#2026-12-07-stall-at-a-pattern-weight-of-exactly-0-fixed)). Code: `boxeval.rs` (`core_loss_targets`, `uses_timing`, `loss_mappings_flat`), `bound.rs` (`node_loss_free`, `node_main_only`, `Bounder::node`), `search.rs` (pinned `Unscorable`), `main.rs` (decision order).
+Found on M4A1 Detonation at zero-weight objectives ([stall report](../sweeps/rust_profile_stalls.md#2026-12-07-stall-at-a-pattern-weight-of-exactly-0-fixed)). Code: `boxeval.rs` (`core_loss_targets`, `uses_timing`, `loss_mappings_flat`), `bound.rs` (`node_loss_free`, `node_main_only`, `Bounder::node`), `search.rs` (pinned `Unscorable`), `main.rs` (decision order).
 
 **A zero-weight term reads nothing.** `objectives` skips a zero weight, so a term's targets cannot change the loss.
 - **Targets:** H and V (pattern) and the two kick targets now join the loss targets only when their weight is positive. A pattern cap still reads H and V, and stat limits add their own reads.
@@ -1335,14 +1335,14 @@ Found on M4A1 Detonation at zero-weight objectives ([stall report](../sweeps/acc
 
 **Decision order.** At equal slot influence, groups that can change the loss go before loss-free ones. Influence counts improvements only, so a group that can only worsen the loss scored 0 and was decided last, keeping every node above it unpinned. Only the order changes; certificates do not depend on it.
 
-A slot whose decision an item's activation reads ranks with the slots that item carries and goes before them (2026-12-20, [measurements](accelerated_cpu_speed.md#gating-aware-decision-order-2026-12-20)). This is also an order change only.
+A slot whose decision an item's activation reads ranks with the slots that item carries and goes before them (2026-12-20, [measurements](rust_cpu_speed.md#gating-aware-decision-order-2026-12-20)). This is also an order change only.
 
 **Evidence.**
 - **M4A1 Detonation:** at `{0, 0, 1}` it certifies in 0.1 s, matching JS Exact ordinary exactly. At `{1, 0, 0}`, 0.2 s. At `{0, 1, 0}`, 10.6 s (75 M → 6.8 M nodes); it never finished before.
 - **Differential check:** 6 weapons × 5 zero-weight combinations against the pre-fix binary. All 17 cases the old binary finished within 60 s give identical certificates, and the 13 it never finished now certify in 10 ms to 10.6 s.
 - **Suite:** the oracle now brute-forces every fixture at kick-only and camera-only weights too, and passes. All 8 benchmark certificates are identical, with node counts within run-to-run spread.
 
-## Accelerated solver: squared felt-level kick (2026-12-07)
+## Rust solver: squared felt-level kick (2026-12-07)
 
 The Lowest Recoil kick term is `kick = h·h + v·v` with `h = gH·(a_h·R + b_h·S)`, `gH = (GGunKickH·GGunkickH)/ref`, and likewise `v` ([design](../superpowers/specs/2026-12-07-lowest-recoil-kick-design.md), `tools/kick_score.mjs`). Code: `scorer.rs` (`kick_score`, `objectives`), `boxeval.rs` (`kick_lower`, `core_loss_targets`).
 
@@ -1354,10 +1354,10 @@ The Lowest Recoil kick term is `kick = h·h + v·v` with `h = gH·(a_h·R + b_h�
 **Evidence.**
 - **Unit test:** `boxeval::kick_tests` checks 20,000 random coefficient sets and boxes (including negative coefficients and boxes crossing 0): the bound equals the scorer on points and never exceeds a member's kick. It fails when the bound returns the enclosure's upper end.
 - **Sampled soundness:** `--check-bound 3000` on AKM, M4A1, AN-94, AWM and Desert Eagle (Detonation) at kick-only and at pattern 0.5 / kick 0.5: 0 violations.
-- **Oracle:** every Accelerated fixture matches brute force at 40/20/40, 50/0/50, kick only and camera only.
+- **Oracle:** every Rust fixture matches brute force at 40/20/40, 50/0/50, kick only and camera only.
 - **Benchmark:** all 13 cases certify; pattern-only and camera-only certificates are identical to the previous baseline, the others change with the objective. Search time ×0.03–×0.74 against the previous baseline, except M4A1 kick only ×1.52 (1.1 s), M1014 trigger ×1.11 and ASh-12 Warfare ×1.34.
 
-### Accelerated joint kick bound (2026-12-07)
+### Rust joint kick bound (2026-12-07)
 
 `kick_lower` reads six independent input ranges, so each low end can come from a different item, or from the
 opposite end of a calibration range. The joint bound gives each option one number that holds its effect on every
@@ -1437,9 +1437,9 @@ Other edge cases:
 - `--check-bound 2000` on QJB 201, M4A1 and AKM (Detonation, kick only) found 0 violations.
 - `--check-bound 2000` on QJB 201 at pattern 0.5 / kick 0.5 also found 0 violations.
 - The check fails when the bound is inflated ×1.5.
-- `verify_accelerated` passes, and `diff_accelerated` against the control shows no `different` or `lost` cases.
-- `diff_accelerated` found 31 identical cases and 1 new (QJB 201 default newly certifies).
-- Measurements: [CPU speed](accelerated_cpu_speed.md#joint-kick-bound-2026-12-07).
+- `verify_rust` passes, and `diff_rust` against the control shows no `different` or `lost` cases.
+- `diff_rust` found 31 identical cases and 1 new (QJB 201 default newly certifies).
+- Measurements: [CPU speed](rust_cpu_speed.md#joint-kick-bound-2026-12-07).
 
 ### Firing-animation rows and the gun-kick form (2026-12-20)
 
@@ -1455,7 +1455,7 @@ Parts can select another `WeaponFiringAnimTable` row (`WeaponAppearanceTable.Fir
   - Forced-in and forced-out solves: on the 10 weapons that mount a swap part (every one in `data/client_firing_anim.json`), the free certificate equals the better of the part forced in and forced out (`.scratch/kick-rows/cross.py`).
   - `--check-bound 3000` on AKM Operations and .357 Detonation, at 50/0/50 and kick only: 0 violations.
   - `boxeval::kick_tests` now includes constants. `tests/kick_score.mjs` checks the row pick, a box over two rows, and the gun-kick form ignoring R and S.
-  - The oracle passes. The benchmark changes only ASh-12 Warfare (its Tomahawk barrel, row 65). `diff_accelerated` against the 2026-12-20 control: 18 identical, AKM Detonation default and kick different (it now mounts the Practical Long Barrel Combo, row 60).
+  - The oracle passes. The benchmark changes only ASh-12 Warfare (its Tomahawk barrel, row 65). `diff_rust` against the 2026-12-20 control: 18 identical, AKM Detonation default and kick different (it now mounts the Practical Long Barrel Combo, row 60).
 
 ### Node Exact ordinary: the same kick score (2026-12-07)
 
@@ -1468,9 +1468,9 @@ Parts can select another `WeaponFiringAnimTable` row (`WeaponAppearanceTable.Fir
   - The CI-19 kick tree equals the scorer on all 10,201 tuples (`tests/exact_ordinary_bounds.mjs`).
   - Mount-bound fixtures run under both kick models (`tests/exact_ordinary_mount_bounds.mjs`).
   - The native oracle passes, and fails when the bound is inflated ×1.5.
-  - AKM and M4A1 Detonation certificates are identical to Accelerated: Node 117 s and 206 s with 3 workers.
+  - AKM and M4A1 Detonation certificates are identical to Rust: Node 117 s and 206 s with 3 workers.
 
-## Accelerated solver: random recoil in the pattern (2026-12-20)
+## Rust solver: random recoil in the pattern (2026-12-20)
 
 Random recoil enters the Lowest Recoil pattern as the user's chosen model ([decision](../recoil/random_recoil.md#decision-2026-12-20)). Code: `tools/sync_dfttk_database.py` `fold_random_drift`, `tools/timed_recoil.mjs` `randomMultipliers`, `tools/optimizer_presets.mjs`, `scorer.rs` `components`.
 
@@ -1482,15 +1482,15 @@ Random recoil enters the Lowest Recoil pattern as the user's chosen model ([deci
   - so each pattern is at least its unmultiplied value, which the chart, affine and trigger bounds already bound from below.
 
   The pattern cap and the normalized loss read the same components, and the stock baseline carries the stock profile's `m`.
-- **Done 2026-12-21:** the bounds now multiply by each profile's own `m` ([below](#accelerated-solver-perceived-recoil-custom-stall-classes-and-plateau-pins-2026-12-21)); SR9 at the default weights needed it.
+- **Done 2026-12-21:** the bounds now multiply by each profile's own `m` ([below](#rust-solver-perceived-recoil-custom-stall-classes-and-plateau-pins-2026-12-21)); SR9 at the default weights needed it.
 - **Evidence:**
-  - the oracle's Accelerated fixtures match brute force under the new score;
-  - `tests/accelerated_scoring.mjs` gives bit-identical JS and Rust results on ASh-12, M16A4, QJB 201 and QCQ171;
+  - the oracle's Rust fixtures match brute force under the new score;
+  - `tests/rust_scoring.mjs` gives bit-identical JS and Rust results on ASh-12, M16A4, QJB 201 and QCQ171;
   - in the benchmark, kick-only, camera-only and Custom gun-kick cases keep identical certificates, and the pattern-weighted cases changed and were re-accepted.
 
-## Accelerated solver: perceived recoil, Custom stall classes and plateau pins (2026-12-21)
+## Rust solver: perceived recoil, Custom stall classes and plateau pins (2026-12-21)
 
-Stall reports and numbers: [stall report](../sweeps/accelerated_profile_stalls.md#2026-12-21-perceived-recoil-custom-stall-classes-and-camera-only). Each rule below answers the checklist; a rule that changes no bound or pin (scheduling, a skipped refinement) says so.
+Stall reports and numbers: [stall report](../sweeps/rust_profile_stalls.md#2026-12-21-perceived-recoil-custom-stall-classes-and-camera-only). Each rule below answers the checklist; a rule that changes no bound or pin (scheduling, a skipped refinement) says so.
 
 **Random multipliers in the pattern bounds** (`boxeval.rs` `pattern_lower`, `pattern_lower_affine`, `trigger_pattern_lower`).
 - *Claim:* for each ADS profile, `vertical·m_v + tier·(horizontal·m_h)` and `mx·m_h + my·m_v − ny·m_v`, evaluated on the existing lower bounds of their inputs, bound the multiplied pattern from below.
@@ -1499,7 +1499,7 @@ Stall reports and numbers: [stall report](../sweeps/accelerated_profile_stalls.m
 
 **Perceived recoil's inputs as tie-break inputs** (`boxeval.rs` `recoil_targets`, `core_loss_targets`, `tail_targets`).
 - *Claim:* in a Custom list, the pattern, kick and shake inputs are loss targets only when perceived recoil is the first entry. When it is a later entry, they are tail targets.
-- *Proof:* the primary's loss reads only its own inputs (`primary_reads`), so an input it does not read cannot change the loss or invalidate a pin. Tail targets play Handling's role ([2026-12-20](../sweeps/accelerated_profile_stalls.md#2026-12-20-custom-exact-ties-and-tie-break-entries-fixed-in-part)): they are bounded in the tail and tuned by `tail_tuning`, so the leaf rows' tails are exact. Before the change these inputs were in neither set, so tie-break tuning left the perceived-recoil sliders unread. A pattern cap still adds H and V to the loss targets.
+- *Proof:* the primary's loss reads only its own inputs (`primary_reads`), so an input it does not read cannot change the loss or invalidate a pin. Tail targets play Handling's role ([2026-12-20](../sweeps/rust_profile_stalls.md#2026-12-20-custom-exact-ties-and-tie-break-entries-fixed-in-part)): they are bounded in the tail and tuned by `tail_tuning`, so the leaf rows' tails are exact. Before the change these inputs were in neither set, so tie-break tuning left the perceived-recoil sliders unread. A pattern cap still adds H and V to the loss targets.
 - *Checklist:* zero weights: `recoil_targets` adds a term's inputs only when its default weight is positive. Evidence: the oracle now brute-forces `[perceivedRecoil]` and `[adsTime, perceivedRecoil]`.
 
 **Loss-only pinned tunings and proposals** (`tune.rs` `TuneStats::loss_only`, `search.rs` `pinned_loss`, `propose`).
@@ -1508,12 +1508,12 @@ Stall reports and numbers: [stall report](../sweeps/accelerated_profile_stalls.m
 - *Checklist:* cache: the cached pin holds the loss and the ties, both unchanged by this rule. Representative: unscorable is handled as before.
 
 **Decided references** (`boxeval.rs` `BExpr::Read`, `Refs`; `bound.rs` `ref_nodes`, `refs_of`).
-- *Claim:* the 2026-12-06 profile argument ([above](#accelerated-solver-the-boxs-ads-recoil-profile-2026-12-06)) holds for every reference a loss or limit reads, for example the waist-spread profile that a barrel swaps.
+- *Claim:* the 2026-12-06 profile argument ([above](#rust-solver-the-boxs-ads-recoil-profile-2026-12-06)) holds for every reference a loss or limit reads, for example the waist-spread profile that a barrel swaps.
 - *Proof:* with every reference-writing node's activation decided, folding the active writers alone, in native order, gives every completion's references. Each reference is the last write among the active writers, tunes carry none, and other nodes do not write them. `BExpr::Read` then evaluates the decided id's value. While any writer is undecided, it evaluates the hull over every reachable id, which is the old behaviour. A laser operation that carries a reference turns tracking off (`ref_nodes` is None), as for profiles. A read with only one reachable id stays a constant.
 - *Checklist:* inputs: references, now decided or hulled. Cache: `ref_cache` is keyed on the sorted active writers, which determine the fold.
 
 **Main-only pins under Custom** (`bound.rs` `custom_ok`).
-- *Claim:* the 2026-12-07 flat-mapping pin ([above](#accelerated-solver-unread-terms-and-flat-main-attribute-mappings-2026-12-07)) holds for a Custom list whose first entry is a detailed stat that reads no curve-mapped main directly, when no stat limit is set.
+- *Claim:* the 2026-12-07 flat-mapping pin ([above](#rust-solver-unread-terms-and-flat-main-attribute-mappings-2026-12-07)) holds for a Custom list whose first entry is a detailed stat that reads no curve-mapped main directly, when no stat limit is set.
 - *Proof:* the loss is a function of the primary's inputs. When the primary reads mains only through the mappings, constant mapped values give bit-identical inputs and the same loss, as in the original proof. A primary that is itself a main stat, or perceived recoil, keeps main-only pins off. Limits keep them off as before.
 
 **Plateau pins** (`bound.rs` `Bounder::plateau`, `Bounder::on_plateau`, `NodeBound::plateau`; `search.rs` at `claim`).

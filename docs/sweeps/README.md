@@ -2,7 +2,7 @@
 
 Catalog sweeps run the staged Exact ordinary solver per weapon and mode and replay every certified witness through the native evaluator. This page holds the current status; [sweep history](history.md) records earlier sweeps, slow-case profiles and worker experiments. Raw manifests and logs live in ignored `.scratch/` directories as local evidence.
 
-**Stale objective (2026-12-21):** Lowest Recoil now scores the [perceived recoil score](../optimization/recoil_generator.md#perceived-recoil-score-2026-12-21) (pattern, camera shake, kick at 60/25/15); before that the [kick score](../optimization/recoil_generator.md#kick-score-2026-12-07) (2026-12-07) and 40/20/40. Every Lowest Recoil certificate below, and in [sweep history](history.md), was made under an earlier objective. They still record solver behaviour and timing, but not current answers. The Accelerated benchmark baseline was re-accepted on 2026-12-21 (16/16 certified, under game load; the 2026-12-20 kick-only baseline is kept as `.scratch/accelerated/bench-baseline-2026-12-20-kick.json`).
+**Stale objective (2026-12-21):** Lowest Recoil now scores the [perceived recoil score](../optimization/recoil_generator.md#perceived-recoil-score-2026-12-21) (pattern, camera shake, kick at 60/25/15); before that the [kick score](../optimization/recoil_generator.md#kick-score-2026-12-07) (2026-12-07) and 40/20/40. Every Lowest Recoil certificate below, and in [sweep history](history.md), was made under an earlier objective. They still record solver behaviour and timing, but not current answers. The Rust benchmark baseline was re-accepted on 2026-12-21 (16/16 certified, under game load; the 2026-12-20 kick-only baseline is kept as `.scratch/rust/bench-baseline-2026-12-20-kick.json`).
 
 ## Index
 
@@ -10,14 +10,14 @@ Catalog sweeps run the staged Exact ordinary solver per weapon and mode and repl
 | --- | --- |
 | [Sweep history](history.md) | 2026-11-21 to 2026-11-30 sweeps, slow-case profiles, matched closure trials and isolated worker experiments. |
 | [AS Val Detonation proof stall](asval_detonation_stall.md) | Legacy multiplier proof stall and its certified follow-up. |
-| [Accelerated AKM and ASh-12 stalls](accelerated_profile_stalls.md) | 2026-12-06/07 Accelerated sweeps: ADS profile hull, per-case fixtures, trigger-pattern bound, Warfare main `Set`s, fixture and queue speed-ups. |
+| [Rust AKM and ASh-12 stalls](rust_profile_stalls.md) | 2026-12-06/07 Rust sweeps: ADS profile hull, per-case fixtures, trigger-pattern bound, Warfare main `Set`s, fixture and queue speed-ups. |
 | [M250 and QJB 201 proof stalls](m250_qjb201_proof_stalls.md) | Firing-schedule stalls, Monolith magazine order and shared exact timing order. |
 | [PSG-1 Detonation proof](psg1_detonation_proof.md) | Max proof work and the asymmetric kick mount bound. |
 | [Exact ordinary slow configurations](exact_ordinary_slow_configurations.md) | User-reported SVCH and AN-94 slow proofs. |
 
-## Accelerated all-mode sweep (2026-12-07)
+## Rust all-mode sweep (2026-12-07)
 
-`.scratch/arsenal-accel-20261207-012235`: Accelerated solver, Detonation, Operations and Warfare, Compound Bow excluded, 4 cases at once with 6 threads each, 60 s skip rule (never triggered).
+`.scratch/arsenal-accel-20261207-012235`: Rust solver, Detonation, Operations and Warfare, Compound Bow excluded, 4 cases at once with 6 threads each, 60 s skip rule (never triggered).
 
 | Planned | Certified | Failed/open | Skipped | Cross-check |
 | --- | --- | --- | --- | --- |
@@ -25,7 +25,7 @@ Catalog sweeps run the staged Exact ordinary solver per weapon and mode and repl
 
 - **Wall time:** 62 s of oracle fixtures, then 130 s for all 204 cases. The median solve took 0.95 s and the 90th percentile 3.0 s.
 - **Slowest solves:** QJB 201 Detonation 10.6 s, M4A1 Detonation 6.3 s, CAR-15 Operations 5.2 s, K416 Operations 5.2 s, QBZ95-1 Operations 4.7 s.
-- **Fixes since the cancelled runs:** see the [stall report](accelerated_profile_stalls.md).
+- **Fixes since the cancelled runs:** see the [stall report](rust_profile_stalls.md).
 
 ## Regression-set recheck (2026-12-04)
 

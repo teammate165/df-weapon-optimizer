@@ -51,7 +51,7 @@ The user chose: **mean drift plus a multiplier**, built later. The default Lowes
 When it is built:
 - **Mean drift:** add each range's mean (min+max)/2 to that shot's pattern value, scaled like the pattern.
 - **Multiplier, from the data (no tuning constant):** per axis, `m = sqrt(1 + σ² / mean(p²))`, where p is the scaled per-shot pattern value and σ² = (max−min)²/12 is the variance of a uniform range around its mean. It says how much larger the root-mean-square shot is with the random part. The pattern term is multiplied by it, relative to stock. It depends only on the selected recoil row, so bounds take the smallest m among the rows a box can still reach.
-- **Scope:** the JS scorer (`tools/timed_recoil.mjs`, `tools/recoil_span.mjs`), the model export (`tools/accelerated_model.mjs`) and the Rust pattern scoring and bounds, with a proof in `pruning_proofs.md`.
+- **Scope:** the JS scorer (`tools/timed_recoil.mjs`, `tools/recoil_span.mjs`), the model export (`tools/rust_model.mjs`) and the Rust pattern scoring and bounds, with a proof in `pruning_proofs.md`.
 
 Earlier recommendation: option 2, with only its mean part first (it changes only ASh-12, M16A4, QJB 201 and QCQ171 builds). Add the spread weight after an in-game check shows how the control stats scale the random part.
 
@@ -61,7 +61,7 @@ Earlier recommendation: option 2, with only its mean part first (it changes only
 - **Multiplier:** `tools/timed_recoil.mjs` `randomMultipliers(profile, shots, single)` gives [m_h, m_v] per ADS recoil profile. σ² is the width² / 12 of the shot's section range times the section scale. The chart pattern (20 shots) and the trigger pattern (its shots) multiply their horizontal and vertical terms by m. Rust reads the numbers from the model (`random`, schema 8).
   - Examples: ASh-12 m_h 1.39 (Tomahawk barrel 1.17) and m_v 1.003.
   - The span limits and the legacy multiplier pattern take no multiplier.
-- **Soundness:** m ≥ 1, so the existing pattern bounds still hold ([proof](../optimization/pruning_proofs.md#accelerated-solver-random-recoil-in-the-pattern-2026-12-20)).
+- **Soundness:** m ≥ 1, so the existing pattern bounds still hold ([proof](../optimization/pruning_proofs.md#rust-solver-random-recoil-in-the-pattern-2026-12-20)).
 - **Left out:** the per-shot lists (`*RandomPerShot`, 2 sections) and drift in sections with no pattern values.
 - **`[0, 1]` ranges count** like any other: an in-game check showed QSZ-92G's is real ([check](#placeholder-ranges)).
 

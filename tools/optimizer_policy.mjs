@@ -3,7 +3,7 @@ import {detailedStats} from '../builder/detailed-stats.mjs';
 import {presets} from './optimizer_presets.mjs';
 import {validateObjective} from './custom_objective.mjs';
 export const statIds = {control:'3', handling:'5', stability:'6', accuracy:'4'};
-/** Validate a request's constraints. `custom: true` (the Accelerated front door only) admits the Custom preset; every
+/** Validate a request's constraints. `custom: true` (the Rust front door only) admits the Custom preset; every
  * other engine refuses it. */
 export function policy(request, {custom = false} = {}) {
   const forbidden = request.forbidden_item_ids ?? [];
@@ -15,7 +15,7 @@ export function policy(request, {custom = false} = {}) {
   if (conflict) throw Error(`Attachment ${conflict.itemId} is both locked and forbidden`);
   const preset=request.preset??'recoil';
   if(preset==='custom'){
-    if(!custom)throw Error('Custom objectives need the Accelerated (local) solver');
+    if(!custom)throw Error('Custom objectives need the Rust (local) solver');
     validateObjective(request.objective);
   }else if(preset==='agility')throw Error('Highest Agility was removed (2026-12-21); use Custom');
   else if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');

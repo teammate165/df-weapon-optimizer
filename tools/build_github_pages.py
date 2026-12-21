@@ -64,28 +64,28 @@ def check_imports(destination):
         sys.exit('Export imports missing files:\n  ' + '\n  '.join(missing))
 
 
-def build_accelerated_wasm(destination):
-    """Lowest Recoil Exact on the site runs the Accelerated (Rust) solver as WebAssembly (builder/accelerated-wasm.mjs):
-    a stripped wasm32-wasip1 release build of solver/, copied to accelerated.wasm. A missing toolchain fails the build."""
+def build_wasm_solver(destination):
+    """Lowest Recoil Exact on the site runs the Rust solver as WebAssembly (builder/wasm-solver.mjs):
+    a stripped wasm32-wasip1 release build of solver/, copied to solver.wasm. A missing toolchain fails the build."""
     cargo = shutil.which('cargo')
     hint = 'Install Rust (https://rustup.rs), then run: rustup target add wasm32-wasip1'
     if not cargo:
-        sys.exit(f'The Pages export needs cargo to build accelerated.wasm. {hint}')
+        sys.exit(f'The Pages export needs cargo to build solver.wasm. {hint}')
     env = {**os.environ, 'CARGO_PROFILE_RELEASE_DEBUG': 'false', 'CARGO_PROFILE_RELEASE_STRIP': 'true'}
     target = ROOT / 'solver/target'  # explicit: a CARGO_TARGET_DIR elsewhere would leave a stale module here
-    run = subprocess.run([cargo, 'build', '--release', '--target', 'wasm32-wasip1', '--bin', 'accelerated',
+    run = subprocess.run([cargo, 'build', '--release', '--target', 'wasm32-wasip1', '--bin', 'solver',
                           '--manifest-path', str(ROOT / 'solver/Cargo.toml'), '--target-dir', str(target)], cwd=ROOT,
                          env=env, capture_output=True, text=True, encoding='utf-8', errors='replace')
     if run.returncode:
         tail = '\n'.join(run.stderr.strip().splitlines()[-8:])
-        sys.exit(f'Building accelerated.wasm failed:\n{tail}\n{hint}')
-    shutil.copyfile(target / 'wasm32-wasip1/release/accelerated.wasm', destination / 'accelerated.wasm')
+        sys.exit(f'Building solver.wasm failed:\n{tail}\n{hint}')
+    shutil.copyfile(target / 'wasm32-wasip1/release/solver.wasm', destination / 'solver.wasm')
     # The shim must provide every import, or the live site silently falls back to Node.
-    check = subprocess.run(['node', str(ROOT / 'tests/accelerated_wasm_imports.mjs'), '--wasm',
-                            str(destination / 'accelerated.wasm')], cwd=ROOT, capture_output=True, text=True,
+    check = subprocess.run(['node', str(ROOT / 'tests/wasm_solver_imports.mjs'), '--wasm',
+                            str(destination / 'solver.wasm')], cwd=ROOT, capture_output=True, text=True,
                            encoding='utf-8', errors='replace')
     if check.returncode:
-        sys.exit(f'accelerated.wasm check failed:\n{(check.stderr or check.stdout).strip()}')
+        sys.exit(f'solver.wasm check failed:\n{(check.stderr or check.stdout).strip()}')
 
 
 def build(destination, local=False):
@@ -104,7 +104,7 @@ def build(destination, local=False):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
     shutil.copyfile(ROOT / 'builder/pages-deployment.js', destination / 'deployment.js')
-    if local:  # builder_server.py: the live site plus Accelerated (local) and Custom on the server's Rust solver
+    if local:  # builder_server.py: the live site plus Rust (local) and Custom on the server's Rust solver
         shutil.copyfile(ROOT / 'builder/local-client.js', destination / 'local-client.js')
         shutil.copyfile(ROOT / 'builder/local-site-deployment.js', destination / 'deployment.js')
     index = destination / 'index.html'
@@ -121,13 +121,13 @@ def build(destination, local=False):
     css.write_text(style, 'utf-8')
     (destination / 'assets/slot-icons.js').write_text(icons.replace('"dfttk-slot-icons.webp"', json.dumps(atlas)), 'utf-8')
     modules = ['builder_model', 'kick_score', 'perceived_recoil', 'recoil_span', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'custom_objective', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'stat_targets', 'stat_directions', 'horizontal_speed',
-               'accelerated_core', 'accelerated_model']
+               'rust_core', 'rust_model']
     (destination / 'model').mkdir(exist_ok=True)
     for name in modules:
         # builder/ modules ship at the site root, so model/ imports them from '../'.
         source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
         (destination / f'model/{name}.mjs').write_text(source.replace('../builder/', '../'), 'utf-8')
-    build_accelerated_wasm(destination)
+    build_wasm_solver(destination)
     (destination / 'runtime').mkdir(exist_ok=True)
     for name in ('curves', 'kernel', 'attributes', 'laser_effects'):
         shutil.copyfile(REFERENCE / f'{name}.mjs', destination / f'runtime/{name}.mjs')
@@ -208,7 +208,7 @@ if __name__ == '__main__':
     parser.add_argument('--release', action='store_true',
                         help='Live release: refuse to build unless builder/ and tools/ match HEAD')
     parser.add_argument('--local', action='store_true',
-                        help='for tools/builder_server.py: add Accelerated (local) and Custom on its Rust solver')
+                        help='for tools/builder_server.py: add Rust (local) and Custom on its Rust solver')
     args = parser.parse_args()
     if args.local and args.release:
         sys.exit('--local exports are for builder_server.py, never a release')

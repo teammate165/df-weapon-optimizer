@@ -7,7 +7,7 @@
 // on a stock AKM. P_n is the reference pattern for the chart pattern model and the weapon's own stock pattern otherwise
 // (trigger and legacy patterns are on other scales); Sh_n² is the reference shake, or the weapon's own stock shake in
 // the multiplier form when it has no ADS shake amplitude.
-// The operation order is part of the contract: the Accelerated solver (scorer.rs) repeats it bit for bit.
+// The operation order is part of the contract: the Rust solver (scorer.rs) repeats it bit for bit.
 // Dual-host: no Node-only APIs.
 
 export const PERCEIVED_REFERENCE = Object.freeze({pattern: 28.30644688687803, shake2: 0.7274450000000001, kick2: 1.6769});

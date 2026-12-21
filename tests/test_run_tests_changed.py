@@ -13,8 +13,8 @@ import run_tests  # noqa: E402
 
 class ReachTest(unittest.TestCase):
     def test_js_imports_and_solver(self):
-        reached = run_tests.reach('tests/accelerated_custom_objective.mjs')
-        self.assertIn('tools/custom_objective.mjs', reached)  # imported through accelerated_core.mjs
+        reached = run_tests.reach('tests/rust_custom_objective.mjs')
+        self.assertIn('tools/custom_objective.mjs', reached)  # imported through rust_core.mjs
         self.assertIn('solver/', reached)                       # names the Rust binary
         self.assertIn('tools/proof_digest.mjs', run_tests.reach('tests/proof_digest.mjs'))  # spawned by path
 

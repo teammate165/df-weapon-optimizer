@@ -1,10 +1,10 @@
-# Priority-list objectives for the Accelerated solver
+# Priority-list objectives for the Rust solver
 
 Date: 2026-12-12. Status: approved 2026-12-12.
 
 ## Intent
 
-Today the Accelerated (Rust) solver answers one question, Lowest Recoil. Questions like "lowest possible max hip
+Today the Rust solver answers one question, Lowest Recoil. Questions like "lowest possible max hip
 spread on every weapon" had to be answered by bisecting stat limits from outside: 13 to 26 full solves per weapon
 and mode, each certifying recoil results nobody wanted. The engine does exhaustive search, so it should optimize
 what the user asks directly, with a certificate, in one solve.
@@ -22,7 +22,7 @@ preset lets the user build the list by drag and drop from any major or detailed 
 - Stat limits (`stat_limits`) and main-stat floors (`minimum_stats`) keep working with every objective, as do
   locks, forbidden parts, budgets and the pattern cap (Lowest Recoil only).
 - Max / Min / Balanced keep today's category rules, driven by a score taken from priority 1 (below).
-- Local Workshop: Custom preset with a drag-and-drop priority list, on the "Accelerated (local)" method.
+- Local Workshop: Custom preset with a drag-and-drop priority list, on the "Rust (local)" method.
 - Acceptance run: lowest max hip spread for every weapon, Detonation and Operations, one solve each, certified.
 
 ## Non-goals
@@ -53,7 +53,7 @@ preset lets the user build the list by drag and drop from any major or detailed 
 
 1. **One general priority objective, recoil included (chosen).** The solver's (loss, handling) pair becomes a list
    of terms; search, tuning, pinning and reductions work off the list. One code path; recoil must stay
-   bit-identical, checked by `tools/diff_accelerated.mjs` and `tools/verify_accelerated.mjs`.
+   bit-identical, checked by `tools/diff_rust.mjs` and `tools/verify_rust.mjs`.
 2. A separate Custom path beside the recoil code. No risk to recoil, but duplicated search, tuning and pruning;
    every speed-up lands twice. Rejected.
 3. Bisection with stat limits from outside (what was tried first). Minutes per weapon. Rejected.
@@ -67,7 +67,7 @@ preset lets the user build the list by drag and drop from any major or detailed 
   detailed stat id from the registry.
 - `direction`: `lower` or `higher`. The UI defaults to the stat's natural direction (detailed: registry
   `direction` max → lower, min → higher; main stats → higher).
-- Validation at the front door (`tools/accelerated_core.mjs` `prepareSolve`, `optimizer_policy.mjs`): unknown
+- Validation at the front door (`tools/rust_core.mjs` `prepareSolve`, `optimizer_policy.mjs`): unknown
   stats, bad directions, duplicates, empty lists, and stats the pack cannot measure
   (`unavailableDetailedStats`) are refused with a message.
 - Lowest Recoil requests are unchanged on the wire; the front door maps them to the recoil list.
@@ -105,9 +105,9 @@ refused with a message naming it (ruling 2026-12-12, implementation).
 
 ### Exporter and replay (JS)
 
-- `tools/accelerated_model.mjs`: no new stat data (detailed expressions and main readers are already in the
+- `tools/rust_model.mjs`: no new stat data (detailed expressions and main readers are already in the
   model); the request line carries the term list.
-- `tools/accelerated_core.mjs` `replayRow`: computes every term natively (registry values via
+- `tools/rust_core.mjs` `replayRow`: computes every term natively (registry values via
   `detailed_stat_values.mjs`, main stats from `kernel` state) and compares bit for bit; *certified* only when the
   search finished and every term replays identically.
 - Results report each row's term values and the score, labelled *certified* or *Best found*.
@@ -120,7 +120,7 @@ waist spread profile, with the `waistSpread` source keyed on `WaistShootSpreadId
 
 ### Local Workshop UI
 
-- Preset menu gains **Custom** only when the client declares `capabilities.acceleratedSolver` (local).
+- Preset menu gains **Custom** only when the client declares `capabilities.rustSolver` (local).
 - Custom shows a priority list: drag handle, stat name, direction toggle, remove; "Add stat" picks from main and
   detailed stats not yet listed. Keyboard reordering (move up / down) for accessibility.
 - Uses the shared `builder/ui/` modules and `stat-definitions.js`, per `docs/builder/ui_standards.md`.
@@ -128,17 +128,17 @@ waist spread profile, with the `waistSpread` source keyed on `WaistShootSpreadId
 
 ### Command line
 
-`tools/accelerated_solve.mjs --request '{"preset":"custom","objective":[{"stat":"hipMaxSpread","direction":"lower"}]}'`
-and `prove_weapon --solver accelerated` accept the same request.
+`tools/rust_solve.mjs --request '{"preset":"custom","objective":[{"stat":"hipMaxSpread","direction":"lower"}]}'`
+and `prove_weapon --solver rust` accept the same request.
 
 ## Verification
 
-- Lowest Recoil unchanged: `tools/diff_accelerated.mjs` vs the current binary over the default grid (identical),
-  `tools/verify_accelerated.mjs` against the standing baseline, `tools/bench_accelerated.mjs --runs 3` with no
+- Lowest Recoil unchanged: `tools/diff_rust.mjs` vs the current binary over the default grid (identical),
+  `tools/verify_rust.mjs` against the standing baseline, `tools/bench_rust.mjs --runs 3` with no
   slowdown beyond run-to-run spread.
-- Soundness: `accelerated solve --check-bound N` extended to sample custom term bounds; brute-force oracle fixtures
-  (`tests/exact_ordinary_native_oracle.mjs --accelerated`) gain custom-objective cases on small weapons.
-- Replay: `tests/accelerated_scoring.mjs`-style random builds check each term bit for bit.
+- Soundness: `solver solve --check-bound N` extended to sample custom term bounds; brute-force oracle fixtures
+  (`tests/exact_ordinary_native_oracle.mjs --rust`) gain custom-objective cases on small weapons.
+- Replay: `tests/rust_scoring.mjs`-style random builds check each term bit for bit.
 - Acceptance: lowest max hip spread, all weapons, `bd` and `sol`, one solve per case; spot-check against the
   bisection results already measured (M4A1 bd 1.881°, sol 1.866°, certified).
 - UI: a browser test for the Custom list (add, reorder by drag and by keyboard, run, result shows priorities).
@@ -148,7 +148,7 @@ and `prove_weapon --solver accelerated` accept the same request.
 - Lowest Recoil may run a specialized instance of the generic code (for example a fixed two-term list chosen at
   compile time), as long as it is the same logic and certificates stay identical; this keeps the hot loops fast.
 - Acceptance run: 600 s per case. A case that ends *Best found* is recorded as such and investigated with the
-  `diagnose-accelerated-stall` skill; it does not block shipping the feature. Solver changes are otherwise checked
+  `diagnose-rust-stall` skill; it does not block shipping the feature. Solver changes are otherwise checked
   on 3 to 5 problem weapons, not full sweeps.
 - The stock build for the score is the one recoil loss is measured against today.
 

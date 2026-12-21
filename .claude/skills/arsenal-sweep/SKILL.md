@@ -11,7 +11,7 @@ Sweeps are for re-certifying the catalog when the user asks. To test a solver ch
 
 ## Defaults (use unless the user says otherwise)
 
-Detonation (`bd`) only, Compound Bow excluded, no time limit (`--seconds 0`), 4 cases at once, each with logical CPUs / 4 threads. Every sweep runs the Accelerated (Rust) solver; Node Exact ordinary was retired on 2026-12-21, and `run` refuses its old sweeps. An all-mode sweep (204 cases) takes about 3 min, but it still runs only when asked. For a solver change use `tools/diff_accelerated.mjs` instead. Warfare (`mp`) is unpriced: Max only. A slow sweep is a solver question, not a thread-count question.
+Detonation (`bd`) only, Compound Bow excluded, no time limit (`--seconds 0`), 4 cases at once, each with logical CPUs / 4 threads. Every sweep runs the Rust solver; Node Exact ordinary was retired on 2026-12-21, and `run` refuses its old sweeps. An all-mode sweep (204 cases) takes about 3 min, but it still runs only when asked. For a solver change use `tools/diff_rust.mjs` instead. Warfare (`mp`) is unpriced: Max only. A slow sweep is a solver question, not a thread-count question.
 
 ## Launch
 
@@ -38,4 +38,4 @@ Implement user stop rules (e.g. "if a third case passes 20 minutes, cancel the s
 
 ## Finish
 
-Record results in `docs/sweeps/README.md` (counts table + slowest cases + link to the sweep dir) and open follow-ups in TODO.md. For slow cases, hand off to the [diagnose-accelerated-stall](../diagnose-accelerated-stall/SKILL.md) skill.
+Record results in `docs/sweeps/README.md` (counts table + slowest cases + link to the sweep dir) and open follow-ups in TODO.md. For slow cases, hand off to the [diagnose-rust-stall](../diagnose-rust-stall/SKILL.md) skill.

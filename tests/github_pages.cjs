@@ -5,11 +5,11 @@ const {requireSite}=require('./site_check.cjs');
 await p.route('**/optimizer_presets.mjs',r=>r.fulfill({contentType:'text/javascript',body:'export const presets={};'}));
 const url=process.env.STATIC_SITE_URL||'http://127.0.0.1:8770/github-pages-site/';
 try{await requireSite(url);
-// The Accelerated solver as WebAssembly: served as application/wasm, under 2.5 MB (stripped build).
-{const wasm=await fetch(new URL('accelerated.wasm',url));assert.equal(wasm.status,200,'accelerated.wasm is not in the export');assert.equal(wasm.headers.get('content-type'),'application/wasm');const size=(await wasm.arrayBuffer()).byteLength;assert(size<2.5*1024*1024,`accelerated.wasm is ${size} bytes`);}
-await p.goto(url,{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>document.body.getAttribute('aria-busy')==='false'&&document.querySelector('.slot-tile'));await p.click('#optimizer-tab');await p.selectOption('#optimizer-search-method','coordinate_passes');assert.equal(await p.locator('#optimizer-search-method option[value="anytime"]').count(),0);assert.equal(await p.locator('#optimizer-search-method option[value="accelerated"]').count(),0);
-// The WebAssembly route builds its model in the page: every import of model/accelerated_model.mjs must be shipped.
-{const loaded=await p.evaluate(async()=>{try{const v=new URL(document.querySelector('script[src*="?v="]').src).search;await import(new URL('model/accelerated_model.mjs'+v,location.href).href);return true;}catch(e){return e.message;}});assert.equal(loaded,true,'model/accelerated_model.mjs does not load: '+loaded);}
+// The Rust solver as WebAssembly: served as application/wasm, under 2.5 MB (stripped build).
+{const wasm=await fetch(new URL('solver.wasm',url));assert.equal(wasm.status,200,'solver.wasm is not in the export');assert.equal(wasm.headers.get('content-type'),'application/wasm');const size=(await wasm.arrayBuffer()).byteLength;assert(size<2.5*1024*1024,`solver.wasm is ${size} bytes`);}
+await p.goto(url,{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>document.body.getAttribute('aria-busy')==='false'&&document.querySelector('.slot-tile'));await p.click('#optimizer-tab');await p.selectOption('#optimizer-search-method','coordinate_passes');assert.equal(await p.locator('#optimizer-search-method option[value="anytime"]').count(),0);assert.equal(await p.locator('#optimizer-search-method option[value="rust"]').count(),0);
+// The WebAssembly route builds its model in the page: every import of model/rust_model.mjs must be shipped.
+{const loaded=await p.evaluate(async()=>{try{const v=new URL(document.querySelector('script[src*="?v="]').src).search;await import(new URL('model/rust_model.mjs'+v,location.href).href);return true;}catch(e){return e.message;}});assert.equal(loaded,true,'model/rust_model.mjs does not load: '+loaded);}
 // Results fold the settings groups; reopen Goal as a user would.
 const openGoal=async()=>{for(const id of ['goal-group','search-group'])if(!await p.$eval('#'+id,g=>g.open))await p.click(`#${id}>summary`);};
 for(const preset of ['recoil']){await openGoal();await p.selectOption('#optimizer-passes','6');await p.click('#generate');await p.waitForFunction(()=>!document.querySelector('#generate').disabled,null,{timeout:180000});assert((await p.locator('[data-apply]').count())>0,await p.locator('#results').innerText());

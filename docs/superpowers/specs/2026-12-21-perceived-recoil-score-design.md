@@ -24,12 +24,12 @@ not the amplitude, so it misses parts that swap a weapon's recoil row.
 3. One scale for every weapon: a weapon whose shake is already small gets little credit for cutting it further.
 4. Custom priority lists can use the same score as an entry (e.g. "perceived recoil lower, then ADS time lower").
 5. Highest Agility is removed.
-6. Exactness as today: results labelled *certified* or *Best found*; the Accelerated solver and the JS scorer agree
+6. Exactness as today: results labelled *certified* or *Best found*; the Rust solver and the JS scorer agree
    bit for bit.
 
 ## Non-goals
 
-- The live site. Research phase (2026-12-20): this lands on the local Accelerated solver, JS scorer and local builder;
+- The live site. Research phase (2026-12-20): this lands on the local Rust solver, JS scorer and local builder;
   the live site gets it in the one port at the end.
 - Node Exact ordinary. Node support is dropped entirely (user, 2026-12-21): this change does not touch it, and its
   removal is the next project (see Follow-on work), so nothing here needs a Node path or a Node refusal.
@@ -98,7 +98,7 @@ Add one Custom entry stat, `perceivedRecoil` (direction `lower`; label "Perceive
 above with the default weights. It can sit anywhere in a priority list and takes the usual exact-tie semantics (ties go to later entries, then cost,
 not to Handling as in Lowest Recoil; a user who wants the same tiebreak adds ADS time as the next entry).
 It is not a detailed-stat limit (no `stat_limits.perceivedRecoil`) unless the builder finds it free to add.
-The Accelerated Custom engine (`solver/accelerated/src/objective.rs`) needs it as an entry with bounds; the JS
+The Rust Custom engine (`solver/rust/src/objective.rs`) needs it as an entry with bounds; the JS
 `tools/custom_objective.mjs` must compute it identically for replay.
 
 ## Highest Agility removal
@@ -113,8 +113,8 @@ Docs: `docs/optimization/agility_optimizer.md` moves to the archive with a dated
 ## Where it lands
 
 1. JS scorer (`tools/optimizer_presets.mjs`, `tools/kick_score.mjs`): the new score and constants; the model export
-   (`tools/accelerated_model.mjs`) carries the reference scale and the shake amplitude inputs.
-2. Accelerated solver (`solver/accelerated/src/scorer.rs`, `bound.rs`, `objective.rs`): Lowest Recoil scores S; bounds
+   (`tools/rust_model.mjs`) carries the reference scale and the shake amplitude inputs.
+2. Rust solver (`solver/rust/src/scorer.rs`, `bound.rs`, `objective.rs`): Lowest Recoil scores S; bounds
    for the squared pattern and shake terms (each is monotone in its non-negative base, so an interval on the base
    squares to an interval on the term). Custom gets the `perceivedRecoil` entry.
 3. Builder (local): weights 60/25/15, labels, Custom entry, Highest Agility gone, scoring stamp bumped.
@@ -125,16 +125,16 @@ Docs: `docs/optimization/agility_optimizer.md` moves to the archive with a dated
 
 1. **Drop Node Exact ordinary entirely** (user, 2026-12-21; done 2026-12-21): remove the `tools/exact_ordinary*.mjs` solver, its
    builder and server paths and its tests; the Rust solver (native) and its WebAssembly build (browser,
-   `builder/accelerated-wasm*.mjs`) become the only exact solvers. Supersedes the TODO item "Retire Node Exact
+   `builder/wasm-solver*.mjs`) become the only exact solvers. Supersedes the TODO item "Retire Node Exact
    ordinary (phase 2)" and phase 2 of the [live WASM solver design](2026-12-07-live-wasm-solver-design.md). About 54
    source files reference it. Coordinate passes (JS heuristic) stays.
-2. **Rename the solvers when this work completes** (user's note, 2026-12-21): "Accelerated" becomes **Rust** (the
+2. **Rename the solvers when this work completes** (user's note, 2026-12-21; done 2026-12-21, names and paths): "Rust" becomes **Rust** (the
    native solver) and the browser build becomes **WASM**, in code, UI, docs and skills (about 110 files mention
-   Accelerated). Do it last, so the rename does not collide with the two changes above.
+   Rust). Do it last, so the rename does not collide with the two changes above.
 
 ## Verification
 
-- Oracle and fixtures: `node tools/verify_accelerated.mjs --data <export>/data` passes with the new objective;
+- Oracle and fixtures: `node tools/verify_rust.mjs --data <export>/data` passes with the new objective;
   certificates change by design, so accept a new baseline only after the targeted checks below.
 - Targeted weapons ([targeted cases](../../../.claude/reference/working-agreements.md)), Operations, default weights:
   AKM, M4A1, QJB201 (speed tier 6), SR-25 (single-trigger pattern), M700 (no firing-kick data). Each certifies within

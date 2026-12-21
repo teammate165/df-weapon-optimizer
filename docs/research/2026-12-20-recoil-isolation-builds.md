@@ -3,7 +3,7 @@
 Which builds move **one** recoil element at a time, so a player can feel what each element does? This note answers it for
 the AKM (`18010000006`) and M4A1 (`18010000001`) in Operations, and since the 2026-12-21 rerun for the whole
 Operations arsenal (next two sections). Each element was pushed to its highest and lowest value
-with the Accelerated solver's Custom objective, with and without a band that holds every other element near stock.
+with the Rust solver's Custom objective, with and without a band that holds every other element near stock.
 Grouping the stats that always move together (next section) makes four elements isolatable. The tables show exactly how
 far every element moved, so a test can account for what leaks.
 
@@ -580,7 +580,7 @@ proved the value and the build (cheapest, then canonical, among exact ties). *Va
 equals the solver's proven bound, but the cheapest of the tied builds was not proven in 10 s. *Best found* has a gap.
 Prices are Operations prices. The scripts and full results are in `.scratch/recoil-isolation/` (local).
 
-Two solver fixes came out of this work (2026-12-20, [stall report](../sweeps/accelerated_profile_stalls.md#2026-12-20-custom-recoil-span-entries-tuned-unread-sliders-fixed)):
+Two solver fixes came out of this work (2026-12-20, [stall report](../sweeps/rust_profile_stalls.md#2026-12-20-custom-recoil-span-entries-tuned-unread-sliders-fixed)):
 Custom 20-shot span entries no longer treat kick-only sliders as loss inputs, which took lowest vertical pattern from no
 build in 120 s to certified in 12 ms.
 
@@ -1052,7 +1052,7 @@ are the ones to test.
   every limit at once, which is the next solver weak spot. The floor twins are a scratch workaround outside the registry.
 - **Exact ties and tie-break entries (fixed 2026-12-20):** without the band, 29 of 36 builds now certify within 10 s, and
   an ADS-time tie-break no longer stalls. The fix and the cases still open, such as M4A1 lowest shake, kick max and Gun
-  Stability, are in [the stall log](../sweeps/accelerated_profile_stalls.md#2026-12-20-custom-exact-ties-and-tie-break-entries-fixed-in-part).
+  Stability, are in [the stall log](../sweeps/rust_profile_stalls.md#2026-12-20-custom-exact-ties-and-tie-break-entries-fixed-in-part).
 - **Fire rate** is the nominal rate; variable fire-rate schedules (AN-94 opening) are not in it.
 - These are source-model values; the in-game comparison is the [client validation item](../../TODO.md) for perceived
   recoil.

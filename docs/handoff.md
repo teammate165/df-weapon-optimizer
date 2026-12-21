@@ -1,16 +1,16 @@
 # Handoff (2026-12-20, evening): client data adoption, what is left
 
-Read first: `.claude/skills/client-data/SKILL.md` and the TODO.md item "Adopt client data as the primary source". The project is in a **research phase**: the live site is frozen, so don't deploy. Research solves use Operations (`sol`) and the Rust Accelerated solver. Node Exact ordinary is being retired: no Node solver work.
+Read first: `.claude/skills/client-data/SKILL.md` and the TODO.md item "Adopt client data as the primary source". The project is in a **research phase**: the live site is frozen, so don't deploy. Research solves use Operations (`sol`) and the Rust solver. Node Exact ordinary is being retired: no Node solver work.
 
 ## State
 
 - **Committed on `source`, not pushed** (since `9366028`):
-  - gating-aware decision order in the Accelerated solver (QJB 201 ×24 at 1 thread);
+  - gating-aware decision order in the Rust solver (QJB 201 ×24 at 1 thread);
   - Node TODO items dropped;
   - names verified against the client's English localization (`tools/import_client_names.py`);
   - client imports: random recoil ranges (carried, not modeled), ammo, damage, movement, camera shake (DeltaForceAPI shake retired) and weapon attributes (`tools/import_client_weapons.py`);
   - audits: main-stat curves (`tools/audit_client_curves.py`) and calibration (`tools/audit_client_tunes.py`), both identical.
-- **Gates on the last export:** `run_tests.py --data` OK, `verify_accelerated` 13/13, certificates unchanged.
+- **Gates on the last export:** `run_tests.py --data` OK, `verify_rust` 13/13, certificates unchanged.
 - **Uncommitted files belong to the user; leave them:** `.claude/skills/deltaforce-api/{SKILL.md,reference/api.yaml,scripts/dfapi.py}`, `dfapi.json`, `docs/superpowers/plans/2026-12-07-lowest-recoil-kick.md`. The deltaforce-api `SKILL.md` still names the retired camera-shake script; the user owns that file.
 - **English `.locres` files** were exported into `~/df-gamedata/export/1.103.37119.20/DeltaForce/Content/Localization` (four files, `dfx raw`).
 

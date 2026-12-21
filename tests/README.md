@@ -5,7 +5,7 @@ There is no package manager. CI (`.github/workflows/check.yml`) runs only the sy
 ```powershell
 python tools/run_tests.py                                   # fast Node + Python suite
 python tools/run_tests.py --data .scratch/<export>/data     # + data-dependent solver tests
-python tools/run_tests.py accelerated                       # name filter
+python tools/run_tests.py Rust                       # name filter
 ```
 
 Prerequisites: the calibration runtime in `.scratch/calibration-check/` (see [builder setup](../builder/README.md)) and, for `--data`, a **current** Pages export built with `python tools/build_github_pages.py --output .scratch/<dir>`. A stale export trips the oracle's fixture self-checks.
@@ -14,11 +14,11 @@ Prerequisites: the calibration runtime in `.scratch/calibration-check/` (see [bu
 
 | Area | Tests |
 |---|---|
-| Exact search (the Accelerated solver; Node Exact ordinary retired 2026-12-21) | `native_oracle` (brute-force fixtures vs certified Accelerated rows, exact-tie determinism, Custom lists; also the sweep engine; run sharded by `tools/verify_accelerated.mjs`), `stat_directions` (`--data`; guardrail for the declared main-stat directions in `tools/stat_directions.mjs` that patch-package dominance and the forecast use: moves each main and display attribute by ±1 natively on sample builds of 10 weapons, both presets and every detailed stat, and checks every pack's attribute rules; `--builds N --weapons a,b` widen it, ~6 s), `coordinate_cross_check` (`--data`; the sweep cross-check must flag the wrong 2026-11-30 CI-19 Max in `.scratch/detonation-unlimited-20261130-103714`, ~15 s) |
+| Exact search (the Rust solver; Node Exact ordinary retired 2026-12-21) | `native_oracle` (brute-force fixtures vs certified Rust rows, exact-tie determinism, Custom lists; also the sweep engine; run sharded by `tools/verify_rust.mjs`), `stat_directions` (`--data`; guardrail for the declared main-stat directions in `tools/stat_directions.mjs` that patch-package dominance and the forecast use: moves each main and display attribute by ±1 natively on sample builds of 10 weapons, both presets and every detailed stat, and checks every pack's attribute rules; `--builds N --weapons a,b` widen it, ~6 s), `coordinate_cross_check` (`--data`; the sweep cross-check must flag the wrong 2026-11-30 CI-19 Max in `.scratch/detonation-unlimited-20261130-103714`, ~15 s) |
 | Norms | `deterministic-recoil-norm`, `v8-norm-floor` (`--jitless`) |
 | Coordinate passes | `optimizer_constraints`, `optimizer_selection`, `agility_optimizer` |
 | Shared model and stats | `choice_groups`, `scoring_fast_paths`, `detailed_stat_limit_order`, `detailed_stat_registry` (each registered stat vs the calculator; each stat moves on its oracle sockets in `oracle_stat_fixtures.mjs`), `calibration_reference` |
-| Accelerated solver (`solver/`, `tools/accelerated_model.mjs`) | `accelerated_scoring` (`--data`; random legal builds per weapon scored in JS and Rust must be bit-identical, default MP5 + CI-19 × 3,000, ~5 s; needs `cargo build --release` in `solver/`, else skipped), `accelerated_interface` (`--data`; `solve --stdin` protocol and progress lines, the stop command, pause in Max, Min and Balanced resumed to identical certificates at 1 and all threads, refused checkpoints, the front door's Best found and `--out` schema; MP5 + CI-19, ~60 s; needs the release binary, else skipped), `cargo test --release` in `solver/`; `accelerated_wasm_imports` (fast suite, when the wasm32-wasip1 build exists: that build is no older than the `solver/` sources, and the browser shim provides every WASI call it imports) |
+| Rust solver (`solver/`, `tools/rust_model.mjs`) | `rust_scoring` (`--data`; random legal builds per weapon scored in JS and Rust must be bit-identical, default MP5 + CI-19 × 3,000, ~5 s; needs `cargo build --release` in `solver/`, else skipped), `rust_interface` (`--data`; `solve --stdin` protocol and progress lines, the stop command, pause in Max, Min and Balanced resumed to identical certificates at 1 and all threads, refused checkpoints, the front door's Best found and `--out` schema; MP5 + CI-19, ~60 s; needs the release binary, else skipped), `cargo test --release` in `solver/`; `wasm_solver_imports` (fast suite, when the wasm32-wasip1 build exists: that build is no older than the `solver/` sources, and the browser shim provides every WASI call it imports) |
 | Builder UI modules | `build_code`, `dfapi_worker`, `generate_run`, `part_comparisons`, `saved_builds` |
 | Proof logs (`tools/proof_progress_line.mjs`, `tools/proof_digest.mjs`) | `proof_digest` (compact progress lines stay short; the digest prints at most 10 lines for a progress file, a sweep case with its report, and an unfinished case) |
 | Local server / data sync | `test_builder_server.py` (run after any `builder_server.py` or overlay change; also the POST origin, host and size checks), `test_run_sweep.py` (sweep runner PID reuse), `test_dfttk_sync.py`, `test_deltaforceapi_map.py` (build-code map vs catalog), `test_operation_prices.py`, `test_scoring_runtime.py`, `test_shared_runtime.py` |
@@ -28,14 +28,14 @@ Not in the runner, because they need fixtures that aren't generated by default: 
 
 ## Browser tests (`*.cjs`)
 
-These need Playwright from `.scratch/browser-qa/node_modules` and installed Chrome. `python tools/run_tests.py --browser` builds a fresh export, serves it and runs them all (a name filter works too). To run one by hand, serve an export with `tools/serve_github_pages_preview.py` and point the test at it with `STATIC_SITE_URL` (and `ACCELERATED_DATA` for `accelerated_wasm_browser`).
+These need Playwright from `.scratch/browser-qa/node_modules` and installed Chrome. `python tools/run_tests.py --browser` builds a fresh export, serves it and runs them all (a name filter works too). To run one by hand, serve an export with `tools/serve_github_pages_preview.py` and point the test at it with `STATIC_SITE_URL` (and `RUST_DATA` for `wasm_solver_browser`).
 
 | Test | Checks |
 |---|---|
 | `github_pages.cjs` | release smoke: load, presets, worker graph, no `/api/` calls, desktop + mobile. Run for every deploy |
 | `builder_ui_browser.cjs` | Workshop UI regressions: socket rails at 1920/1440/1366/1024 and mobile, slot-group switch, registry stat labels, dialog closing, saving an exact (WebAssembly) result, build-code import, Legacy toggle. Run for every UI change ([standards](../docs/builder/ui_standards.md)) |
-| `accelerated_wasm_browser.cjs` | Lowest Recoil Exact on WebAssembly: certificates equal native, stop and time limit give Best found, a load failure is an error, routing |
-| `accelerated_workshop_browser.cjs` | the **local** Workshop, not an export: starts `builder_server.py --dev` (port 8791, `DF_ACCELERATED_THREADS=1`; or `LOCAL_SITE_URL`) and drives Accelerated (local): MP5 certifies every row, a stopped CI-19 solve gives Best found rows with gaps, Highest Agility is refused. Needs the solver binary |
+| `wasm_solver_browser.cjs` | Lowest Recoil Exact on WebAssembly: certificates equal native, stop and time limit give Best found, a load failure is an error, routing |
+| `rust_workshop_browser.cjs` | the **local** Workshop, not an export: starts `builder_server.py --dev` (port 8791, `DF_RUST_THREADS=1`; or `LOCAL_SITE_URL`) and drives Rust (local): MP5 certifies every row, a stopped CI-19 solve gives Best found rows with gaps, Highest Agility is refused. Needs the solver binary |
 | `preset_weights_browser.cjs` | feature-specific checks |
 
 ## Known failures

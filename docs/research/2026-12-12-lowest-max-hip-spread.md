@@ -1,7 +1,7 @@
 # Lowest maximum hip spread for every weapon (2026-12-12)
 
 How low can each weapon's **maximum hip-fire spread** go with ordinary attachments and tuning? This note answers it for all
-69 weapons in Detonation and Operations, using the Accelerated (local) solver's Custom objective.
+69 weapons in Detonation and Operations, using the Rust (local) solver's Custom objective.
 
 ## Summary
 
@@ -193,4 +193,4 @@ with none, so no tunes are listed.
 - SR-25 Operations: Best found (gap 0.27°). The solver keeps about 8.3 million nodes open whose bound is below the
   incumbent; pinning fails on undecided items and open slots that read Accuracy. Not fixed; a longer run may certify it.
 - The 5 weapons that are worse in Operations than in Detonation are not explained (budget or part list).
-- Results come from the local Accelerated solver; the live site cannot run Custom yet (TODO.md).
+- Results come from the local Rust solver; the live site cannot run Custom yet (TODO.md).

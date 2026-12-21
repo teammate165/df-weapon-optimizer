@@ -1,6 +1,6 @@
 // The detailed-stat registry: the one place a detailed stat is defined. Adding or removing a stat is a change
 // to one entry of `detailedStats`; every consumer (builder UI, request validation, the JS evaluator, Exact
-// ordinary's bounds, stat directions, the Accelerated exporter and the Rust solver) reads it from here.
+// ordinary's bounds, stat directions, the Rust exporter and the Rust solver) reads it from here.
 //
 // Each entry:
 //   label, unit       display.
@@ -16,10 +16,10 @@
 //   lossAligned       the value only grows with Lowest Recoil's loss inputs, so a position that is better or equal
 //                     for the loss is better or equal for this limit (Exact ordinary keeps its score reductions).
 //   solver            solvers that support a limit on it: 'exact' (Exact ordinary, Coordinate passes)
-//                     and 'accelerated' (the Accelerated solver interprets `value` from the exported model).
+//                     and 'rust' (the Rust solver interprets `value` from the exported model).
 //
 // Expressions are arrays, interpreted with JavaScript's semantics (`evaluateDetailedStat` below; the Rust port in
-// solver/accelerated/src/stats.rs):
+// solver/rust/src/stats.rs):
 //   ['value', target, fallback]   the kernel's `value(target, fallback)`: the folded bucket over the fallback
 //                                 (an undefined fallback takes the kernel default, `baseTargets[target] || 0`).
 //   ['read', source, ...keys]     pack data through the build's references (`detailedStatSources`); undefined
@@ -139,7 +139,7 @@ export const limitChoiceIds = () => Object.keys(detailedStats).filter(id => !det
 for (const stat of Object.values(detailedStats)) {
   stat.requires ??= [];
   stat.lossAligned ??= false;
-  stat.solver ??= ['exact', 'accelerated'];
+  stat.solver ??= ['exact', 'rust'];
 }
 
 // What each `requires` key means to a user (the builder names the missing data).

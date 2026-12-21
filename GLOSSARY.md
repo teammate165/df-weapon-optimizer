@@ -22,7 +22,7 @@ The default Workshop search method (`search_method: "coordinate_passes"`, `tools
 
 The staged exact Workshop search method (`exact_ordinary_staged`, `tools/exact_ordinary.mjs`) for Lowest Recoil. It proves Max first, then Min using Max's exact score, then Balanced inside the certified price window, across disjoint partitions run by workers. "Ordinary" refers to the grouped ordinary attachment domain it searches; the exact origin of the term is not documented (uncertain).
 
-### Accelerated solver
+### Rust solver
 
 A planned local-only rebuild of Exact ordinary for this machine's CPU cores and GPU, aimed at the fastest certified proof time. It answers the same Lowest Recoil question as Exact ordinary; it does not run in the browser. Being charted in `.scratch/solver-rebuild/map.md` (not yet built).
 

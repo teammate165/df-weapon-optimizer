@@ -11,7 +11,7 @@
 // scores 2 (docs/mechanics/game_client_weapon_mechanics.md#todo-checks-2026-12-20).
 // Parts can select another firing-animation row (`FIRING_ANIM_TARGET`, data/client_firing_anim.json): `row` holds
 // the coefficients per row, and the build's resolved row picks them. A gun-kick weapon keeps its constant on a row.
-// The operation order above is part of the contract: the Accelerated solver (scorer.rs) repeats it bit for bit.
+// The operation order above is part of the contract: the Rust solver (scorer.rs) repeats it bit for bit.
 // Dual-host: no Node-only APIs.
 
 export const KICK_FELT_LEVEL = 0.2;

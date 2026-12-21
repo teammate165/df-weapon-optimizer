@@ -19,8 +19,8 @@ class CheckImportsTest(unittest.TestCase):
     def test_missing_import_fails(self):
         # The 2026-12-21 bug: model/ kept a '../builder/' path that only exists in the source tree.
         root = self.export({'optimizer_weights.mjs': 'export const w = 1;',
-                            'model/accelerated_model.mjs': "import {w} from '../builder/optimizer_weights.mjs?v=abc';"})
-        with self.assertRaisesRegex(SystemExit, r'model/accelerated_model\.mjs -> \.\./builder/optimizer_weights\.mjs'):
+                            'model/rust_model.mjs': "import {w} from '../builder/optimizer_weights.mjs?v=abc';"})
+        with self.assertRaisesRegex(SystemExit, r'model/rust_model\.mjs -> \.\./builder/optimizer_weights\.mjs'):
             build_github_pages.check_imports(root)
 
     def test_resolving_imports_pass(self):

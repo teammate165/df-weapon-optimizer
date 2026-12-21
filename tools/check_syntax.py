@@ -137,7 +137,7 @@ def todo_budget_errors(staged):
 UNLISTED_TESTS = {
     'site_check.cjs': 'helper shared by the browser tests',
     'oracle_stat_fixtures.mjs': 'fixture data shared by native_oracle and detailed_stat_registry',
-    'native_oracle.mjs': 'run by tools/verify_accelerated.mjs (sharded) and tools/run_sweep.py',
+    'native_oracle.mjs': 'run by tools/verify_rust.mjs (sharded) and tools/run_sweep.py',
     'special_effects.mjs': 'run by test_special_effects.py',
     'timed_recoil.mjs': 'run by test_recoil_generator.py',
 }

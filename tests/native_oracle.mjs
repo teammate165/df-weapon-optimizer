@@ -1,5 +1,5 @@
 // Native oracle: brute-force fixtures (every layout × a three-position tune grid, scored natively) against the
-// Accelerated (Rust) solver's certificates, plus the sweep engine (--full-budget-catalog, tools/run_sweep.py).
+// Rust solver's certificates, plus the sweep engine (--full-budget-catalog, tools/run_sweep.py).
 //   node tests/native_oracle.mjs <export>/data [--shard=i/n] [--fixture-filter=<text>] [--skip-fixtures] [--catalog]
 //        [--full-budget-catalog --weapon=<id> --mode=<bd|sol|mp> --seconds=<s> --threads=<n> --cross-check ...]
 import assert from 'node:assert/strict';
@@ -17,8 +17,8 @@ import { deterministicNorm } from '../docs/optimization/deterministic-norm.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { buildAcceleratedModel } from '../tools/accelerated_model.mjs';
-import { exactOrdinaryResult, solveAccelerated } from '../tools/accelerated_solve.mjs';
+import { buildRustModel } from '../tools/rust_model.mjs';
+import { exactOrdinaryResult, solveRust } from '../tools/rust_solve.mjs';
 import { defaultRecoilWeights } from '../builder/optimizer_weights.mjs';
 import { objectiveValues } from '../tools/custom_objective.mjs';
 // Mixed weights (pattern, camera and kick all scored): the perceived recoil default (2026-12-21).
@@ -354,7 +354,7 @@ const fixtures = [
     sockets: removeBestSockets[metric] ?? removeBestSockets.default,
     ...(detailedStats[metric] ? { stat_limits: {} } : {}), removeBest: metric, feasible: true,
   })),
-  // Operations prices (integers in the thousands): more than 4,096 exact price levels, so the Accelerated solver
+  // Operations prices (integers in the thousands): more than 4,096 exact price levels, so the Rust solver
   // quantizes them (milestone 3). One budget binds, the other is the 300,000 default.
   ...[12000, 300000].map(budget => ({
     id: '18010000001', mode: 'sol', budget,
@@ -380,29 +380,29 @@ function cloneAttachment(pack, original, twin, surcharge = 0) {
 
 const report = [];
 
-// Spec §9 check 2: every fixture is solved by the Accelerated solver (no skips: every
+// Spec §9 check 2: every fixture is solved by the Rust solver (no skips: every
 // constraint Exact ordinary accepts, Warfare, and the portable legacy norm, whose scores are the same numbers), on the
 // same three-position tune grid, at the default weights (camera weighted), at camera 0, at kick only and at camera only. Every phase must be
 // certified, match the exhaustive optimum's price and scores, take the canonical (smallest key) tied build, and
 // replay natively.
-const acceleratedBinary = fileURLToPath(new URL('../solver/target/release/accelerated' +
+const rustBinary = fileURLToPath(new URL('../solver/target/release/solver' +
   (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
-let acceleratedCase = 0;
-let acceleratedCameraDiffers = 0;
-function verifyAccelerated(fixture, pack, request, sockets) {
+let rustCase = 0;
+let rustCameraDiffers = 0;
+function verifyRust(fixture, pack, request, sockets) {
   const { id, mode } = fixture;
-  assert(existsSync(acceleratedBinary), 'Build the Accelerated solver: cargo build --release --manifest-path solver/Cargo.toml');
+  assert(existsSync(rustBinary), 'Build the Rust solver: cargo build --release --manifest-path solver/Cargo.toml');
   const grid = { ...modules, curves: { ...curves, n: positions } };
-  const acceleratedModel = buildAcceleratedModel({ pack, shop, prices, mode, modules: grid, request, stamp: {} });
+  const rustModel = buildRustModel({ pack, shop, prices, mode, modules: grid, request, stamp: {} });
   const directory = process.env.ACCEL_SCRATCH ? join(process.env.ACCEL_SCRATCH, 'fixtures')
-    : fileURLToPath(new URL('../.scratch/accelerated/fixtures/', import.meta.url));
+    : fileURLToPath(new URL('../.scratch/rust/fixtures/', import.meta.url));
   mkdirSync(directory, { recursive: true });
   // The process id keeps parallel oracle processes (--shard) off each other's model files.
-  const file = join(directory, `${id}-${process.pid}-${acceleratedCase++}.json`);
-  writeFileSync(file, JSON.stringify(acceleratedModel));
+  const file = join(directory, `${id}-${process.pid}-${rustCase++}.json`);
+  writeFileSync(file, JSON.stringify(rustModel));
   const checked = [];
   const certificates = [];
-  // Known failure: a pattern weight of exactly 0 stalled the Accelerated pinned tunings forever (2026-12-07).
+  // Known failure: a pattern weight of exactly 0 stalled the Rust pinned tunings forever (2026-12-07).
   for (const weights of [mixedWeights, { pattern: 0.5, camera: 0, kick: 0.5 }, { pattern: 0, camera: 0, kick: 1 },
     { pattern: 0, camera: 1, kick: 0 }]) {
     const scorer = native(pack, { ...request, weights }, fixture.portableLegacyNorm);
@@ -422,24 +422,24 @@ function verifyAccelerated(fixture, pack, request, sockets) {
     }
     const expected = oracleCategories(rows);
     const solve = (...flags) => {
-      const run = spawnSync(acceleratedBinary, ['solve', '--model', file, '--request',
+      const run = spawnSync(rustBinary, ['solve', '--model', file, '--request',
         JSON.stringify({ weights, stat_limits: request.stat_limits ?? {}, minimum_stats: Object.entries(request.minimum_stats ?? {}),
           ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}) }), '--seconds', '0', ...flags], { encoding: 'utf8', maxBuffer: 1 << 28 });
-      assert.equal(run.status, 0, `Accelerated solver did not certify ${id} ${flags}: exit ${run.status} ${run.stderr.slice(-400)}`);
+      assert.equal(run.status, 0, `Rust solver did not certify ${id} ${flags}: exit ${run.status} ${run.stderr.slice(-400)}`);
       return JSON.parse(run.stdout);
     };
     const out = solve();
     const rowsKey = result => JSON.stringify(result.results.map(row => [row.label, row.cost, row.loss, row.handling,
       ordinaryConfigKey(row.config), ordinaryTunesKey(row.tunes)]));
     // Spec §7: the certificates do not depend on the number of workers (the default is one per logical CPU).
-    assert.equal(rowsKey(solve('--threads', '1')), rowsKey(out), 'Accelerated certificates changed with one thread');
+    assert.equal(rowsKey(solve('--threads', '1')), rowsKey(out), 'Rust certificates changed with one thread');
     if (fixture.verifyPatchPackages) {
       // Patch packages (pruning_proofs.md#patch-packages): they cut, and the certificates are the same without them,
       // without dominance (layer 1 only) and without symmetry.
       const cuts = out.stats.package_cuts + out.stats.package_leaf_cuts;
-      if (fixture.verifyPatchPackages === true) assert(cuts > 0 && out.stats.patch_packages?.layer3 > 0, 'Accelerated patch packages did not cut ' + JSON.stringify(out.stats));
+      if (fixture.verifyPatchPackages === true) assert(cuts > 0 && out.stats.patch_packages?.layer3 > 0, 'Rust patch packages did not cut ' + JSON.stringify(out.stats));
       for (const flags of [['--no-packages'], ['--no-dominance'], ['--no-packages', '--no-symmetry']]) {
-        assert.equal(rowsKey(solve(...flags)), rowsKey(out), `Accelerated certificates changed with ${flags}`);
+        assert.equal(rowsKey(solve(...flags)), rowsKey(out), `Rust certificates changed with ${flags}`);
       }
     }
     const context = JSON.stringify({ id, weights, got: out.results.map(r => [r.label, r.cost, r.loss, r.handling]),
@@ -447,19 +447,19 @@ function verifyAccelerated(fixture, pack, request, sockets) {
     assert.equal(out.results.length, expected.size, context);
     for (const row of out.results) {
       const optimum = expected.get(row.label);
-      assert(optimum, 'Unexpected Accelerated category ' + row.label + ' ' + context);
+      assert(optimum, 'Unexpected Rust category ' + row.label + ' ' + context);
       assert.equal(row.status, 'certified');
       assert.deepEqual([row.cost, row.loss, row.handling], [optimum.cost, optimum.loss, optimum.handling], context);
       const tied = rows.filter(other => compare(other, optimum) === 0).map(other => other.configKey).sort();
-      assert.equal(ordinaryConfigKey(row.config), tied[0], 'Accelerated did not take the canonical tied build ' + context);
+      assert.equal(ordinaryConfigKey(row.config), tied[0], 'Rust did not take the canonical tied build ' + context);
       const exact = scorer.score(row.config, row.tunes);
       assert(exact.eligible);
-      assert.deepEqual([exact.cost, exact.loss, exact.handling], [row.cost, row.loss, row.handling], 'Accelerated replay ' + context);
+      assert.deepEqual([exact.cost, exact.loss, exact.handling], [row.cost, row.loss, row.handling], 'Rust replay ' + context);
       for (const [limit, value] of Object.entries(exact.detailedValues)) {
-        assert(Object.is(row.detailedValues?.[limit], value), `Accelerated ${limit} ${row.detailedValues?.[limit]} != ${value} ${context}`);
+        assert(Object.is(row.detailedValues?.[limit], value), `Rust ${limit} ${row.detailedValues?.[limit]} != ${value} ${context}`);
       }
       for (const key of Object.keys(request.minimum_stats ?? {})) {
-        assert(Object.is(row.stats?.[key], exact.stats[key]), `Accelerated ${key} ${row.stats?.[key]} != ${exact.stats[key]} ${context}`);
+        assert(Object.is(row.stats?.[key], exact.stats[key]), `Rust ${key} ${row.stats?.[key]} != ${exact.stats[key]} ${context}`);
       }
     }
     if (fixture.removedBest) {
@@ -470,7 +470,7 @@ function verifyAccelerated(fixture, pack, request, sockets) {
     const max = out.results.find(row => row.label === 'Max');
     if (fixture.verifyPatchSymmetry) {
       // Known failure: the CI-19 handguard panels were once excluded from the search.
-      assert(max.config.some(row => ['13320000001', '13320000020'].includes(row.itemId)), 'Accelerated Max must mount a panel ' + context);
+      assert(max.config.some(row => ['13320000001', '13320000020'].includes(row.itemId)), 'Rust Max must mount a panel ' + context);
     }
     if (fixture.verifyCheaperTuned) {
       // The cheaper grip wins the exact tie, and only through tuning: its default tuning scores worse.
@@ -485,7 +485,7 @@ function verifyAccelerated(fixture, pack, request, sockets) {
     certificates.push(JSON.stringify(out.results.map(row => [row.label, ordinaryConfigKey(row.config), ordinaryTunesKey(row.tunes)])));
     checked.push({ pattern: weights.pattern, camera: weights.camera, categories: out.results.length, nodes: out.stats.nodes });
   }
-  if (certificates[0] !== certificates[1]) acceleratedCameraDiffers++;
+  if (certificates[0] !== certificates[1]) rustCameraDiffers++;
   checked.push(...verifyCustomObjectives(fixture, pack, request, sockets, file));
   return checked;
 }
@@ -493,7 +493,7 @@ function verifyAccelerated(fixture, pack, request, sockets) {
 // Custom priority lists (docs/superpowers/specs/2026-12-12-priority-objective-design.md) on the same enumeration:
 // the exhaustive lexicographic optimum, in the engine's keys (priority 1: 100·v/stock, or 200 − 100·v/stock when
 // higher; raw keys when the stock value is not positive; tail: raw keys of every entry), must equal the certified
-// Accelerated rows. Min and Balanced follow Exact ordinary's rules on the score 100 − loss.
+// Rust rows. Min and Balanced follow Exact ordinary's rules on the score 100 − loss.
 const customObjectives = [
   { objective: [{ stat: 'hipMaxSpread', direction: 'lower' }] },
   { objective: [{ stat: 'accuracy', direction: 'higher' }, { stat: 'adsTime', direction: 'lower' }] },
@@ -581,11 +581,11 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file) {
         }
       }
     }
-    const run = spawnSync(acceleratedBinary, ['solve', '--model', file, '--request',
+    const run = spawnSync(rustBinary, ['solve', '--model', file, '--request',
       JSON.stringify({ weights: mixedWeights, objective, stat_limits, minimum_stats: Object.entries(request.minimum_stats ?? {}),
         ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}) }), '--seconds', '0'], { encoding: 'utf8', maxBuffer: 1 << 28 });
     const context = JSON.stringify({ id, objective, stat_limits, oracle: [...expected].map(([l, r]) => [l, r.cost, r.loss, r.tail, r.configKey]) });
-    assert.equal(run.status, 0, `Accelerated custom objective did not certify: exit ${run.status} ${run.stderr.slice(-400)} ${context}`);
+    assert.equal(run.status, 0, `Rust custom objective did not certify: exit ${run.status} ${run.stderr.slice(-400)} ${context}`);
     const out = JSON.parse(run.stdout);
     const got = JSON.stringify(out.results.map(r => [r.label, r.cost, r.loss, r.tail]));
     assert.equal(out.results.length, expected.size, context + ' got ' + got);
@@ -750,8 +750,8 @@ async function verifyFixture(fixture) {
       assert(rows.length < evaluations, 'The limits must reject a legal tuning position: ' + JSON.stringify(stat_limits));
     }
   }
-  const checked = verifyAccelerated(fixture, pack, request, sockets);
-  return { id, mode, layouts, evaluations, eligible: rows.length, categories: [...expected.keys()], accelerated: checked };
+  const checked = verifyRust(fixture, pack, request, sockets);
+  return { id, mode, layouts, evaluations, eligible: rows.length, categories: [...expected.keys()], solver: checked };
 }
 
 // --fixture-filter=<text>: only fixtures whose JSON contains the text (for development).
@@ -760,7 +760,7 @@ const fixtureFilter = options.find(option => option.startsWith('--fixture-filter
 // and pass this to every case.
 const skipFixtures = options.includes('--skip-fixtures');
 // --shard=i/n: only fixtures whose index is i modulo n, so n processes cover them all in parallel
-// (tools/verify_accelerated.mjs). Shard 0 also runs the checks after the fixtures; the camera check below then
+// (tools/verify_rust.mjs). Shard 0 also runs the checks after the fixtures; the camera check below then
 // reports its count for the runner to sum.
 const shardText = optionValue('shard');
 const shard = shardText && (([index, count]) => ({ index: +index, count: +count }))(shardText.split('/'));
@@ -787,8 +787,8 @@ for (const [index, fixture] of (skipFixtures ? [] : fixtures).entries()) {
 }
 if (!fixtureFilter && !skipFixtures) {
   // Known failure: camera at weight 0 vs weighted. Dropping the camera term must change some certificate.
-  if (!shard) assert(acceleratedCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');
-  report.push({ accelerated_camera_changes: acceleratedCameraDiffers });
+  if (!shard) assert(rustCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');
+  report.push({ rust_camera_changes: rustCameraDiffers });
 }
 
 if (options.includes('--catalog')) {
@@ -816,7 +816,7 @@ if (options.includes('--catalog')) {
     feasible: cases.filter(row => row.eligible > 0).length, details: cases } });
 }
 
-// Run serial cases, each through the Accelerated solver's front door (tools/accelerated_solve.mjs; native JS replay
+// Run serial cases, each through the Rust solver's front door (tools/rust_solve.mjs; native JS replay
 // of every witness; --threads=N, default every logical CPU). Detonation uses each weapon's cap, Operations the
 // builder default unless specified, and Warfare has no price cap. Each case keeps the Exact ordinary report shape
 // (solver.exhausted, solver.phases[].elapsed_ms, witnesses), and every witness is replayed again here.
@@ -827,7 +827,7 @@ if (options.includes('--full-budget-catalog')) {
   const operationsBudget = Number(optionValue('operations-budget', '300000'));
   const overridesPath = optionValue('request-overrides');
   const caseLog = optionValue('case-log');
-  const acceleratedThreads = optionValue('threads');
+  const rustThreads = optionValue('threads');
   assert(time_limit_seconds === 0 ? weapon && mode :
     Number.isFinite(time_limit_seconds) && time_limit_seconds >= 1 && time_limit_seconds <= 1000,
   'Use 1–1000 seconds, or 0 for an unlimited single weapon and mode');
@@ -854,24 +854,24 @@ if (options.includes('--full-budget-catalog')) {
         const constraints = Object.fromEntries(Object.entries({ budget: request.budget, config, tunes, fixed, minimum_stats,
           pattern_reduction_percent: request.pattern_reduction_percent }).filter(([, value]) => value !== undefined));
         let lastLine = 0;
-        const out = await solveAccelerated({ weapon: id, mode, weights, request: constraints, seconds: time_limit_seconds,
-          data, threads: acceleratedThreads, progressSeconds: 10, onProgress: row => {
+        const out = await solveRust({ weapon: id, mode, weights, request: constraints, seconds: time_limit_seconds,
+          data, threads: rustThreads, progressSeconds: 10, onProgress: row => {
             const now = performance.now();
             if (row.done || now - lastLine >= 60_000) {
               lastLine = now;
               console.error('Progress ' + JSON.stringify(row));
             }
           } });
-        assert.notEqual(out.exit, 1, `Accelerated replay mismatch: ${JSON.stringify(out.results.map(row => row.replay))}`);
+        assert.notEqual(out.exit, 1, `Rust replay mismatch: ${JSON.stringify(out.results.map(row => row.replay))}`);
         const result = exactOrdinaryResult(out, { weights });
         const cpu = process.cpuUsage(cpuStart);
         const model = native(pack, request);
         assert.equal(result.pattern_constraint?.reference, cap === undefined ? undefined : model.reference);
         assert.equal(result.pattern_constraint?.maximum, cap === undefined ? undefined : model.cap);
         for (const row of result.results.filter(row => row.status === 'best_found')) {
-          // The Accelerated rows carry no components or stats: replay the score, price and eligibility.
+          // The Rust rows carry no components or stats: replay the score, price and eligibility.
           const exact = model.score(row.config, row.tunes);
-          assert(exact.eligible, 'Accelerated witness violates the native budget, stat floors or pattern cap');
+          assert(exact.eligible, 'Rust witness violates the native budget, stat floors or pattern cap');
           assert.deepEqual([row.cost ?? exact.cost, row.loss, row.handling, row.score], [exact.cost, exact.loss, exact.handling, exact.gain]);
           if (mode === 'mp') assert.equal(row.label, 'Max', 'Warfare should return only unpriced Max');
         }

@@ -6,7 +6,7 @@
 // post-shot points rounded to 5 decimals, x from GRecoil_H and y from GRecoil_V. A weapon that fires Single only
 // opens with its single-shot values. A stock Single-only weapon that a part makes automatic is replotted from its
 // ADS profile (`convertedRecoilPoints`), as the builder's chart does.
-// The Rust port is `solver/accelerated/src/stats.rs` `recoil_span`.
+// The Rust port is `solver/rust/src/stats.rs` `recoil_span`.
 
 export const recoilSpanShots = 20;
 

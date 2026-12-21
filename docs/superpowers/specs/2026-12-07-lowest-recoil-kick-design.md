@@ -18,7 +18,7 @@ Today the Lowest Recoil preset scores `pattern 0.4 / camera 0.2 / kick 0.4`, whe
 2. Kick is one combined term that is easy to use: one weight, not separate horizontal and vertical weights.
 3. The axis that stands out above the felt level dominates the score.
 4. Gun Stability RMS is no longer shown anywhere a user picks or reads stats.
-5. Exactness is kept: results are labelled *certified* or *Best found* as today, and all three solvers (Accelerated, Node Exact ordinary, browser) score the same objective.
+5. Exactness is kept: results are labelled *certified* or *Best found* as today, and all three solvers (Rust, Node Exact ordinary, browser) score the same objective.
 
 ## Non-goals
 
@@ -78,7 +78,7 @@ The axis scale is `GGunKickH × GGunkickH / reference` (and V), as in `gunKickSc
 
 ## Exactness and invalidation
 
-- The Accelerated (Rust) solver is the certificate truth. Its scorer (`solver/accelerated/src/scorer.rs`) and bounds (`bound.rs`) change first. Node Exact ordinary (`tools/optimizer_presets.mjs`, `tools/exact_ordinary_bounds.mjs`, `tools/exact_ordinary_mount_bounds.mjs`, `tools/scoring_bounds.mjs`) and the browser follow with the same objective.
+- The Rust solver is the certificate truth. Its scorer (`solver/rust/src/scorer.rs`) and bounds (`bound.rs`) change first. Node Exact ordinary (`tools/optimizer_presets.mjs`, `tools/exact_ordinary_bounds.mjs`, `tools/exact_ordinary_mount_bounds.mjs`, `tools/scoring_bounds.mjs`) and the browser follow with the same objective.
 - Certificates, stored solver starts and benchmarks computed under the old objective are stale. *Call made in the design:* label them stale; do not mix them with new results, and do not recompute them as part of this work. A recertification sweep runs only when the user asks (working agreements: targeted cases, not full sweeps).
 - **Saved builds and URLs** keep their stored weights and replay under the new objective, with a one-time note that they were saved under the old Lowest Recoil scoring. *Call made in the design:* weights are not migrated automatically.
 - **Release:** the work ends with code, tests and docs on `source`. It goes to the live site only when the user says "push to live" (the user's 2026-12-05 decision in TODO.md).

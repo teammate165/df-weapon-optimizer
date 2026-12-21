@@ -1,5 +1,5 @@
-// Run one whole proof (Max, Min, Balanced) with the Accelerated solver (Rust, solver/; spec §8), as a sweep case does,
-// through tools/accelerated_solve.mjs of the --code tree with that tree's solver/target/release binary (or --binary).
+// Run one whole proof (Max, Min, Balanced) with the Rust solver (solver/; spec §8), as a sweep case does,
+// through tools/rust_solve.mjs of the --code tree with that tree's solver/target/release binary (or --binary).
 //
 //   node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <root>] [--data <dir>] [--runtime <dir>]
 //        [--seconds 0] [--threads N] [--checkpoint <file>] [--resume <file>] [--binary <exe>]
@@ -13,11 +13,11 @@
 //            (--seconds or Ctrl+C), --resume continues one
 // --progress append the solver's own progress lines (search::progress_line keys) every --progress-seconds
 // --request  JSON object merged into the request (stat limits, locks); weights: request.weights, else the preset default
-// --solver accelerated  accepted for old command lines; it is the only solver (Node Exact ordinary retired 2026-12-21)
+// --solver rust  accepted for old command lines; it is the only solver (Node Exact ordinary retired 2026-12-21)
 // Writes {weaponId, weapon, mode, code, request, solver, wall_s, certified, proven, labels, stamp, phases, result} to
 // --out (or stdout); request is the merged request, so tools/compare_proofs.mjs can refuse to compare proofs of
 // different problems. Every witness is replayed natively in JS.
-// Exit code 0 = every phase certified, 2 = Best found, 1 = error (as accelerated_solve.mjs).
+// Exit code 0 = every phase certified, 2 = Best found, 1 = error (as rust_solve.mjs).
 import {appendFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {baseRequest, codeImport, fail, loadWeapon, parseFlags, REPO} from './proof_cli.mjs';
@@ -27,35 +27,35 @@ const usage = `node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <ro
   [--progress <file>] [--progress-seconds 20] [--request <json>] [--out <json>]`;
 const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {weapon: undefined, mode: 'bd',
   code: REPO, data: undefined, runtime: undefined, seconds: '0', progress: undefined, 'progress-seconds': '20',
-  request: '{}', out: undefined, solver: 'accelerated', threads: undefined, checkpoint: undefined, resume: undefined,
+  request: '{}', out: undefined, solver: 'rust', threads: undefined, checkpoint: undefined, resume: undefined,
   binary: undefined}});
 const seconds = Number(flags.seconds);
 if (!(seconds >= 0)) fail('--seconds must be >= 0', usage);
-if (flags.solver !== 'accelerated') fail(`--solver ${flags.solver}: Node Exact ordinary was retired; the Accelerated solver is the only one`, usage);
+if (flags.solver !== 'rust') fail(`--solver ${flags.solver}: Node Exact ordinary was retired; the Rust solver is the only one`, usage);
 
 const {name, shop, data} = loadWeapon(flags.data, flags.weapon);
 const code = resolve(flags.code);
-await proveAccelerated();
+await proveRust();
 process.exit(process.exitCode ?? 0);
 
-/** One Accelerated solve with native replay, written in this tool's --out schema. */
-async function proveAccelerated() {
-  const {solveAccelerated, exactOrdinaryResult} = await codeImport(code, 'tools/accelerated_solve.mjs');
+/** One Rust solve with native replay, written in this tool's --out schema. */
+async function proveRust() {
+  const {solveRust, exactOrdinaryResult} = await codeImport(code, 'tools/rust_solve.mjs');
   const {defaultRecoilWeights} = await codeImport(code, 'builder/optimizer_weights.mjs');
-  const request = {...baseRequest(flags.mode, flags.weapon, shop), search_method: 'accelerated', time_limit_seconds: seconds,
+  const request = {...baseRequest(flags.mode, flags.weapon, shop), search_method: 'rust', time_limit_seconds: seconds,
     ...JSON.parse(flags.request)};
   const weights = request.weights ?? {...defaultRecoilWeights};
   // The front door takes the constraint keys; weapon, mode and the search knobs are its own arguments.
   const {weapon_id, mode, search_method, time_limit_seconds, weights: _weights, ...constraints} = request;
-  const binary = flags.binary ?? join(code, 'solver/target/release', process.platform === 'win32' ? 'accelerated.exe' : 'accelerated');
-  console.error(`Proving ${name} (${flags.weapon}) ${flags.mode} | accelerated | code ${code} | data ${data} | ` +
+  const binary = flags.binary ?? join(code, 'solver/target/release', process.platform === 'win32' ? 'solver.exe' : 'solver');
+  console.error(`Proving ${name} (${flags.weapon}) ${flags.mode} | rust | code ${code} | data ${data} | ` +
     `${flags.threads ?? 'all'} threads, ${seconds ? seconds + ' s limit' : 'no time limit'}` +
     (flags.resume ? `, resuming ${flags.resume}` : ''));
   const t0 = Date.now();
   const onProgress = flags.progress ? row => appendFileSync(flags.progress, JSON.stringify(row) + '\n') : undefined;
   let out;
   try {
-    out = await solveAccelerated({weapon: flags.weapon, mode: flags.mode, weights, request: constraints, seconds,
+    out = await solveRust({weapon: flags.weapon, mode: flags.mode, weights, request: constraints, seconds,
       data: flags.data, runtime: flags.runtime, binary, threads: flags.threads, checkpoint: flags.checkpoint,
       resume: flags.resume, onProgress, progressSeconds: Number(flags['progress-seconds']), stopOnSigint: true});
   } catch (error) {
@@ -64,7 +64,7 @@ async function proveAccelerated() {
     return;
   }
   const result = exactOrdinaryResult(out, {weights});
-  const summary = {weaponId: flags.weapon, weapon: name, mode: flags.mode, code, request, solver: 'accelerated',
+  const summary = {weaponId: flags.weapon, weapon: name, mode: flags.mode, code, request, solver: 'rust',
     wall_s: (Date.now() - t0) / 1000, certified: result.solver.exhausted, proven: result.solver.proven,
     labels: result.solver.labels, stamp: out.stamp,
     phases: result.solver.phases.map(phase => ({phase: phase.phase, ms: phase.elapsed_ms, nodes: phase.nodes,
