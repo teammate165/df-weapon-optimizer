@@ -7,6 +7,8 @@ import {esc} from './ui/dom.js';
 export const MAX_CUSTOM_ENTRIES=8;
 const unsuffixed=new Set(['units','pts']);
 const choices=()=>[
+ // Lowest Recoil's score at the default weights (tools/custom_objective.mjs PERCEIVED_RECOIL): lower only.
+ {stat:'perceivedRecoil',label:'Perceived recoil',direction:'lower',lowerOnly:true},
  ...majorStatGroups.map(({title})=>({stat:title.toLowerCase(),label:title,direction:'higher'})),
  ...limitChoiceIds().map(id=>{const {label,unit,direction}=detailedStats[id];
   return {stat:id,label:unsuffixed.has(unit)?label:`${label} (${unit})`,direction:direction==='max'?'lower':'higher'};}),
@@ -19,10 +21,10 @@ export function createCustomObjective(root,onChange){
  const list=root.querySelector('#custom-objective-list'),add=root.querySelector('#custom-objective-add');
  let entries=[],dragged=null;
  function render(focusStat){
-  list.innerHTML=entries.map(({stat,direction},i)=>{const label=esc(customStatLabel(stat));
+  list.innerHTML=entries.map(({stat,direction},i)=>{const label=esc(customStatLabel(stat)),fixed=choices().find(c=>c.stat===stat)?.lowerOnly;
    return `<li data-stat="${esc(stat)}" data-direction="${direction}" tabindex="0" draggable="true" aria-label="${i+1}. ${label}, ${direction} is better. Alt+Arrow keys move it.">`+
    `<span class="custom-objective-handle" aria-hidden="true" title="Drag to reorder">&#8942;&#8942;</span><span class="custom-objective-rank">${i+1}</span><span class="custom-objective-label">${label}</span>`+
-   `<button type="button" class="custom-objective-direction" aria-label="${label}: ${direction} is better, switch">${direction==='lower'?'Lower':'Higher'}</button>`+
+   `<button type="button" class="custom-objective-direction"${fixed?' disabled':''} aria-label="${label}: ${direction} is better${fixed?'':', switch'}">${direction==='lower'?'Lower':'Higher'}</button>`+
    `<button type="button" class="custom-objective-remove" aria-label="Remove ${label}" title="Remove ${label}">&times;</button></li>`;}).join('');
   const listed=new Set(entries.map(entry=>entry.stat));
   add.innerHTML=`<option value="">+ Add stat</option>`+choices().filter(choice=>!listed.has(choice.stat)).map(choice=>`<option value="${esc(choice.stat)}">${esc(choice.label)}</option>`).join('');
@@ -35,7 +37,7 @@ export function createCustomObjective(root,onChange){
  add.onchange=()=>{const choice=choices().find(c=>c.stat===add.value);if(choice&&entries.length<MAX_CUSTOM_ENTRIES)entries.push({stat:choice.stat,direction:choice.direction});changed();};
  list.onclick=e=>{
   const li=e.target.closest('li'),i=indexOf(li);if(i<0)return;
-  if(e.target.closest('.custom-objective-direction')){entries[i].direction=entries[i].direction==='lower'?'higher':'lower';changed(entries[i].stat);}
+  if(e.target.closest('.custom-objective-direction')){if(choices().find(c=>c.stat===entries[i].stat)?.lowerOnly)return;entries[i].direction=entries[i].direction==='lower'?'higher':'lower';changed(entries[i].stat);}
   else if(e.target.closest('.custom-objective-remove')){entries.splice(i,1);changed();add.focus();}
  };
  list.onkeydown=e=>{

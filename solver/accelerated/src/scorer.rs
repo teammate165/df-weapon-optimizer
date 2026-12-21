@@ -290,6 +290,11 @@ pub fn kick_score(p: &Prepared, value: &dyn Fn(u32, f64) -> f64) -> Result<f64, 
     Ok(h * h + v * v)
 }
 
+/// Lowest Recoil's default weights from the model, in the preset's key order.
+pub fn default_weights(p: &Perceived) -> Vec<(String, f64)> {
+    ["pattern", "camera", "kick"].iter().map(|k| (k.to_string(), p.default_weights.get(*k).copied().unwrap_or(0.0))).collect()
+}
+
 /// `tools/perceived_recoil.mjs` `perceivedSum`, in its operation order: the terms in the order pattern, camera, kick
 /// whatever the weights' order; a zero weight (or a zero scale) adds nothing.
 pub fn perceived_sum(c: &Components, weights: &[(String, f64)], s: &Perceived) -> f64 {

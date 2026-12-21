@@ -151,6 +151,7 @@ pub struct Evaluator {
 enum ObjBound {
     Expr(BExpr),
     Main(usize, f64),
+    Recoil,
 }
 
 /// A value set of a JavaScript expression over a box: finite or infinite numbers inside `iv` (None: no number),
@@ -554,7 +555,8 @@ impl Evaluator {
             crate::objective::Term::Detailed { stat, higher, .. } =>
                 (ObjBound::Expr(compile(&m.detailed_stats[*stat].value, p, reachable, &slot_of, &velocity_layers, &default_of, &profiles)), *higher),
             crate::objective::Term::Main { base, higher, .. } => (ObjBound::Main(mains_left.next().unwrap(), *base), *higher),
-            _ => unreachable!("Custom lists hold main and detailed stats only"),
+            crate::objective::Term::RecoilLoss => (ObjBound::Recoil, false),
+            _ => unreachable!("Custom lists hold main and detailed stats and perceived recoil only"),
         }).collect();
         let ads = aiming
             .iter()
@@ -607,8 +609,9 @@ impl Evaluator {
     }
 
     fn weight(&self, key: &str) -> f64 {
-        // Custom objectives score no recoil term: the request's weights are not read.
-        if self.objective.custom {
+        // Custom objectives score no recoil term unless they list perceived recoil (the request's weights are then
+        // the default ones, set by the caller).
+        if self.objective.custom && !self.objective.has_recoil() {
             return 0.0;
         }
         self.weights.iter().find(|(k, _)| k == key).map_or(0.0, |(_, w)| *w)
@@ -779,8 +782,20 @@ impl Evaluator {
             return None;
         }
         if self.objective.custom {
-            return self.custom_bound(&tb, b);
+            return self.custom_bound(p, &tb, b, &value);
         }
+        let (lower, pattern) = self.recoil_lower(p, &value, b);
+        // The pattern cap: every build's pattern is at least the bound.
+        if check_limits && self.limits.pattern_max.is_some_and(|cap| pattern > cap) {
+            return None;
+        }
+        let (loss, handling) = objectives(&lower, &p.baseline, &self.weights, &p.model.perceived).ok()?;
+        Some(Bound { loss: if loss.is_nan() { f64::NEG_INFINITY } else { loss }, tail: crate::objective::Tail::one(if handling.is_nan() { f64::NEG_INFINITY } else { handling }) })
+    }
+
+    /// Lowest Recoil's lower components over the box (`objectives` turns them into the loss bound) and the pattern's
+    /// own lower bound (the pattern cap reads it).
+    fn recoil_lower(&self, p: &Prepared, value: &dyn Fn(usize) -> Iv, b: &BoxIn) -> (Components, f64) {
         let h = value(H);
         let v = value(V);
         // A zero-weight pattern without a cap is skipped by `objectives`, so its bound (the chart's, the costliest
@@ -814,17 +829,12 @@ impl Evaluator {
             sprint_to_fire_seconds: value(SPRINT).lo,
             horizontal_speed: None,
         };
-        // The pattern cap: every build's pattern is at least the bound.
-        if check_limits && self.limits.pattern_max.is_some_and(|cap| pattern > cap) {
-            return None;
-        }
-        let (loss, handling) = objectives(&lower, &p.baseline, &self.weights, &p.model.perceived).ok()?;
-        Some(Bound { loss: if loss.is_nan() { f64::NEG_INFINITY } else { loss }, tail: crate::objective::Tail::one(if handling.is_nan() { f64::NEG_INFINITY } else { handling }) })
+        (lower, pattern)
     }
 
     /// Custom: each entry's lower bound in its minimized key (higher entries: minus the largest value), and priority
     /// 1's engine loss at its best value. None when an entry is undefined or NaN for every build in the box.
-    fn custom_bound(&self, tb: &[TargetBox; SCORED], b: &BoxIn) -> Option<Bound> {
+    fn custom_bound(&self, p: &Prepared, tb: &[TargetBox; SCORED], b: &BoxIn, value: &dyn Fn(usize) -> Iv) -> Option<Bound> {
         let mut keys = [0.0; crate::objective::MAX_TERMS];
         let mut loss = f64::NEG_INFINITY;
         for (i, (t, higher)) in self.obj_terms.iter().enumerate() {
@@ -836,6 +846,12 @@ impl Evaluator {
                 ObjBound::Main(k, base) => {
                     let start = jsmath::or_zero(*base);
                     (start + b.mains[*k].0 as f64, start + b.mains[*k].1 as f64)
+                }
+                // Perceived recoil (lower only): the Lowest Recoil loss bound at the default weights.
+                ObjBound::Recoil => {
+                    let (lower, _) = self.recoil_lower(p, value, b);
+                    let loss = objectives(&lower, &p.baseline, &self.weights, &p.model.perceived).map_or(f64::NEG_INFINITY, |r| r.0);
+                    (loss, f64::INFINITY)
                 }
             };
             let best = if *higher { hi } else { lo };

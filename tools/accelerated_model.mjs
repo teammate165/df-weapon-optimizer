@@ -11,6 +11,7 @@
 import {compileMounts} from './scip_mount_model.mjs';
 import {presets} from './optimizer_presets.mjs';
 import {KICK_TO_UNITS2, PERCEIVED_REFERENCE} from './perceived_recoil.mjs';
+import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import {createChoiceGroups} from './choice_groups.mjs';
 import {detailedStatDirections, floorStatDirections, mainStatIds, mainStatKeys, patternStatDirections, presetObjectiveReaders,
   statRuleMatches} from './stat_directions.mjs';
@@ -334,7 +335,8 @@ export function buildAcceleratedModel({pack, shop, prices, mode, modules, reques
     kick_score: scorer.kickCoefficients,
     // Perceived recoil (`tools/perceived_recoil.mjs` `perceivedSum`): the scale and the reference kick.
     perceived: {pattern_scale: scorer.solverPlan.perceived.patternScale, shake_form: scorer.solverPlan.perceived.shakeForm,
-      shake_scale: scorer.solverPlan.perceived.shakeScale, kick2_ref: PERCEIVED_REFERENCE.kick2, kick_to_units2: KICK_TO_UNITS2},
+      shake_scale: scorer.solverPlan.perceived.shakeScale, kick2_ref: PERCEIVED_REFERENCE.kick2, kick_to_units2: KICK_TO_UNITS2,
+      default_weights: {...defaultRecoilWeights}},
   };
   // Detailed stats (builder/detailed-stats.mjs), each with its computation compiled for Rust (solver/accelerated/src/
   // stats.rs): parts that read no build state are evaluated here with the registry's own interpreter; pack data read

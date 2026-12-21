@@ -178,6 +178,8 @@ pub struct Perceived {
     pub shake_scale: f64,
     pub kick2_ref: f64,
     pub kick_to_units2: f64,
+    /// Lowest Recoil's default weights (`builder/optimizer_weights.mjs`): the Custom `perceivedRecoil` entry's.
+    pub default_weights: HashMap<String, f64>,
 }
 
 #[derive(Deserialize, Debug)]

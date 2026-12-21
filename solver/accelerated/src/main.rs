@@ -259,7 +259,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let stamp = model.stamp.clone();
     let prepared = Prepared::new(model)?;
     // Weight order as the request gives them (JSON object order is not kept: use the preset's key order).
-    let weights: Vec<(String, f64)> = ["pattern", "camera", "kick"]
+    let mut weights: Vec<(String, f64)> = ["pattern", "camera", "kick"]
         .iter()
         .map(|k| (k.to_string(), request.weights.get(*k).copied().unwrap_or(0.0)))
         .collect();
@@ -268,6 +268,10 @@ fn solve(args: &[String]) -> Result<i32, String> {
         Some(specs) => accelerated::objective::Objective::parse(&prepared, specs)?,
         None => accelerated::objective::Objective::recoil(),
     };
+    // A Custom perceived recoil entry scores Lowest Recoil at the default weights, whatever the request carries.
+    if objective.has_recoil() {
+        weights = accelerated::scorer::default_weights(&prepared.model.perceived);
+    }
     let mut legality = Legality::new(&prepared.model.mounts)?;
     let m = &prepared.model;
     let gather = |key: &str| -> Vec<String> {

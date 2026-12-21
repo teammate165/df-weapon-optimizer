@@ -89,6 +89,29 @@ if (zero) {
   console.log(`unscalable ${zero} ok`);
 } else console.log(`note: no stat is 0 on the stock ${zeroWeapon}; the unscalable case is not exercised`);
 
+// 7. Perceived recoil as a Custom entry (2026-12-21): lower only; alone it reaches Lowest Recoil's loss at the default
+// weights (the builds may differ on exact ties: Custom breaks them by cost, not Handling); with an ADS-time entry and
+// an ADS-time limit it certifies and replays.
+{
+  const AKM = '18010000006', perceived = {stat: 'perceivedRecoil', direction: 'lower'};
+  await assert.rejects(solve(AKM, 'sol', custom([{stat: 'perceivedRecoil', direction: 'higher'}])), /perceivedRecoil can only be lowered/);
+  const recoil = await solve(AKM, 'sol', {}, {weights: {pattern: 60, camera: 25, kick: 15}});
+  assert.equal(recoil.exit, 0, 'AKM Lowest Recoil not certified');
+  const alone = await solve(AKM, 'sol', custom([perceived]));
+  assert.equal(alone.exit, 0, 'AKM perceived recoil entry not certified');
+  const maxOf = out => out.results.find(r => r.label === 'Max');
+  assert(Math.abs(maxOf(alone).objective_values[0] - maxOf(recoil).loss) < 1e-9,
+    `perceived entry ${maxOf(alone).objective_values[0]} vs Lowest Recoil ${maxOf(recoil).loss}`);
+  for (const row of alone.results) assert.equal(row.replay, 'identical');
+  const limited = await solve(AKM, 'sol', {...custom([perceived, {stat: 'adsTime', direction: 'lower'}]), stat_limits: {adsTime: 300}});
+  assert.equal(limited.exit, 0, 'AKM perceived + ADS time not certified');
+  for (const row of limited.results) {
+    assert.equal(row.replay, 'identical');
+    assert(row.objective_values[1] <= 300, `ADS time ${row.objective_values[1]}`);
+  }
+  console.log(`perceived recoil entry ${maxOf(alone).objective_values[0]} ok`);
+}
+
 // 6. The Node solvers refuse Custom.
 const node = spawnSync(process.execPath, [join(REPO, 'tools/prove_weapon.mjs'), '--weapon', M4A1, '--data', data, '--request',
   JSON.stringify(custom(hip))], {encoding: 'utf8'});

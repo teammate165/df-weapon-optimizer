@@ -110,7 +110,7 @@ pub struct TermSpec {
 
 #[derive(Clone, Debug)]
 pub enum Term {
-    /// Lowest Recoil's weighted loss (`scorer::objectives`).
+    /// Lowest Recoil's weighted loss (`scorer::objectives`); in a Custom list, at the default weights.
     RecoilLoss,
     /// Lowest Recoil's handling tiebreak.
     Handling,
@@ -167,6 +167,11 @@ impl Objective {
         }
     }
 
+    /// Does a Custom list hold the perceived recoil entry (Lowest Recoil's loss at the default weights)?
+    pub fn has_recoil(&self) -> bool {
+        self.custom && std::iter::once(&self.primary).chain(&self.tail).any(|t| matches!(t, Term::RecoilLoss))
+    }
+
     /// Validate a Custom priority list (`objective` on the request line) against the model.
     pub fn parse(p: &Prepared, specs: &[TermSpec]) -> Result<Objective, String> {
         if specs.is_empty() || specs.len() > MAX_TERMS {
@@ -183,7 +188,12 @@ impl Objective {
                 "higher" => true,
                 other => return Err(format!("objective direction must be lower or higher, not {other}")),
             };
-            if let Some(&(key, main)) = stats::FLOOR_STATS.iter().find(|(k, _)| *k == s.stat) {
+            if s.stat == "perceivedRecoil" {
+                if higher {
+                    return Err("perceivedRecoil can only be lowered".into());
+                }
+                terms.push(Term::RecoilLoss);
+            } else if let Some(&(key, main)) = stats::FLOOR_STATS.iter().find(|(k, _)| *k == s.stat) {
                 let name = format!("WeaponMainAttribute.MainAttrValues.{main}");
                 let target = m.targets.iter().position(|t| *t == name).ok_or_else(|| format!("model lacks {name}"))? as u32;
                 let base = m.main_attr_bases.get(main).copied().flatten().unwrap_or(f64::NAN);
@@ -203,13 +213,19 @@ impl Objective {
         let mut o = Objective { primary, tail, stock_primary: 0.0, custom: true };
         let (mounted, _) = p.graph.mount(&p.model.mounts, &[])?;
         let state = fold::evaluate(p, &mounted, &Tunes::new())?;
+        let recoil = if o.has_recoil() {
+            let c = crate::scorer::components(p, &state)?;
+            crate::scorer::objectives(&c, &p.baseline, &crate::scorer::default_weights(&p.model.perceived), &p.model.perceived)?
+        } else {
+            (0.0, 0.0)
+        };
         // An entry with no value on the stock build cannot be measured on this weapon: refused, not searched.
         for (t, spec) in std::iter::once(&o.primary).chain(&o.tail).zip(specs) {
-            if !o.raw(p, &state, t, (0.0, 0.0))?.is_finite() {
+            if !o.raw(p, &state, t, recoil)?.is_finite() {
                 return Err(format!("objective stat {} has no value on the stock build", spec.stat));
             }
         }
-        o.stock_primary = o.raw(p, &state, &o.primary, (0.0, 0.0))?;
+        o.stock_primary = o.raw(p, &state, &o.primary, recoil)?;
         Ok(o)
     }
 
