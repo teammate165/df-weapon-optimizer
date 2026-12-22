@@ -1,6 +1,6 @@
 # Commands
 
-Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit, weapon-id literals in `tools/`, TODO.md may not grow while over 15 KB) runs as the pre-commit hook and in CI on `source`.
+Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit, weapon-id literals in `tools/`, TODO.md may not grow while over 15 KB) runs as the pre-commit hook and in CI on `source`; CI also runs `run_tests.py --portable`.
 
 ```powershell
 python tools/builder_server.py [--dev]               # http://127.0.0.1:8766: the live site (fresh export, WebAssembly Exact) + Rust (local) and Custom; --dev serves builder/ raw, searches on the server
@@ -15,11 +15,13 @@ python tools/run_tests.py                            # fast Node + Python suite,
 python tools/run_tests.py --data [.scratch/<dir>/data]   # + solver tests that need an export (bare: rebuilds and uses the default export)
 python tools/run_tests.py --changed [<ref>]          # only tests that reach files changed since <ref>; prints the gates it can't cover. Green trees are stamped: a repeat says "already green"
 python tools/run_tests.py <substring>                # filter by test name
+python tools/run_tests.py --portable                 # the tests that need no gitignored input (what CI runs)
 python tools/run_tests.py --browser                  # browser tests (*.cjs) on a fresh export, served for you
 node tests/<name>.mjs [args]                         # one Node test (args per tests/README.md)
 python -m unittest discover -s tests -p test_<name>.py   # one Python test
 
 python tools/run_sweep.py new|run|status|skip ...    # certified all-weapon sweeps (see arsenal-sweep skill)
+python tools/shot_times.py <video> [--sheet <dir>]   # shot times and ammo-counter changes in an in-game recording (in-game-check skill)
 python tools/stat_relationships.py collect|analyze   # minor-stat relationship study (docs/mechanics/minor_stat_relationships.md), ~2 min
 ```
 
@@ -38,7 +40,7 @@ node tests/rust_scoring.mjs [--weapons a,b] [--count 3000]   # JS vs Rust scores
 node tools/rust_solve.mjs --weapon <id> [--weights <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--out <json>] [--progress]   # solve + native JS replay; Ctrl+C stops with Best found; exit 0 = all certified
 node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <dir>] [--request <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--progress <file>] [--out <json>]   # one whole proof; compare_proofs.mjs reads --out
 node tools/bench_rust.mjs [--only <name,...>] [--runs N] [--baseline <json>] [--out <json>]   # benchmark cases (data/rust_benchmarks.json) with replay; --runs adds a min/max/SD spread line; waits for other proofs
-node tools/verify_rust.mjs [--data <dir>] [--accept]   # build + every Rust check in parallel (~4 min), certificates vs the standing baseline; --accept takes deliberate certificate changes
+node tools/verify_rust.mjs [--data <dir>] [--accept]   # build + every Rust check in parallel, printing each as it finishes and flagging slow ones; certificates vs the standing baseline; --accept takes deliberate certificate changes
 node tools/diff_rust.mjs --control <old exe> [--weapons bench|all|ids] [--modes bd,sol,mp] [--weights default,pattern,camera,kick | --objectives grid]   # two builds over a request grid (Custom lists with --objectives): identical/tie/different/new/lost
 ACCEL_WHY=1 ACCEL_PROFILE=1   # solver env: why nodes are kept and fail to pin; time split (stderr)
 ACCEL_TEST_NODE_DELAY_US=1000   # solver env for tests: sleep per node, so a stop lands mid-search on any weapon

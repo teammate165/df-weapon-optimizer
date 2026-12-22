@@ -16,3 +16,4 @@ jobs:
         with:
           python-version: '3.11'
       - run: python tools/check_syntax.py
+      - run: python tools/run_tests.py --portable

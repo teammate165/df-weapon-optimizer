@@ -220,10 +220,8 @@ function benchDigest(json, file) {
     }
     const phases = (row.phases ?? []).map(phase => `${LABELS[phaseName(phase.phase)] ?? phase.phase} ${num(phase.nodes)}` +
       (phase.exhausted ? '' : ` OPEN gap ${phase.gap ?? '-'}`)).join(' ');
-    const reference = row.reference?.status === 'different' ? `reference DIFFERENT (${row.reference.differences[0]})`
-      : `reference ${row.reference?.status ?? 'none'}`;
     lines.push(`  ${row.name.padEnd(17)} ${row.certified ? 'certified ' : 'Best found'} ${secs(row.search_ms / 1000).padStart(6)} search, ` +
-      `${secs(row.wall_s).padStart(6)} wall, ${num(row.nodes)} nodes (${phases}), replay ${row.replay_ok ? 'identical' : 'MISMATCH'}, ${reference}`);
+      `${secs(row.wall_s).padStart(6)} wall, ${num(row.nodes)} nodes (${phases}), replay ${row.replay_ok ? 'identical' : 'MISMATCH'}`);
   }
   console.log(lines.join('\n'));
 }

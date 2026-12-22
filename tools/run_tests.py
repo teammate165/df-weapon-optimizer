@@ -4,6 +4,7 @@
     python tools/run_tests.py --data [<export>/data] # also data-dependent solver tests (default export without a path)
     python tools/run_tests.py --changed [<ref>]      # only tests that reach a file changed since <ref> (default HEAD)
     python tools/run_tests.py rust     # only tests whose name contains a substring
+    python tools/run_tests.py --portable      # only tests that need no gitignored input (CI)
     python tools/run_tests.py --browser       # browser tests (*.cjs) on a fresh export (~2 min)
 
 Data-dependent tests need a current Pages export (python tools/build_github_pages.py
@@ -58,7 +59,12 @@ RUST_BINARY = ROOT / 'solver/target/release' / ('solver.exe' if sys.platform == 
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_rust_ctrl_c', 'test_run_sweep',
-          'test_run_tests_changed', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_doc_edit', 'test_build_github_pages']
+          'test_run_tests_changed', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_doc_edit', 'test_build_github_pages', 'test_shot_times']
+# Tests that pass in a bare clone, without the gitignored inputs, on Linux too: CI runs them (.github/workflows/check.yml).
+# Left out for Linux: v8-norm-floor (this machine's Node build) and test_worker_workspace (Windows process lookup).
+PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'optimizer_selection', 'part_comparisons', 'proof_digest',
+            'saved_builds', 'stat_card_layout', 'weapon_damage', 'test_operation_prices', 'test_remove_worktree', 'test_run_sweep',
+            'test_run_tests_changed', 'test_client_table', 'test_doc_edit'}
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
@@ -103,13 +109,14 @@ def main():
     parser.add_argument('--jobs', type=int, default=max(1, min(6, (os.cpu_count() or 2) // 4)),
                         help='tests run at once (default: a quarter of the CPUs, at most 6); browser tests run one at a time')
     parser.add_argument('--known', action='store_true', help='print the known failures and exit')
+    parser.add_argument('--portable', action='store_true', help='run only the tests that need no gitignored input')
     parser.add_argument('--browser', action='store_true', help='run the browser tests on a fresh export instead')
     args = parser.parse_args()
     if args.known:
         for name, (failure, notes) in KNOWN_FAILING.items():
             print(f'{name}: {failure}. {notes}')
         return
-    if not local_inputs.report():
+    if not args.portable and not local_inputs.report():
         sys.exit('Set up the missing inputs first: python tools/local_inputs.py')
 
     if args.changed and not args.data:
@@ -147,7 +154,7 @@ def main():
             print(f'(skipped {RUST}: build the solver with cargo build --release in solver/)')
     jobs += [(name, [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', f'{name}.py'])
              for name in PYTHON]
-    jobs = [job for job in jobs if args.filter in job[0]]
+    jobs = [job for job in jobs if args.filter in job[0] and (not args.portable or job[0] in PORTABLE)]
     if args.changed:
         jobs = changed_jobs(jobs, args.changed)
     stamp = green_stamp([args.filter, args.data or '', *[name for name, _ in jobs]], args.data)

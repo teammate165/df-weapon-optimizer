@@ -2,35 +2,35 @@
 // one summary JSON and print it through tools/proof_digest.mjs. Node only; not shipped.
 //
 //   node tools/bench_rust.mjs [--cases data/rust_benchmarks.json] [--only <name,...>] [--data <dir>]
-//        [--runtime <dir>] [--threads N] [--seconds 0] [--reference <dir>] [--out <summary.json>] [--no-wait]
+//        [--runtime <dir>] [--threads N] [--seconds 0] [--out <summary.json>] [--no-wait]
 //        [--runs N] [--binary <exe>] [--baseline <summary.json>] [--solver-args "<flags>"]
 //
 // --runs N solves each case N times in turn (case 1 N times, then case 2, ...); wall_s and search_ms are the medians,
 // runs[] keeps every run, spread gives min/max/SD wall time and the node range (flagged above ×1.15 and 0.5 s), and every run must give the same certificate (else the case is an error). --binary times
 // another solver build (e.g. a frozen copy of an earlier milestone). --baseline compares each case's certificate with
 // the same-named case of an earlier bench summary (label, proof, cost, loss, handling, build, tunes) and reports the
-// median wall-time ratio; a different certificate makes the run exit 1. --solver-args passes extra solver flags
+// first differences and the median wall-time ratio; a different certificate makes the run exit 1. Summaries carry the
+// Lowest Recoil scoring version (RECOIL_SCORING), so a deliberate scoring change is named. --solver-args passes extra solver flags
 // (space-separated, e.g. "--no-propose --frontier-cap 65536") for A/B measurements.
 //
 // Each case: export the model, solve with the Rust solver, replay every witness natively in JS (a row is
-// *certified* only if the search closed and the replay is identical), and compare its certificate with the case's
-// Node reference (prove_weapon --out of the same request, in --reference; default
-// .scratch/solver-rebuild/research/01-evidence when present). References are reported, not a gate (spec §9).
+// *certified* only if the search closed and the replay is identical).
 // Timing rule: one timed proof at a time on the machine. Before each case the harness waits until no other
 // prove_weapon, run_sweep, oracle or `solver solve` process is running (--no-wait: warn and go on).
 // Exit codes: 0 = every case certified with identical replays, 2 = some Best found, 1 = error or replay mismatch.
 import {execFileSync, spawnSync} from 'node:child_process';
-import {existsSync, mkdirSync, writeFileSync} from 'node:fs';
+import {mkdirSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
+import {RECOIL_SCORING} from '../builder/saved-builds.js';
 import {solveRust, exactOrdinaryResult} from './rust_solve.mjs';
 import {fail, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
 
 const usage = `node tools/bench_rust.mjs [--cases <json>] [--only <name,...>] [--data <dir>] [--runtime <dir>]
-  [--threads N] [--seconds 0] [--reference <dir>] [--out <summary.json>] [--no-wait] [--runs N] [--binary <exe>]
+  [--threads N] [--seconds 0] [--out <summary.json>] [--no-wait] [--runs N] [--binary <exe>]
   [--baseline <summary.json>] [--solver-args "<flags>"]`;
 const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['no-wait'], defaults: {
   cases: join(REPO, 'data/rust_benchmarks.json'), only: undefined, data: undefined, runtime: undefined,
-  threads: undefined, seconds: '0', reference: undefined, out: undefined, runs: '1', binary: undefined,
+  threads: undefined, seconds: '0', out: undefined, runs: '1', binary: undefined,
   baseline: undefined, 'solver-args': undefined}});
 const extraArgs = flags['solver-args']?.split(/\s+/).filter(Boolean) ?? [];
 const runs = Number(flags.runs);
@@ -57,8 +57,6 @@ const spreadText = spread => `${spread.wall_min.toFixed(1)}-${spread.wall_max.to
   `nodes ${spread.nodes_min}-${spread.nodes_max}` + (spread.warn ? `; WARNING spread ×${spread.ratio.toFixed(2)}: ` +
   'compare each run\'s nodes and wall_s in runs[] (a solver race or machine load)' : '');
 
-const defaultReference = join(REPO, '.scratch/solver-rebuild/research/01-evidence');
-const referenceDir = flags.reference ?? (existsSync(defaultReference) ? defaultReference : undefined);
 const only = flags.only?.split(',').map(name => name.trim().toLowerCase());
 const cases = readJson(flags.cases).cases.filter(row => !only || only.includes(row.name.toLowerCase()));
 if (!cases.length) fail(`No benchmark cases${only ? ' named ' + flags.only : ''} in ${flags.cases}`, usage);
@@ -101,33 +99,25 @@ const mountKey = row => (row.config ?? []).map(mount => mount.slotPath + '=' + m
 const certificate = results => JSON.stringify(results.map(({label, proof, cost, loss, handling, config, tunes}) =>
   [label, proof, cost, loss, handling, mountKey({config}), tunes ?? {}]));
 
-/** Certificate comparison with a Node reference: label, proof, cost, loss, handling, build, and the tunes of the
- * controls the Rust row lists (it omits controls that write nothing scored). */
-function compareReference(rows, file) {
-  if (!file) return {status: 'none'};
-  if (!existsSync(file)) return {status: 'missing', file};
-  const reference = readJson(file).result.results;
+/** The first differences between two certificates, readable. */
+function certificateDifferences(before, after) {
   const differences = [];
-  for (const label of new Set([...rows, ...reference].map(row => row.label))) {
-    const a = rows.find(row => row.label === label), b = reference.find(row => row.label === label);
+  for (const label of new Set([...before, ...after].map(row => row.label))) {
+    const a = before.find(row => row.label === label), b = after.find(row => row.label === label);
     if (!a || !b) {
-      differences.push(`${label}: only in ${a ? 'Rust' : 'reference'}`);
+      differences.push(`${label} ${a ? 'gone' : 'new'}`);
       continue;
     }
-    for (const key of ['proof', 'cost', 'loss', 'handling']) if (!Object.is(a[key], b[key])) differences.push(`${label} ${key} ${a[key]} vs ${b[key]}`);
-    if (mountKey(a) !== mountKey(b)) differences.push(`${label} build differs`);
-    for (const [path, controls] of Object.entries(a.tunes ?? {})) {
-      for (const [id, value] of Object.entries(controls)) {
-        if (!Object.is(b.tunes?.[path]?.[id], value)) differences.push(`${label} tune ${path} ${id} ${value} vs ${b.tunes?.[path]?.[id]}`);
-      }
-    }
+    if (mountKey(a) !== mountKey(b)) differences.push(`${label} build`);
+    else if (JSON.stringify(a.tunes ?? {}) !== JSON.stringify(b.tunes ?? {})) differences.push(`${label} tunes`);
+    for (const key of ['proof', 'cost', 'loss', 'handling']) if (!Object.is(a[key], b[key])) differences.push(`${label} ${key} ${a[key]} -> ${b[key]}`);
   }
-  return {status: differences.length ? 'different' : 'identical', file, differences: differences.slice(0, 10)};
+  return differences.slice(0, 5);
 }
 
 const summary = {bench: 'rust', created: new Date().toISOString(), cases_file: resolve(flags.cases),
   git_head: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: REPO, encoding: 'utf8'}).stdout?.trim(),
-  threads: flags.threads ?? 'all', seconds: Number(flags.seconds), reference_dir: referenceDir ?? null, runs,
+  threads: flags.threads ?? 'all', seconds: Number(flags.seconds), recoil_scoring: RECOIL_SCORING, runs,
   binary: flags.binary ? resolve(flags.binary) : null, solver_args: extraArgs, baseline: flags.baseline ? resolve(flags.baseline) : null, cases: []};
 let worst = 0;
 for (const bench of cases) {
@@ -158,8 +148,7 @@ for (const bench of cases) {
       frontier_peak: out.frontier.peak, stamp: out.stamp,
       phases: result.solver.phases.map(phase => ({phase: phase.phase, ms: phase.elapsed_ms, nodes: phase.nodes,
         exhausted: phase.exhausted, gap: phase.gap})),
-      results,
-      reference: compareReference(result.results, bench.reference && referenceDir ? join(referenceDir, bench.reference) : undefined)});
+      results});
     worst = out.exit === 1 ? 1 : worst === 1 ? 1 : Math.max(worst, out.exit);
    }
     if (runs > 1) {
@@ -172,7 +161,8 @@ for (const bench of cases) {
       else {
         const same = certificate(before.results) === certificate(row.results);
         row.baseline = {status: same ? 'identical' : 'different', wall_s: before.wall_s, search_ms: before.search_ms,
-          wall_ratio: row.wall_s / before.wall_s, search_ratio: row.search_ms / before.search_ms};
+          wall_ratio: row.wall_s / before.wall_s, search_ratio: row.search_ms / before.search_ms,
+          ...(same ? {} : {differences: certificateDifferences(before.results, row.results)})};
         if (!same) worst = 1;
       }
     }
@@ -182,12 +172,17 @@ for (const bench of cases) {
   }
   summary.cases.push(row);
   console.error(`${bench.name}: ${row.error ? 'error' : row.certified ? 'certified' : 'Best found'} in ${row.wall_s.toFixed(1)} s` +
-    (runs > 1 ? ` (median of ${runs}` + (row.spread ? `; ${spreadText(row.spread)}` : '') + ')' : '') + (row.reference ? `, reference ${row.reference.status}` : '') +
-    (row.baseline ? `, baseline ${row.baseline.status}` + (row.baseline.search_ratio ? ` (search ×${row.baseline.search_ratio.toFixed(2)})` : '') : ''));
+    (runs > 1 ? ` (median of ${runs}` + (row.spread ? `; ${spreadText(row.spread)}` : '') + ')' : '') + (row.baseline ? `, baseline ${row.baseline.status}` + (row.baseline.search_ratio ? ` (search ×${row.baseline.search_ratio.toFixed(2)})` : '') : '') +
+    (row.baseline?.differences ? `: ${row.baseline.differences.join('; ')}` : ''));
 }
 summary.exit = worst;
 mkdirSync(dirname(outFile), {recursive: true});
 writeFileSync(outFile, JSON.stringify(summary, null, 2));
+if (summary.cases.some(row => row.baseline?.status === 'different')) {
+  const before = baseline.recoil_scoring ?? 'not recorded';
+  console.log(before === RECOIL_SCORING ? `certificates differ under the same Lowest Recoil scoring (${before}): suspect the solver or the data`
+    : `Lowest Recoil scoring changed: baseline ${before}, now ${RECOIL_SCORING}. That can explain differences in recoil cases`);
+}
 const digest = spawnSync(process.execPath, [join(REPO, 'tools/proof_digest.mjs'), outFile], {encoding: 'utf8'});
 process.stdout.write(digest.stdout || digest.stderr);
 console.log(`summary ${outFile}`);
