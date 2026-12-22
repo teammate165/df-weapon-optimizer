@@ -24,14 +24,20 @@ class TimingTests(unittest.TestCase):
                 for got, expected in zip(actual, [0, 100/3, 200/3, 500/3, 800/3, 1100/3]):
                     self.assertAlmostEqual(got, expected)
                 self.assertEqual(len(actual), 6)
-                # Client ComboResetInterval 0.18 s: a 180 ms gap after the last shot restarts the fast opening.
-                reset = firing_timeline(timing, [(0, 1), (180, 250)])
+                # 100 ms FireInterval + 180 ms ComboResetInterval after the last shot restarts the fast opening.
+                reset = firing_timeline(timing, [(0, 1), (280, 350)])
                 self.assertAlmostEqual(reset[2] - reset[1], 100 / 3)
-                kept = firing_timeline(timing, [(0, 1), (179, 250)])
-                self.assertAlmostEqual(kept[1], 179)
+                kept = firing_timeline(timing, [(0, 1), (279, 350)])
+                self.assertAlmostEqual(kept[1], 279)
                 self.assertAlmostEqual(kept[2] - kept[1], 100 / 3)
                 late = firing_timeline(timing, [(0, 70), (179, 300)])
                 self.assertAlmostEqual(late[4] - late[3], 100)
+                # Recorded 2026-12-22, [hold, press-to-press] ms -> rounds on each press after the first.
+                for hold, period, rounds in ((67, 270, 1), (150, 292, 2), (150, 356, 3)):
+                    presses = [(k * period, k * period + hold) for k in range(5)]
+                    shots = firing_timeline(timing, presses)
+                    counts = [sum(a <= t < b for t in shots) for a, b in presses]
+                    self.assertEqual(counts, [3] + [rounds] * 4)
             self.assertEqual(before, db.execute('SELECT * FROM weapon_mode_stats ORDER BY weapon_id,mode').fetchall())
             self.assertEqual(legacy, db.execute('SELECT * FROM weapons ORDER BY profile_key').fetchall())
 

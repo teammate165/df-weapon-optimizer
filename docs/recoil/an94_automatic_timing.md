@@ -23,10 +23,22 @@ The game client settles the opening and the reset length (2026-12-20,
 `WeaponAttributeTable_AN94`, [client mechanics](../mechanics/game_client_weapon_mechanics.md#todo-checks-2026-12-20)):
 `FireInterval` 0.1 s scaled by curve `AN94_firerate` on the continuous-fire count
 (×1/3 for counts 0–2, ×1 from 3), so shot 3→4 is 100 ms. `ComboResetInterval` is
-0.18 s and `ComboDecayRateMultiplier` −1 (no partial decay): a pause of 180 ms or
-more restarts the fast opening. The data does not say whether the 180 ms counts
-from the last shot or from trigger release; the record uses the last shot, which
-is an inference.
+0.18 s and `ComboDecayRateMultiplier` −1 (no partial decay).
+
+<a id="reset-recordings-2026-12-22"></a>**The fast opening restarts 280 ms after the last shot** (user recordings,
+2026-12-22, full auto, scripted mouse; client version not recorded): the 100 ms interval runs out, then the 180 ms
+count starts. Trigger release does not matter. Rounds are read from the ammo counter, cycle times from the audio:
+
+| Hold | Mean cycle | Last shot to next | Release to next | Rounds per press after the first |
+|---|---|---|---|---|
+| 67 ms | 270 ms | 270 ms | 203 ms | 1 (no reset) |
+| 150 ms | 292 ms | 192 ms | 142 ms | 2 (no reset) |
+| 150 ms | 356 ms | 290 ms | 206 ms | 3 (reset) |
+
+Single gaps are only good to about 21 ms (audio buffer steps), so the threshold is measured between 270 and 290 ms; 280 is
+inferred from the two client values. A release rule would need a threshold between 203 and 206 ms, which no client value
+gives. A pause after only one or two shots, whose own interval is 33 ms, is not measured. So burst tapping is never faster
+than holding: at best 347 ms per 3 shots against 300 ms.
 The calculator supports thresholds measured from either the last shot or trigger
 release, inclusive at the threshold. It carries sequence state across short
 pauses and preserves the prior shot's cooldown. These semantics are model
@@ -165,4 +177,4 @@ The live [DataLibraryPage module](https://dfttk.com/static/DataLibraryPage-BVPha
 <a id="an94-reset-delay-research--validation-still-required"></a>
 ### Validation still required
 
-Record patch, region, mode, build/calibration, date and high-frame-rate capture. Fire past the opening sequence, vary release-to-press pause, and measure both last-shot-to-next-shot and release-to-next-press durations. Determine when the next three shots regain the Rust cadence; repeat around the transition and report a bounded threshold with frame uncertainty. Repeat after releasing during the opening sequence. Until then, preserve an unknown reset threshold. See the [measurement procedure](an94_automatic_timing.md).
+Record patch, region, mode, build/calibration, date and high-frame-rate capture. Fire past the opening sequence, vary release-to-press pause, and measure both last-shot-to-next-shot and release-to-next-press durations. Determine when the next three shots regain the Rust cadence; repeat around the transition and report a bounded threshold with frame uncertainty. Repeat after releasing during the opening sequence. Superseded 2026-12-22: [280 ms after the last shot](#reset-recordings-2026-12-22). See the [measurement procedure](an94_automatic_timing.md).

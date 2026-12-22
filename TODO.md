@@ -23,11 +23,12 @@ Research phase (2026-12-20): work happens on the local Rust solver; the live sit
 ## Client validation (Global/Garena)
 
 - [ ] **Validate perceived recoil metrics and weights in the client.** First ranking (2026-12-21, isolation builds): pattern ≫ camera shake > kick ([result](docs/research/2026-12-20-recoil-isolation-builds.md#in-game-result-2026-12-21)). Repeatable ADS comparisons for horizontal and vertical recoil, camera shake and sight kick, recording stance, FOV, distance and cadence. Test sustained Auto and repeated trigger pulls, validate component scales and the 40/20/40 default weights, and publish stock rankings with component scores. Keep source timing distinct from measured client behavior. [Draft score](docs/recoil/perceived_recoil_score.md) · [Timed paths](docs/recoil/timed_recoil_paths.md) · [Burst capture](docs/optimization/problem_definition.md#burst-cadence-and-recoil-recovery-capture)
-- [x] **In-game checks of inferred native rules** (closed 2026-12-22; every rule tested matches the model, no solver change):
+- [x] **In-game checks of inferred native rules** (closed 2026-12-22; no solver change: every rule tested matches the model except the AN-94 reset, which the solver does not use):
   - [Gunsmith panels](docs/mechanics/game_client_weapon_mechanics.md#gunsmith-panel-check-2026-12-22): Detonation reads `FloatCurve` (M4A1), as we do; the Stability panel's hit row is `GunSwayBeHitScale`; main stats above 100 keep counting; calibration bonuses add to part bonuses.
   - [AKM in a match](docs/mechanics/game_client_weapon_mechanics.md#akm-limit-check-2026-12-22): `WeaponAttributeLimitTable` does not clamp recoil (16% of stock climb, model 18%, clamp 40%).
   - [Recordings](docs/mechanics/game_client_weapon_mechanics.md#fire-rate-recordings-2026-12-22): M250 Monolith curve indexing and M700 Whirlwind Auto (420 RPM).
-  - Left inferred, not worth testing: whether the AN-94 180 ms reset counts from the last shot or trigger release ([timing](docs/recoil/an94_automatic_timing.md)); calibration slider step rounding; [malformed recoil tokens](docs/mechanics/game_client_weapon_mechanics.md#malformed-recoil-tokens-2026-12-22) (PSG-1 builds do not depend on them).
+  - AN-94: the fast opening restarts 280 ms after the last shot, not 180 ([recordings](docs/recoil/an94_automatic_timing.md#reset-recordings-2026-12-22)).
+  - Left inferred, not worth testing: calibration slider step rounding; [malformed recoil tokens](docs/mechanics/game_client_weapon_mechanics.md#malformed-recoil-tokens-2026-12-22) (PSG-1 builds do not depend on them).
 
 ## Done
 
