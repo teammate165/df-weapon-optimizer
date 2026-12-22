@@ -139,7 +139,7 @@ const tileLayout = () => {
     // Progress bar, folded settings, previewed result on the workbench.
     await page.selectOption('#optimizer-search-method', 'exact_ordinary_staged');
     await page.selectOption('#solver-time-limit', '5');
-    assert.equal(await page.textContent('#search-summary'), 'Exact ordinary · 5s');
+    assert.equal(await page.textContent('#search-summary'), 'WASM · 5s');
     await page.click('#generate');
     await page.waitForSelector('#results .search-progress progress[max="5"]');
     assert(await page.$eval('.opt-footer #cancel-generate', b => !b.hidden && b.getBoundingClientRect().bottom <= innerHeight));
@@ -166,7 +166,7 @@ const tileLayout = () => {
     assert.match(await page.textContent('#saved-build-status'), /^Saved UI audit exact result/);
     for (const button of await page.$$('[data-delete-build]')) await button.click();
     await page.keyboard.press('Escape');
-    checks.push('Exact ordinary result saves to the cookie library');
+    checks.push('WASM result saves to the cookie library');
 
     // Build-code import (the Worker's /build is stubbed with a recorded reply) and the Legacy toggle,
     // on a page whose live prices fail to load, so the built-in prices stand in.

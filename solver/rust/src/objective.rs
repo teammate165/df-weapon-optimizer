@@ -136,7 +136,7 @@ pub fn reads_recoil(e: &crate::model::StatExpr) -> bool {
     match e {
         E::RecoilSpan { .. } => true,
         E::Value { fallback, .. } => reads_recoil(fallback),
-        E::Or { args } | E::Add { args } | E::Mul { args } | E::Div { args } | E::Fround { args } | E::Floor { args }
+        E::Or { args } | E::Add { args } | E::Mul { args } | E::Div { args } | E::Fround { args } | E::Floor { args } | E::Abs { args }
         | E::RatioToBase { args, .. } => args.iter().any(reads_recoil),
         _ => false,
     }

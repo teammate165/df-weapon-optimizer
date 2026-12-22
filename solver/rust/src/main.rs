@@ -423,7 +423,8 @@ fn solve(args: &[String]) -> Result<i32, String> {
         let nb = bounder.node(&prepared, &mut s, cost);
         eprintln!("leaf bound loss {} tail {:?}", nb.loss, nb.tail);
         bounder.debug_box(&prepared, &mut s);
-        {
+        // ACCEL_DIAG_NO_TUNE skips the layout's tuning (minutes under tight two-sided limits) to reach the depth trace.
+        if std::env::var_os("ACCEL_DIAG_NO_TUNE").is_none() {
             let config: Vec<(String, String)> = rows.iter().map(|r| (r.slot_path.clone(), r.item_id.clone())).collect();
             let (mounted, cost) = prepared.graph.mount(&prepared.model.mounts, &config)?;
             let mut st = solver::tune::TuneStats::default();
@@ -477,6 +478,8 @@ fn solve(args: &[String]) -> Result<i32, String> {
     };
     let package_json = packages.as_ref().map(|k| json!({"layer1": k.layer1, "layer3": k.layer3}));
     eprintln!("patch packages {package_json:?}");
+    let pair_names: Vec<String> = bounder.eval.pairs.iter().map(|&(x, y)| format!("{}~{}", prepared.model.targets[bounder.eval.target_ids[x] as usize], prepared.model.targets[bounder.eval.target_ids[y] as usize])).collect();
+    eprintln!("coupled pairs {pair_names:?}; Mult_A lattices {:?}", bounder.eval.lattice);
     let classes: Vec<Vec<&str>> = symmetry.classes().iter().map(|c| c.iter().map(|&g| legality.groups[g].path.as_str()).collect()).collect();
     eprintln!("symmetry classes {classes:?}, {} equivalent-item choices dropped", symmetry.redundant_count());
     let redundant_count = symmetry.redundant_count();

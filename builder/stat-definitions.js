@@ -16,8 +16,6 @@ export const recoilSpanMetrics = [
 ];
 // The unit kick sizes (builder/detailed-stats.mjs); present only for weapons with firing-kick data.
 const unitKickMetrics = ['randomKickHorizontal', 'randomKickVertical'];
-// Camera shake amplitudes (builder/detailed-stats.mjs); present only for weapons with DeltaForceAPI camera-shake data.
-const cameraShakeMetrics = ['adsCameraShakeVertical', 'adsCameraShakeHorizontal', 'hipCameraShakeVertical', 'hipCameraShakeHorizontal'];
 
 const define = (path, label, unit, better) => ({path, label, unit, better});
 export const statDefinitions = [
@@ -43,22 +41,25 @@ export const statDefinitions = [
   define('handling.sprintSpeed', 'Sprint speed', 'm/s', 1),
   define('handling.reloadTime', 'Tactical reload', 's', -1),
   define('handling.emptyReloadTime', 'Empty reload', 's', -1),
-  // Source field names are swapped relative to their in-game meaning.
-  define('handling.holsterTime', 'Source equip time', 's', -1),
-  define('handling.drawTime', 'Source holster time', 's', -1),
+  // The calculator's names are swapped: holsterTime is the client's EquipTime, drawTime its UnEquipTime
+  // (tools/import_client_weapons.py). Neither changes with parts.
+  define('handling.holsterTime', 'Equip time', 's', -1),
+  define('handling.drawTime', 'Unequip time', 's', -1),
   define('stability.breathRangeDeg', 'Breath sway', '°', -1),
   define('stability.holdBreathSeconds', 'Hold breath', 's', 1),
   define('stability.holdBreathRecoilScale', 'Held recoil', '×', -1),
   // Hit sway as the client's two attributes (builder/detailed-stats.mjs hitCameraSway, hitGunSway).
   define('stability.hitCameraSway', 'Hit camera sway', '×', -1),
-  define('stability.hitGunSway', 'Hit gun sway', '×', -1),
+  // The game's Stability detail panel shows this attribute (GunSwayBeHitScale) as its hit sway; Stability points move only the
+  // camera one (confirmed in-game 2026-12-22: +4 Stability left it at 0.8).
+  define('stability.hitGunSway', 'Hit gun sway (in-game hit sway)', '×', -1),
   define('stability.moveStability', 'Movement sway multiplier', '×', -1),
-  // Camera shake amplitudes (DeltaForceAPI units): shown in place of the Camera Stability ratio when present.
+  // Camera shake amplitudes, client WeaponRecoilTable units (builder/detailed-stats.mjs); every weapon has them, so the old
+  // Camera Stability ratio is not shown.
   define('stability.adsCameraShakeVertical', 'ADS vertical camera shake', 'units', -1),
   define('stability.adsCameraShakeHorizontal', 'ADS horizontal camera shake', 'units', -1),
   define('stability.hipCameraShakeVertical', 'Hip-fire vertical camera shake', 'units', -1),
   define('stability.hipCameraShakeHorizontal', 'Hip-fire horizontal camera shake', 'units', -1),
-  define('stability.fireCameraStability', 'Camera Stability', '×', -1),
   define('stability.breathLegend.normal', 'Normal breath sway', '°', -1),
   define('stability.breathLegend.held', 'Held breath sway', '°', -1),
   define('stability.breathLegend.unstable', 'Unstable breath sway', '°', -1),
@@ -67,8 +68,6 @@ export const statDefinitions = [
   // ADS spread with GSpread_ADS applied (builder/detailed-stats.mjs adsSpread); the calculator's aimSpreadDeg omits it.
   define('waist.adsSpreadDeg', 'ADS spread', '°', -1),
   define('waist.aimMaxSpreadDeg', 'Maximum ADS spread', '°', -1),
-  define('waist.uiFactor', 'UI scaling', '×', 0),
-  define('waist.legend.moving', 'Moving spread', '°', -1),
   define('waist.legend.idle', 'Idle spread', '°', -1),
   define('waist.legend.max', 'Maximum spread', '°', -1),
   // Per shot, or per pellet on shotguns (tools/builder_model.mjs addWeaponDamage).
@@ -100,7 +99,7 @@ const close = (a, b) => Math.abs(a - b) < 1e-7;
 //    multipliers when both snapshots have them: each axis scale is already a factor of that
 //    axis's kick sizes. Weapons without firing-kick data keep the ratio and the multipliers,
 //    their only kick rows.
-//  - Camera shake amplitudes replace the Camera Stability ratio when both snapshots have them.
+//  - Hip camera shake equal to ADS camera shake on an axis in both snapshots (most weapons) is hidden.
 //  - Duplicate rows (a breath or spread legend equal to its stat) and ADS spread that is 0 in both snapshots
 //    (no ADS spread; its maximum is then meaningless) are hidden.
 //  - Matching auto/single recoil merges into one "<Axis> recoil" row.
@@ -110,9 +109,9 @@ export function statRowPlan(a, b) {
   if (unitKickMetrics.every(key => Number.isFinite(a?.recoil?.[key]) && Number.isFinite(b?.recoil?.[key]))) {
     for (const path of ['recoil.fireWeaponStability', 'recoil.gunKickHorizontal', 'recoil.gunKickVertical']) hidden.add(path);
   }
-  // Each amplitude already carries the Camera Stability factor; weapons without camera-shake data keep the ratio.
-  if (cameraShakeMetrics.every(key => Number.isFinite(a?.stability?.[key]) && Number.isFinite(b?.stability?.[key]))) {
-    hidden.add('stability.fireCameraStability');
+  for (const axis of ['Vertical', 'Horizontal']) {
+    const ads = 'stability.adsCameraShake' + axis, hip = 'stability.hipCameraShake' + axis;
+    if (close(valueAt(a, ads), valueAt(a, hip)) && close(valueAt(b, ads), valueAt(b, hip))) hidden.add(hip);
   }
   for (const [duplicate, stat] of [['stability.breathLegend.normal', 'stability.breathRangeDeg'], ['waist.legend.idle', 'waist.hipSpreadDeg'],
     ['waist.legend.max', 'waist.maxSpreadDeg']]) {
@@ -162,8 +161,7 @@ const cardLayout = {
     line('Timing', 'ms', [['handling.adsTimeMs', 'ADS'], ['handling.sprintToFireMs', 'sprint to fire']]),
     line('Speed', 'm/s', [['handling.adsMoveSpeed', 'ADS'], ['handling.walkSpeed', 'walk'], ['handling.sprintSpeed', 'sprint']]),
     line('Reload', 's', [['handling.reloadTime', 'tactical'], ['handling.emptyReloadTime', 'empty']]),
-    // Source field names are swapped relative to their in-game meaning (see statDefinitions).
-    line('Source equip', 's', [['handling.holsterTime', 'equip'], ['handling.drawTime', 'holster']]),
+    line('Equip', 's', [['handling.holsterTime', 'equip'], ['handling.drawTime', 'unequip']]),
   ],
   stability: [
     line('Breath sway', '°', [['stability.breathRangeDeg', 'normal'], ['stability.breathLegend.held', 'held'],
@@ -172,14 +170,12 @@ const cardLayout = {
     grid('Camera shake', 'units', ['horizontal', 'vertical'],
       [['ADS', ['stability.adsCameraShakeHorizontal', 'stability.adsCameraShakeVertical']],
         ['hip', ['stability.hipCameraShakeHorizontal', 'stability.hipCameraShakeVertical']]]),
-    line('Camera Stability', '×', [['stability.fireCameraStability', 'factor']]),
     line('Sway', '×', [['stability.hitCameraSway', 'hit camera'], ['stability.hitGunSway', 'hit gun'], ['stability.moveStability', 'movement']]),
   ],
   waist: [
-    line('Hip spread', '°', [['waist.hipSpreadDeg', 'idle'], ['waist.legend.moving', 'moving'], ['waist.maxSpreadDeg', 'max'],
+    line('Hip spread', '°', [['waist.hipSpreadDeg', 'idle'], ['waist.maxSpreadDeg', 'max'],
       ['waist.legend.idle', 'legend idle'], ['waist.legend.max', 'legend max']]),
     line('ADS spread', '°', [['waist.adsSpreadDeg', 'base'], ['waist.aimMaxSpreadDeg', 'max']]),
-    line('UI scaling', '×', [['waist.uiFactor', 'factor']]),
   ],
 };
 

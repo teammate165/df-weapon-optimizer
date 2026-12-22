@@ -10,9 +10,9 @@
 //! - A search node's bound walks the mount tree under the current assignment: decided slots contribute their
 //!   possible mounted items (a hull when activation is still open), undecided slots contribute their table at
 //!   the remaining budget. The composed box is evaluated once (`boxeval`).
-use crate::boxeval::{BoxIn, Evaluator, JointKick, Sched, TargetBox, Timing, KICK6, NJ, SCORED};
+use crate::boxeval::{BoxIn, Evaluator, JointKick, Sched, TargetBox, Timing, KICK6, NJ, NPAIRS, SCORED};
 use crate::fold::{self, Tunes};
-use crate::interval::{Iv, Prod, Sum};
+use crate::interval::{down, up, Iv, Prod, Sum};
 use crate::legal::{Atom, Legality, Session, UNDECIDED};
 use crate::model::{Modifier, Ref};
 use crate::scorer::{chart_timing, MountedNode, Prepared};
@@ -33,6 +33,8 @@ pub struct Contrib {
     /// Joint kick sums (`boxeval::JointKick`): per parameter set, a lower bound of this part's term (plus: sum,
     /// hull: min; 0 for nothing mounted).
     pub joint: [f64; NJ],
+    /// Per coupled pair (x, y) (`Evaluator::pairs`): Mult_A of y minus Mult_A of x, as its own sum (`fill_diffs`).
+    pub diff: [Sum; NPAIRS],
 }
 
 impl Contrib {
@@ -45,6 +47,7 @@ impl Contrib {
             forced: [false; SCORED],
             mains: [(0, 0); MAX_MAINS],
             joint: [0.0; NJ],
+            diff: [Sum::default(); NPAIRS],
         }
     }
 
@@ -64,6 +67,9 @@ impl Contrib {
         for j in 0..NJ {
             r.joint[j] = self.joint[j] + o.joint[j];
         }
+        for j in 0..NPAIRS {
+            r.diff[j] = self.diff[j].add(&o.diff[j]);
+        }
         r
     }
 
@@ -82,6 +88,9 @@ impl Contrib {
         }
         for j in 0..NJ {
             r.joint[j] = self.joint[j].min(o.joint[j]);
+        }
+        for j in 0..NPAIRS {
+            r.diff[j] = self.diff[j].hull(&o.diff[j]);
         }
         r
     }
@@ -110,7 +119,8 @@ impl Contrib {
                 mult_c: self.mult_c[i].widen(),
             };
         }
-        BoxIn { targets, mains: self.mains[..mains].to_vec(), timing: sched.chart, profile: sched.profile, refs: sched.refs, joint: self.joint }
+        BoxIn { targets, mains: self.mains[..mains].to_vec(), timing: sched.chart, profile: sched.profile, refs: sched.refs, joint: self.joint,
+            diffs: std::array::from_fn(|j| self.diff[j].widen()) }
     }
 }
 
@@ -142,6 +152,120 @@ fn joint_of(j: &JointKick, c: &Contrib) -> [f64; NJ] {
             s += if l >= 0.0 { l * lo as f64 } else { l * hi as f64 };
         }
         out[q] = s;
+    }
+    out
+}
+
+/// Set an item's or a tuning position's pair differences from its own Mult_A sums (each encloses its real sum). The
+/// difference's magnitude and term count add both sides', so its `widen` also covers both float running sums.
+fn fill_diffs(c: &mut Contrib, pairs: &[(usize, usize)]) {
+    for (j, &(x, y)) in pairs.iter().enumerate() {
+        let (a, b) = (c.mult_a[x], c.mult_a[y]);
+        c.diff[j] = if a.n == 0 && b.n == 0 {
+            Sum::default()
+        } else {
+            Sum { lo: down(b.lo - a.hi), hi: up(b.hi - a.lo), mag: up(a.mag + b.mag), n: a.n + b.n }
+        };
+    }
+}
+
+/// Coupled pairs (`Evaluator::pairs`): two read targets, at least one limited, that every present tuning control
+/// writes with the same Mult_A values at every position (or not at all), and at least one control writes.
+fn alike_pairs(p: &Prepared, eval: &Evaluator, router: &Router) -> Vec<(usize, usize)> {
+    let m = &p.model;
+    let mut read: Vec<usize> = eval.loss_targets();
+    read.extend(eval.tail_targets());
+    read.retain(|&t| t < SCORED && eval.target_ids[t] != u32::MAX && !eval.velocity_layers.iter().any(|&(_, s)| s == t));
+    read.sort();
+    read.dedup();
+    let limited = eval.limit_slots();
+    // Per control: each read slot's Mult_A value lists (bit patterns), sorted.
+    let mut per_control: Vec<HashMap<usize, Vec<Vec<u64>>>> = Vec::new();
+    for n in &m.mounts.nodes {
+        let Some(controls) = m.controls.get(&n.controls) else { continue };
+        for control in controls.iter().filter(|c| c.present && c.enabled) {
+            let mut w: HashMap<usize, Vec<Vec<u64>>> = HashMap::new();
+            for (writes, modifier, values, velocity) in control_functions_layered(p, control) {
+                if velocity || modifier != Modifier::MultA {
+                    continue;
+                }
+                for id in writes {
+                    if let Some(&s) = router.scored.get(&id).filter(|s| read.contains(s)) {
+                        w.entry(s).or_default().push(values.iter().map(|v| v.to_bits()).collect());
+                    }
+                }
+            }
+            for v in w.values_mut() {
+                v.sort();
+            }
+            per_control.push(w);
+        }
+    }
+    let mut pairs = Vec::new();
+    for (i, &x) in read.iter().enumerate() {
+        for &y in &read[i + 1..] {
+            if !(limited.contains(&x) || limited.contains(&y)) {
+                continue;
+            }
+            let alike = per_control.iter().all(|w| w.get(&x) == w.get(&y));
+            let written = per_control.iter().any(|w| w.contains_key(&x));
+            if alike && written && pairs.len() < NPAIRS {
+                pairs.push((x, y));
+            }
+        }
+    }
+    pairs
+}
+
+/// Per slot, the largest step (at least 1e-5) that every Mult_A term the model can write there is a whole multiple of,
+/// each within 1e-13 and at most 10 in size (`Evaluator::snap`); 0 when there is none.
+fn lattice_steps(p: &Prepared, eval: &Evaluator, router: &Router) -> [f64; SCORED] {
+    let m = &p.model;
+    let mut values: Vec<Vec<f64>> = vec![Vec::new(); SCORED];
+    let mut push = |writes: &[u32], v: f64| {
+        for w in writes {
+            if let Some(&s) = router.scored.get(w) {
+                values[s].push(v);
+            }
+        }
+    };
+    for op in m.weapon_ops.iter().chain(m.items.values().flat_map(|item| &item.ops)) {
+        if op.modifier == Modifier::MultA {
+            push(&op.writes, op.value);
+        }
+    }
+    for control in m.controls.values().flatten() {
+        for (writes, modifier, vs, velocity) in control_functions_layered(p, control) {
+            if modifier == Modifier::MultA && !velocity {
+                for v in vs {
+                    push(&writes, v);
+                }
+            }
+        }
+    }
+    const SCALE: f64 = 1e5;
+    let step_of = |vs: &[f64]| -> f64 {
+        let mut g: u64 = 0;
+        for &v in vs.iter().filter(|v| v.is_finite()) {
+            let n = (v * SCALE).round();
+            if v.abs() > 10.0 || (v - n / SCALE).abs() > 1e-13 {
+                return 0.0;
+            }
+            let (mut a, mut b) = (g, n.abs() as u64);
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            g = a;
+        }
+        let step = g as f64 / SCALE;
+        let on = |v: &f64| !v.is_finite() || (v - step * (v / step).round()).abs() <= 1e-13;
+        if g == 0 || !vs.iter().all(on) { 0.0 } else { step }
+    };
+    let mut out = [0.0; SCORED];
+    for (s, vs) in values.iter().enumerate() {
+        if !eval.velocity_layers.iter().any(|&(_, l)| l == s) {
+            out[s] = step_of(vs);
+        }
     }
     out
 }
@@ -489,7 +613,7 @@ pub fn control_functions_layered(p: &Prepared, control: &crate::model::Control) 
 }
 
 impl Bounder {
-    pub fn new(p: &Prepared, legality: &Legality, eval: Evaluator, budget: f64) -> Result<Bounder, String> {
+    pub fn new(p: &Prepared, legality: &Legality, mut eval: Evaluator, budget: f64) -> Result<Bounder, String> {
         let m = &p.model;
         let mounts = &m.mounts;
         let t = &p.t;
@@ -507,6 +631,9 @@ impl Bounder {
                 v
             },
         };
+        let pairs = alike_pairs(p, &eval, &router);
+        eval.set_pairs(pairs.clone());
+        eval.lattice = lattice_steps(p, &eval, &router);
         if eval.mains.len() > MAX_MAINS {
             return Err("too many curve-mapped main attributes".into());
         }
@@ -541,6 +668,7 @@ impl Bounder {
             let shift = (value - base) as i64;
             weapon.mains[k] = (weapon.mains[k].0 + shift, weapon.mains[k].1 + shift);
         }
+        fill_diffs(&mut weapon, &pairs);
         // Cost levels.
         let mut step = 0u64;
         let gcd = |mut a: u64, mut b: u64| {
@@ -590,6 +718,7 @@ impl Bounder {
                 router.apply(&mut c, &op.writes, op.modifier, op.value, op.value, op.laser.is_some())?;
                 timing_writer |= router.writes_timing(&op.writes);
             }
+            fill_diffs(&mut c, &pairs);
             let fixed = c;
             let mut timing_tuned = false;
             let mut tune_controls = Vec::new();
@@ -640,6 +769,9 @@ impl Bounder {
                             router.apply(&mut points[k], writes, *modifier, v, v, false)?;
                         }
                     }
+                }
+                for point in &mut points {
+                    fill_diffs(point, &pairs);
                 }
                 let hull = points.iter().skip(1).fold(points[0], |a, b| a.hull(b));
                 c = c.plus(&hull);

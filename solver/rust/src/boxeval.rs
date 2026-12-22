@@ -37,6 +37,8 @@ pub const SCORED: usize = CORE + 8;
 pub const KICK6: [usize; 6] = [KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V];
 /// Most parameter sets of the joint kick bound (`JointKick`).
 pub const NJ: usize = 8;
+/// Most coupled target pairs (`Evaluator::pairs`).
+pub const NPAIRS: usize = 4;
 
 /// Enclosures of one target's fold fields: the possible `initial` writes (and whether one always happens),
 /// the addend sum, the Mult_A sum and the Mult_C product.
@@ -103,6 +105,8 @@ pub struct BoxIn {
     pub refs: Option<Refs>,
     /// Joint kick sums (`JointKick`): per parameter set, a lower bound of the build's log-linear kick term.
     pub joint: [f64; NJ],
+    /// Per coupled pair (x, y) of `Evaluator::pairs`: an enclosure of every build's float Mult_A of y minus that of x.
+    pub diffs: [Iv; NPAIRS],
 }
 
 struct Mapping {
@@ -132,10 +136,19 @@ pub struct Evaluator {
     pub velocity_layers: Vec<(u32, usize)>,
     /// Each limited detailed stat as an interval expression over a box, with its limit.
     stat_bounds: Vec<(BExpr, f64, bool)>,
+    /// Box slots each limited stat reads, in `stat_bounds` order.
+    stat_slots: Vec<Vec<usize>>,
     /// Floors: (index into `mains`, base, minimum), in request order.
     floor_mains: Vec<(usize, f64, f64)>,
     /// Targets the limited stats read.
     limit_reads: Vec<u32>,
+    /// Box slots a stat limit and the loss or a later entry read (`shave`).
+    shave_slots: Vec<usize>,
+    /// Coupled targets (`couple`): slot pairs (x, y) that every tuning control writes with the same Mult_A values, so
+    /// within a layout their Mult_A sums differ by a constant (`Bounder::new` sets them).
+    pub pairs: Vec<(usize, usize)>,
+    /// Per slot, a step every Mult_A term written to it is a whole multiple of (0: none; `Bounder::new` sets them).
+    pub lattice: [f64; SCORED],
     /// The joint kick bound's parameters, when it applies (`Bounder::new` sets them).
     pub joint: Option<JointKick>,
     /// The priority list (Lowest Recoil or Custom).
@@ -221,6 +234,7 @@ enum BExpr {
     Div(Box<BExpr>, Box<BExpr>),
     Fround(Box<BExpr>),
     Floor(Box<BExpr>),
+    Abs(Box<BExpr>),
     Ratio(Box<BExpr>, Option<f64>),
     /// The 20-shot span on one axis (`StatExpr::RecoilSpan`): its scale, and per reachable ADS profile
     /// (`Evaluator::profiles` order) the axis coefficients of each chart variant a build may plot (None: missing).
@@ -257,7 +271,7 @@ impl BExpr {
             BExpr::Const(_) => false,
             BExpr::Value { fallback, .. } => fallback.reads_refs(),
             BExpr::Or(a, b) | BExpr::Add(a, b) | BExpr::Mul(a, b) | BExpr::Div(a, b) => a.reads_refs() || b.reads_refs(),
-            BExpr::Fround(a) | BExpr::Floor(a) | BExpr::Ratio(a, _) => a.reads_refs(),
+            BExpr::Fround(a) | BExpr::Floor(a) | BExpr::Abs(a) | BExpr::Ratio(a, _) => a.reads_refs(),
             BExpr::Span { scale, .. } => scale.reads_refs(),
         }
     }
@@ -301,6 +315,11 @@ impl BExpr {
             BExpr::Div(a, b) => JIv::arith(a.eval(tb, profile, refs), b.eval(tb, profile, refs), div_iv),
             BExpr::Fround(a) => JIv::map(a.eval(tb, profile, refs), jsmath::fround),
             BExpr::Floor(a) => JIv::map(a.eval(tb, profile, refs), f64::floor),
+            // |x| is not monotone: an interval straddling 0 encloses to [0, max(-lo, hi)].
+            BExpr::Abs(a) => {
+                let a = a.eval(tb, profile, refs);
+                JIv { iv: a.iv.map(|x| if x.lo >= 0.0 { x } else if x.hi <= 0.0 { Iv::new(-x.hi, -x.lo) } else { Iv::new(0.0, (-x.lo).max(x.hi)) }), nan: a.nan || a.undef, undef: false }
+            }
             BExpr::Ratio(a, base) => match base {
                 Some(d) if jsmath::truthy(*d) => JIv::arith(a.eval(tb, profile, refs), JIv::point(Some(*d)), div_iv),
                 _ => JIv::point(Some(1.0)),
@@ -330,6 +349,13 @@ impl BExpr {
         }
     }
 }
+
+/// Binary-search steps per end of each shaved interval (`Evaluator::shave`).
+const SHAVE_STEPS: u32 = 12;
+/// Distance from its lattice a build's float Mult_A sum can have (`Evaluator::snap`): at most 1,000 terms, each within
+/// 1e-13 of a lattice multiple (checked in `Bounder::new`) and at most 10 in size, so term error plus the float running
+/// sum's rounding stay under 1e-10 + 1000 · 2.3e-16 · 1e4 < 3e-9.
+pub const LATTICE_TOL: f64 = 1e-7;
 
 /// Can no value in `v` meet the limit? (Every possible number fails `detailedViolation === 0`; NaN, undefined and
 /// infinities always fail.) The violation term `max(0, gap) / max(1, limit)` is monotone in the value.
@@ -364,9 +390,11 @@ impl Evaluator {
         let mut next = CORE;
         let mut velocity_layers: Vec<(u32, usize)> = Vec::new();
         let mut limit_reads = Vec::new();
+        let mut stat_reads: Vec<Vec<u32>> = Vec::new();
         for s in &limits.stats {
             let mut read = Vec::new();
             crate::stats::value_targets(&m.detailed_stats[s.stat].value, &mut read);
+            stat_reads.push(read.clone());
             for target in read {
                 if !limit_reads.contains(&target) {
                     limit_reads.push(target);
@@ -541,6 +569,7 @@ impl Evaluator {
                 StatExpr::Div { args } => BExpr::Div(c(&args[0]), c(&args[1])),
                 StatExpr::Fround { args } => BExpr::Fround(c(&args[0])),
                 StatExpr::Floor { args } => BExpr::Floor(c(&args[0])),
+                StatExpr::Abs { args } => BExpr::Abs(c(&args[0])),
                 StatExpr::RatioToBase { args, base } => BExpr::Ratio(c(&args[0]), *base),
                 StatExpr::OverrideProduct { field } => {
                     // Neutral when no override has the modifier; otherwise not bounded (no pruning on it).
@@ -580,6 +609,11 @@ impl Evaluator {
                 }
             }
         }
+        let stat_slots: Vec<Vec<usize>> = stat_reads.iter().map(|read| {
+            let mut slots: Vec<usize> = read.iter().filter_map(|&id| target_ids.iter().position(|&t| t == id)).collect();
+            slots.extend(velocity_layers.iter().filter(|(t, _)| read.contains(t)).map(|&(_, s)| s));
+            slots
+        }).collect();
         let stat_bounds: Vec<(BExpr, f64, bool)> = limits.stats.iter()
             .map(|s| (compile(&m.detailed_stats[s.stat].value, p, reachable, &slot_of, &velocity_layers, &default_of, &profiles), s.limit, s.minimum))
             .collect();
@@ -615,7 +649,7 @@ impl Evaluator {
         ];
         let mut fallbacks = [Iv::point(0.0); SCORED];
         fallbacks[..CORE].copy_from_slice(&core_fallbacks);
-        Ok(Evaluator {
+        let mut e = Evaluator {
             target_ids,
             mains,
             main_bases,
@@ -630,6 +664,7 @@ impl Evaluator {
             reads_refs: stat_bounds.iter().any(|(e, _, _)| e.reads_refs())
                 || obj_terms.iter().any(|(t, _)| matches!(t, ObjBound::Expr(e) if e.reads_refs())),
             stat_bounds,
+            stat_slots,
             floor_mains,
             limit_reads,
             joint: None,
@@ -640,7 +675,13 @@ impl Evaluator {
             obj_span,
             tail_reads,
             tail_span,
-        })
+            shave_slots: Vec::new(),
+            pairs: Vec::new(),
+            lattice: [0.0; SCORED],
+        };
+        let (loss, tail) = (e.core_loss_targets(), e.tail_targets());
+        e.shave_slots = e.loss_targets().into_iter().filter(|t| loss.contains(t) || tail.contains(t)).collect();
+        Ok(e)
     }
 
     fn weight(&self, key: &str) -> f64 {
@@ -836,6 +877,20 @@ impl Evaluator {
                 MappingType::AbsoluteThenScale => unreachable!(),
             }
         }
+        if check_limits && self.limits.any() {
+            if !self.limits_possible(&tb, b) {
+                return None;
+            }
+            if !self.shave(&mut tb, b) {
+                return None;
+            }
+            if !self.pairs.is_empty() && !(self.couple(&mut tb, b) && self.limits_possible(&tb, b)) {
+                return None;
+            }
+            if !self.shave_products(&mut tb, b) {
+                return None;
+            }
+        }
         let value = |i: usize| -> Iv {
             let t = &tb[i];
             let start = match (t.initial, t.forced) {
@@ -845,9 +900,6 @@ impl Evaluator {
             };
             start.add(t.addend).mul(Iv::point(1.0).add(t.mult_a)).mul(t.mult_c)
         };
-        if check_limits && self.limits.any() && !self.limits_possible(&tb, b) {
-            return None;
-        }
         if self.objective.custom {
             return self.custom_bound(p, &tb, b, &value);
         }
@@ -930,6 +982,150 @@ impl Evaluator {
             }
         }
         Some(Bound { loss, tail: crate::objective::Tail::from_slice(&keys[..self.obj_terms.len()]) })
+    }
+
+    /// Narrow each loss input's `mult_a` to the part where the limits can hold (proof in
+    /// `docs/optimization/pruning_proofs.md`, "Limit shaving"): an end piece of the interval whose box fails a limit
+    /// holds no limit-meeting build, so the loss bound need not cover it. One target can feed a limited stat and the
+    /// loss on different axes (M4A1 horizontal kick floor, vertical kick lowered: 2026-12-22); the plain test checks
+    /// each limit alone and the loss bound ignored the floor. The cut point is found by binary search, so it lands
+    /// within width / 2^SHAVE_STEPS of the true edge; six dyadic halvings left M4A1's spring kick floor at
+    /// Mult_A −0.06 instead of −0.043, a leaf bound of 93.3 under builds at 95.0. False: no build meets the limits.
+    fn shave(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn) -> bool {
+        self.shave_slots.iter().all(|&t| self.shave_field(tb, b, t, |x| &mut x.mult_a) && self.snap(tb, t))
+    }
+
+    /// Round target `t`'s Mult_A range inward to its lattice (`lattice`; proof in `docs/optimization/pruning_proofs.md`,
+    /// "Mult_A lattices"): every build's float sum lies within `LATTICE_TOL` of a multiple of the step. A band edge
+    /// cuts between lattice points, and without this every box across the edge kept the edge as its bound: M4A1 kick
+    /// band, 458 k open nodes at 95.000 under a 95.04 build (2026-12-22). False: no lattice point is left.
+    fn snap(&self, tb: &mut [TargetBox; SCORED], t: usize) -> bool {
+        let step = self.lattice[t];
+        let m = tb[t].mult_a;
+        if step == 0.0 || !(m.lo.is_finite() && m.hi.is_finite()) {
+            return true;
+        }
+        let lo = m.lo.max(down(step * ((m.lo - LATTICE_TOL) / step).ceil() - LATTICE_TOL));
+        let hi = m.hi.min(up(step * ((m.hi + LATTICE_TOL) / step).floor() + LATTICE_TOL));
+        if lo > hi {
+            return false;
+        }
+        tb[t].mult_a = Iv::new(lo, hi);
+        true
+    }
+
+    /// Shave each shaved target's Mult_A·Mult_C product (proof in `docs/optimization/pruning_proofs.md`, "Limit
+    /// shaving"). A curve-mapped main scales Mult_C, so with it open a floor on the product cut neither factor alone
+    /// (M4A1 spring kick under the horizontal kick floor: leaf bound 95.0, node bound 82.7, 2026-12-22). The target
+    /// is rewritten as Mult_A 0 and Mult_C the product's enclosure, widened by 4 ulp of relative error for the
+    /// scorer's two roundings (`x·(1+a)` then `·c`), so the box still encloses every build's float value. Run after
+    /// `couple`, which reads Mult_A.
+    fn shave_products(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn) -> bool {
+        for &t in &self.shave_slots {
+            let c = tb[t].mult_c;
+            if !(c.hi > c.lo) {
+                continue;
+            }
+            let p = Iv::point(1.0).add(tb[t].mult_a).mul(c);
+            let w = 4.0 * EPS;
+            let p = Iv::new(down(p.lo - w * p.lo.abs()), up(p.hi + w * p.hi.abs()));
+            if !(p.lo.is_finite() && p.hi.is_finite()) {
+                continue;
+            }
+            tb[t].mult_a = Iv::point(0.0);
+            tb[t].mult_c = p;
+            if !self.shave_field(tb, b, t, |x| &mut x.mult_c) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Cut one field of target `t` to the part where the limits that read `t` can hold. False: none can.
+    fn shave_field(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn, t: usize, field: fn(&mut TargetBox) -> &mut Iv) -> bool {
+        // Only the limits that read t can change verdict when t narrows.
+        let refuted = |tb: &[TargetBox; SCORED]| {
+            self.stat_bounds.iter().zip(&self.stat_slots).any(|((e, limit, minimum), slots)| {
+                slots.contains(&t) && limit_impossible(e.eval(tb, b.profile, b.refs.as_ref()), *limit, *minimum)
+            })
+        };
+        for upper in [false, true] {
+            let keep = *field(&mut tb[t]);
+            if !(keep.hi > keep.lo && keep.lo.is_finite() && keep.hi.is_finite()) {
+                continue;
+            }
+            // End piece from the near end to c.
+            let piece = |c: f64| if upper { Iv::new(c, keep.hi) } else { Iv::new(keep.lo, c) };
+            let (near, far) = if upper { (keep.hi, keep.lo) } else { (keep.lo, keep.hi) };
+            // A piece inside a refuted one is refuted too, so when the thinnest piece searched meets the limits no
+            // cut happens (one test).
+            let thin = near + (far - near) / (1u64 << SHAVE_STEPS) as f64;
+            *field(&mut tb[t]) = piece(thin);
+            if !refuted(tb) {
+                *field(&mut tb[t]) = keep;
+                continue;
+            }
+            *field(&mut tb[t]) = keep;
+            if refuted(tb) {
+                return false;
+            }
+            // Invariant: piece(cut) refuted, piece(open) not.
+            let (mut cut, mut open) = (thin, far);
+            for _ in 0..SHAVE_STEPS {
+                let mid = 0.5 * (cut + open);
+                if mid == cut || mid == open {
+                    break;
+                }
+                *field(&mut tb[t]) = piece(mid);
+                if refuted(tb) {
+                    cut = mid;
+                } else {
+                    open = mid;
+                }
+            }
+            *field(&mut tb[t]) = if upper { Iv::new(keep.lo, cut) } else { Iv::new(cut, keep.hi) };
+        }
+        true
+    }
+
+    /// Box slots of the targets the limited stats read (velocity layers excluded).
+    pub fn limit_slots(&self) -> Vec<usize> {
+        self.limit_reads.iter().filter_map(|&id| self.target_ids.iter().position(|&t| t == id)).collect()
+    }
+
+    /// Set the coupled pairs; their limited members are shaved too, so a limit on one reaches the other.
+    pub fn set_pairs(&mut self, pairs: Vec<(usize, usize)>) {
+        let limited = self.limit_slots();
+        for &(x, y) in &pairs {
+            for t in [x, y] {
+                if limited.contains(&t) && !self.shave_slots.contains(&t) {
+                    self.shave_slots.push(t);
+                }
+            }
+        }
+        self.pairs = pairs;
+    }
+
+    /// Intersect each coupled pair's Mult_A ranges through their difference (proof in
+    /// `docs/optimization/pruning_proofs.md`, "Coupled targets"): y = x + d with d in `b.diffs`, so x lies in
+    /// x ∩ (y − d) and y in y ∩ (x + d). False when one becomes empty: no build in the box meets the limits.
+    fn couple(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn) -> bool {
+        for (j, &(x, y)) in self.pairs.iter().enumerate() {
+            let d = b.diffs[j];
+            let (mx, my) = (tb[x].mult_a, tb[y].mult_a);
+            // Real enclosures, rounded outward (Iv::add/sub enclose float results, not real ones).
+            let vx = Iv::new(down(my.lo - d.hi), up(my.hi - d.lo));
+            let vy = Iv::new(down(mx.lo + d.lo), up(mx.hi + d.hi));
+            let nx = Iv::new(mx.lo.max(vx.lo), mx.hi.min(vx.hi));
+            let ny = Iv::new(my.lo.max(vy.lo), my.hi.min(vy.hi));
+            // An unbounded end gives NaN, which down/up turn into ±∞: no narrowing.
+            if nx.lo > nx.hi || ny.lo > ny.hi {
+                return false;
+            }
+            tb[x].mult_a = nx;
+            tb[y].mult_a = ny;
+        }
+        true
     }
 
     /// Can any build in the box meet every limit? Each limited stat's expression is enclosed over the box (with the

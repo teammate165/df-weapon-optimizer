@@ -1,7 +1,7 @@
 // Custom priority-list objectives (docs/superpowers/specs/2026-12-12-priority-objective-design.md): validation and the
 // engine's keys, exactly as the Rust solver computes them (solver/rust/src/objective.rs), so the front
 // door can replay every row bit for bit. Browser-safe: no Node APIs.
-import {detailedStats} from '../builder/detailed-stats.mjs';
+import {detailedStats, familyConflict} from '../builder/detailed-stats.mjs';
 import {detailedStatValues, ignoredStatIds} from './detailed_stat_values.mjs';
 import {presets} from './optimizer_presets.mjs';
 
@@ -32,6 +32,8 @@ export function validateObjective(objective, pack) {
     }
     if (unavailable.has(stat)) throw Error(`objective stat ${stat} cannot be measured on this weapon`);
   });
+  const conflict = familyConflict(objective);
+  if (conflict) throw Error(`objective ${conflict}`);
 }
 
 /** Each entry's raw value on a build: main stats as floors read them, detailed stats as limits do. */

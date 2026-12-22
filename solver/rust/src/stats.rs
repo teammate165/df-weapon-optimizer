@@ -46,6 +46,7 @@ pub fn value(p: &Prepared, state: &State, e: &StatExpr) -> Result<Js, String> {
             | StatExpr::Div { args }
             | StatExpr::Fround { args }
             | StatExpr::Floor { args }
+            | StatExpr::Abs { args }
             | StatExpr::RatioToBase { args, .. }
             | StatExpr::RecoilSpan { args, .. } => value(p, state, args.get(i).ok_or("stat expression lacks an argument")?),
             _ => unreachable!(),
@@ -82,6 +83,7 @@ pub fn value(p: &Prepared, state: &State, e: &StatExpr) -> Result<Js, String> {
         StatExpr::Div { .. } => Js::Num(arg(0)?.num() / arg(1)?.num()),
         StatExpr::Fround { .. } => Js::Num(jsmath::fround(arg(0)?.num())),
         StatExpr::Floor { .. } => Js::Num(arg(0)?.num().floor()),
+        StatExpr::Abs { .. } => Js::Num(arg(0)?.num().abs()),
         StatExpr::RatioToBase { base, .. } => match base {
             Some(b) if jsmath::truthy(*b) => Js::Num(arg(0)?.num() / b),
             _ => Js::Num(1.0),
@@ -168,6 +170,7 @@ pub fn value_targets(e: &StatExpr, out: &mut Vec<u32>) {
         | StatExpr::Div { args }
         | StatExpr::Fround { args }
         | StatExpr::Floor { args }
+        | StatExpr::Abs { args }
         | StatExpr::RatioToBase { args, .. }
         | StatExpr::RecoilSpan { args, .. } => args.iter().for_each(|a| value_targets(a, out)),
         _ => {}

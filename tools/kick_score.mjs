@@ -27,7 +27,8 @@ function base(pack) {
 function feltAxis(profile, range, randomScale, spring, springScales) {
   const axis = profile.axisScales ?? {};
   const scale = key => axis[key] ?? 1;
-  const width = profile.randomKick[range].max - profile.randomKick[range].min;
+  const {min, max} = profile.randomKick[range];
+  const width = (max - min) + Math.abs((min + max) / 2); // spread plus drift, as randomKick in detailed-stats.mjs
   const kick = profile.springKicks?.[spring];
   const amplitude = kick ? (kick.absRange.min + kick.absRange.max) / 2 * (kick.kicksPerFire ?? 1) : 0;
   return {random: width * scale(randomScale) / KICK_FELT_LEVEL,

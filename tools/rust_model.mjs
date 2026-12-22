@@ -28,7 +28,7 @@ import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDet
 // Schema 8: each recoil profile's `random`, random recoil's pattern multiplier [H, V] (the scorer's `randomMultiplier`);
 // fields the game client supplies carry its names (WeaponRecoilTable sections, WeaponAttributeTable timing fields,
 // AimingOnAnimTime), mapped here from the pack's dfttk layout. Fields with no client source keep their names.
-export const RUST_MODEL_SCHEMA = 9;
+export const RUST_MODEL_SCHEMA = 10;
 
 export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
@@ -375,7 +375,7 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
         return {op: 'read', reference: source.reference, values: Object.fromEntries(Object.entries(table)
           .map(([profile, row]) => [profile, numberOrUndefined(e.slice(2).reduce((at, key) => at?.[key], row), id)]))};
       }
-      case 'or': case 'add': case 'mul': case 'div': case 'fround': case 'floor':
+      case 'or': case 'add': case 'mul': case 'div': case 'fround': case 'floor': case 'abs':
         return {op: e[0], args: e.slice(1).map(x => compileStat(id, x))};
       case 'ratioToBase': return {op: 'ratio_to_base', args: [compileStat(id, e[1])],
         base: numberOrUndefined(evaluateDetailedStat(pack, e[1], {state: baseState}), id)};

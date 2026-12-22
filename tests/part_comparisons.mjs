@@ -20,9 +20,12 @@ assert.deepEqual(statChanges(kick(1,0.183),kick(0.774,0.142)).map(c=>c.path),['r
 const legacy=statChanges(kick(1),kick(0.774));
 assert.deepEqual(legacy.map(c=>c.path),['recoil.fireWeaponStability','recoil.gunKickHorizontal']);
 assert(legacy.every(c=>!/Gun Stability/.test(c.label)),JSON.stringify(legacy.map(c=>c.label)));
-// Camera shake amplitudes (DeltaForceAPI) replace the Camera Stability ratio when both snapshots have them; weapons
-// without API data (AN-94) keep the ratio.
-const shake=(ratio,ads)=>({stability:{fireCameraStability:ratio,...(ads===undefined?{}:{adsCameraShakeVertical:ads,adsCameraShakeHorizontal:0.27,hipCameraShakeVertical:0.6,hipCameraShakeHorizontal:0.27})}});
-assert.deepEqual(statChanges(shake(1,0.645),shake(0.84,0.542)).map(c=>c.path),['stability.adsCameraShakeVertical']);
-assert.deepEqual(statChanges(shake(1),shake(0.84)).map(c=>c.path),['stability.fireCameraStability']);
+// Camera shake is the client amplitude only; hip shake equal to ADS shake in both snapshots is not repeated.
+const shake=(ads,hip=0.6)=>({stability:{fireCameraStability:1,adsCameraShakeVertical:ads,adsCameraShakeHorizontal:0.27,hipCameraShakeVertical:hip,hipCameraShakeHorizontal:0.27}});
+assert.deepEqual(statChanges(shake(0.645),shake(0.542)).map(c=>c.path),['stability.adsCameraShakeVertical']);
+assert.deepEqual(statChanges(shake(0.645,0.645),shake(0.542,0.542)).map(c=>c.path),['stability.adsCameraShakeVertical']);
+// ADS spread groups with Range, not Accuracy (client lists GSpread_ADS under Range).
+const spread=v=>({waist:{hipSpreadDeg:2,adsSpreadDeg:v},weaponStats:{muzzleVelocityMps:v*100}});
+assert.deepEqual(groupStatChanges(statChanges(spread(0.5),spread(0.6))).map(g=>[g.title,g.details.map(c=>c.path)]),
+ [['Range',['waist.adsSpreadDeg','weaponStats.muzzleVelocityMps']]]);
 console.log('Matching recoil modes merge; distinct source values remain separate; kick axes yield to unit rows.');

@@ -11,6 +11,7 @@ import {join} from 'node:path';
 import {solveRust} from '../tools/rust_solve.mjs';
 import {DEFAULT_DATA, parseFlags, loadRuntime} from '../tools/proof_cli.mjs';
 import {objectiveValues} from '../tools/custom_objective.mjs';
+import {familyConflict} from '../builder/detailed-stats.mjs';
 
 const {flags} = parseFlags(process.argv.slice(2), {usage: 'node tests/rust_custom_objective.mjs [--data <dir>]',
   defaults: {data: undefined}});
@@ -28,7 +29,13 @@ const refusals = [
   [[{stat: 'accuracy', direction: 'higher'}, {stat: 'accuracy', direction: 'lower'}], /accuracy twice/],
   [[{stat: 'nope', direction: 'lower'}], /nope/],
   [[{stat: 'accuracy', direction: 'up'}], /lower or higher/],
+  // Opposite ways inside one substat family (builder/detailed-stats.mjs familyConflict).
+  [[{stat: 'control', direction: 'higher'}, {stat: 'vertical', direction: 'higher'}], /both are Control stats/],
+  [[{stat: 'adsTime', direction: 'lower'}, {stat: 'adsSpeed', direction: 'lower'}], /both are Handling stats/],
 ];
+// Same way inside a family, or opposite ways across families, is not a conflict.
+assert.equal(familyConflict([{stat: 'stability', direction: 'lower'}, {stat: 'breath', direction: 'higher'}]), null);
+assert.equal(familyConflict([{stat: 'control', direction: 'lower'}, {stat: 'adsTime', direction: 'lower'}]), null);
 for (const [objective, message] of refusals) {
   await assert.rejects(solve(M4A1, 'bd', custom(objective)), message, JSON.stringify(objective));
 }

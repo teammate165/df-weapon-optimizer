@@ -872,6 +872,8 @@ legacy-pattern fixture that caught the schedule bug.
 
 **Gun Stability retired (2026-12-20).** The RMS was DFTTK's simulation over the kick parameters, not a client value, and was hidden since 2026-12-07. Its stats, limits, Custom entries, `rms.rs`/`exp.rs`, the RMS box bound and the Node vertical-RMS preflight are removed (model schema 7). The kick-size stats, read straight from the firing-kick rows, replace it. The Gun Stability paragraphs below are history.
 
+**`abs` in stat expressions (2026-12-22).** Random kick reads `|midpoint|` of its range (`boxeval.rs` `BExpr::Abs`). |x| is not monotone, so an interval [lo, hi] encloses to itself when lo ≥ 0, to [−hi, −lo] when hi ≤ 0, and to [0, max(−lo, hi)] when it straddles 0: every member's |x| lies inside, so limit pruning stays sound. The kick score itself takes the value as a per-row constant coefficient (`kick_score.mjs`), so its bound is unchanged.
+
 Milestone 3 of the Rust solver adds these rules on top of the section
 above. Code: `solver/rust/src/` (`boxeval.rs`, `rms.rs`, `bound.rs`,
 `search.rs`, `symmetry.rs`).
@@ -1535,3 +1537,43 @@ Stall reports and numbers: [stall report](../sweeps/rust_profile_stalls.md#2026-
 - *The restrict fixpoint* (`tune.rs` `restrict`) repeats the existing sound narrowing, at most 8 passes or until no hull narrows. Each pass narrows hulls that already enclose every feasible tuning, so their intersection does too.
 - *Dive donation* (`search.rs` `dive`) hands the remaining siblings to the pool when a worker sleeps and the queue is empty. Every child is either dived or settled, so none is dropped; only the order changes.
 - *Skipping the tie bounds for a one-entry list* (`exact_tail`) leaves the tail at its lifted value. That value is a lower bound already, and the tie bounds could only raise it, so the bound is weaker, never wrong.
+
+## Rust solver: limit shaving and loss-only pin cutoff (2026-12-22)
+
+Stall report and numbers: [stall report](../sweeps/rust_profile_stalls.md#2026-12-22-two-sided-stat-limit-bands).
+
+**Limit shaving** (`boxeval.rs` `Evaluator::shave`, called from `bound_with` after `limits_possible`).
+- *Claim:* for each box slot that a stat limit reads and the loss or a later entry also reads (`shave_slots`), the bound may replace the slot's `mult_a` interval `[lo, hi]` with `[lo', hi']`, where `[lo, lo']` and `[hi', hi]` are pieces whose box fails `limits_possible`. The loss and tail bounds on the shaved box still bound every build in the box that meets the limits.
+- *Proof:*
+  - A target's value is `(start + addend)·(1 + mult_a)·mult_c`. A build in the box has one `mult_a` value `a ∈ [lo, hi]`. The box with `mult_a = [lo, m]` and every other field unchanged contains every build of the original box with `a ≤ m`.
+  - If that box fails `limits_possible`, no build with `a ≤ m` meets the limits (the box test is an enclosure of each limited stat). So every limit-meeting build has `a ∈ [m, hi]`. The upper end is symmetric. Later cuts are tested on the already-narrowed box, so each is valid given the previous ones.
+  - Only limit-meeting builds can be rows, so a bound over them is all pruning, pins and tunings need. The unlimited bound (`bound_unlimited`) is not shaved.
+  - The thin-piece test: a box inside a refuted box is refuted, since interval evaluation is inclusion-monotone. When the thinnest end piece the bisection could cut passes, no larger piece containing it can fail, so skipping that end cuts nothing.
+  - (Same day, later: the cut point is now found by binary search, and only the limits that read the slot are tested; a limit that does not read it gives the same verdict on every piece. See the next section.)
+- *Checklist:* inputs: only `mult_a` of slots that are already loss, tail or limit inputs. No cache, representative or tie change: ties are still recorded at loss leaves, and the shaved bound only drops combinations that no limit-meeting tuning extends (as `restrict` does). Rounding: outward interval arithmetic; a dyadic midpoint that is not strictly inside the interval stops the bisection. Zero weights: unchanged (the slot set comes from `core_loss_targets` and `tail_targets`).
+
+## Rust solver: exact shaving, products, coupled targets and Mult_A lattices (2026-12-22)
+
+Stall report and numbers: [stall report](../sweeps/rust_profile_stalls.md#2026-12-22-later-two-sided-bands-the-box-lost-what-the-limits-pin). All four rules run only under stat limits, inside `bound_with` after `limits_possible`, in this order: shave Mult_A and snap it to its lattice, couple the pairs (then `limits_possible` again), shave the products. A false from any step means no build in the box meets the limits, and the bound returns None as `limits_possible` does.
+
+**Binary-search shaving** (`Evaluator::shave_field`).
+- *Claim:* for an end of a slot's field interval `[lo, hi]`, if the piece `[lo, c]` is refuted, so is `[lo, c']` for every `c' ≤ c`; a binary search over `c` therefore finds a refuted piece whose end lies within `(hi − lo)/2^12` of the edge, and cutting it is the cut of the previous section.
+- *Proof:* inclusion monotonicity: `[lo, c'] ⊆ [lo, c]`, and interval evaluation of a sub-box encloses a subset. The search keeps one refuted end (`cut`) and one passing end (`open`). If the whole interval is refuted, the box is (the first test of `shave_field`). Only limits whose expression reads the slot (`stat_slots`) are evaluated: the others read no field that changes, so their verdict equals the full box's, which passed.
+
+**Product shaving** (`Evaluator::shave_products`).
+- *Claim:* a shaved slot whose Mult_C is not a point may be rewritten as Mult_A `[0, 0]` and Mult_C `P`, the enclosure of `(1 + mult_a)·mult_c` widened by 4 ulp of relative error each way; the box then still encloses every build's float value of the target, and `P` may be shaved like any field.
+- *Proof:* the scorer computes `v = fl(fl(X·Y)·M)` with `X = fl(start + addend)`, `Y = fl(1 + a)` and `M` the float Mult_C product. So `v = X·Y·M·(1 + θ)` with `|θ| ≤ 2u + u²`, that is `v = X·p` for the real `p = Y·M·(1 + θ)`. `Y` lies in the float enclosure `[fl(1 + lo), fl(1 + hi)]` (rounding is monotone), and the endpoint products of `Y·M` are within `u` of the reals, so `P` contains `p`. The rewritten box computes `fl(fl(X·1)·p) = fl(X·p) = v` (`v` is a float), and `Iv::mul` encloses `fl(x·p)` over the box, since rounding is monotone in each operand. Shaving `P` is then the shaving above. The rewrite runs after `couple`, which reads Mult_A, and no later code reads the slot's fields except through the fold (`value`, `BExpr::Value`).
+
+**Coupled targets** (`bound.rs` `alike_pairs`, `fill_diffs`; `Evaluator::couple`).
+- *Claim:* for a pair of slots `(x, y)` (both read, one limited, every present tuning control writing both with the same Mult_A values at every position), each `Contrib` carries `diff = Σ (term to y) − Σ (term to x)` as a `Sum`, and `BoxIn::diffs` is its `widen()`. Then every build's float Mult_A values satisfy `F_y − F_x ∈ diffs[j]`, and intersecting `x` with `y − d` and `y` with `x + d` drops no build.
+- *Proof:* an item's or a tuning position's diff is set from its own sums: `[down(b.lo − a.hi), up(b.hi − a.lo)]` encloses the real difference, its magnitude is `a.mag + b.mag` and its count `a.n + b.n`. `plus` adds and `hull` takes the hull, as for every other sum, so a box's diff encloses the real difference of the two real sums. Each float running sum is within `n·EPS·mag` of its real sum (`Sum::widen`); the diff's own count and magnitude dominate both (`(n₁ + n₂)(m₁ + m₂) ≥ n₁m₁ + n₂m₂`), so `widen()` covers both rounding errors. The intersections use outward-rounded real bounds (`down`/`up`; `Iv::add` encloses float results, not real ones). The pair condition is not needed for soundness: it picks pairs whose difference is a point within a layout, where the intersection pays.
+
+**Mult_A lattices** (`bound.rs` `lattice_steps`; `Evaluator::snap`).
+- *Claim:* when every Mult_A term the model can write to a slot (weapon and item operations, every tuning grid value; a laser term may also be 0) is within 1e-13 of a whole multiple of a step `δ ≥ 1e-5` and at most 10 in size, every build's float Mult_A value lies within `LATTICE_TOL = 1e-7` of `δ·ℤ`, so the interval may be rounded inward to `[δ·⌈(lo − τ)/δ⌉ − τ, δ·⌊(hi + τ)/δ⌋ + τ]`.
+- *Proof:* the real sum of a build's terms is `δN + Σeᵢ` with `|eᵢ| ≤ 1e-13`; a build mounts far fewer than 1,000 terms on one target, so the term error is under 1e-10. The float running sum is within `n·EPS·mag ≤ 1000 · 2.3e-16 · 1e4 < 3e-9` of the real sum. Both are well under `τ`, so the float value is within `τ` of `δN`. No lattice point inside `[lo, hi]` is lost: the rounded ends keep `τ` of slack each way, and an end that lands on a lattice point to within rounding of the division keeps it. An empty result means no build in the box.
+- *Checklist (all four):* inputs: only fields of slots already loss, tail or limit inputs, and the model's own operation values. No cache key changes: the shaved box feeds the bound only, and pins, tie records and representatives are as before. Ties: unchanged, losses still compare exactly at leaves. Rounding: outward, as above. Zero weights: the slot sets come from `core_loss_targets`, `tail_targets` and the limits. Scope: stat limits only; the unlimited bound (`bound_unlimited`) is untouched.
+
+**Loss-only pin cutoff** (`tune.rs` `best_tuning`, children of a node at or below the loss leaf).
+- *Claim:* in a pin's tuning (`loss_only` and `record_ties`, set only by `pinned_loss`), once the best row's loss equals the current loss leaf's exact loss, the leaf's remaining limit-control completions can be skipped.
+- *Proof:* `pinned_loss` reads the row's loss, the ties recorded at loss leaves (before this cutoff), and `tail[0]`, which the loss fixes. The skipped completions share the leaf's loss, so they change none of these.
+- *Checklist:* cache: the cached pin holds the loss and the ties, both unchanged. Ties: recorded at `depth == loss_controls`, before any skip. Proposals and full leaf tunings still search the whole tail: a proposal's tail prunes, and skipping it lost two Custom grid cases at 10 s.

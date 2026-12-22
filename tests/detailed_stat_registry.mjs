@@ -25,7 +25,7 @@ const count = Number(flag('--count', 40)), seed = Number(flag('--seed', 1));
 const modules = {curves, kernel, calculate};
 
 // Registry shape.
-const kinds = new Set(['value', 'read', 'num', 'or', 'coalesce', 'add', 'mul', 'div', 'fround', 'floor', 'ratioToBase', 'overrideProduct',
+const kinds = new Set(['value', 'read', 'num', 'or', 'coalesce', 'add', 'mul', 'div', 'fround', 'floor', 'abs', 'ratioToBase', 'overrideProduct',
   'recoilSpan']);
 for (const [id, stat] of Object.entries(detailedStats)) {
   for (const key of ['label', 'unit']) assert.equal(typeof stat[key], 'string', `${id}.${key}`);

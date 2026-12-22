@@ -11,7 +11,7 @@ import {createStatResponseView} from './stat-response-view.js';
 import {createRecoilChart} from './recoil-chart.js';
 import {createWeaponImage} from './weapon-layers.js';
 import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs';
-import {detailedStats} from './detailed-stats.mjs';
+import {detailedStats,familyConflict} from './detailed-stats.mjs';
 import {createDetailedLimits,formatDetailed} from './detailed-limits.js';
 import {createCustomObjective,customStatLabel} from './custom-objective.js';
 import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js';
@@ -340,8 +340,7 @@ function renderCalibrationSummary(){
  const unitKicks=['randomKickHorizontal','randomKickVertical'].every(key=>Number.isFinite(current.recoil[key])&&Number.isFinite(base.recoil[key]));
  const metrics=[...majorStatGroups.map(g=>[g.title,current.panel[g.key],base.panel[g.key]]),row('handling.adsTimeMs'),
   row(Number.isFinite(current.recoil[recoilSpanMetrics[1][0]])&&Number.isFinite(base.recoil[recoilSpanMetrics[1][0]])?recoilSpan:'recoil.autoVertical'),
-  // ADS vertical camera shake (DeltaForceAPI amplitude) where the weapon has it, else the Camera Stability ratio.
-  row([current,base].every(s=>Number.isFinite(s.stability.adsCameraShakeVertical))?'stability.adsCameraShakeVertical':'stability.fireCameraStability'),
+  row('stability.adsCameraShakeVertical'),
   ...(unitKicks?[row('recoil.randomKickHorizontal'),row('recoil.randomKickVertical')]:[row('recoil.fireWeaponStability')])];
  $('calibration-stats').innerHTML=metrics.map(([label,value,baseline])=>`<span>${esc(label)}<strong>${fmt(value,3)}<small>${value-baseline>0?'+':''}${fmt(value-baseline,3)}</small></strong></span>`).join('');
 }
@@ -397,7 +396,7 @@ const weightSelections=Object.fromEntries(Object.entries(presetTemplates).map(([
 const selectedPreset=()=>$('optimizer-preset').value;
 const hasInvalidWeightInput=()=>Boolean($('optimizer-weight-sliders').querySelector('input[type="number"]:invalid'));
 const weightLimit=$('optimizer-weight-limit');
-const validWeightSelection=()=>selectedPreset()==='custom'?customObjective.value().length>0
+const validWeightSelection=()=>selectedPreset()==='custom'?customObjective.value().length>0&&!familyConflict(customObjective.value())
  :!hasInvalidWeightInput()&&Object.values(weightSelections[selectedPreset()]).some(value=>value>0);
 function objectiveRequest(r){
  const preset=r.preset??'recoil',template=presetTemplates[preset];
@@ -456,7 +455,7 @@ function updateWeightControls(editedInput){
   ?'Weights share 100 points. Zero excludes a metric.'
   :'Weights are independent and scored as shares of their total. Zero excludes a metric.';
  const error=$('optimizer-weight-error');
- error.textContent=key==='custom'?'Add at least one stat to the priority list.':hasInvalidWeightInput()
+ error.textContent=key==='custom'?(customObjective.value().length?`${familyConflict(customObjective.value())}.`:'Add at least one stat to the priority list.'):hasInvalidWeightInput()
   ?'Enter a whole number from 0 to 100 for each weight.'
   :'Set at least one weight above zero.';
  error.hidden=validWeightSelection();
@@ -491,7 +490,7 @@ function updateSearchNote(){
  $('optimizer-search-note').textContent=coordinatePasses()
   ?'Coordinate passes: very fast search.'
   :rustSearch()?'Rust (local): exhaustive search by the Rust solver on this computer. Stop keeps the best builds found so far.'
-  :'Exact ordinary: exhaustive search by the Rust solver. Stop keeps the best builds found so far.';
+  :'WASM: exhaustive search by the Rust solver in this browser. Stop keeps the best builds found so far.';
 }
 // One-line summaries shown when a settings group is folded.
 const optionText=select=>select.options[select.selectedIndex]?.text??'';

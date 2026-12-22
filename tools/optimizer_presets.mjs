@@ -36,7 +36,7 @@ export const presets = {
       const patternModel=triggerPattern?.kind??(chartPattern?'ads-chart-speed-tier-v2':'legacy-multiplier-v1');
       // Kick: squared against the felt level in units, or relative to stock without a firing-kick profile
       // (tools/kick_score.mjs). It is never divided by the stock baseline in `score`.
-      const kickModel=(pack.firingKickProfile?.randomKick?'felt-v1':'gunkick-v1')+(pack.firingKickRows?'+rows':'');
+      const kickModel=(pack.firingKickProfile?.randomKick?'felt-v2':'gunkick-v1')+(pack.firingKickRows?'+rows':'');
       const stockState=kernel.u(pack,stock,{tacticalEffective:true,mode,tunes:{}});
       const kickParams=kickCoefficients(pack,stockState);
       // Camera shake: the ADS row's amplitudes, or the multipliers alone on a weapon with no ADS shake amplitude.

@@ -60,6 +60,15 @@ async function run() {
     assert.deepEqual(await order(), ['hipMaxSpread', 'adsTime', 'control']);
     // A listed stat is no longer offered.
     assert.equal(await page.locator('#custom-objective-add option[value="hipMaxSpread"]').count(), 0);
+    // ADS time lower with ADS movement speed lower pulls Handling both ways: refused until it is removed.
+    await page.locator('#custom-objective-add').selectOption('adsSpeed');
+    const adsSpeed = page.locator('#custom-objective-list > li[data-stat="adsSpeed"]');
+    assert(await page.locator('#generate').isEnabled(), 'same-way Handling entries run');
+    await adsSpeed.locator('.custom-objective-direction').click();
+    assert(await page.locator('#generate').isDisabled(), 'a within-family direction mix cannot run');
+    assert.match(await page.locator('#optimizer-weight-error').innerText(), /both are Handling stats/);
+    await adsSpeed.locator('.custom-objective-remove').click();
+    assert(await page.locator('#optimizer-weight-error').isHidden());
 
     // Drag Control to the top, then Alt+ArrowDown twice moves it back to the bottom.
     await page.locator('#custom-objective-list > li[data-stat="control"] .custom-objective-handle')
@@ -107,7 +116,7 @@ async function run() {
       assert.equal(await pages.locator('#optimizer-preset option[value="custom"]').count(), 0, 'Pages offers Custom');
     } else console.log('note: STATIC_SITE_URL unset; the Pages export check did not run');
     console.log(JSON.stringify({passed: true, max: [max.cost, max.objective_values], checks: ['Custom selects Rust',
-      'drag and drop', 'Alt+Arrow moves', 'direction toggle', 'remove', 'certified hip spread 1.88']}, null, 2));
+      'drag and drop', 'Alt+Arrow moves', 'family conflict refused', 'direction toggle', 'remove', 'certified hip spread 1.88']}, null, 2));
   } finally {
     await browser.close();
     server.stop();

@@ -180,3 +180,58 @@ Three TODO items from the 2026-12-21 review, fixed in this order. Proofs: [pruni
 | Operations, fire rate lower, then ADS time | 6.7 s | 10.9 s |
 
 The trade is kept for M4A1 shake (11.0 → 8.1 s) and the plateau pins under Custom; a cheaper pinned tuning for flat cores would recover it.
+
+## 2026-12-22: two-sided stat-limit bands
+
+Proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#rust-solver-limit-shaving-and-loss-only-pin-cutoff-2026-12-22). Cases: `.scratch/recoil-isolation/run2-recheck.mjs` (the isolation script on the renamed tools), M4A1 Operations, ±5 % band on every other element, 10 s.
+
+**Report:** still open after 2026-12-21. Before: 10 of 18 cases with no build, 7 Best found, 1 certified (pattern H higher). In vertical kick lower, pinned tunings took 238 of 239 core-s.
+
+**Cause.** One target feeds a limit and the objective on different axes: the kick targets (`KICK_RANDOM`, `KICK_SPRING`) carry both the horizontal kick under a floor and the vertical kick being lowered, and pattern H and V share their tune multipliers. This is the substat-family coupling from the Custom refusal, inside the solver. `limits_possible` tests each limit alone, and the loss bound ignored the floor, so every pin proved by enumeration that the bound's loss was out of reach: a single loss leaf, then about 400 limit-control nodes each refuted only at its last control (`restrict` never failed: each control passes against the others' hulls).
+
+**Tried and dropped** (measured on vertical kick lower):
+- Joint k-d bisection of the limit controls' positions in the tuning: pinned tunings 238 → 24 core-s, but the cost moved to full leaf tunings at 120 k bounds per refuted layout, and once shaving was in it lowered the pin count (97 vs 316 in 30 s).
+- Bisecting the box's mapped main ranges inside the limit test: no change; the failing layouts have their mains decided.
+
+**Fixes:**
+- *Limit shaving* (`boxeval.rs` `shave`): each slot a limit and the loss or a later entry read has its `mult_a` interval cut, by bisection, to the part where the limits can hold. A thin-piece test first skips an end that cannot be cut; without it AN-94 limited went 2.06 → 3.18 s and SKS vertical limited 23 → 100 ms.
+- *Pin cutoff* (`tune.rs`): a pin's tuning stops completing a loss leaf once a row meets the limits at that loss. Proposals keep the full tail; applying the cutoff to them lost two Custom grid cases at 10 s.
+
+**After:** 4 no build, 12 Best found (vertical kick lower 95.06 at 10 s, 95.049 at 30 s), 1–2 certified (horizontal gun kick higher certifies in about 7 s on some runs). Vertical kick lower now spends its time in full leaf tunings (630 core-s in 30 s): 48 loss-tied combinations each search the tail entry (vertical random kick) over the limit controls.
+
+**Gate:** `verify_rust` 13/13, benchmark certificates identical. `diff_rust` against `3cf32a2`: weights 44 cases, 43 identical, 1 open in both; Custom grid at 10 s, 187 cases, 170 identical, 2 new, 3 lost at the cutoff, all 3 identical at 30 s (treatment ×0.44 and ×0.91); 0 different.
+
+**Still open:** no band case certifies in 10 s, so none joined the benchmarks. Next: the tied leaf tunings, i.e. a tail bound that carries the limits jointly, or shaving `addend` and `mult_c` too.
+
+## 2026-12-22 (later): two-sided bands, the box lost what the limits pin
+
+Proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#rust-solver-exact-shaving-products-coupled-targets-and-mult_a-lattices-2026-12-22). Case: M4A1 Operations, vertical kick lower (spring, then random), ±5 % band on every other element; scratch model `.scratch/recoil-isolation/band/m4-sol.json`, request `band/kickV-lower.req`. The 18-case runner is `.scratch/recoil-isolation/run4.mjs` (`BIN`, `OUT`).
+
+**What the problem is.** In M4A1's data the kick targets move as one factor. Every kick slider writes the same Mult_A curve to `GGunkickRandom` and `GGunkickSpring` (22 of 22 controls), the Control main scales both through the same curve, and the parts that write Mult_C write both. The gun-kick axis targets are constant (no part writes them). So random and spring kick, horizontal and vertical, are all one factor `f = (1 + m)·c` times constants: the horizontal floors pin `f ≥ 0.95` and the objective is `f`. The pattern has the same shape: 165 of 165 pattern sliders write the same curve to `GRecoil_V` and `GRecoil_H`. The box treats every target's Mult_A and Mult_C as independent intervals, so it lost this in four places:
+
+| Gap | Seen as | Fix |
+|---|---|---|
+| Shave precision | six dyadic halvings cut spring kick's Mult_A to −0.06; the floor is at −0.043. The best build's own leaf bound was 93.31 under a 95.06 build | binary search for the cut, testing only the limits that read the slot |
+| Products | with the Control main open, Mult_C is wide, and a floor on `(1 + m)·c` cuts neither factor. Node bound 82.7 down the best build's path, 95.0 only at depth 17 | shave the product (`shave_products`) |
+| Shared targets | a floor on random kick never reached spring kick; a V band and an H band that cannot both hold each passed alone | coupled pairs: a difference sum per pair in `Contrib`, intersected after shaving |
+| Discreteness | the optimum is the smallest reachable `f` above 0.95, while every box across the edge kept 0.95 as its bound: 458 k open nodes at 95.000 under a 95.04 build | Mult_A lattices: every slider and part value is a multiple of 0.0008 (kick) or 0.0004 (pattern), so a shaved range rounds inward to the lattice |
+
+**After, vertical kick lower** (10 s): bound 82.74 → 95.000 (the true floor), best 95.06 → 95.04; 20 s: 95.0149. Still Best found: the open nodes are those with the Control main undecided, where `c` is an interval and the lattice cannot apply.
+
+**After, all 18 cases** (10 s, one run each; run to run, the counts move by one or two):
+
+| Binary | No build | Best found | Certified |
+|---|---|---|---|
+| control (shaving as of the section above) | 5 | 12 | 1 (pattern H higher, 4.5 s) |
+| new | 7 | 10 | 1 (pattern H higher, 3.0 s, same build) |
+
+Where both found a build, the new one is at least as good: pattern V lower 5.178 (control: none), pattern H lower 2.047 (2.096), vertical kick lower 0.5226 (0.5228), vertical kick higher 0.5773 (0.5771). The new binary misses gun kick H/V higher, gun kick V lower and fire rate higher, which the control found. On M4A1 those objectives are constant over every build (no part writes the gun-kick axis targets), so the run is a pure search for any feasible build and then the cheapest: equal bounds everywhere, and the tighter bound costs about 3× per node (42 against 13 µs on gun kick H lower), so fewer leaves are reached in 10 s.
+
+**Tried and dropped:** deeper-first order among equal frontier keys. Gun kick H lower found a build at once, but vertical kick lower then found none: its bounds differ by rounding noise, so they never tie. A primal heuristic (try the stock build first) would settle the constant-objective cases, but it is specific to bands around stock.
+
+**Gate:** `verify_rust` 13/13, the 21 standing benchmark certificates identical. The three limited benchmarks, 3 runs each, control → new: AN-94 limited 2.25 → 2.23 s, SKS vertical limited 54 → 55 ms, M4A1 [ADS time, perceived recoil] under a shake limit 20.8 → 19.4 s. `diff_rust` against the control, benchmark weapons × default/pattern/camera/kick: 44 cases, 43 identical, 1 open in both (M4A1 bd default at 30 s, as before), wall time ×0.99. The Custom grid was not rerun: it has no stat limits, and every rule here runs only under them.
+
+**Still open:**
+- *Nodes with a curve-mapped main open:* the lattice needs a point Mult_C. Splitting the box per main value would make the bound exact per value, at one evaluation per value.
+- *Constant objectives under bands:* best-first with every key equal finds its first build late.
+- None of the band cases certifies in 10 s, and the band requests need the scratch model's `__floor` twins, which the benchmark file cannot express. Pattern H higher certifies in 3 s with an identical build under both binaries and would make a good benchmark once floors on cap-direction stats are requestable.

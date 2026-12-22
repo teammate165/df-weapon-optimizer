@@ -2,7 +2,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 9;
+pub const SCHEMA: u32 = 10;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -470,6 +470,7 @@ pub enum StatExpr {
     Div { args: Vec<StatExpr> },
     Fround { args: Vec<StatExpr> },
     Floor { args: Vec<StatExpr> },
+    Abs { args: Vec<StatExpr> },
     /// `base ? x / base : 1`, `base` being x on the stock build without tactical effects.
     RatioToBase { args: Vec<StatExpr>, base: Option<f64> },
     /// Product of (1 + modifier) over the applied special-fire overrides, in kernel order.

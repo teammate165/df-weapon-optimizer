@@ -25,7 +25,7 @@
 //   ['read', source, ...keys]     pack data through the build's references (`detailedStatSources`); undefined
 //                                 when missing (optional chaining). A source with `rows` reads the row the build's
 //                                 `rows.target` value selects (a part's firing-animation swap) instead of its object.
-//   ['num', c]  ['or', a, b] (a || b)  ['coalesce', a, b] (a ?? b)  ['add', a, b]  ['mul', a, b]  ['div', a, b]  ['fround', a]  ['floor', a]
+//   ['num', c]  ['or', a, b] (a || b)  ['coalesce', a, b] (a ?? b)  ['add', a, b]  ['mul', a, b]  ['div', a, b]  ['fround', a]  ['floor', a]  ['abs', a]
 //   ['ratioToBase', a]            a / (a on the stock build without tactical effects), or 1 when that is 0
 //                                 (the calculator's normalization of `current` by `base`).
 //   ['overrideProduct', field]    the product of (1 + baseStatModifiers[field]) over the applied special-fire
@@ -45,7 +45,8 @@ const coalesce = (a, b) => ['coalesce', a, b];
 // Weapon kick sizes, in the firing-kick profile's model units (docs/recoil/absolute_kick_and_sway_sources.md): a
 // source range or amplitude of the build's firing-kick row (the weapon's own, or the one a mounted part swaps in),
 // times the resolved kick intensity, the gun-kick axis scale and the profile's axis scales. Random kick is the
-// width of the random yaw (horizontal) or pitch (vertical) range; spring kick is the mean spring amplitude per
+// spread plus the drift of the random yaw (horizontal) or pitch (vertical) range: its width plus |its midpoint|
+// (a one-sided range also pushes steadily one way, 2026-12-22); spring kick is the mean spring amplitude per
 // shot (range midpoint times kicks per fire) of the left/right (horizontal) or up (vertical) spring.
 const kickProfile = (...keys) => read('firingKick', ...keys);
 const axisScale = key => coalesce(kickProfile('axisScales', key), num(1));
@@ -54,8 +55,11 @@ const gunKickScale = axis => ['div', ['mul', value('GGunKick' + axis, gunKickRef
   gunKickReference];
 const randomIntensity = value('GGunkickRandom', ['or', read('behavior', 'kickScales', 'randomKickScale'), num(1)]);
 const springIntensity = value('GGunkickSpring', ['or', read('behavior', 'kickScales', 'springKickScale'), num(1)]);
-const randomKick = (range, axis, scale) => ['mul', sub(kickProfile('randomKick', range, 'max'), kickProfile('randomKick', range, 'min')),
+const randomKick = (range, axis, scale) => {
+  const [min, max] = [kickProfile('randomKick', range, 'min'), kickProfile('randomKick', range, 'max')];
+  return ['mul', ['add', sub(max, min), ['abs', ['div', ['add', min, max], num(2)]]],
   ['mul', ['mul', randomIntensity, gunKickScale(axis)], axisScale(scale)]];
+};
 const springKick = (spring, axis, scales) => {
   const at = (...keys) => coalesce(kickProfile('springKicks', spring, ...keys), num(0));
   const amplitude = ['mul', ['div', ['add', at('absRange', 'min'), at('absRange', 'max')], num(2)],
@@ -136,6 +140,37 @@ export const detailedStats = {
 
 /** The stats the builder offers as limits: every registry stat not marked `hidden`, in registry order. */
 export const limitChoiceIds = () => Object.keys(detailedStats).filter(id => !detailedStats[id].hidden);
+// Custom objective families: the client's WeaponMainAttributeTable curving items. Within one, every stat moved the
+// family's benefit way on 95–100% of measured part moves (2026-12-21), so a list asking one better and another worse
+// in the same family is refused. Range is left out (velocity is its only curved stat).
+const objectiveFamilies = {
+  control: ['vertical', 'horizontal', 'randomKickHorizontal', 'randomKickVertical', 'springKickHorizontal',
+    'springKickVertical', 'gunKickHorizontal', 'gunKickVertical'],
+  handling: ['adsTime', 'adsSpeed'],
+  stability: ['breath', 'movementSway', 'hitCameraSway', 'adsCameraShakeVertical', 'adsCameraShakeHorizontal',
+    'hipCameraShakeVertical', 'hipCameraShakeHorizontal'],
+  accuracy: ['hipMaxSpread'],
+};
+const capital = s => s[0].toUpperCase() + s.slice(1);
+
+/** Why an objective [{stat, direction}] asks opposite ways inside one family, or null when it does not. */
+export function familyConflict(objective) {
+  const seen = {};
+  for (const {stat, direction} of objective ?? []) {
+    const family = Object.hasOwn(objectiveFamilies, stat) ? stat
+      : Object.keys(objectiveFamilies).find(f => objectiveFamilies[f].includes(stat));
+    if (!family) continue;
+    const better = family === stat ? 'higher' : detailedStats[stat].direction === 'max' ? 'lower' : 'higher';
+    const entry = {label: family === stat ? capital(stat) : detailedStats[stat].label, direction, improves: direction === better};
+    const first = seen[family] ??= entry;
+    if (first.improves !== entry.improves) {
+      return `${first.label} ${first.direction} and ${entry.label} ${entry.direction} pull against each other: ` +
+        `both are ${capital(family)} stats, which improve together`;
+    }
+  }
+  return null;
+}
+
 for (const stat of Object.values(detailedStats)) {
   stat.requires ??= [];
   stat.lossAligned ??= false;
@@ -226,6 +261,7 @@ export function evaluateDetailedStat(pack, expression, context) {
       case 'div': return run(e[1], state) / run(e[2], state);
       case 'fround': return Math.fround(run(e[1], state));
       case 'floor': return Math.floor(run(e[1], state));
+      case 'abs': return Math.abs(run(e[1], state));
       case 'ratioToBase': {
         const base = run(e[1], context.baseState());
         return base ? run(e[1], state) / base : 1;

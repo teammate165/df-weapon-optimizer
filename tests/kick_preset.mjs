@@ -36,7 +36,7 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   const recoil = presets.recoil.create(contextOf(akm, {weights: {pattern: 0, camera: 0, kick: 1}}));
   const stock = recoil.raw(curves.o(akm, [], mode), {});
   near(stock.kick, 41.9225, 1e-3, 'AKM stock kick');
-  assert.equal(stock.kick_model, 'felt-v1+rows');
+  assert.equal(stock.kick_model, 'felt-v2+rows');
   near(recoil.score(stock), 100, 1e-9, 'stock loss is 100');
   const min = recoil.raw(curves.o(akm, minKick.config, mode), minKick.tunes);
   near(recoil.score(min), 100 * min.kick / stock.kick, 1e-9, 'min build loss');

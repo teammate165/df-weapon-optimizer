@@ -650,7 +650,10 @@ pub fn best_tuning(
                     continue;
                 }
                 if let Some(exact_loss) = ctx.exact_loss {
-                    if depth >= loss_controls && exact_loss == bst.loss && bst.tail.cmp_lex(&tail_lb) == Ordering::Less {
+                    // Pins (`pinned_loss`: loss-only, recording ties) read only the loss and the primary key it
+                    // fixes: once a row meets the limits at this loss, the other completions only change later
+                    // entries. Proposals keep the full tail: their row's tail prunes.
+                    if depth >= loss_controls && exact_loss == bst.loss && ((stats.loss_only && stats.record_ties) || bst.tail.cmp_lex(&tail_lb) == Ordering::Less) {
                         continue;
                     }
                 }

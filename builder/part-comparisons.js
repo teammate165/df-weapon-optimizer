@@ -3,9 +3,11 @@
 import {majorStatGroups,recoilSpanMetrics,statDefinitions,statRowPlan,valueAt} from './stat-definitions.js';
 export {majorStatGroups,recoilSpanMetrics};
 
+// ADS spread goes with range and velocity: the client lists GSpread_ADS under Range, not Accuracy (WeaponMainAttributeTable).
+const rangePaths=['weaponStats.validDamageRangeMeters','weaponStats.muzzleVelocityMps','waist.adsSpreadDeg','waist.aimMaxSpreadDeg'];
 export function groupStatChanges(changes){
- const result=majorStatGroups.map(group=>({title:group.title,summary:changes.find(c=>c.path==='panel.'+group.key),details:changes.filter(c=>c.path.startsWith(group.detail+'.'))}));
- const range=changes.filter(c=>['weaponStats.validDamageRangeMeters','weaponStats.muzzleVelocityMps'].includes(c.path));
+ const result=majorStatGroups.map(group=>({title:group.title,summary:changes.find(c=>c.path==='panel.'+group.key),details:changes.filter(c=>c.path.startsWith(group.detail+'.')&&!rangePaths.includes(c.path))}));
+ const range=changes.filter(c=>rangePaths.includes(c.path));
  const other=changes.filter(c=>c.path.startsWith('weaponStats.')&&!range.includes(c));
  if(range.length)result.push({title:'Range',details:range});
  if(other.length)result.push({title:'Weapon',details:other});
