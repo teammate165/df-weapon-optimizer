@@ -175,7 +175,8 @@ async function run() {
       const out = await solve(page, stuck(), {stopAfterMs: 200});
       assert.equal(out.solver.engine, 'wasm');
       assert.equal(out.solver.interrupted, true);
-      assert(out.latency < 4000, `stop took ${out.latency} ms`);
+      // Includes the 2 s delay and, on the live site, real downloads; an ignored stop would run over 20 s.
+      assert(out.latency < 10000, `stop took ${out.latency} ms`);
       console.log(`stop during load: QJB 201 ended ${out.latency.toFixed(0)} ms after the stop`);
       await page.close();
     }
