@@ -1,9 +1,9 @@
 // Presets own objective semantics; the search owns mounting, tuning and costs.
-import {detailedStats} from '../detailed-stats.mjs?v=45848ed07f39300c';
-import {presets} from './optimizer_presets.mjs?v=45848ed07f39300c';
-import {validateObjective} from './custom_objective.mjs?v=45848ed07f39300c';
+import {detailedStats} from '../detailed-stats.mjs?v=a3d41348c622ea92';
+import {presets} from './optimizer_presets.mjs?v=a3d41348c622ea92';
+import {validateObjective} from './custom_objective.mjs?v=a3d41348c622ea92';
 export const statIds = {control:'3', handling:'5', stability:'6', accuracy:'4'};
-/** Validate a request's constraints. `custom: true` (the Accelerated front door only) admits the Custom preset; every
+/** Validate a request's constraints. `custom: true` (the Rust front door only) admits the Custom preset; every
  * other engine refuses it. */
 export function policy(request, {custom = false} = {}) {
   const forbidden = request.forbidden_item_ids ?? [];
@@ -15,9 +15,10 @@ export function policy(request, {custom = false} = {}) {
   if (conflict) throw Error(`Attachment ${conflict.itemId} is both locked and forbidden`);
   const preset=request.preset??'recoil';
   if(preset==='custom'){
-    if(!custom)throw Error('Custom objectives need the Accelerated (local) solver');
+    if(!custom)throw Error('Custom objectives need an exact search (WASM or Rust (local))');
     validateObjective(request.objective);
-  }else if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');
+  }else if(preset==='agility')throw Error('Highest Agility was removed (2026-12-21); use Custom');
+  else if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');
   const minimums=request.minimum_stats??{};
   if(!minimums || Array.isArray(minimums) || typeof minimums!=='object' || Object.entries(minimums).some(([k,v])=>!Object.hasOwn(statIds,k)||!Number.isFinite(v)||v<0))throw Error('minimum_stats accepts nonnegative control, handling, stability and accuracy only');
   const detailedLimits=request.stat_limits===undefined?{}:request.stat_limits;
@@ -27,7 +28,7 @@ export function policy(request, {custom = false} = {}) {
   }
   if(Object.keys(detailedLimits).length && request.search_method!==undefined &&
     !['coordinate_passes','exact_ordinary','exact_ordinary_staged'].includes(request.search_method)){
-    throw Error('Detailed stat limits require Exact ordinary or Coordinate passes');
+    throw Error('Sub stat limits require Exact ordinary or Coordinate passes');
   }
   const automatic=request.effectiveness_targets===undefined;
   const targets=request.effectiveness_targets??[50,60,70,80,90];

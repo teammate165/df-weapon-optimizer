@@ -1,12 +1,15 @@
 // Custom priority-list objectives (docs/superpowers/specs/2026-12-12-priority-objective-design.md): validation and the
-// engine's keys, exactly as the Accelerated solver computes them (solver/accelerated/src/objective.rs), so the front
+// engine's keys, exactly as the Rust solver computes them (solver/rust/src/objective.rs), so the front
 // door can replay every row bit for bit. Browser-safe: no Node APIs.
-import {detailedStats} from '../detailed-stats.mjs?v=45848ed07f39300c';
-import {detailedStatValues, ignoredStatIds} from './detailed_stat_values.mjs?v=45848ed07f39300c';
+import {detailedStats, familyConflict} from '../detailed-stats.mjs?v=a3d41348c622ea92';
+import {detailedStatValues, ignoredStatIds} from './detailed_stat_values.mjs?v=a3d41348c622ea92';
+import {presets} from './optimizer_presets.mjs?v=a3d41348c622ea92';
 
 export const MAX_OBJECTIVE_TERMS = 8;
 // optimizer_policy.mjs statIds (not imported: policy imports this module).
 const MAIN = {control: '3', handling: '5', stability: '6', accuracy: '4'};
+// Lowest Recoil's loss at the default weights (tools/perceived_recoil.mjs; stock 100), lower only (2026-12-21).
+export const PERCEIVED_RECOIL = 'perceivedRecoil';
 
 /** Throw the solver's refusal for a malformed list or a stat this weapon cannot measure. */
 export function validateObjective(objective, pack) {
@@ -20,23 +23,43 @@ export function validateObjective(objective, pack) {
     if (term?.direction !== 'lower' && term?.direction !== 'higher') {
       throw Error(`objective direction must be lower or higher, not ${term?.direction}`);
     }
+    if (stat === PERCEIVED_RECOIL) {
+      if (term.direction !== 'lower') throw Error(`${PERCEIVED_RECOIL} can only be lowered`);
+      return;
+    }
     if (!Object.hasOwn(MAIN, stat) && !Object.hasOwn(detailedStats, stat)) {
       throw Error(`objective stat ${stat} is neither a main stat nor a registered detailed stat`);
     }
     if (unavailable.has(stat)) throw Error(`objective stat ${stat} cannot be measured on this weapon`);
   });
+  const conflict = familyConflict(objective);
+  if (conflict) throw Error(`objective ${conflict}`);
 }
 
 /** Each entry's raw value on a build: main stats as floors read them, detailed stats as limits do. */
 export function objectiveValues(objective, pack, mode, build, tunes, modules) {
   let mains;
-  const detailedIds = objective.map(t => t.stat).filter(stat => !Object.hasOwn(MAIN, stat));
+  const detailedIds = objective.map(t => t.stat).filter(stat => !Object.hasOwn(MAIN, stat) && stat !== PERCEIVED_RECOIL);
   const detailed = detailedIds.length ? detailedStatValues(pack, mode, build, tunes ?? {}, modules, undefined, detailedIds) : {};
   return objective.map(({stat}) => {
+    if (stat === PERCEIVED_RECOIL) {
+      const scorer = perceivedScorer(pack, mode, modules);
+      return scorer.score(scorer.raw(build, tunes ?? {}));
+    }
     if (!Object.hasOwn(MAIN, stat)) return detailed[stat];
     mains ??= modules.kernel.u(pack, build, {mode, tacticalEffective: true, tunes: tunes ?? {}}).numeric.mainAttr;
     return mains[MAIN[stat]];
   });
+}
+
+const perceivedScorers = new WeakMap();
+// Lowest Recoil at the default weights, once per pack and mode.
+function perceivedScorer(pack, mode, {kernel, curves, calculate}) {
+  if (!perceivedScorers.has(pack)) perceivedScorers.set(pack, new Map());
+  const byMode = perceivedScorers.get(pack);
+  if (!byMode.has(mode)) byMode.set(mode, presets.recoil.create({pack, request: {mode}, kernel, curves, calculate, mode,
+    resolve: config => curves.o(pack, config, mode)}));
+  return byMode.get(mode);
 }
 
 /** Priority 1's raw value on the stock build (no attachments, no tunes), as the solver scales against. */

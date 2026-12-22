@@ -12,11 +12,11 @@ respective owners. This is an independent, unofficial project.
 Source model: dfttk snapshot `20261210-midseason-balance.1`. Global/Garena validation,
 prices and translations remain provisional.
 
-Generate offers two search methods. **Coordinate passes** (default) improves one
-attachment or calibration at a time and labels its results Best found.
-**Exact ordinary** (Lowest Recoil) proves Max, Min and Balanced across ordinary
-attachments and legal calibration, and labels each result certified or Best found
-when its time budget ends first.
+Generate offers two search methods. **WASM** (default; Lowest Recoil
+and Custom) proves Max, Min and Balanced across ordinary attachments and legal
+calibration, and labels each result Proven optimal, or Best found when its time
+budget ends first. **Coordinate passes** (Lowest Recoil) improves one attachment
+or calibration at a time and labels its results Best found.
 Saved builds stay in this browser's cookies; JSON export provides a backup.
 
 Generated from the `source` branch by `tools/build_github_pages.py`; do not edit

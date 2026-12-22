@@ -1,11 +1,11 @@
 // The detailed-stat registry: the one place a detailed stat is defined. Adding or removing a stat is a change
 // to one entry of `detailedStats`; every consumer (builder UI, request validation, the JS evaluator, Exact
-// ordinary's bounds, stat directions, the Accelerated exporter and the Rust solver) reads it from here.
+// ordinary's bounds, stat directions, the Rust exporter and the Rust solver) reads it from here.
 //
 // Each entry:
 //   label, unit       display.
 //   direction         'max': the limit is an upper bound (value <= limit); 'min': a lower bound.
-//   path              where the calculator's attribute result (`attributes.mjs?v=45848ed07f39300c` `current`) shows the value; the
+//   path              where the calculator's attribute result (`attributes.mjs?v=a3d41348c622ea92` `current`) shows the value; the
 //                     builder's stat display reads it there.
 //   value             how the value is computed from a build's native kernel state, as an expression (below).
 //                     tests/detailed_stat_registry.mjs checks it bit for bit against `path` on every weapon.
@@ -15,22 +15,24 @@
 //                     (tools/stat_directions.mjs; tests/stat_directions.mjs checks the declarations).
 //   lossAligned       the value only grows with Lowest Recoil's loss inputs, so a position that is better or equal
 //                     for the loss is better or equal for this limit (Exact ordinary keeps its score reductions).
+//   hidden            true: no longer offered in the builder (limits or Custom); requests may still name it.
+//   limit             false: offered in Custom but not as a sub stat limit.
 //   solver            solvers that support a limit on it: 'exact' (Exact ordinary, Coordinate passes)
-//                     and 'accelerated' (the Accelerated solver interprets `value` from the exported model).
+//                     and 'rust' (the Rust solver interprets `value` from the exported model).
 //
 // Expressions are arrays, interpreted with JavaScript's semantics (`evaluateDetailedStat` below; the Rust port in
-// solver/accelerated/src/stats.rs):
+// solver/rust/src/stats.rs):
 //   ['value', target, fallback]   the kernel's `value(target, fallback)`: the folded bucket over the fallback
 //                                 (an undefined fallback takes the kernel default, `baseTargets[target] || 0`).
 //   ['read', source, ...keys]     pack data through the build's references (`detailedStatSources`); undefined
-//                                 when missing (optional chaining).
-//   ['num', c]  ['or', a, b] (a || b)  ['coalesce', a, b] (a ?? b)  ['add', a, b]  ['mul', a, b]  ['div', a, b]  ['fround', a]  ['floor', a]
+//                                 when missing (optional chaining). A source with `rows` reads the row the build's
+//                                 `rows.target` value selects (a part's firing-animation swap) instead of its object.
+//   ['num', c]  ['or', a, b] (a || b)  ['coalesce', a, b] (a ?? b)  ['add', a, b]  ['mul', a, b]  ['div', a, b]  ['fround', a]  ['floor', a]  ['abs', a]
 //   ['ratioToBase', a]            a / (a on the stock build without tactical effects), or 1 when that is 0
 //                                 (the calculator's normalization of `current` by `base`).
 //   ['overrideProduct', field]    the product of (1 + baseStatModifiers[field]) over the applied special-fire
 //                                 overrides, in the kernel's order.
-//   ['gunStability', axis]        Gun Stability RMS (`tools/gun_stability.mjs?v=45848ed07f39300c`), 'horizontal' or 'vertical'.
-//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=45848ed07f39300c`), `scale`
+//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=a3d41348c622ea92`), `scale`
 //                                 being that axis' recoil value; the chart's profile and fire modes come from the
 //                                 build state. The builder's "20-shot ... recoil" rows show this value.
 //
@@ -42,10 +44,11 @@ const num = c => ['num', c];
 const sub = (a, b) => ['add', a, ['mul', num(-1), b]];
 const coalesce = (a, b) => ['coalesce', a, b];
 
-// Weapon kick sizes, in the firing-kick simulator's model units (tools/gun_stability.mjs `kickRms`, and
-// docs/recoil/absolute_kick_and_sway_sources.md): a source range or amplitude of the weapon's firing-kick profile,
+// Weapon kick sizes, in the firing-kick profile's model units (docs/recoil/absolute_kick_and_sway_sources.md): a
+// source range or amplitude of the build's firing-kick row (the weapon's own, or the one a mounted part swaps in),
 // times the resolved kick intensity, the gun-kick axis scale and the profile's axis scales. Random kick is the
-// width of the random yaw (horizontal) or pitch (vertical) range; spring kick is the mean spring amplitude per
+// spread plus the drift of the random yaw (horizontal) or pitch (vertical) range: its width plus |its midpoint|
+// (a one-sided range also pushes steadily one way, 2026-12-22); spring kick is the mean spring amplitude per
 // shot (range midpoint times kicks per fire) of the left/right (horizontal) or up (vertical) spring.
 const kickProfile = (...keys) => read('firingKick', ...keys);
 const axisScale = key => coalesce(kickProfile('axisScales', key), num(1));
@@ -54,8 +57,11 @@ const gunKickScale = axis => ['div', ['mul', value('GGunKick' + axis, gunKickRef
   gunKickReference];
 const randomIntensity = value('GGunkickRandom', ['or', read('behavior', 'kickScales', 'randomKickScale'), num(1)]);
 const springIntensity = value('GGunkickSpring', ['or', read('behavior', 'kickScales', 'springKickScale'), num(1)]);
-const randomKick = (range, axis, scale) => ['mul', sub(kickProfile('randomKick', range, 'max'), kickProfile('randomKick', range, 'min')),
+const randomKick = (range, axis, scale) => {
+  const [min, max] = [kickProfile('randomKick', range, 'min'), kickProfile('randomKick', range, 'max')];
+  return ['mul', ['add', sub(max, min), ['abs', ['div', ['add', min, max], num(2)]]],
   ['mul', ['mul', randomIntensity, gunKickScale(axis)], axisScale(scale)]];
+};
 const springKick = (spring, axis, scales) => {
   const at = (...keys) => coalesce(kickProfile('springKicks', spring, ...keys), num(0));
   const amplitude = ['mul', ['div', ['add', at('absRange', 'min'), at('absRange', 'max')], num(2)],
@@ -63,11 +69,13 @@ const springKick = (spring, axis, scales) => {
   return ['mul', amplitude, scales.reduce((product, key) => ['mul', product, axisScale(key)],
     ['mul', springIntensity, gunKickScale(axis)])];
 };
-// Camera shake, in DeltaForceAPI's own units (tools/build_camera_shake_profiles.py): the weapon's mean band amplitude for
-// that phase and axis, times the build's shake factor. Parts carry no hip-specific shake target, so both phases use it.
+// Camera shake, in the client's own units (WeaponRecoilTable, tools/import_client_rows.py): the mean band amplitude of the
+// build's recoil row for that phase and axis (a part that swaps in its own row brings its shake, 2026-12-21), times the
+// build's shake factor. Parts carry no hip-specific shake target, so both phases use it.
 const cameraShake = (phase, axis, label) => ({label, unit: 'units', direction: 'max',
   path: ['stability', phase + 'CameraShake' + (axis === 'pitch' ? 'Vertical' : 'Horizontal')],
-  value: ['mul', read('cameraShake', phase, axis, 'amplitude'), value(axis === 'pitch' ? 'GRecoil_VShake' : 'GRecoil_HShake', num(1))],
+  value: ['mul', read(phase === 'ads' ? 'adsRecoil' : 'hipRecoil', 'cameraShake', axis, 'amplitude'),
+    value(axis === 'pitch' ? 'GRecoil_VShake' : 'GRecoil_HShake', num(1))],
   requires: ['cameraShakeProfile'], feeds: {stability: 'higher'}});
 const kickStat = (label, path, kick) => ({label, unit: 'units', direction: 'max', path: ['recoil', path], value: kick,
   requires: ['firingKickProfile'], feeds: {control: 'higher'}});
@@ -88,20 +96,23 @@ export const detailedStats = {
     value: ['recoilSpan', 'x', value('GRecoil_H', num(1))], feeds: {control: 'higher'}},
   vertical: {label: '20-shot vertical recoil', unit: 'units', direction: 'max', path: ['recoil', 'adsVerticalSpan'],
     value: ['recoilSpan', 'y', value('GRecoil_V', num(1))], feeds: {control: 'higher'}},
+  // Nominal fire rate, as the calculator's `weaponStats.fireRateRpm`: 60 / (fire interval × GRateOfFire), times the
+  // applied special-fire overrides' fire-rate factors. Variable fire-rate schedules (AN-94 opening) are not in it.
+  fireRate: {label: 'Fire rate', unit: 'RPM', direction: 'min', path: ['weaponStats', 'fireRateRpm'],
+    value: ['mul', ['div', num(60), ['mul', value('FireInterval', read('weapon', 'fireControl', 'fireIntervalSeconds')),
+      value('GRateOfFire', num(1))]], ['overrideProduct', 'fireRate']], feeds: {}, limit: false},
+  // ADS gun-model kick scale per axis (GGunKick × GGunkick over the weapon's gun-kick reference), the factor the
+  // kick stats below carry; the calculator's `recoil.gunKickHorizontal`/`Vertical`.
+  gunKickHorizontal: {label: 'Horizontal gun kick scale', unit: '×', direction: 'max', path: ['recoil', 'gunKickHorizontal'],
+    value: gunKickScale('H'), feeds: {}, hidden: true},
+  gunKickVertical: {label: 'Vertical gun kick scale', unit: '×', direction: 'max', path: ['recoil', 'gunKickVertical'],
+    value: gunKickScale('V'), feeds: {}, hidden: true},
   randomKickHorizontal: kickStat('Horizontal random kick', 'randomKickHorizontal', randomKick('yaw', 'H', 'randomYaw')),
   randomKickVertical: kickStat('Vertical random kick', 'randomKickVertical', randomKick('pitch', 'V', 'randomPitch')),
   springKickHorizontal: kickStat('Horizontal spring kick', 'springKickHorizontal',
     springKick('leftRight', 'H', ['springLeftRight', 'springHorizontal'])),
   springKickVertical: kickStat('Vertical spring kick', 'springKickVertical',
     springKick('up', 'V', ['springUp', 'springVertical'])),
-  // Gun Stability is hidden from the builder (`hidden`): Lowest Recoil scores kick, and in-game testing found the RMS
-  // a poor guide to felt recoil (2026-12-07). The server still computes and accepts it.
-  gunStabilityHorizontalRms: {label: 'Horizontal Gun Stability', unit: 'units', direction: 'max', hidden: true,
-    path: ['recoil', 'gunStabilityHorizontalRms'], value: ['gunStability', 'horizontal'], requires: ['firingKickProfile'],
-    feeds: {control: 'higher'}},
-  gunStabilityVerticalRms: {label: 'Vertical Gun Stability', unit: 'units', direction: 'max', hidden: true,
-    path: ['recoil', 'gunStabilityVerticalRms'], value: ['gunStability', 'vertical'], requires: ['firingKickProfile'],
-    feeds: {control: 'higher'}},
   breath: {label: 'Breath sway range', unit: '°', direction: 'max', path: ['stability', 'breathRangeDeg'],
     value: value('WeaponAppearanceTable.HoldBreathId.StandBreathFactor',
       ['mul', read('weapon', 'sway', 'baseBreathRangeDegrees'), value('GBreathScale', num(1))]),
@@ -109,28 +120,72 @@ export const detailedStats = {
   movementSway: {label: 'ADS movement sway', unit: '×', direction: 'max', path: ['stability', 'moveStability'],
     value: value('AimMoveGunSway', ['or', read('behavior', 'movementScales', 'cameraScale'), num(1)]),
     feeds: {stability: 'higher'}},
+  // Sway when hit, in the client's two attributes (WeaponDisplay/PartsFunctionGroupDataTable): the Stability curve
+  // (`BehitGunSway`) and part ops on `CameraSwayBeHitScale` (folded into that target by the pack build) scale the camera;
+  // only part ops on `GunSwayBeHitscale` scale the gun.
+  hitCameraSway: {label: 'Hit camera sway', unit: '×', direction: 'max', path: ['stability', 'hitCameraSway'],
+    value: value('BehitGunSway', read('weapon', 'sway', 'cameraSwayBeHitScale')), feeds: {stability: 'higher'}},
+  hitGunSway: {label: 'Hit gun sway', unit: '×', direction: 'max', path: ['stability', 'hitGunSway'],
+    value: value('GunSwayBeHitscale', read('weapon', 'sway', 'gunSwayBeHitScale')), feeds: {}},
   adsCameraShakeVertical: cameraShake('ads', 'pitch', 'ADS vertical camera shake'),
   adsCameraShakeHorizontal: cameraShake('ads', 'yaw', 'ADS horizontal camera shake'),
   hipCameraShakeVertical: cameraShake('hip', 'pitch', 'Hip-fire vertical camera shake'),
   hipCameraShakeHorizontal: cameraShake('hip', 'yaw', 'Hip-fire horizontal camera shake'),
+  // ADS spread: `GSpread_ADS` scales the ADS spread row's AreaSize (and its continuous-fire growth, which packs do not
+  // carry); the calculator's `waist.aimSpreadDeg` shows the row unscaled. Shotgun parts and Range points move it.
+  adsSpread: {label: 'ADS spread', unit: '°', direction: 'max', path: ['waist', 'adsSpreadDeg'],
+    value: value('GSpread_ADS', read('adsSpread', 'baseSpreadDegrees', 'horizontal')), feeds: {range: 'lower'}},
   hipMaxSpread: {label: 'Maximum hip spread', unit: '°', direction: 'max', path: ['waist', 'maxSpreadDeg'],
     value: value('GSpread_Hip_Continuous', read('waistSpread', 'maximumSpreadDegrees', 'horizontal')),
     feeds: {accuracy: 'higher'}},
 };
 
-/** The stats the builder offers as limits: every registry stat not marked `hidden`, in registry order. */
-export const limitChoiceIds = () => Object.keys(detailedStats).filter(id => !detailedStats[id].hidden);
+/** The stats the builder offers in a Custom priority list, in registry order. */
+export const customChoiceIds = () => Object.keys(detailedStats).filter(id => !detailedStats[id].hidden);
+/** The stats the builder offers as sub stat limits. */
+export const limitChoiceIds = () => customChoiceIds().filter(id => detailedStats[id].limit !== false);
+// Custom objective families: the client's WeaponMainAttributeTable curving items. Within one, every stat moved the
+// family's benefit way on 95–100% of measured part moves (2026-12-21), so a list asking one better and another worse
+// in the same family is refused. Range is left out (velocity is its only curved stat).
+const objectiveFamilies = {
+  control: ['vertical', 'horizontal', 'randomKickHorizontal', 'randomKickVertical', 'springKickHorizontal',
+    'springKickVertical', 'gunKickHorizontal', 'gunKickVertical'],
+  handling: ['adsTime', 'adsSpeed'],
+  stability: ['breath', 'movementSway', 'hitCameraSway', 'adsCameraShakeVertical', 'adsCameraShakeHorizontal',
+    'hipCameraShakeVertical', 'hipCameraShakeHorizontal'],
+  accuracy: ['hipMaxSpread'],
+};
+const capital = s => s[0].toUpperCase() + s.slice(1);
+
+/** Why an objective [{stat, direction}] asks opposite ways inside one family, or null when it does not. */
+export function familyConflict(objective) {
+  const seen = {};
+  for (const {stat, direction} of objective ?? []) {
+    const family = Object.hasOwn(objectiveFamilies, stat) ? stat
+      : Object.keys(objectiveFamilies).find(f => objectiveFamilies[f].includes(stat));
+    if (!family) continue;
+    const better = family === stat ? 'higher' : detailedStats[stat].direction === 'max' ? 'lower' : 'higher';
+    const entry = {label: family === stat ? capital(stat) : detailedStats[stat].label, direction, improves: direction === better};
+    const first = seen[family] ??= entry;
+    if (first.improves !== entry.improves) {
+      return `${first.label} ${first.direction} and ${entry.label} ${entry.direction} pull against each other: ` +
+        `both are ${capital(family)} stats, which improve together`;
+    }
+  }
+  return null;
+}
+
 for (const stat of Object.values(detailedStats)) {
   stat.requires ??= [];
   stat.lossAligned ??= false;
-  stat.solver ??= ['exact', 'accelerated'];
+  stat.solver ??= ['exact', 'rust'];
 }
 
 // What each `requires` key means to a user (the builder names the missing data).
 export const detailedStatRequirements = {firingKickProfile: 'firing-kick data', cameraShakeProfile: 'camera-shake data'};
 
 // Pack data an expression reads (`read`): a profile table chosen by one of the build's resolved references, or a
-// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=45848ed07f39300c` P).
+// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=a3d41348c622ea92` P).
 export const detailedStatSources = {
   aiming: {reference: 'aimingProfileId', table: ['handling', 'aimingProfiles'], referenceTargets: {}},
   movement: {reference: 'movementProfileId', table: ['handling', 'movementProfiles'],
@@ -140,39 +195,51 @@ export const detailedStatSources = {
   behavior: {weaponReference: 'weaponBehaviorProfileId', table: ['handling', 'weaponBehaviorProfiles']},
   waistSpread: {reference: 'waistSpreadProfileId', table: ['handling', 'spreadProfiles'],
     referenceTargets: {bd: 'WaistShootSpreadId', sol: 'WaistShootSpreadId', mp: 'WaistShootSpreadId'}},
+  adsSpread: {reference: 'adsSpreadProfileId', table: ['handling', 'spreadProfiles'],
+    referenceTargets: {bd: 'AimingId.SpreadId', sol: 'AimingId.SpreadId', mp: 'AimingId.SpreadId'}},
   weapon: {object: ['weapon']},
-  firingKick: {object: ['firingKickProfile']},
+  // The build's firing-kick row: the weapon's own profile, or the client row a part swaps in
+  // (`firingKickRows`, tools/import_client_firing_anim.py), by the build's firing-animation id.
+  firingKick: {object: ['firingKickProfile'],
+    rows: {target: 'WeaponAppearanceTable.FiringAnimId', own: ['firingKickProfile', 'firingAnimId'], table: ['firingKickRows']}},
   cameraShake: {object: ['cameraShakeProfile']},
   // The ADS recoil profile (`recoilSpan` reads it from the state; mount bounds follow its replacements).
   adsRecoil: {reference: 'adsRecoilProfileId', table: ['handling', 'recoilProfiles'],
     referenceTargets: {bd: 'AimingId.RecoilId', sol: 'AimingId.RecoilId', mp: 'AimingId.RecoilId'}},
+  // The hip-fire recoil profile (its camera shake).
+  hipRecoil: {reference: 'waistRecoilProfileId', table: ['handling', 'recoilProfiles'],
+    referenceTargets: {bd: 'WaistShootRecoilId', sol: 'WaistShootRecoilId', mp: 'WaistShootRecoilId'}},
 };
 
 const dig = (object, keys) => keys.reduce((at, key) => at?.[key], object);
 
-/** The object a `read` source resolves to for these references (undefined when missing). */
-export function detailedStatSourceObject(pack, source, references) {
+/** The object a `read` source resolves to for these references (undefined when missing). `rowId`: the build's
+ * value of the source's `rows.target` (omitted: the own row). */
+export function detailedStatSourceObject(pack, source, references, rowId) {
   const s = detailedStatSources[source];
   if (!s) throw Error('Unknown detailed-stat source ' + source);
+  // A row the pack does not carry (or the own id) reads the own object.
+  const row = s.rows && rowId !== undefined && rowId !== (dig(pack, s.rows.own) ?? 0) ? dig(pack, s.rows.table)?.[rowId] : undefined;
+  if (row) return row;
   if (s.object) return dig(pack, s.object);
   const table = dig(pack, s.table);
   const id = s.reference ? references?.[s.reference] : pack.weapon?.references?.[s.weaponReference];
   return table?.[id];
 }
 
-/** Every target an expression reads with `value`, and whether it has a Gun Stability or 20-shot span term. */
+/** Every target an expression reads (with `value`, or as a source's row target), and whether it has a 20-shot span term. */
 export function detailedStatInputs(expression) {
   const targets = new Set();
-  let gunStability = false, recoilSpan = false;
+  let recoilSpan = false;
   const walk = e => {
     if (!Array.isArray(e)) return;
     if (e[0] === 'value') targets.add(e[1]);
-    if (e[0] === 'gunStability') gunStability = true;
+    if (e[0] === 'read' && detailedStatSources[e[1]]?.rows) targets.add(detailedStatSources[e[1]].rows.target);
     if (e[0] === 'recoilSpan') recoilSpan = true;
     if (e[0] !== 'read' && e[0] !== 'num') e.slice(1).forEach(walk);
   };
   walk(expression);
-  return {targets: [...targets], gunStability, recoilSpan};
+  return {targets: [...targets], recoilSpan};
 }
 
 /**
@@ -180,13 +247,16 @@ export function detailedStatInputs(expression) {
  *   state        the build's native kernel state (`kernel.u`, tactical effects on).
  *   baseState()  the stock build's state without tactical effects (for `ratioToBase`).
  *   overrides()  the applied special-fire overrides in kernel order (`kernel.s(pack, state.appliedParts)`).
- *   gunStability(axis)  the Gun Stability RMS value.
  */
 export function evaluateDetailedStat(pack, expression, context) {
   const run = (e, state) => {
     switch (e[0]) {
       case 'value': return state.value(e[1], run(e[2], state));
-      case 'read': return dig(detailedStatSourceObject(pack, e[1], state.references), e.slice(2));
+      case 'read': {
+        const rows = detailedStatSources[e[1]]?.rows;
+        const rowId = rows ? state.value(rows.target, dig(pack, rows.own) ?? 0) : undefined;
+        return dig(detailedStatSourceObject(pack, e[1], state.references, rowId), e.slice(2));
+      }
       case 'num': return e[1];
       case 'or': return run(e[1], state) || run(e[2], state);
       case 'coalesce': return run(e[1], state) ?? run(e[2], state);
@@ -195,6 +265,7 @@ export function evaluateDetailedStat(pack, expression, context) {
       case 'div': return run(e[1], state) / run(e[2], state);
       case 'fround': return Math.fround(run(e[1], state));
       case 'floor': return Math.floor(run(e[1], state));
+      case 'abs': return Math.abs(run(e[1], state));
       case 'ratioToBase': {
         const base = run(e[1], context.baseState());
         return base ? run(e[1], state) / base : 1;
@@ -202,7 +273,6 @@ export function evaluateDetailedStat(pack, expression, context) {
       case 'overrideProduct':
         return context.overrides().reduce((product, {override}) =>
           product * (1 + (Number(override.baseStatModifiers?.[e[1]]) || 0)), 1);
-      case 'gunStability': return context.gunStability(e[1]);
       case 'recoilSpan': return context.recoilSpan(state, e[1], run(e[2], state));
       default: throw Error('Unknown detailed-stat expression ' + e[0]);
     }

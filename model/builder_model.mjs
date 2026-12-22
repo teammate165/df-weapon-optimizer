@@ -1,11 +1,10 @@
-import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=45848ed07f39300c';
-import {generate} from './optimizer_engine.mjs?v=45848ed07f39300c';
-import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=45848ed07f39300c';
-import {statIds} from './optimizer_policy.mjs?v=45848ed07f39300c';
-import {presets} from './optimizer_presets.mjs?v=45848ed07f39300c';
-import {objectiveValues,validateObjective} from './custom_objective.mjs?v=45848ed07f39300c';
-import {addGunStability} from './gun_stability.mjs?v=45848ed07f39300c';
-import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs?v=45848ed07f39300c';
+import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=a3d41348c622ea92';
+import {generate} from './optimizer_engine.mjs?v=a3d41348c622ea92';
+import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=a3d41348c622ea92';
+import {statIds} from './optimizer_policy.mjs?v=a3d41348c622ea92';
+import {presets} from './optimizer_presets.mjs?v=a3d41348c622ea92';
+import {objectiveValues,validateObjective} from './custom_objective.mjs?v=a3d41348c622ea92';
+import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs?v=a3d41348c622ea92';
 
 // Damage per shot (per pellet) and pellets, which the calculator does not report: the mode's base damage (or a
 // part's replacement damage profile) times the
@@ -80,12 +79,6 @@ export async function executeModel(input,modules) {
   // The stock column of registry-only rows (weapon kick sizes).
   addDetailedValues(stats.base,pack,curves.o(pack,[],r.mode),{mode:r.mode,tunes:{}},{kernel,curves,calculate});
   plotConvertedRecoil(pack, stats, calculate.screeningChartContract, ()=>value);
-  if(pack.firingKickProfile){
-    const defaultBuild=curves.o(pack,[],r.mode);
-    const defaultState=kernel.u(pack,defaultBuild,{mode:r.mode,tacticalEffective:false,tunes:{}});
-    addGunStability(pack,stats.base,defaultState,modules);
-    addGunStability(pack,stats.current,equippedState,modules);
-  }
   for(const {recoil} of [stats.base,stats.current]){
     addRecoilSpans(recoil);
     for(const key of ['trajectory','adsTrajectory']){
@@ -137,7 +130,8 @@ export async function executeModel(input,modules) {
         let candidateState;
         const resolveState=()=>candidateState??=kernel.u(pack,candidate,options);
         plotConvertedRecoil(pack,{base:stats.base,current},calculate.screeningChartContract,()=>resolveState().value);
-        if(pack.firingKickProfile)addGunStability(pack,current,resolveState(),modules);
+        // Unit kick sizes, or the tooltip falls back to the legacy kick ratio (stat-definitions.js statRowPlan).
+        addDetailedValues(current,pack,candidate,options,modules);
         addRecoilSpans(current.recoil);
         addWeaponDamage(pack,current,candidate,r.mode);
         comparisons.push({itemId,available:true,stats:compact(current)});

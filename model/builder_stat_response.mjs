@@ -1,8 +1,8 @@
 // Response curves for the Workshop's chart dialog, one shape for three kinds: a main stat (the same effective-main-
 // attribute intervention as build_stat_curves.mjs, holding the resolved equipment and calibration fixed), one
 // calibration slider, and damage over distance.
-import {addDetailedValues,detailedStatValues,ignoredStatIds} from './detailed_stat_values.mjs?v=45848ed07f39300c';
-import {detailedStats} from '../detailed-stats.mjs?v=45848ed07f39300c';
+import {addDetailedValues,detailedStatValues,ignoredStatIds} from './detailed_stat_values.mjs?v=a3d41348c622ea92';
+import {detailedStats} from '../detailed-stats.mjs?v=a3d41348c622ea92';
 const definitions={
  '3':[
   ['vertical','Vertical recoil','×','lower','raw','aimContinueVerticalRecoilScale'],['horizontal','Horizontal recoil','×','lower','raw','aimContinueHorizontalRecoilScale'],
@@ -13,11 +13,13 @@ const definitions={
  '4':[['hip','Standing hip spread','°','lower','waist','hipSpreadDeg'],['maximum','Maximum hip spread','°','lower','waist','maxSpreadDeg'],['moving','Moving hip spread','°','lower','waist','legend','moving']],
 };
 // Registry stats (units) a main-stat curve adds, keyed 'detailed:<id>', and the × ratio series each set replaces, as
-// on the stats cards. Replaced series stay in the response, flagged `replaced`, for the reference checks.
+// on the stats cards. Replaced series stay in the response, flagged `replaced`: tests/test_builder_server.py pins the
+// ratio series (keys, order, values) to the saved references in data/stat_curves/responses.json.
 const registrySeries={
  '3':[[['horizontal','vertical'],['horizontal','vertical']],
   [['randomKickHorizontal','randomKickVertical','springKickHorizontal','springKickVertical'],['random_kick','spring_kick']]],
- '6':[[['adsCameraShakeVertical','adsCameraShakeHorizontal','hipCameraShakeVertical','hipCameraShakeHorizontal'],['camera']]],
+ '6':[[['adsCameraShakeVertical','adsCameraShakeHorizontal','hipCameraShakeVertical','hipCameraShakeHorizontal'],['camera']],
+  [['hitCameraSway'],['hit']]],
 };
 const better=id=>detailedStats[id].direction==='max'?'lower':'higher';
 const titles={'3':'Control','4':'Accuracy','5':'Handling','6':'Stability'};

@@ -1,16 +1,16 @@
-import {fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=45848ed07f39300c';
-import {timedRecoil} from './timed_recoil.mjs?v=45848ed07f39300c';
-import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=45848ed07f39300c';
-import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs?v=45848ed07f39300c';
-import {presets} from './optimizer_presets.mjs?v=45848ed07f39300c';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=45848ed07f39300c';
+import {fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=a3d41348c622ea92';
+import {timedRecoil} from './timed_recoil.mjs?v=a3d41348c622ea92';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=a3d41348c622ea92';
+import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs?v=a3d41348c622ea92';
+import {presets} from './optimizer_presets.mjs?v=a3d41348c622ea92';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=a3d41348c622ea92';
 
 async function loadRuntime(directory) {
   const {pathToFileURL}=await import('node:url');
   const path=await import('node:path');
-  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=45848ed07f39300c')));
-  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=45848ed07f39300c')));
-  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=45848ed07f39300c')));
+  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=a3d41348c622ea92')));
+  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=a3d41348c622ea92')));
+  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=a3d41348c622ea92')));
   return {curves,kernel,calculate};
 }
 
@@ -79,7 +79,7 @@ export async function generatePasses(input, runtime) {
   const noImprovementLimit = passes <= 6 ? 1 : passes <= 12 ? 2 : 3;
   const results=[];
   const cache=new Map();
-  // Oldest-first eviction through one persistent live iterator (as in branch_score_bounds.mjs):
+  // Oldest-first eviction through one persistent live iterator:
   // Map iteration is in insertion order and skips deleted entries, and every key it has passed was
   // evicted, so next() is cache.keys().next() without rescanning deleted slots. Recreated once done.
   let evictIterator=null;
@@ -317,5 +317,5 @@ export async function generatePasses(input, runtime) {
     }
   }
   const ignoredLimits=ignoredStatLimits(pack,settings.detailedLimits);
-  return {...(ignoredLimits.length?{ignored_stat_limits:ignoredLimits}:{}),...(patternConstraint?{pattern_constraint:patternConstraint}:{}),search_method:'coordinate_passes',solver:{name:'Coordinate passes',passes,runs,evaluated,elapsed_ms:performance.now()-started,global_optimality:false},weapon_id:pack.weaponId,mode,preset:settings.preset,output_standard:settings.automatic?'max_balanced_min':'custom_targets',recoil_context:'ads',selection:!settings.automatic?'custom_targets':objectiveNames?.length>1?'lexicographic':'weighted',objective_names:objectiveNames,limitations,cheapest_gate_percent:mode==='mp'?null:cheapestGate,minimum_stats:settings.minimums,...(detailedStatsFor?{stat_limits:settings.detailedLimits}:{}),effectiveness_definition:settings.preset==='agility'?'Weighted Handling, hip-fire accuracy and ADS recoil improvement over default':'ADS recoil improvement over default; Handling breaks recoil ties',experimental:true,method:'Coordinate search; no global optimality guarantee',score_model:presets[settings.preset].description,weights,baseline,baseline_stats,baseline_score:0,baseline_loss:100,score_direction:'higher',score_definition:'Percent reduction of primary loss from the default build; default = 0; higher is better',baseline_recoil_path:baselinePath,tier,provenance:input.provenance,results};
+  return {...(ignoredLimits.length?{ignored_stat_limits:ignoredLimits}:{}),...(patternConstraint?{pattern_constraint:patternConstraint}:{}),search_method:'coordinate_passes',solver:{name:'Coordinate passes',passes,runs,evaluated,elapsed_ms:performance.now()-started,global_optimality:false},weapon_id:pack.weaponId,mode,preset:settings.preset,output_standard:settings.automatic?'max_balanced_min':'custom_targets',recoil_context:'ads',selection:!settings.automatic?'custom_targets':objectiveNames?.length>1?'lexicographic':'weighted',objective_names:objectiveNames,limitations,cheapest_gate_percent:mode==='mp'?null:cheapestGate,minimum_stats:settings.minimums,...(detailedStatsFor?{stat_limits:settings.detailedLimits}:{}),effectiveness_definition:'ADS recoil improvement over default; Handling breaks recoil ties',experimental:true,method:'Coordinate search; no global optimality guarantee',score_model:presets[settings.preset].description,weights,baseline,baseline_stats,baseline_score:0,baseline_loss:100,score_direction:'higher',score_definition:'Percent reduction of primary loss from the default build; default = 0; higher is better',baseline_recoil_path:baselinePath,tier,provenance:input.provenance,results};
 }

@@ -1,14 +1,16 @@
-import {defaultAgilityWeights,defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=45848ed07f39300c';
-import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=45848ed07f39300c';
+import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=a3d41348c622ea92';
+import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=a3d41348c622ea92';
 const PREFIX='dfw_saved_v1_';
 const CHUNK_SIZE=3300,MAX_CHUNKS=4,MAX_STORAGE=32000;
 const YEAR=365*24*60*60;
-// The Lowest Recoil scoring a save was made under: kick in units squared against the felt level (2026-12-07).
-export const RECOIL_SCORING='kick-felt-v1';
-// A one-time note for a Lowest Recoil save made before the current scoring; its weights load as saved.
+// The Lowest Recoil scoring a save was made under: perceived recoil, pattern, camera shake and kick (2026-12-21).
+export const RECOIL_SCORING='perceived-v2';
+// A one-time note for a Lowest Recoil save made before the current scoring (its weights load as saved), or for a
+// Highest Agility save (removed 2026-12-21: its build loads, its objective does not).
 export function savedScoringNote(build){
+ if(build?.preset==='agility')return ' Saved with Highest Agility, which was removed; not rescored.';
  return build?.preset==='recoil'&&build.recoil_scoring!==RECOIL_SCORING
-  ?' This build was saved under the previous Lowest Recoil scoring; its weights now score kick in units.':'';
+  ?' This build was saved under an earlier Lowest Recoil scoring; its saved weights load as saved (the new default is pattern 60, camera shake 25, kick 15).':'';
 }
 
 function encode(value){
@@ -28,11 +30,12 @@ function validate(build){
  if(build.preset==='custom'&&(!Array.isArray(build.objective)||build.objective.length<1||build.objective.length>MAX_CUSTOM_ENTRIES
   ||build.objective.some(t=>typeof t?.stat!=='string'||!['lower','higher'].includes(t.direction))
   ||new Set(build.objective.map(t=>t.stat)).size!==build.objective.length))throw Error('Invalid saved priority list');
- // 'anytime' and 'exact_ordinary' are accepted from older saves and load as current methods.
- if(build.search_method!==undefined&&!['anytime','exact_ordinary','exact_ordinary_staged','coordinate_passes','accelerated'].includes(build.search_method))throw Error('Invalid search method');
+ // 'anytime', 'exact_ordinary' and 'accelerated' (the Rust solver before 2026-12-21) are accepted from older saves and load as current methods.
+ if(build.search_method!==undefined&&!['anytime','exact_ordinary','exact_ordinary_staged','coordinate_passes','rust','accelerated'].includes(build.search_method))throw Error('Invalid search method');
  if(build.search_method==='coordinate_passes'&&(!Number.isInteger(build.passes)||build.passes<1||build.passes>20))throw Error('Invalid coordinate pass settings');
  if(build.weights!==undefined)validateWeights(build.weights,defaultRecoilWeights);
- if(build.objective_weights!==undefined)validateWeights(build.objective_weights,defaultAgilityWeights);
+ // Highest Agility's weights (preset removed 2026-12-21; older saves still carry them).
+ if(build.objective_weights!==undefined)validateWeights(build.objective_weights,{handling:0,accuracy:0,recoil:0});
 }
 
 // The complete save/read/delete interface hides cookie chunking and rollback.

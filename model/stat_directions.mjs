@@ -19,7 +19,7 @@
 //
 // Browser-safe: no Node APIs. Shipped in the static site's model/ directory.
 
-import {detailedStats} from '../detailed-stats.mjs?v=45848ed07f39300c';
+import {detailedStats} from '../detailed-stats.mjs?v=a3d41348c622ea92';
 
 export const HIGHER = 'higher', LOWER = 'lower', IGNORE = 'ignore', ANY = 'any';
 
@@ -59,9 +59,6 @@ export const objectiveStatDirections = Object.freeze({
     ads_recoil: {range: IGNORE, control: HIGHER, accuracy: IGNORE, handling: IGNORE, stability: HIGHER},
     // Recoil ties only: ADS and sprint-to-fire time.
     handling: {range: IGNORE, control: IGNORE, accuracy: IGNORE, handling: HIGHER, stability: IGNORE},
-  }),
-  agility: freeze({
-    weighted_agility: {range: IGNORE, control: HIGHER, accuracy: HIGHER, handling: HIGHER, stability: HIGHER},
   }),
 });
 

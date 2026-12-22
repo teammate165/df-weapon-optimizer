@@ -1,23 +1,23 @@
-import {createGenerateRun, slotState} from './generate-run.mjs?v=45848ed07f39300c';
-import {createClient} from './deployment.js?v=45848ed07f39300c';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=45848ed07f39300c';
-import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=45848ed07f39300c';
-import {decodeBuildCode,parseBuildCode} from './build-code.js?v=45848ed07f39300c';
-import {slotIcons} from './assets/slot-icons.js?v=45848ed07f39300c';
-import {portraits} from './assets/portraits.js?v=45848ed07f39300c';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=45848ed07f39300c';
-import {majorStatGroups,recoilSpanMetrics,cardSections,statLabel} from './stat-definitions.js?v=45848ed07f39300c';
-import {createStatResponseView} from './stat-response-view.js?v=45848ed07f39300c';
-import {createRecoilChart} from './recoil-chart.js?v=45848ed07f39300c';
-import {createWeaponImage} from './weapon-layers.js?v=45848ed07f39300c';
-import {defaultRecoilWeights,defaultAgilityWeights,distributeWeightPoints,recoilWeightNote} from './optimizer_weights.mjs?v=45848ed07f39300c';
-import {detailedStats} from './detailed-stats.mjs?v=45848ed07f39300c';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=45848ed07f39300c';
-import {createCustomObjective,customStatLabel} from './custom-objective.js?v=45848ed07f39300c';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=45848ed07f39300c';
-import {fmt,plural} from './ui/format.js?v=45848ed07f39300c';
-import {initDialogs,openDialog} from './ui/dialog.js?v=45848ed07f39300c';
-import {createPopover} from './ui/popover.js?v=45848ed07f39300c';
+import {createGenerateRun, slotState} from './generate-run.mjs?v=a3d41348c622ea92';
+import {createClient} from './deployment.js?v=a3d41348c622ea92';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=a3d41348c622ea92';
+import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=a3d41348c622ea92';
+import {decodeBuildCode,parseBuildCode} from './build-code.js?v=a3d41348c622ea92';
+import {slotIcons} from './assets/slot-icons.js?v=a3d41348c622ea92';
+import {portraits} from './assets/portraits.js?v=a3d41348c622ea92';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=a3d41348c622ea92';
+import {majorStatGroups,recoilSpanMetrics,cardSections,statLabel} from './stat-definitions.js?v=a3d41348c622ea92';
+import {createStatResponseView} from './stat-response-view.js?v=a3d41348c622ea92';
+import {createRecoilChart} from './recoil-chart.js?v=a3d41348c622ea92';
+import {createWeaponImage} from './weapon-layers.js?v=a3d41348c622ea92';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=a3d41348c622ea92';
+import {detailedStats,familyConflict} from './detailed-stats.mjs?v=a3d41348c622ea92';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=a3d41348c622ea92';
+import {createCustomObjective,customStatLabel} from './custom-objective.js?v=a3d41348c622ea92';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=a3d41348c622ea92';
+import {fmt,plural} from './ui/format.js?v=a3d41348c622ea92';
+import {initDialogs,openDialog} from './ui/dialog.js?v=a3d41348c622ea92';
+import {createPopover} from './ui/popover.js?v=a3d41348c622ea92';
 initDialogs();
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
@@ -45,20 +45,17 @@ const viewed=()=>state.preview?.model??(state.tab==='optimizer'?state.solutionPr
 const showStatResponse=createStatResponseView({load:r=>api('evaluate',r),getContext:()=>{const model=viewed();return{weapon_id:model.stats.weaponId,weapon_name:state.catalog.weapons.find(w=>w.id===model.stats.weaponId)?.name??model.stats.weaponId,mode:model.stats.mode,config:model.build.config,tunes:model.tunes,base:model.stats.base,current:model.stats.current};}});
 function status(message,error=false){$('status').textContent=message;$('status').title=message;$('status').classList.toggle('error',error);}
 const api=createClient();
-const {defaultTimeLimit,hardwareAcceleration}=api.capabilities;
-if(hardwareAcceleration!==undefined)$('hardware-acceleration').checked=hardwareAcceleration;
+const {defaultTimeLimit}=api.capabilities;
 if(defaultTimeLimit!==undefined)$('solver-time-limit').value=defaultTimeLimit;
-// The Rust Accelerated solver runs only beside the local server; the Pages client has no such capability.
-if(api.capabilities.acceleratedSolver){
- $('optimizer-search-method').insertAdjacentHTML('afterbegin','<option value="accelerated">Accelerated (local)</option>');
- // Custom priority lists are solved only by Accelerated (local).
- $('optimizer-preset').insertAdjacentHTML('beforeend','<option value="custom">Custom</option>');
+// The Rust solver runs only beside the local server; the Pages client has no such capability.
+if(api.capabilities.rustSolver){
+ $('optimizer-search-method').insertAdjacentHTML('afterbegin','<option value="rust">Rust (local)</option>');
 }
 const customObjective=createCustomObjective($('custom-objective'),()=>{updateWeightControls();updateOptimizerSummaries();});
 function setBusy(value){state.busy=value;document.querySelectorAll('button,input,select').forEach(el=>el.disabled=value);$('generate').hidden=Boolean(state.searchController);$('cancel-generate').hidden=!state.searchController;$('cancel-generate').disabled=!state.searchController||state.searchController.signal.aborted;document.body.setAttribute('aria-busy',String(value));if(!value){detailedLimits.refreshPicker();updateActions();}}
 function updateLimitFeedback(message){
  $('detailed-limit-status').textContent=message??(detailedLimits.valid()
-  ?'Limits will be checked when you generate.':'Enter a nonnegative value for each detailed limit.');
+  ?'Limits will be checked when you generate.':'Enter a nonnegative value for each sub stat limit.');
 }
 function clearResults(){foldSettings(true);updateLimitFeedback();updateSearchNote();hideAccuracyInfo();solutionPreviewSerial++;solutionPreviewCache.clear();state.solutionPreview=null;state.solutionPreviewLoading=false;state.results=null;$('results').replaceChildren();}
 function clearPreview(){state.previewSerial++;state.preview=null;state.previewLoading=false;$('preview-summary').hidden=true;}
@@ -337,28 +334,28 @@ function renderCalibrationSummary(){
  if(!state.model)return;const {base,current}=state.model.stats;
  const row=path=>{const [group,key]=path.split('.');return [statLabel(path),current[group][key],base[group][key]];};
  const recoilSpan='recoil.'+recoilSpanMetrics[1][0];
- // Unit kick sizes where the weapon has firing-kick data, else the legacy kick ratio; Gun Stability is hidden.
+ // Unit kick sizes where the weapon has firing-kick data, else the legacy kick ratio.
  const unitKicks=['randomKickHorizontal','randomKickVertical'].every(key=>Number.isFinite(current.recoil[key])&&Number.isFinite(base.recoil[key]));
  const metrics=[...majorStatGroups.map(g=>[g.title,current.panel[g.key],base.panel[g.key]]),row('handling.adsTimeMs'),
   row(Number.isFinite(current.recoil[recoilSpanMetrics[1][0]])&&Number.isFinite(base.recoil[recoilSpanMetrics[1][0]])?recoilSpan:'recoil.autoVertical'),
-  // ADS vertical camera shake (DeltaForceAPI amplitude) where the weapon has it, else the Camera Stability ratio.
-  row([current,base].every(s=>Number.isFinite(s.stability.adsCameraShakeVertical))?'stability.adsCameraShakeVertical':'stability.fireCameraStability'),
+  row('stability.adsCameraShakeVertical'),
   ...(unitKicks?[row('recoil.randomKickHorizontal'),row('recoil.randomKickVertical')]:[row('recoil.fireWeaponStability')])];
  $('calibration-stats').innerHTML=metrics.map(([label,value,baseline])=>`<span>${esc(label)}<strong>${fmt(value,3)}<small>${value-baseline>0?'+':''}${fmt(value-baseline,3)}</small></strong></span>`).join('');
 }
-// One compact card section (stat-definitions.js cardSections): a heading with the shared unit, then a line of
-// label/value pairs or an axis grid. Changes vs the reference build are coloured; the reference value is on hover.
+// One row of a stats card (stat-definitions.js cardSections): its name and shared unit, then captioned values in the
+// card's fixed value columns. Changes vs the reference build are coloured; the reference value is on hover.
 const unitSuffix=unit=>unit&&unit!=='pts'&&unit!=='units'?unit:'';
-function statCell(item,tag){
- if(!item)return tag==='cell'?'<dd></dd>':'';
- const hover=esc(`${item.title}: ${fmt(item.value,3)} (default ${fmt(item.baseline,3)})`),cls=item.change?` class="${item.change}"`:'';
- return tag==='cell'?`<dd${cls} title="${hover}">${fmt(item.value,3)}</dd>`:`<div${cls} title="${hover}"><dt>${esc(item.label)}</dt><dd>${fmt(item.value,3)}${item.unit&&!item.sectionUnit&&unitSuffix(item.unit)?`<small>${esc(item.unit)}</small>`:''}</dd></div>`;
-}
-function statSection(section){
- const unit=unitSuffix(section.unit),heading=`<h4>${esc(section.title)}${unit?` <small>(${esc(unit)})</small>`:''}</h4>`;
- // A dl laid out as a grid, so it takes the card's dl font sizes at every breakpoint; cells carry their full label on hover.
- if(section.kind==='grid')return `<section class="stat-section">${heading}<dl class="stat-axes" style="--axes:${section.columns.length}"><div class="stat-axes-head" aria-hidden="true"><span></span>${section.columns.map(c=>`<span title="${esc(c)}" data-short="${esc(c[0].toUpperCase())}">${esc(c)}</span>`).join('')}</div>${section.rows.map(row=>`<div><dt>${esc(row.label)}</dt>${row.cells.map(c=>statCell(c,'cell')).join('')}</div>`).join('')}</dl></section>`;
- return `<section class="stat-section">${heading}<dl class="stat-line">${section.items.map(item=>statCell({...item,sectionUnit:section.unit},'div')).join('')}</dl></section>`;
+const statColumns={recoil:2,handling:3,stability:3,waist:2};
+function statSection(section,columns){
+ const unit=unitSuffix(section.unit);
+ const cells=section.items.map((item,i)=>{
+  if(!item)return '';
+  // The row's last value may use the free columns to its right, so a long caption is not cut.
+  const start=i%columns+1,column=i===section.items.length-1?`${start}/-1`:start;
+  const own=section.unit?'':unitSuffix(item.unit);
+  return `<div${item.change?` class="${item.change}"`:''} style="grid-column:${column}" title="${esc(`${item.title}: ${fmt(item.value,3)} (default ${fmt(item.baseline,3)})`)}"><dt>${esc(item.label)}</dt><dd>${fmt(item.value,3)}${own?`<small>${esc(own)}</small>`:''}</dd></div>`;
+ }).join('');
+ return `<section class="stat-row"><h4>${esc(section.title)}${unit?` <small>${esc(unit)}</small>`:''}</h4><dl>${cells}</dl></section>`;
 }
 function renderStats(){
  if(!state.model)return;renderSlots();const {base,current}=viewed().stats,eq=state.model.stats.current;
@@ -368,7 +365,7 @@ function renderStats(){
  $('stats').innerHTML=majorStatGroups.map(group=>{
   const {title,key}=group,value=current.panel[key],diff=value-(state.preview?eq:base).panel[key];
   const sections=cardSections(group,current,base);
-  return `<article class="stat-overview" data-stat="${key}"><div class="overview-title"><div class="overview-name"><h3>${title}</h3><button class="stat-info" data-response="${group.attribute}" aria-label="${title} response curve" title="${title} response curve">i</button></div><strong>${fmt(value,0)}<span class="delta ${diff<0?'negative':''}">${diff>0?'+':''}${fmt(diff,0)}</span></strong></div><div class="meter"><i style="width:${Math.max(0,Math.min(100,value))}%"></i></div>${sections.map(statSection).join('')}</article>`;
+  return `<article class="stat-overview" data-stat="${key}" style="--stat-columns:${statColumns[group.detail]}"><div class="overview-title"><div class="overview-name"><h3>${title}</h3><button class="stat-info" data-response="${group.attribute}" aria-label="${title} response curve" title="${title} response curve">i</button></div><strong>${fmt(value,0)}<span class="delta ${diff<0?'negative':''}">${diff>0?'+':''}${fmt(diff,0)}</span></strong></div><div class="meter"><i style="width:${Math.max(0,Math.min(100,value))}%"></i></div><div class="stat-rows">${sections.map(section=>statSection(section,statColumns[group.detail])).join('')}</div></article>`;
  }).join('');
  document.querySelectorAll('[data-response]').forEach(button=>button.onclick=()=>showStatResponse({response_stat:button.dataset.response}));
  $('preview-summary').hidden=!state.preview;if(state.preview)$('preview-summary').textContent='Preview only - Equip to apply';
@@ -390,8 +387,7 @@ function drawGraph(){
 }
 // Presets share controls, constraints and solution rendering; add display metadata here.
 const presetTemplates={
- recoil:{title:'Lowest Recoil',priorities:'ADS recoil, then Handling for ties',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Stability'},field:'weights'},
- agility:{title:'Highest Agility',priorities:'Weighted Handling, hip-fire spread and ADS recoil',defaults:defaultAgilityWeights,labels:{handling:'Handling',accuracy:'Hip-fire accuracy',recoil:'ADS recoil'},field:'objective_weights'},
+ recoil:{title:'Lowest Recoil',priorities:'ADS recoil, then Handling for ties',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // No weights: the priority list (custom-objective.js) is the objective.
  custom:{title:'Custom',priorities:'Your priority list, first stat first',defaults:{},labels:{},field:'objective'}
 };
@@ -399,15 +395,15 @@ const weightSelections=Object.fromEntries(Object.entries(presetTemplates).map(([
 const selectedPreset=()=>$('optimizer-preset').value;
 const hasInvalidWeightInput=()=>Boolean($('optimizer-weight-sliders').querySelector('input[type="number"]:invalid'));
 const weightLimit=$('optimizer-weight-limit');
-const validWeightSelection=()=>selectedPreset()==='custom'?customObjective.value().length>0
+const validWeightSelection=()=>selectedPreset()==='custom'?customObjective.value().length>0&&!familyConflict(customObjective.value())
  :!hasInvalidWeightInput()&&Object.values(weightSelections[selectedPreset()]).some(value=>value>0);
 function objectiveRequest(r){
  const preset=r.preset??'recoil',template=presetTemplates[preset];
- if(preset==='custom')return {preset,objective:structuredClone(r.objective??[]),...(r.search_method?{search_method:'accelerated'}:{})};
+ // Custom has no Coordinate passes: only the two exact searches solve it.
+ if(preset==='custom')return {preset,objective:structuredClone(r.objective??[]),...(r.search_method?{search_method:['rust','accelerated'].includes(r.search_method)?'rust':'exact_ordinary_staged'}:{})};
  return {preset,[template.field]:{...(r[template.field]??template.defaults)},
-  ...(preset==='agility'&&r.weights?{weights:{...r.weights}}:{}),
   ...(r.firing?{firing:r.firing}:{}),
-  ...(r.search_method?{search_method:['exact_ordinary','exact_ordinary_staged'].includes(r.search_method)?'exact_ordinary_staged':r.search_method==='accelerated'?'accelerated':'coordinate_passes',
+  ...(r.search_method?{search_method:['exact_ordinary','exact_ordinary_staged'].includes(r.search_method)?'exact_ordinary_staged':['rust','accelerated'].includes(r.search_method)?'rust':'coordinate_passes',
    ...(r.search_method==='coordinate_passes'?{passes:r.passes}:{})}:{})};
 }
 const currentObjective=()=>selectedPreset()==='custom'?objectiveRequest({preset:'custom',objective:customObjective.value()})
@@ -459,7 +455,7 @@ function updateWeightControls(editedInput){
   ?'Weights share 100 points. Zero excludes a metric.'
   :'Weights are independent and scored as shares of their total. Zero excludes a metric.';
  const error=$('optimizer-weight-error');
- error.textContent=key==='custom'?'Add at least one stat to the priority list.':hasInvalidWeightInput()
+ error.textContent=key==='custom'?(customObjective.value().length?`${familyConflict(customObjective.value())}.`:'Add at least one stat to the priority list.'):hasInvalidWeightInput()
   ?'Enter a whole number from 0 to 100 for each weight.'
   :'Set at least one weight above zero.';
  error.hidden=validWeightSelection();
@@ -489,13 +485,12 @@ function updatePreset(){
 }
 $('optimizer-preset').onchange=()=>{redistribution=undefined;updatePreset();refreshWeightPreview();};
 const coordinatePasses=()=>$('optimizer-search-method').value==='coordinate_passes';
-const acceleratedSearch=()=>$('optimizer-search-method').value==='accelerated';
+const rustSearch=()=>$('optimizer-search-method').value==='rust';
 function updateSearchNote(){
  $('optimizer-search-note').textContent=coordinatePasses()
   ?'Coordinate passes: very fast search.'
-  :acceleratedSearch()?'Accelerated (local): exhaustive search by the Rust solver on this computer. Stop keeps the best builds found so far.'
-  :api.capabilities?.exactStop?'Exact ordinary: exhaustive search. Lowest Recoil runs the Rust solver in this browser; Stop keeps the best builds found so far.'
-  :'Exact ordinary: slow but exhaustive search.';
+  :rustSearch()?'Rust (local): exhaustive search by the Rust solver on this computer. Stop keeps the best builds found so far.'
+  :'WASM: exhaustive search by the Rust solver in this browser. Stop keeps the best builds found so far.';
 }
 // One-line summaries shown when a settings group is folded.
 const optionText=select=>select.options[select.selectedIndex]?.text??'';
@@ -514,23 +509,20 @@ $('optimizer-panel').addEventListener('change',updateOptimizerSummaries);
 new MutationObserver(updateOptimizerSummaries).observe($('limit-rows'),{childList:true});
 function syncSearchMethod(){
  const select=$('optimizer-search-method');
- const exact=select.querySelector('option[value="exact_ordinary_staged"]');
- const custom=selectedPreset()==='custom',passes=select.querySelector('option[value="coordinate_passes"]');
- exact.disabled=selectedPreset()!=='recoil';passes.disabled=custom;
- if(custom)select.value='accelerated';
- else if(!select.value||(exact.disabled&&select.value===exact.value))select.value='coordinate_passes';
+ const passes=select.querySelector('option[value="coordinate_passes"]');
+ passes.disabled=selectedPreset()==='custom';
+ // Empty: a saved build names Rust (local), which the live site does not have.
+ if(!select.value||(passes.disabled&&coordinatePasses()))select.value='exact_ordinary_staged';
  const coordinate=coordinatePasses();
  $('optimizer-time-options').hidden=coordinate;
  $('optimizer-pass-options').hidden=!coordinate;
- $('hardware-acceleration-option').hidden=coordinate||acceleratedSearch()||hardwareAcceleration===undefined
-  ||Boolean(api.capabilities.runsOnWasm?.({preset:$('optimizer-preset').value,search_method:select.value}));
 }
 $('optimizer-search-method').onchange=()=>{syncSearchMethod();updateSearchNote();};
 
 $('generate').onclick=async()=>{
  if(state.busy||!state.model)return;
  if($('mode').value==='sol'&&!$('budget-0').validity.valid){status('Enter a maximum attachment budget of 0 or more.',true);$('budget-0').focus();return;}
- const coordinate=coordinatePasses(),accelerated=acceleratedSearch();
+ const coordinate=coordinatePasses(),rust=rustSearch();
  const timeLimit=Number($('solver-time-limit').value);
  let started=Date.now(),progress,searchProgress=null;
  const progressText=()=>{
@@ -543,29 +535,16 @@ $('generate').onclick=async()=>{
   const budget=timeLimit;
   const clock=budget===0?`${elapsed}s elapsed / no time limit`:`${elapsed}s of ${budget}s`;
   if(!p)return `Preparing exact search... ${clock}.`;
-  if(p.solver==='accelerated'){
-   const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced'})[p.category]??'Proving';
-   // Each phase's incumbent and gap are in its own units: Max loss, Min price, Balanced merit.
-   const unit=({maximum:'loss',minimum:'price',balanced:'merit'})[p.category]??'',digits=p.category==='minimum'?0:4;
-   const best=Number.isFinite(p.incumbent)?` Best ${unit} ${fmt(p.incumbent,digits)}${Number.isFinite(p.gap)?`, gap ${fmt(p.gap,digits)}`:''}.`:' No build found yet.';
-   return `${stage} / ${clock}.${best} ${count(p.nodes)} nodes${Number.isFinite(p.nodes_per_second)?` (${count(p.nodes_per_second)}/s)`:''}, ${count(p.frontier)} open, ${count(p.active_workers)} threads active.`;
-  }
-  const ordinaryStage=({maximum:'Proving Maximum',minimum:'Proving Minimum Acceptable',balanced:'Proving Balanced'})[p.category];
-  const count=n=>Number(n??0).toLocaleString();
-  const partitions=p.partitions===undefined?'':` ${count(p.closed_partitions)}/${count(p.partitions)} partitions closed.`;
-  const max=p.proof?` Best loss ${fmt(p.proof.incumbent_loss,4)}. ${p.proof.pending_bounds
-   ?`Max loss gap pending (${count(p.proof.pending_bounds)} partitions awaiting bounds).`
-   :`Max loss gap ${fmt(p.proof.absolute_gap,4)}.`}`:'';
-  const workers=Number.isInteger(p.active_workers)?` ${count(p.active_workers)}/${count(p.workers)} workers active.`:'';
-  const tail=p.tail_partition;
-  const detail=tail?` Partition ${tail.id} / ${Math.floor(tail.elapsed_ms/1000)}s / ${count(tail.tree_nodes)} owner mount nodes${tail.calibration_ms===undefined?'':` / ${Math.round(tail.calibration_ms*100/Math.max(1,tail.elapsed_ms))}% owner layout and tuning`}${tail.helpers?` / ${count(tail.helper_nodes)} mount nodes across ${count(tail.helpers)} helpers`:''}.`:'';
-  const price=p.price_ceiling_cuts?` ${count(p.price_ceiling_cuts)} price ceiling cuts.`:'';
-  return `${ordinaryStage??'Proving ordinary builds'} / ${clock}.${partitions}${workers}${max} ${count(p.tree_nodes)} mount nodes, ${count(p.mount_bound_cuts)} mount bound cuts.${price} ${count(p.evaluated)} builds scored (${count(Math.round(p.scored_per_second??0))}/s across workers).${detail}`;
+  const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced'})[p.category]??'Proving';
+  // Each phase's incumbent and gap are in its own units: Max loss, Min price, Balanced merit.
+  const unit=({maximum:'loss',minimum:'price',balanced:'merit'})[p.category]??'',digits=p.category==='minimum'?0:4;
+  const best=Number.isFinite(p.incumbent)?` Best ${unit} ${fmt(p.incumbent,digits)}${Number.isFinite(p.gap)?`, gap ${fmt(p.gap,digits)}`:''}.`:' No build found yet.';
+  return `${stage} / ${clock}.${best} ${count(p.nodes)} nodes${Number.isFinite(p.nodes_per_second)?` (${count(p.nodes_per_second)}/s)`:''}, ${count(p.frontier)} open, ${count(p.active_workers)} threads active.`;
  };
  const run=createGenerateRun((payload,options)=>api('optimize',payload,options));
- // Accelerated (local) stops through the server, which answers with every phase's best build so far.
- // The live site's exact search (WebAssembly) stops the same way.
- if(accelerated||(!coordinate&&api.capabilities?.exactStop)){const runId=crypto.randomUUID();run.runId=runId;run.stop=()=>api.stop(runId);$('cancel-generate').textContent='Stop search';}
+ // Exact searches stop with every phase's best build so far: Rust (local) and `--dev` through the server,
+ // the live site's WebAssembly in the browser.
+ if(!coordinate){const runId=crypto.randomUUID();run.runId=runId;run.stop=()=>api.stop(runId);$('cancel-generate').textContent='Stop search';}
  state.searchController=run;
  const feedback=(message,error=false)=>{$('results').innerHTML=`<p class="search-feedback ${error?'error':''}" role="status">${esc(message)}</p>`;};
  // Progress card: headline, a bar, then the detailed counters. Exact ordinary has a
@@ -585,11 +564,9 @@ $('generate').onclick=async()=>{
   $('cancel-generate').focus();
   const input={...request(),...currentObjective(),
    ...(coordinate?{search_method:'coordinate_passes',passes:Number($('optimizer-passes').value)}:{
-    search_method:accelerated?'accelerated':'exact_ordinary_staged',
+    search_method:rust?'rust':'exact_ordinary_staged',
     time_limit_seconds:timeLimit,
     ...(run.runId?{run_id:run.runId}:{}),
-    ...(!$('hardware-acceleration-option').hidden?
-      {hardware_acceleration:$('hardware-acceleration').checked}:{}),
    }),
    minimum_stats:Object.fromEntries(['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').map(k=>[k,Number($('minimum-'+k).value)])),
   };
@@ -604,7 +581,7 @@ $('generate').onclick=async()=>{
     progress=setInterval(showProgress,1000);
    },
    // A WebAssembly run that fell back to Node has no graceful stop: the button cancels again.
-   onProgress(p){searchProgress=p;if(run.stop&&!accelerated&&p.solver!=='accelerated'&&!$('cancel-generate').dataset.stopping){run.stop=undefined;$('cancel-generate').textContent='Cancel generation';}showProgress();},
+   onProgress(p){searchProgress=p;if(run.stop&&!rust&&p.solver!=='rust'&&!$('cancel-generate').dataset.stopping){run.stop=undefined;$('cancel-generate').textContent='Cancel generation';}showProgress();},
   });
   const match=result.results.find(row=>row.status==='best_found');
   const noMatch=result.solver?.infeasible?'No ordinary build meets all active limits.':'No matching build found within the search budget.';
@@ -621,7 +598,7 @@ $('generate').onclick=async()=>{
  finally{clearInterval(progress);const restoreFocus=document.activeElement===$('cancel-generate');state.searchController=null;$('cancel-generate').textContent='Cancel generation';$('cancel-generate').removeAttribute('data-stopping');$('cancel-generate').removeAttribute('aria-disabled');setBusy(false);if(restoreFocus)$('generate').focus();}
 };
 $('cancel-generate').onclick=()=>{const cancel=$('cancel-generate'),run=state.searchController;if(!run||run.signal.aborted)return;
- // First click on an Accelerated run: graceful stop (Best found rows). A second click cancels outright.
+ // First click on a Rust run: graceful stop (Best found rows). A second click cancels outright.
  if(run.stop&&!cancel.dataset.stopping){cancel.dataset.stopping='1';cancel.textContent='Stopping… (click to cancel)';run.stop().catch(()=>{});return;}
  cancel.textContent='Cancelling…';cancel.setAttribute('aria-disabled','true');run.abort();};
 
@@ -655,7 +632,7 @@ function renderedDetailedLimits(row,limits){
   const stat=detailedStats[id],actual=formatDetailed(id,row.detailedValues[id]);
   return `<li>${esc(stat.label)} <strong>${esc(actual)}</strong> (${stat.direction==='max'?'&le;':'&ge;'} ${esc(formatDetailed(id,target))})</li>`;
  });
- return `<ul class="detailed-limit-results" aria-label="Detailed limits met">${items.join('')}</ul>`;
+ return `<ul class="detailed-limit-results" aria-label="Sub stat limits met">${items.join('')}</ul>`;
 }
 function renderResults(){
  hideAccuracyInfo();
@@ -666,7 +643,7 @@ function renderResults(){
  const stat=(key,label)=>`<section class="solution-panel solution-preview-stat" data-stat="${key}" aria-label="${label}"><div class="solution-cell-title"><span>${label}</span></div><strong>${fmt(row.stats[key])}</strong></section>`;
  const gap=row.proof==='Best found'&&Number.isFinite(row.gap)?` (gap ${({Max:`${fmt(row.gap,4)} loss`,Min:`${fmt(row.gap,0)} price`})[row.label]??`${fmt(row.gap,4)} merit`})`:'';
  const context=`<p class="solution-context">${esc(name(run.weapon_id))} &middot; ${esc(run.mode.toUpperCase())} &middot; ${esc(solutionName(row))}${row.proof?' &middot; '+esc(row.proof+gap):''}</p>`;
- const solver=run.solver?.name==='accelerated'?`<p class="helper" id="accelerated-result">${run.solver.engine==='wasm'?'Accelerated (WebAssembly)':'Accelerated (local)'} &middot; ${esc((run.solver.stats?.nodes??0).toLocaleString())} nodes &middot; model ${esc(run.solver.stamp?.data_hash??'')} &middot; ${esc(Object.entries(run.solver.labels??{}).map(([label,status])=>`${label} ${status==='certified'?'certified':'Best found'}`).join(', '))}</p>`:'';
+ const solver=run.solver?.name==='rust'?`<p class="helper" id="rust-result">${run.solver.engine==='wasm'?'WASM':'Rust (local)'} &middot; ${esc((run.solver.stats?.nodes??0).toLocaleString())} nodes &middot; model ${esc(run.solver.stamp?.data_hash??'')} &middot; ${esc(Object.entries(run.solver.labels??{}).map(([label,status])=>`${label} ${status==='certified'?'certified':'Best found'}`).join(', '))}</p>`:'';
  const cap=run.pattern_constraint;
  const pattern=cap?`<p class="helper" id="pattern-constraint-result">${cap.pattern_model==='legacy-multiplier-v1'?'Pattern proxy':'Pattern loss'} ${row.status==='best_found'?`${fmt(row.components.pattern)} / `:''}cap ${fmt(cap.maximum)} &middot; reference ${fmt(cap.reference)}</p>`:'';
  // Custom: each priority-list entry's exact value, in list order.
@@ -700,7 +677,7 @@ function showAccuracyInfo(button,objective){
  const template=presetTemplates[objective.preset],weights=objective[template.field];
  const total=Object.values(weights).reduce((sum,value)=>sum+value,0);
  const mix=total>0?Object.entries(template.labels).map(([key,label])=>`${label} ${fmt(100*weights[key]/total)}%`).join(' / '):'Set at least one weight above zero.';
- scoreInfo.show(button,`<strong>Preset scoring</strong><p>${mix}</p>${objective.preset==='recoil'&&recoilWeightNote(weights)?`<p>${esc(recoilWeightNote(weights))}</p>`:''}<p>Relative score measures weighted improvement over the default build. Higher is better. ${objective.preset==='agility'?'Handling averages normalized ADS and sprint-to-fire times. Hip-fire accuracy uses idle spread.':'Handling breaks equal-recoil ties.'}</p>`);
+ scoreInfo.show(button,`<strong>Preset scoring</strong><p>${mix}</p>${objective.preset==='recoil'?'<p>Each term is squared against a fixed reference scale (the stock AKM), so cutting a large term earns more than cutting a small one; the weights are each term\'s share on a stock AKM.</p>':''}<p>Relative score measures weighted improvement over the default build. Higher is better. Handling breaks equal-recoil ties.</p>`);
 }
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.optimizer-score-info'))hideAccuracyInfo();});
 window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('scroll',hideAccuracyInfo,true);
@@ -755,13 +732,13 @@ async function applyBuild(build,mismatch){
   if(build.config.some(c=>!model.build.mounted.some(m=>m.slotPath===c.slotPath&&m.itemId===c.itemId))||Object.entries(build.tunes).some(([slot,values])=>Object.entries(values).some(([key,value])=>!(Math.abs(model.tunes[slot]?.[key]-value)<1e-6))))throw Error(mismatch);
   $('weapon').value=build.weapon_id;$('mode').value=build.mode;$('shots').value=build.shot_count;
   clearPreview();state.locks.clear();state.slot=null;adopt(model);
-  state.appliedObjective=build.preset?objectiveRequest(build):null;
+  // A Highest Agility save (preset removed 2026-12-21) loads its build only.
+  state.appliedObjective=build.preset&&build.preset!=='agility'?objectiveRequest(build):null;
   if(state.appliedObjective){
    const {preset}=state.appliedObjective,field=presetTemplates[preset].field;
-   if(preset==='custom'&&!$('optimizer-preset').querySelector('option[value="custom"]'))throw Error('This build was saved from a Custom search, which runs only in the local Workshop.');
    $('optimizer-preset').value=preset;
    if(preset==='custom')customObjective.set(state.appliedObjective.objective);
-   $('optimizer-search-method').value=state.appliedObjective.search_method??'coordinate_passes';
+   $('optimizer-search-method').value=state.appliedObjective.search_method??'exact_ordinary_staged';
    if(build.search_method==='coordinate_passes'&&['6','12','20'].includes(String(build.passes)))$('optimizer-passes').value=String(build.passes);
    syncSearchMethod();
    redistribution=undefined;
@@ -787,7 +764,7 @@ $('import-code-form').onsubmit=async event=>{
  event.preventDefault();setBusy(true);$('import-code-status').textContent='Decoding build code...';
  try{
   const {code,label,mode}=parseBuildCode($('import-code').value);
-  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=45848ed07f39300c',location.href)});
+  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=a3d41348c622ea92',location.href)});
   await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},'The Workshop could not mount every part of this build.');
   const modeName=$('mode').selectedOptions[0].textContent;
   $('import-code-dialog').close();$('import-code').value='';
