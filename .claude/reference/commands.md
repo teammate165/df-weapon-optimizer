@@ -3,7 +3,7 @@
 Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit, weapon-id literals in `tools/`, TODO.md may not grow while over 15 KB) runs as the pre-commit hook and in CI on `source`; CI also runs `run_tests.py --portable`.
 
 ```powershell
-python tools/builder_server.py [--dev]               # http://127.0.0.1:8766: the live site (fresh export, WebAssembly Exact) + Rust (local) and Custom; --dev serves builder/ raw, searches on the server
+python tools/builder_server.py [--dev]               # http://127.0.0.1:8766: the live site (fresh export, WebAssembly Exact) + Rust (local); --dev serves builder/ raw, searches on the server
 python tools/verify_calibration_reference.py         # (re)create the calibration runtime in .scratch/calibration-check
 python tools/build_github_pages.py --output .scratch/<dir>   # static site export (seconds)
 python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # serve an export (correct .mjs MIME)
@@ -17,6 +17,7 @@ python tools/run_tests.py --changed [<ref>]          # only tests that reach fil
 python tools/run_tests.py <substring>                # filter by test name
 python tools/run_tests.py --portable                 # the tests that need no gitignored input (what CI runs)
 python tools/run_tests.py --browser                  # browser tests (*.cjs) on a fresh export, served for you
+python tools/run_tests.py --all                      # --data and --browser together on one fresh export (~4 min): before a release
 node tests/<name>.mjs [args]                         # one Node test (args per tests/README.md)
 python -m unittest discover -s tests -p test_<name>.py   # one Python test
 

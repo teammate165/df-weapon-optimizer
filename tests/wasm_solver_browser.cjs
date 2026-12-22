@@ -19,10 +19,11 @@ const data = process.env.RUST_DATA ?? '.scratch/pages-wasm/data';
 const kick = {pattern: 0, camera: 0, kick: 1};
 const AKM = '18010000006', M4A1 = '18010000001', SG552 = '18010000017', QJB201 = '18040000004';
 
-async function native(weapon) {
+async function native(weapon, objective) {
   const {solveRust} = await import('../tools/rust_solve.mjs');
   const budget = JSON.parse(readFileSync(join(data, 'catalog.json'), 'utf8')).shop.weapons[weapon].gunsmithLimit;
-  const out = await solveRust({weapon, mode: 'bd', weights: kick, request: {budget}, data, threads: 1});
+  const out = await solveRust({weapon, mode: 'bd', weights: kick,
+    request: {budget, ...(objective && {preset: 'custom', objective})}, data, threads: 1});
   return out.results.map(row => ({label: row.label, cost: row.cost, loss: row.loss, certified: row.status === 'certified'}))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
@@ -101,6 +102,24 @@ async function run() {
       assert.deepEqual(out.rows.map(({label, cost, loss}) => ({label, cost, loss, certified: true})).sort((a, b) => a.label.localeCompare(b.label)), expected);
       assert.deepEqual(errors, []);
       console.log(`certifies: AKM ${out.rows.length} rows Proven optimal, identical to native`);
+      await page.close();
+    }
+    // custom: a priority list certifies in the browser with native's rows; a stop keeps its rows as Best found
+    {
+      const {page, errors} = await open();
+      const objective = [{stat: 'hipMaxSpread', direction: 'lower'}];
+      const custom = weapon => ({...base(weapon), preset: 'custom', objective});
+      const out = await solve(page, custom(M4A1));
+      assert.equal(out.solver.engine, 'wasm');
+      assert(out.rows.every(row => row.proof === 'Proven optimal'), JSON.stringify(out.rows));
+      assert.deepEqual(out.rows.map(({label, cost, loss}) => ({label, cost, loss, certified: true})).sort((a, b) => a.label.localeCompare(b.label)),
+        await native(M4A1, objective));
+      const stopped = await solve(page, {...custom(M4A1), objective: [{stat: 'perceivedRecoil', direction: 'lower'}, {stat: 'adsTime', direction: 'lower'}]},
+        {stopOnIncumbent: true});
+      assert.equal(stopped.solver.interrupted, true);
+      assert(stopped.rows.length && stopped.rows.every(row => Number.isFinite(row.loss)), JSON.stringify(stopped.rows));
+      assert.deepEqual(errors, []);
+      console.log(`custom: M4A1 lowest max hip spread identical to native; stopped list kept ${stopped.rows.length} rows`);
       await page.close();
     }
     // stop returns best found
@@ -183,9 +202,11 @@ async function run() {
       const routes = await page.evaluate(async () => {
         const {wasmRoute} = await import(new URL('./static-client.js', location.href).href);
         const request = {preset: 'recoil', search_method: 'exact_ordinary_staged'};
-        return [wasmRoute(request), wasmRoute({...request, preset: 'agility'}), wasmRoute({...request, search_method: 'coordinate_passes'})];
+        return [wasmRoute(request), wasmRoute({...request, preset: 'agility'}), wasmRoute({...request, search_method: 'coordinate_passes'}),
+          wasmRoute({...request, preset: 'custom'})];
       });
       assert.equal(routes[0], null);
+      assert.equal(routes.pop(), null, 'Custom runs on WebAssembly');
       assert(routes.slice(1).every(reason => typeof reason === 'string'), JSON.stringify(routes));
       console.log('routing: Agility and Coordinate passes stay off WebAssembly');
       await page.close();

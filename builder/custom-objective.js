@@ -1,6 +1,6 @@
-// The Custom preset's priority list (local Workshop only): main and detailed stats in priority order, each lower or
+// The Custom preset's priority list: main and detailed stats in priority order, each lower or
 // higher is better. Reorder by dragging an entry or with Alt+ArrowUp / Alt+ArrowDown on a focused entry.
-import {detailedStats,limitChoiceIds} from './detailed-stats.mjs';
+import {customChoiceIds,detailedStats} from './detailed-stats.mjs';
 import {majorStatGroups} from './stat-definitions.js';
 import {esc} from './ui/dom.js';
 
@@ -10,10 +10,10 @@ const choices=()=>[
  // Lowest Recoil's score at the default weights (tools/custom_objective.mjs PERCEIVED_RECOIL): lower only.
  {stat:'perceivedRecoil',label:'Perceived recoil',direction:'lower',lowerOnly:true},
  ...majorStatGroups.map(({title})=>({stat:title.toLowerCase(),label:title,direction:'higher'})),
- ...limitChoiceIds().map(id=>{const {label,unit,direction}=detailedStats[id];
+ ...customChoiceIds().map(id=>{const {label,unit,direction}=detailedStats[id];
   return {stat:id,label:unsuffixed.has(unit)?label:`${label} (${unit})`,direction:direction==='max'?'lower':'higher'};}),
 ];
-export const customStatLabel=stat=>choices().find(choice=>choice.stat===stat)?.label??stat;
+export const customStatLabel=stat=>choices().find(choice=>choice.stat===stat)?.label??detailedStats[stat]?.label??stat; // a saved list may hold a stat no longer offered
 
 /** Bind the list in `root` (holding #custom-objective-list and #custom-objective-add); `onChange` runs after every
  * edit. Returns {value, set}: value() is the request's `objective`, [{stat, direction}] in priority order. */

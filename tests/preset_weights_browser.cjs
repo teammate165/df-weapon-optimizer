@@ -53,8 +53,13 @@ const fs=require('node:fs/promises');
   assert.deepEqual(await values(),[0,50,50]);
   await page.click('#reset-optimizer-weights');
   const method=page.locator('#optimizer-search-method');
-  assert.equal(await method.inputValue(),'coordinate_passes');
+  // WASM is the default (2026-12-22); the rest of this test drives Coordinate passes.
+  assert.equal(await method.inputValue(),'exact_ordinary_staged');
+  assert(await page.locator('#optimizer-time-options').isVisible());
+  assert(await page.locator('#optimizer-pass-options').isHidden());
+  assert.match(await page.locator('#optimizer-search-note').innerText(),/^WASM/);
   assert.equal(await page.locator('#solver-time-limit').inputValue(),local?'0':'30');
+  await method.selectOption('coordinate_passes');
   assert(await page.locator('#optimizer-pass-options').isVisible());
   assert(await page.locator('#optimizer-time-options').isHidden());
   assert.deepEqual(await page.locator('#optimizer-passes option').evaluateAll(options=>options.map(option=>option.value)),['6','12','20']);

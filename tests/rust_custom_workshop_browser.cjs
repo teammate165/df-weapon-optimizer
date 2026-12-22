@@ -1,6 +1,6 @@
-// The Custom preset in the local Workshop (docs/superpowers/specs/2026-12-12-priority-objective-design.md), driven
+// The Custom preset in the Workshop (docs/superpowers/specs/2026-12-12-priority-objective-design.md), driven
 // through the page: the priority list (add, drag and drop, Alt+Arrow moves, remove), a certified M4A1 Detonation
-// solve whose Maximum hip spread reads 1.88°, and no Custom option on the Pages export.
+// solve whose Maximum hip spread reads 1.88°, on WASM and on Rust (local) with the same build, and on the Pages export.
 //
 //   node tests/rust_custom_workshop_browser.cjs     (needs cargo build --release --manifest-path solver/Cargo.toml)
 //
@@ -51,9 +51,14 @@ async function run() {
     await page.locator('#optimizer-tab').click();
     for (const summary of await page.$$('.opt-group:not([open])>summary')) await summary.click();
 
-    // Choosing Custom selects Rust (local), the only engine that solves it.
+    // Custom runs on either exact search. Coordinate passes cannot solve it, so choosing Custom moves off it to WASM.
+    const method = page.locator('#optimizer-search-method');
+    await method.selectOption('coordinate_passes');
     await page.locator('#optimizer-preset').selectOption('custom');
-    assert.equal(await page.locator('#optimizer-search-method').inputValue(), 'rust');
+    assert.equal(await method.inputValue(), 'exact_ordinary_staged');
+    assert(await method.locator('option[value="coordinate_passes"]').isDisabled());
+    await method.selectOption('rust');
+    assert.equal(await method.inputValue(), 'rust', 'Rust (local) stays selected under Custom');
     assert(await page.locator('#optimizer-weights').isHidden());
     assert(await page.locator('#generate').isDisabled(), 'an empty list cannot run');
     for (const stat of ['hipMaxSpread', 'adsTime', 'control']) await page.locator('#custom-objective-add').selectOption(stat);
@@ -105,17 +110,37 @@ async function run() {
     assert.match(await page.locator('.solution-context').innerText(), /Proven optimal/);
     assert.match(await page.locator('#custom-objective-result').innerText(), /Maximum hip spread[^·]*1\.88/);
 
-    // A result saved under Custom loads back with its list.
     assert(await page.locator('#save-result-build').isVisible());
+
+    // The same list on WASM: the same certified values and cost.
+    const shown = () => page.locator('#results').evaluate(el => [el.querySelector('#custom-objective-result').textContent,
+      ...[...el.querySelectorAll('.solution-panel strong')].map(e => e.textContent)]);
+    const generateWasm = async p => {
+      for (const summary of await p.$$('.opt-group:not([open])>summary')) await summary.click();
+      await p.locator('#optimizer-search-method').selectOption('exact_ordinary_staged');
+      await p.locator('#solver-time-limit').selectOption('120');
+      await p.locator('#generate').click();
+      await p.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false' && document.querySelector('#custom-objective-result'), null, {timeout: 180000});
+      assert.match(await p.locator('#rust-result').innerText(), /^WASM/);
+      assert.match(await p.locator('.solution-context').innerText(), /Proven optimal/);
+    };
+    const local = await shown();
+    await generateWasm(page);
+    assert.deepEqual(await shown(), local, 'WASM and Rust (local) agree');
 
     assert.deepEqual(errors, []);
     if (process.env.STATIC_SITE_URL) {
       const pages = await browser.newPage();
       await pages.goto(process.env.STATIC_SITE_URL, {waitUntil: 'domcontentloaded'});
-      await pages.waitForFunction(() => document.querySelector('#optimizer-preset option'));
-      assert.equal(await pages.locator('#optimizer-preset option[value="custom"]').count(), 0, 'Pages offers Custom');
+      await pages.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false' && document.querySelector('.slot-tile'));
+      await pages.locator('#optimizer-tab').click();
+      assert.equal(await pages.locator('#optimizer-search-method option[value="rust"]').count(), 0, 'Pages offers Rust (local)');
+      await pages.locator('#optimizer-preset').selectOption('custom');
+      await pages.locator('#custom-objective-add').selectOption('hipMaxSpread');
+      await generateWasm(pages);
+      assert.match(await pages.locator('#custom-objective-result').innerText(), /Maximum hip spread[^·]*1\.88/);
     } else console.log('note: STATIC_SITE_URL unset; the Pages export check did not run');
-    console.log(JSON.stringify({passed: true, max: [max.cost, max.objective_values], checks: ['Custom selects Rust',
+    console.log(JSON.stringify({passed: true, max: [max.cost, max.objective_values], checks: ['Custom on WASM and Rust (local)',
       'drag and drop', 'Alt+Arrow moves', 'family conflict refused', 'direction toggle', 'remove', 'certified hip spread 1.88']}, null, 2));
   } finally {
     await browser.close();

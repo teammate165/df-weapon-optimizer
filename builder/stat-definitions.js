@@ -142,45 +142,45 @@ export function detailRows(group, current, base) {
     .map(d => ({...d, label: statLabel(d.path, plan.label(d.path)), value: valueAt(current, d.path), baseline: valueAt(base, d.path)}));
 }
 
-// The stats pane's compact cards: related stats share a line under one heading (the unit, when shared, goes in the
-// heading), and paired axes form a small grid. Which rows exist still comes from statRowPlan; a visible stat the
-// layout does not place lands in a final "Other" line, so nothing is dropped.
+// The stats pane's cards: one row per section, named (with its shared unit) at the left, its captioned values in the
+// card's value columns. A horizontal/vertical pair always fills columns 1 and 2, so axes line up down the card. Which
+// values exist still comes from statRowPlan; a visible stat the layout does not place lands in a final "Other" row,
+// so nothing is dropped.
 const line = (title, unit, items) => ({title, unit, items});
-const grid = (title, unit, columns, rows) => ({kind: 'grid', title, unit, columns, rows});
+const axes = (title, unit, horizontal, vertical) => ({title, unit, axes: true, items: [[horizontal, 'Horizontal'], [vertical, 'Vertical']]});
 const cardLayout = {
   recoil: [
-    line('20-shot recoil', 'units', [['recoil.adsHorizontalSpan', 'horizontal'], ['recoil.adsVerticalSpan', 'vertical']]),
-    line('Recoil', '×', [['recoil.autoHorizontal', 'horizontal'], ['recoil.autoVertical', 'vertical'],
-      ['recoil.singleHorizontal', 'single horizontal'], ['recoil.singleVertical', 'single vertical']]),
-    grid('Kick', 'units', ['horizontal', 'vertical'], [['random', ['recoil.randomKickHorizontal', 'recoil.randomKickVertical']],
-      ['spring', ['recoil.springKickHorizontal', 'recoil.springKickVertical']]]),
-    line('Kick', '×', [['recoil.fireWeaponStability', 'scale'], ['recoil.gunKickHorizontal', 'horizontal'],
-      ['recoil.gunKickVertical', 'vertical']]),
+    axes('20-shot recoil', 'units', 'recoil.adsHorizontalSpan', 'recoil.adsVerticalSpan'),
+    axes('Recoil', '×', 'recoil.autoHorizontal', 'recoil.autoVertical'),
+    axes('Single recoil', '×', 'recoil.singleHorizontal', 'recoil.singleVertical'),
+    axes('Random kick', 'units', 'recoil.randomKickHorizontal', 'recoil.randomKickVertical'),
+    axes('Spring kick', 'units', 'recoil.springKickHorizontal', 'recoil.springKickVertical'),
+    line('Kick scale', '×', [['recoil.fireWeaponStability', 'Overall']]),
+    axes('Axis kick', '×', 'recoil.gunKickHorizontal', 'recoil.gunKickVertical'),
   ],
   handling: [
-    line('Timing', 'ms', [['handling.adsTimeMs', 'ADS'], ['handling.sprintToFireMs', 'sprint to fire']]),
-    line('Speed', 'm/s', [['handling.adsMoveSpeed', 'ADS'], ['handling.walkSpeed', 'walk'], ['handling.sprintSpeed', 'sprint']]),
-    line('Reload', 's', [['handling.reloadTime', 'tactical'], ['handling.emptyReloadTime', 'empty']]),
-    line('Equip', 's', [['handling.holsterTime', 'equip'], ['handling.drawTime', 'unequip']]),
+    line('Timing', 'ms', [['handling.adsTimeMs', 'ADS'], ['handling.sprintToFireMs', 'Sprint to fire']]),
+    line('Speed', 'm/s', [['handling.adsMoveSpeed', 'ADS'], ['handling.walkSpeed', 'Walk'], ['handling.sprintSpeed', 'Sprint']]),
+    line('Reload', 's', [['handling.reloadTime', 'Tactical'], ['handling.emptyReloadTime', 'Empty']]),
+    line('Swap', 's', [['handling.holsterTime', 'Equip'], ['handling.drawTime', 'Unequip']]),
   ],
   stability: [
-    line('Breath sway', '°', [['stability.breathRangeDeg', 'normal'], ['stability.breathLegend.held', 'held'],
-      ['stability.breathLegend.unstable', 'unstable'], ['stability.breathLegend.normal', 'legend normal']]),
-    line('Hold breath', null, [['stability.holdBreathSeconds', 'time'], ['stability.holdBreathRecoilScale', 'recoil']]),
-    grid('Camera shake', 'units', ['horizontal', 'vertical'],
-      [['ADS', ['stability.adsCameraShakeHorizontal', 'stability.adsCameraShakeVertical']],
-        ['hip', ['stability.hipCameraShakeHorizontal', 'stability.hipCameraShakeVertical']]]),
-    line('Sway', '×', [['stability.hitCameraSway', 'hit camera'], ['stability.hitGunSway', 'hit gun'], ['stability.moveStability', 'movement']]),
+    line('Breath sway', '°', [['stability.breathRangeDeg', 'Normal'], ['stability.breathLegend.held', 'Held'],
+      ['stability.breathLegend.unstable', 'Unstable'], ['stability.breathLegend.normal', 'Legend normal']]),
+    line('Hold breath', null, [['stability.holdBreathSeconds', 'Time'], ['stability.holdBreathRecoilScale', 'Recoil']]),
+    axes('ADS shake', 'units', 'stability.adsCameraShakeHorizontal', 'stability.adsCameraShakeVertical'),
+    axes('Hip shake', 'units', 'stability.hipCameraShakeHorizontal', 'stability.hipCameraShakeVertical'),
+    line('Sway', '×', [['stability.hitCameraSway', 'Hit camera'], ['stability.hitGunSway', 'Hit gun'], ['stability.moveStability', 'Moving']]),
   ],
   waist: [
-    line('Hip spread', '°', [['waist.hipSpreadDeg', 'idle'], ['waist.maxSpreadDeg', 'max'],
-      ['waist.legend.idle', 'legend idle'], ['waist.legend.max', 'legend max']]),
-    line('ADS spread', '°', [['waist.adsSpreadDeg', 'base'], ['waist.aimMaxSpreadDeg', 'max']]),
+    line('Hip spread', '°', [['waist.hipSpreadDeg', 'Idle'], ['waist.maxSpreadDeg', 'Max'],
+      ['waist.legend.idle', 'Legend idle'], ['waist.legend.max', 'Legend max']]),
+    line('ADS spread', '°', [['waist.adsSpreadDeg', 'Base'], ['waist.aimMaxSpreadDeg', 'Max']]),
   ],
 };
 
-/** One card's sections: {title, unit, items} lines and {kind: 'grid', title, unit, columns, rows: [{label, cells}]} grids.
- *  Each item: {path, label, title (full label), unit, value, baseline, change: 'better' | 'worse' | null}. */
+/** One card's sections, {title, unit, axes, items}. Each item: {path, label, title (full label), unit, value, baseline,
+ *  change: 'better' | 'worse' | null}; an `axes` section keeps null for a hidden axis, so the other keeps its column. */
 export function cardSections(group, current, base) {
   const plan = statRowPlan(base, current), placed = new Set();
   const item = (path, label) => {
@@ -192,10 +192,9 @@ export function cardSections(group, current, base) {
     return {path, label, title: statLabel(path, plan.label(path)), unit: definition.unit, value, baseline, change};
   };
   const sections = (cardLayout[group.detail] ?? []).map(section => {
-    if (section.kind !== 'grid') return {...section, items: section.items.map(([path, label]) => item(path, label)).filter(Boolean)};
-    const rows = section.rows.map(([label, paths]) => ({label, cells: paths.map(path => item(path, label))}));
-    return {...section, rows: rows.filter(row => row.cells.some(Boolean))};
-  }).filter(section => section.kind === 'grid' ? section.rows.length : section.items.length);
+    const items = section.items.map(([path, label]) => item(path, label));
+    return {...section, items: section.axes ? items : items.filter(Boolean)};
+  }).filter(section => section.items.some(Boolean));
   const other = detailRows(group, current, base).filter(row => !placed.has(row.path))
     .map(row => item(row.path, row.label)).filter(Boolean);
   if (other.length) sections.push(line('Other', null, other));

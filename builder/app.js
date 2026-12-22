@@ -50,14 +50,12 @@ if(defaultTimeLimit!==undefined)$('solver-time-limit').value=defaultTimeLimit;
 // The Rust solver runs only beside the local server; the Pages client has no such capability.
 if(api.capabilities.rustSolver){
  $('optimizer-search-method').insertAdjacentHTML('afterbegin','<option value="rust">Rust (local)</option>');
- // Custom priority lists are solved only by Rust (local).
- $('optimizer-preset').insertAdjacentHTML('beforeend','<option value="custom">Custom</option>');
 }
 const customObjective=createCustomObjective($('custom-objective'),()=>{updateWeightControls();updateOptimizerSummaries();});
 function setBusy(value){state.busy=value;document.querySelectorAll('button,input,select').forEach(el=>el.disabled=value);$('generate').hidden=Boolean(state.searchController);$('cancel-generate').hidden=!state.searchController;$('cancel-generate').disabled=!state.searchController||state.searchController.signal.aborted;document.body.setAttribute('aria-busy',String(value));if(!value){detailedLimits.refreshPicker();updateActions();}}
 function updateLimitFeedback(message){
  $('detailed-limit-status').textContent=message??(detailedLimits.valid()
-  ?'Limits will be checked when you generate.':'Enter a nonnegative value for each detailed limit.');
+  ?'Limits will be checked when you generate.':'Enter a nonnegative value for each sub stat limit.');
 }
 function clearResults(){foldSettings(true);updateLimitFeedback();updateSearchNote();hideAccuracyInfo();solutionPreviewSerial++;solutionPreviewCache.clear();state.solutionPreview=null;state.solutionPreviewLoading=false;state.results=null;$('results').replaceChildren();}
 function clearPreview(){state.previewSerial++;state.preview=null;state.previewLoading=false;$('preview-summary').hidden=true;}
@@ -344,19 +342,20 @@ function renderCalibrationSummary(){
   ...(unitKicks?[row('recoil.randomKickHorizontal'),row('recoil.randomKickVertical')]:[row('recoil.fireWeaponStability')])];
  $('calibration-stats').innerHTML=metrics.map(([label,value,baseline])=>`<span>${esc(label)}<strong>${fmt(value,3)}<small>${value-baseline>0?'+':''}${fmt(value-baseline,3)}</small></strong></span>`).join('');
 }
-// One compact card section (stat-definitions.js cardSections): a heading with the shared unit, then a line of
-// label/value pairs or an axis grid. Changes vs the reference build are coloured; the reference value is on hover.
+// One row of a stats card (stat-definitions.js cardSections): its name and shared unit, then captioned values in the
+// card's fixed value columns. Changes vs the reference build are coloured; the reference value is on hover.
 const unitSuffix=unit=>unit&&unit!=='pts'&&unit!=='units'?unit:'';
-function statCell(item,tag){
- if(!item)return tag==='cell'?'<dd></dd>':'';
- const hover=esc(`${item.title}: ${fmt(item.value,3)} (default ${fmt(item.baseline,3)})`),cls=item.change?` class="${item.change}"`:'';
- return tag==='cell'?`<dd${cls} title="${hover}">${fmt(item.value,3)}</dd>`:`<div${cls} title="${hover}"><dt>${esc(item.label)}</dt><dd>${fmt(item.value,3)}${item.unit&&!item.sectionUnit&&unitSuffix(item.unit)?`<small>${esc(item.unit)}</small>`:''}</dd></div>`;
-}
-function statSection(section){
- const unit=unitSuffix(section.unit),heading=`<h4>${esc(section.title)}${unit?` <small>(${esc(unit)})</small>`:''}</h4>`;
- // A dl laid out as a grid, so it takes the card's dl font sizes at every breakpoint; cells carry their full label on hover.
- if(section.kind==='grid')return `<section class="stat-section">${heading}<dl class="stat-axes" style="--axes:${section.columns.length}"><div class="stat-axes-head" aria-hidden="true"><span></span>${section.columns.map(c=>`<span title="${esc(c)}" data-short="${esc(c[0].toUpperCase())}">${esc(c)}</span>`).join('')}</div>${section.rows.map(row=>`<div><dt>${esc(row.label)}</dt>${row.cells.map(c=>statCell(c,'cell')).join('')}</div>`).join('')}</dl></section>`;
- return `<section class="stat-section">${heading}<dl class="stat-line">${section.items.map(item=>statCell({...item,sectionUnit:section.unit},'div')).join('')}</dl></section>`;
+const statColumns={recoil:2,handling:3,stability:3,waist:2};
+function statSection(section,columns){
+ const unit=unitSuffix(section.unit);
+ const cells=section.items.map((item,i)=>{
+  if(!item)return '';
+  // The row's last value may use the free columns to its right, so a long caption is not cut.
+  const start=i%columns+1,column=i===section.items.length-1?`${start}/-1`:start;
+  const own=section.unit?'':unitSuffix(item.unit);
+  return `<div${item.change?` class="${item.change}"`:''} style="grid-column:${column}" title="${esc(`${item.title}: ${fmt(item.value,3)} (default ${fmt(item.baseline,3)})`)}"><dt>${esc(item.label)}</dt><dd>${fmt(item.value,3)}${own?`<small>${esc(own)}</small>`:''}</dd></div>`;
+ }).join('');
+ return `<section class="stat-row"><h4>${esc(section.title)}${unit?` <small>${esc(unit)}</small>`:''}</h4><dl>${cells}</dl></section>`;
 }
 function renderStats(){
  if(!state.model)return;renderSlots();const {base,current}=viewed().stats,eq=state.model.stats.current;
@@ -366,7 +365,7 @@ function renderStats(){
  $('stats').innerHTML=majorStatGroups.map(group=>{
   const {title,key}=group,value=current.panel[key],diff=value-(state.preview?eq:base).panel[key];
   const sections=cardSections(group,current,base);
-  return `<article class="stat-overview" data-stat="${key}"><div class="overview-title"><div class="overview-name"><h3>${title}</h3><button class="stat-info" data-response="${group.attribute}" aria-label="${title} response curve" title="${title} response curve">i</button></div><strong>${fmt(value,0)}<span class="delta ${diff<0?'negative':''}">${diff>0?'+':''}${fmt(diff,0)}</span></strong></div><div class="meter"><i style="width:${Math.max(0,Math.min(100,value))}%"></i></div>${sections.map(statSection).join('')}</article>`;
+  return `<article class="stat-overview" data-stat="${key}" style="--stat-columns:${statColumns[group.detail]}"><div class="overview-title"><div class="overview-name"><h3>${title}</h3><button class="stat-info" data-response="${group.attribute}" aria-label="${title} response curve" title="${title} response curve">i</button></div><strong>${fmt(value,0)}<span class="delta ${diff<0?'negative':''}">${diff>0?'+':''}${fmt(diff,0)}</span></strong></div><div class="meter"><i style="width:${Math.max(0,Math.min(100,value))}%"></i></div><div class="stat-rows">${sections.map(section=>statSection(section,statColumns[group.detail])).join('')}</div></article>`;
  }).join('');
  document.querySelectorAll('[data-response]').forEach(button=>button.onclick=()=>showStatResponse({response_stat:button.dataset.response}));
  $('preview-summary').hidden=!state.preview;if(state.preview)$('preview-summary').textContent='Preview only - Equip to apply';
@@ -400,7 +399,8 @@ const validWeightSelection=()=>selectedPreset()==='custom'?customObjective.value
  :!hasInvalidWeightInput()&&Object.values(weightSelections[selectedPreset()]).some(value=>value>0);
 function objectiveRequest(r){
  const preset=r.preset??'recoil',template=presetTemplates[preset];
- if(preset==='custom')return {preset,objective:structuredClone(r.objective??[]),...(r.search_method?{search_method:'rust'}:{})};
+ // Custom has no Coordinate passes: only the two exact searches solve it.
+ if(preset==='custom')return {preset,objective:structuredClone(r.objective??[]),...(r.search_method?{search_method:['rust','accelerated'].includes(r.search_method)?'rust':'exact_ordinary_staged'}:{})};
  return {preset,[template.field]:{...(r[template.field]??template.defaults)},
   ...(r.firing?{firing:r.firing}:{}),
   ...(r.search_method?{search_method:['exact_ordinary','exact_ordinary_staged'].includes(r.search_method)?'exact_ordinary_staged':['rust','accelerated'].includes(r.search_method)?'rust':'coordinate_passes',
@@ -509,11 +509,10 @@ $('optimizer-panel').addEventListener('change',updateOptimizerSummaries);
 new MutationObserver(updateOptimizerSummaries).observe($('limit-rows'),{childList:true});
 function syncSearchMethod(){
  const select=$('optimizer-search-method');
- const exact=select.querySelector('option[value="exact_ordinary_staged"]');
- const custom=selectedPreset()==='custom',passes=select.querySelector('option[value="coordinate_passes"]');
- exact.disabled=selectedPreset()!=='recoil';passes.disabled=custom;
- if(custom)select.value='rust';
- else if(!select.value||(exact.disabled&&select.value===exact.value))select.value='coordinate_passes';
+ const passes=select.querySelector('option[value="coordinate_passes"]');
+ passes.disabled=selectedPreset()==='custom';
+ // Empty: a saved build names Rust (local), which the live site does not have.
+ if(!select.value||(passes.disabled&&coordinatePasses()))select.value='exact_ordinary_staged';
  const coordinate=coordinatePasses();
  $('optimizer-time-options').hidden=coordinate;
  $('optimizer-pass-options').hidden=!coordinate;
@@ -633,7 +632,7 @@ function renderedDetailedLimits(row,limits){
   const stat=detailedStats[id],actual=formatDetailed(id,row.detailedValues[id]);
   return `<li>${esc(stat.label)} <strong>${esc(actual)}</strong> (${stat.direction==='max'?'&le;':'&ge;'} ${esc(formatDetailed(id,target))})</li>`;
  });
- return `<ul class="detailed-limit-results" aria-label="Detailed limits met">${items.join('')}</ul>`;
+ return `<ul class="detailed-limit-results" aria-label="Sub stat limits met">${items.join('')}</ul>`;
 }
 function renderResults(){
  hideAccuracyInfo();
@@ -737,10 +736,9 @@ async function applyBuild(build,mismatch){
   state.appliedObjective=build.preset&&build.preset!=='agility'?objectiveRequest(build):null;
   if(state.appliedObjective){
    const {preset}=state.appliedObjective,field=presetTemplates[preset].field;
-   if(preset==='custom'&&!$('optimizer-preset').querySelector('option[value="custom"]'))throw Error('This build was saved from a Custom search, which runs only in the local Workshop.');
    $('optimizer-preset').value=preset;
    if(preset==='custom')customObjective.set(state.appliedObjective.objective);
-   $('optimizer-search-method').value=state.appliedObjective.search_method??'coordinate_passes';
+   $('optimizer-search-method').value=state.appliedObjective.search_method??'exact_ordinary_staged';
    if(build.search_method==='coordinate_passes'&&['6','12','20'].includes(String(build.passes)))$('optimizer-passes').value=String(build.passes);
    syncSearchMethod();
    redistribution=undefined;

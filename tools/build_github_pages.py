@@ -104,7 +104,7 @@ def build(destination, local=False):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
     shutil.copyfile(ROOT / 'builder/pages-deployment.js', destination / 'deployment.js')
-    if local:  # builder_server.py: the live site plus Rust (local) and Custom on the server's Rust solver
+    if local:  # builder_server.py: the live site plus Rust (local) on the server's Rust solver
         shutil.copyfile(ROOT / 'builder/local-client.js', destination / 'local-client.js')
         shutil.copyfile(ROOT / 'builder/local-site-deployment.js', destination / 'deployment.js')
     index = destination / 'index.html'
@@ -155,11 +155,11 @@ respective owners. This is an independent, unofficial project.
 Source model: dfttk snapshot `DATA_VERSION`. Global/Garena validation,
 prices and translations remain provisional.
 
-Generate offers two search methods. **Coordinate passes** (default) improves one
-attachment or calibration at a time and labels its results Best found.
-**Exact ordinary** (Lowest Recoil) proves Max, Min and Balanced across ordinary
-attachments and legal calibration, and labels each result certified or Best found
-when its time budget ends first.
+Generate offers two search methods. **WASM** (default; Lowest Recoil
+and Custom) proves Max, Min and Balanced across ordinary attachments and legal
+calibration, and labels each result Proven optimal, or Best found when its time
+budget ends first. **Coordinate passes** (Lowest Recoil) improves one attachment
+or calibration at a time and labels its results Best found.
 Saved builds stay in this browser's cookies; JSON export provides a backup.
 
 Generated from the `source` branch by `tools/build_github_pages.py`; do not edit
@@ -208,7 +208,7 @@ if __name__ == '__main__':
     parser.add_argument('--release', action='store_true',
                         help='Live release: refuse to build unless builder/ and tools/ match HEAD')
     parser.add_argument('--local', action='store_true',
-                        help='for tools/builder_server.py: add Rust (local) and Custom on its Rust solver')
+                        help='for tools/builder_server.py: add Rust (local) on its Rust solver')
     args = parser.parse_args()
     if args.local and args.release:
         sys.exit('--local exports are for builder_server.py, never a release')

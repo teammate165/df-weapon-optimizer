@@ -38,7 +38,7 @@ async function loadCatalog() {
   return data;
 }
 const packs=new Map();
-// Lowest Recoil Exact as WebAssembly (wasm-solver.mjs): the module compiles once per worker; a failed load stays
+// Lowest Recoil and Custom exact searches as WebAssembly (wasm-solver.mjs): the module compiles once per worker; a failed load stays
 // failed, so later searches fail at once. `rustStop` stops the running solve; a stop that arrives
 // before its solve starts (still loading) is kept in `stoppedRuns` by run id and applied when it starts.
 let rustModule,rustStop;
@@ -58,7 +58,7 @@ async function rustSolve(input,runId){
     const module=await rustModule;
     const {mode}=request;
     const {weights,constraints,budget}=core.workshopConstraints(request,defaultRecoilWeights);
-    const {solverRequest,patternConstraint,limits,minimums}=core.prepareSolve({pack,mode,weights,request:constraints,modules});
+    const {solverRequest,patternConstraint,limits,minimums,objective,stock}=core.prepareSolve({pack,mode,weights,request:constraints,modules});
     // The runtime hash is the export's release version (?v=, a hash of every JS file and solver.wasm); an
     // unversioned local copy falls back to the data version.
     const dataVersion=provenance?.data_version??null;
@@ -67,7 +67,7 @@ async function rustSolve(input,runId){
     const out=await wasm.solveWasm({module,model,solverRequest,seconds:request.time_limit_seconds??30,hookMs:250,
         signal:controller.signal,onProgress:line=>onProgress(core.workshopProgress(line.hook))});
     if(out.stopped)out.ignored_stat_limits=ignoredStatLimits(pack,limits);
-    core.checkResult(out,{pack,mode,weights,modules,shop,prices,limits,minimums,patternConstraint});
+    core.checkResult(out,{pack,mode,weights,modules,shop,prices,limits,minimums,patternConstraint,objective,stock});
     if(out.exit===1){
       const bad=out.results.find(row=>row.replay!=='identical');
       throw Error(`WebAssembly result failed native replay: ${bad?.label} ${JSON.stringify(bad?.replay)}`);

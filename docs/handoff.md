@@ -1,6 +1,6 @@
 # Handoff (2026-12-20, evening): client data adoption, what is left
 
-Read first: `.claude/skills/client-data/SKILL.md` and the TODO.md item "Adopt client data as the primary source". The project is in a **research phase**: the live site is frozen, so don't deploy. Research solves use Operations (`sol`) and the Rust solver. Node Exact ordinary is being retired: no Node solver work.
+Read first: `.claude/skills/client-data/SKILL.md` and the TODO.md item "Adopt client data as the primary source". The research-phase freeze of the live site ended with the 2026-12-22 release. Research solves use Operations (`sol`) and the Rust solver. Node Exact ordinary is being retired: no Node solver work.
 
 ## State
 

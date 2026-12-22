@@ -1,7 +1,7 @@
 """Local builder and optimizer: python tools/builder_server.py [--port 8766] [--dev] (Python 3 + Node).
 
 Serves what the live site would be (a fresh Pages export of this checkout, WebAssembly solver included, rebuilt at
-start into .scratch/local-site) plus one local extra: Rust (local) and Custom run on the Rust solver here.
+start into .scratch/local-site) plus one local extra: Rust (local), the native Rust solver here.
 --dev serves builder/ as is instead (no rebuild; edits show on reload; every search runs through this server).
 """
 import argparse

@@ -15,6 +15,8 @@
 //                     (tools/stat_directions.mjs; tests/stat_directions.mjs checks the declarations).
 //   lossAligned       the value only grows with Lowest Recoil's loss inputs, so a position that is better or equal
 //                     for the loss is better or equal for this limit (Exact ordinary keeps its score reductions).
+//   hidden            true: no longer offered in the builder (limits or Custom); requests may still name it.
+//   limit             false: offered in Custom but not as a sub stat limit.
 //   solver            solvers that support a limit on it: 'exact' (Exact ordinary, Coordinate passes)
 //                     and 'rust' (the Rust solver interprets `value` from the exported model).
 //
@@ -98,13 +100,13 @@ export const detailedStats = {
   // applied special-fire overrides' fire-rate factors. Variable fire-rate schedules (AN-94 opening) are not in it.
   fireRate: {label: 'Fire rate', unit: 'RPM', direction: 'min', path: ['weaponStats', 'fireRateRpm'],
     value: ['mul', ['div', num(60), ['mul', value('FireInterval', read('weapon', 'fireControl', 'fireIntervalSeconds')),
-      value('GRateOfFire', num(1))]], ['overrideProduct', 'fireRate']], feeds: {}},
+      value('GRateOfFire', num(1))]], ['overrideProduct', 'fireRate']], feeds: {}, limit: false},
   // ADS gun-model kick scale per axis (GGunKick × GGunkick over the weapon's gun-kick reference), the factor the
   // kick stats below carry; the calculator's `recoil.gunKickHorizontal`/`Vertical`.
   gunKickHorizontal: {label: 'Horizontal gun kick scale', unit: '×', direction: 'max', path: ['recoil', 'gunKickHorizontal'],
-    value: gunKickScale('H'), feeds: {}},
+    value: gunKickScale('H'), feeds: {}, hidden: true},
   gunKickVertical: {label: 'Vertical gun kick scale', unit: '×', direction: 'max', path: ['recoil', 'gunKickVertical'],
-    value: gunKickScale('V'), feeds: {}},
+    value: gunKickScale('V'), feeds: {}, hidden: true},
   randomKickHorizontal: kickStat('Horizontal random kick', 'randomKickHorizontal', randomKick('yaw', 'H', 'randomYaw')),
   randomKickVertical: kickStat('Vertical random kick', 'randomKickVertical', randomKick('pitch', 'V', 'randomPitch')),
   springKickHorizontal: kickStat('Horizontal spring kick', 'springKickHorizontal',
@@ -138,8 +140,10 @@ export const detailedStats = {
     feeds: {accuracy: 'higher'}},
 };
 
-/** The stats the builder offers as limits: every registry stat not marked `hidden`, in registry order. */
-export const limitChoiceIds = () => Object.keys(detailedStats).filter(id => !detailedStats[id].hidden);
+/** The stats the builder offers in a Custom priority list, in registry order. */
+export const customChoiceIds = () => Object.keys(detailedStats).filter(id => !detailedStats[id].hidden);
+/** The stats the builder offers as sub stat limits. */
+export const limitChoiceIds = () => customChoiceIds().filter(id => detailedStats[id].limit !== false);
 // Custom objective families: the client's WeaponMainAttributeTable curving items. Within one, every stat moved the
 // family's benefit way on 95–100% of measured part moves (2026-12-21), so a list asking one better and another worse
 // in the same family is refused. Range is left out (velocity is its only curved stat).

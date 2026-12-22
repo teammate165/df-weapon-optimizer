@@ -1,11 +1,10 @@
-// The stats pane's compact card layout (builder/stat-definitions.js `cardSections`): related stats share a line,
-// duplicates collapse, camera shake is an ADS/hip × axis grid, and no visible stat
-// is dropped.
+// The stats pane's card layout (builder/stat-definitions.js `cardSections`): related stats share a row,
+// duplicates collapse, a horizontal/vertical pair keeps its columns, and no visible stat is dropped.
 import assert from 'node:assert/strict';
 import {cardSections, detailRows, majorStatGroups, statDefinitions} from '../builder/stat-definitions.js';
 
 const group = key => majorStatGroups.find(g => g.detail === key);
-const items = sections => sections.flatMap(s => s.kind === 'grid' ? s.rows.flatMap(r => r.cells) : s.items).filter(Boolean);
+const items = sections => sections.flatMap(s => s.items).filter(Boolean);
 const paths = sections => items(sections).map(i => i.path);
 
 const stability = (hip, extra = {}) => ({stability: {breathRangeDeg: 0.4, holdBreathSeconds: 20, holdBreathRecoilScale: 0.95,
@@ -14,18 +13,16 @@ const stability = (hip, extra = {}) => ({stability: {breathRangeDeg: 0.4, holdBr
 
 // Breath sway's duplicate legend row collapses.
 const card = cardSections(group('stability'), stability(0.645), stability(0.645));
-assert.deepEqual(card.map(s => s.title), ['Breath sway', 'Hold breath', 'Camera shake', 'Sway']);
+assert.deepEqual(card.map(s => s.title), ['Breath sway', 'Hold breath', 'ADS shake', 'Sway']);
 assert(!paths(card).includes('stability.breathLegend.normal'));
-// Hip shake equal to ADS shake on both axes in both snapshots is hidden; one differing axis keeps that cell.
-const shake = card.find(s => s.title === 'Camera shake');
-assert.deepEqual(shake.rows.map(r => r.label), ['ADS']);
-const split = cardSections(group('stability'), stability(0.6), stability(0.645)).find(s => s.title === 'Camera shake');
-assert.deepEqual(split.rows.map(r => r.label), ['ADS', 'hip']);
-assert.deepEqual(split.rows[1].cells.map(c => c?.path ?? null), [null, 'stability.hipCameraShakeVertical']);
+// Hip shake equal to ADS shake on both axes in both snapshots is hidden; one differing axis stays in its own column.
+const split = cardSections(group('stability'), stability(0.6), stability(0.645));
+const row = title => split.find(s => s.title === title);
+assert.deepEqual(row('Hip shake').items.map(c => c?.path ?? null), [null, 'stability.hipCameraShakeVertical']);
 
 // Change direction: lower camera shake is better.
-assert.equal(split.rows[1].cells[1].change, 'better');
-assert.equal(split.rows[0].cells[0].change, null);
+assert.equal(row('Hip shake').items[1].change, 'better');
+assert.equal(row('ADS shake').items[0].change, null);
 
 // Accuracy: duplicate legend rows collapse, and ADS spread hides when it is 0 in both snapshots.
 const waist = (aim) => ({waist: {hipSpreadDeg: 2.2, maxSpreadDeg: 5.6, adsSpreadDeg: aim, aimMaxSpreadDeg: 180,
@@ -44,4 +41,4 @@ for (const {path} of statDefinitions) {
 for (const g of majorStatGroups) {
   assert.deepEqual(new Set(paths(cardSections(g, ones, ones))), new Set(detailRows(g, ones, ones).map(r => r.path)), g.detail);
 }
-console.log('Stat cards: lines, duplicate collapse, camera-shake grid, change direction, nothing dropped.');
+console.log('Stat cards: rows, duplicate collapse, axis columns, change direction, nothing dropped.');

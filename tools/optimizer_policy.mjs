@@ -15,7 +15,7 @@ export function policy(request, {custom = false} = {}) {
   if (conflict) throw Error(`Attachment ${conflict.itemId} is both locked and forbidden`);
   const preset=request.preset??'recoil';
   if(preset==='custom'){
-    if(!custom)throw Error('Custom objectives need the Rust (local) solver');
+    if(!custom)throw Error('Custom objectives need an exact search (WASM or Rust (local))');
     validateObjective(request.objective);
   }else if(preset==='agility')throw Error('Highest Agility was removed (2026-12-21); use Custom');
   else if(!Object.hasOwn(presets,preset))throw Error('Unknown optimizer preset');
@@ -28,7 +28,7 @@ export function policy(request, {custom = false} = {}) {
   }
   if(Object.keys(detailedLimits).length && request.search_method!==undefined &&
     !['coordinate_passes','exact_ordinary','exact_ordinary_staged'].includes(request.search_method)){
-    throw Error('Detailed stat limits require Exact ordinary or Coordinate passes');
+    throw Error('Sub stat limits require Exact ordinary or Coordinate passes');
   }
   const automatic=request.effectiveness_targets===undefined;
   const targets=request.effectiveness_targets??[50,60,70,80,90];

@@ -69,7 +69,13 @@ const tileLayout = () => {
     const labels = await page.$$eval('#stats dt', rows => rows.map(row => row.textContent));
     assert(labels.length > 20);
     assert.deepEqual(labels.filter(label => /[a-z][A-Z]|_/.test(label)), [], 'stat labels come from the registry, not raw keys');
-    checks.push('stats pane labels');
+    // Values line up: within a card, every row's nth value starts at the same x.
+    const edges = await page.$$eval('.stat-overview', cards => cards.map(card => [0, 1, 2].map(n => new Set([...card.querySelectorAll('.stat-row dl')]
+      .map(dl => dl.children[n]).filter(Boolean).map(cell => Math.round(cell.getBoundingClientRect().left))).size)));
+    assert(edges.flat().every(count => count <= 1), `stat value columns do not line up: ${JSON.stringify(edges)}`);
+    const cut = await page.$$eval('#stats dt, #stats dd', cells => cells.filter(c => c.scrollWidth > c.clientWidth + 1).map(c => c.textContent));
+    assert.deepEqual(cut, [], 'stat captions and values are not cut');
+    checks.push('stats pane labels and value columns');
 
     // Header and About: one About entry point with the four source links; no tab tag.
     assert.equal(await page.$('header .source-link'), null);
@@ -116,6 +122,30 @@ const tileLayout = () => {
       assert.equal(await page.$eval(dialog, d => d.open), false, `${dialog} closes from its Close button`);
     }
     checks.push('dialogs: Close button and backdrop');
+
+    // A part's tooltip compares unit kick sizes, never the legacy kick ratio (weapons with kick data).
+    await page.click('[data-slot="2/6"]');
+    await page.hover('#parts-list [data-part]:nth-child(3)');
+    await page.waitForSelector('#part-tooltip table');
+    const compared = await page.textContent('#part-tooltip');
+    assert.match(compared, /random kick/); assert.doesNotMatch(compared, /Kick scale/);
+    checks.push('tooltip kick rows');
+
+    // Sub stat limits leave out fire rate and the gun kick scales; Custom keeps fire rate.
+    await page.click('#optimizer-tab');
+    assert.equal(await page.textContent('#detail-title'), 'Sub stat limits');
+    const offered = async picker => page.$$eval(`${picker} option`, options => options.map(o => o.value));
+    const retired = ids => ids.filter(id => ['fireRate', 'gunKickHorizontal', 'gunKickVertical'].includes(id));
+    assert.deepEqual(retired(await offered('#stat-picker')), []);
+    assert.deepEqual(retired(await offered('#custom-objective-add')), ['fireRate']);
+    // The weight-limit checkbox sits on its label's line, and readouts do not look like buttons.
+    await page.click('#optimizer-weights>summary');
+    const box = await page.$eval('#optimizer-weight-limit', input => { const range = document.createRange(); range.selectNodeContents(input.parentElement.lastChild);
+      const a = input.getBoundingClientRect(), b = range.getBoundingClientRect(); return Math.abs((a.top + a.bottom) - (b.top + b.bottom)) / 2; });
+    assert(box <= 3, `checkbox is ${box}px off its label`);
+    assert.deepEqual(await page.$$eval('.readout, #lock', els => els.map(e => [e.id, getComputedStyle(e).borderTopStyle])),
+      [['kept-count', 'none'], ['excluded-count', 'none'], ['lock', 'solid'], ['solution-badge', 'none']]);
+    checks.push('sub stat pickers, checkbox line, readout vs control');
 
     // Optimizer panel: kept/excluded counts and group summaries.
     await page.click('[data-slot="2/6"]');

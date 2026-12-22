@@ -130,6 +130,8 @@ export async function executeModel(input,modules) {
         let candidateState;
         const resolveState=()=>candidateState??=kernel.u(pack,candidate,options);
         plotConvertedRecoil(pack,{base:stats.base,current},calculate.screeningChartContract,()=>resolveState().value);
+        // Unit kick sizes, or the tooltip falls back to the legacy kick ratio (stat-definitions.js statRowPlan).
+        addDetailedValues(current,pack,candidate,options,modules);
         addRecoilSpans(current.recoil);
         addWeaponDamage(pack,current,candidate,r.mode);
         comparisons.push({itemId,available:true,stats:compact(current)});

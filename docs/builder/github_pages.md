@@ -14,10 +14,10 @@ checkouts use repository-local personal commit identity and GitHub CLI
 authentication; global work-account configuration is preserved.
 
 The static export runs the same builder model and the Workshop search methods in
-module Web Workers: Coordinate passes (default) and Exact ordinary (see
+module Web Workers: Exact ordinary (shown as WASM, the default) and Coordinate passes (see
 [catalog exact search](#catalog-exact-ordinary-preview)). The
 Anytime search was retired on 2026-12-06 ([archived guide](../archive/anytime_optimizer.md)); Coordinate passes runs in one Worker.
-Since 2026-12-08, **Lowest Recoil** with **Exact ordinary** runs the Rust solver compiled to WebAssembly on one
+**Lowest Recoil** (since 2026-12-08) and **Custom** (since 2026-12-22) with **Exact ordinary** run the Rust solver compiled to WebAssembly on one
 thread, with every returned build re-checked by the JavaScript calculator; **Stop search** keeps the best builds found as
 Best found. If `solver.wasm` fails to load or the request is one it does not model, the search reports that error:
 the Node Exact ordinary solver it used to fall back to was retired on 2026-12-21.
