@@ -4,7 +4,7 @@
 
 The client row for a weapon and main stat is its own `WeaponMainAttributeTable` row (RecId = weapon) or else the
 default (RecId 0); each `FunctionCurvingItems` entry names a rule target, a mapping type and a `FloatCurve` asset
-(`FloatCurve_MP` for Warfare when present; Detonation reads `FloatCurve`, as dfttk does: an open in-game check).
+(`FloatCurve_MP` for Warfare when present; Detonation reads `FloatCurve`: confirmed on the M4A1 Gunsmith panel, 2026-12-22).
 Curve assets come from the dfx export (default ~/df-gamedata/monolith/curves). Prints the mismatches; exit 1 if any.
 """
 import argparse

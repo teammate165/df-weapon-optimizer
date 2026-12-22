@@ -23,13 +23,11 @@ Research phase (2026-12-20): work happens on the local Rust solver; the live sit
 ## Client validation (Global/Garena)
 
 - [ ] **Validate perceived recoil metrics and weights in the client.** First ranking (2026-12-21, isolation builds): pattern ≫ camera shake > kick ([result](docs/research/2026-12-20-recoil-isolation-builds.md#in-game-result-2026-12-21)). Repeatable ADS comparisons for horizontal and vertical recoil, camera shake and sight kick, recording stance, FOV, distance and cadence. Test sustained Auto and repeated trigger pulls, validate component scales and the 40/20/40 default weights, and publish stock rankings with component scores. Keep source timing distinct from measured client behavior. [Draft score](docs/recoil/perceived_recoil_score.md) · [Timed paths](docs/recoil/timed_recoil_paths.md) · [Burst capture](docs/optimization/problem_definition.md#burst-cadence-and-recoil-recovery-capture)
-- [ ] **In-game checks of inferred native rules** (the client tables cannot show these; record patch, mode, build and a recording): [details](docs/mechanics/game_client_weapon_mechanics.md#todo-checks-2026-12-20)
-  - `WeaponAttributeLimitTable` clamps in-match recoil? AKM −0.6 V / −0.4 H; our pattern-only Max build reaches −0.82/−0.47.
-  - Detonation reads `FloatCurve` or `FloatCurve_MP`: M4A1 Control above 45 decides (9 weapons).
-  - AN-94 180 ms reset counts from the last shot or trigger release ([timing](docs/recoil/an94_automatic_timing.md)).
-  - M250 Monolith fire-rate curve shot indexing; M700 Whirlwind Auto cadence.
-  - Calibration rounding and stacking, and main stats above the 0–100 display range.
-  - Malformed recoil tokens read as C `atof` (`3`.7` → 3 on `18010000043` shot 38, `1.3-` → 1.3 on `18010000044` shot 11; dfttk read 0).
+- [x] **In-game checks of inferred native rules** (closed 2026-12-22; every rule tested matches the model, no solver change):
+  - [Gunsmith panels](docs/mechanics/game_client_weapon_mechanics.md#gunsmith-panel-check-2026-12-22): Detonation reads `FloatCurve` (M4A1), as we do; the Stability panel's hit row is `GunSwayBeHitScale`; main stats above 100 keep counting; calibration bonuses add to part bonuses.
+  - [AKM in a match](docs/mechanics/game_client_weapon_mechanics.md#akm-limit-check-2026-12-22): `WeaponAttributeLimitTable` does not clamp recoil (16% of stock climb, model 18%, clamp 40%).
+  - [Recordings](docs/mechanics/game_client_weapon_mechanics.md#fire-rate-recordings-2026-12-22): M250 Monolith curve indexing and M700 Whirlwind Auto (420 RPM).
+  - Left inferred, not worth testing: whether the AN-94 180 ms reset counts from the last shot or trigger release ([timing](docs/recoil/an94_automatic_timing.md)); calibration slider step rounding; [malformed recoil tokens](docs/mechanics/game_client_weapon_mechanics.md#malformed-recoil-tokens-2026-12-22) (PSG-1 builds do not depend on them).
 
 ## Done
 

@@ -105,7 +105,7 @@ dfttk has no pack data for this magazine, so a local overlay (`tools/sync_dfttk_
   | Detonation | 2150400 | +8 / −16 / +8 / +4 | unchanged (125) |
 
   Every mode also sets `FireDelayTime` 0 (our M250 models no trigger delay, so this changes nothing) and a no-op `DisplayAttrValues.2` Mult_A 0. These matched the earlier hand-entered values, and DeltaForceAPI agrees on capacity.
-- **Fire rate:** each function sets `bEnableVariableFireRate`, which turns on the M250 row's curve `MainAttributeCurve/QJB201/M250Devotion`, on axis `ContinueFireCount`. The curve multiplies the 0.109 s interval by 1.222, 1.222, 1.15, 1.15, 1.075, 1.075, 1.0, 1.0, 0.925, 0.925 at counts 0–9, and by 0.88 from count 10. That is 450 RPM stepping in pairs to 626 RPM. The overlay used a linear 450→626 ramp to shot 10. The interval into shot n reads the curve at n − 1 shots fired, which is how dfttk's QJB 201 schedules read the client's QJB 201 curves (`QJB201changgui`: keys 1.2, 1.3, 0.85, 0.8 at 0, 3, 7, 9; dfttk's intervals are its values at 1–8, then 9 sustained). The client's firing code is native, so this indexing is inferred, not read.
+- **Fire rate:** each function sets `bEnableVariableFireRate`, which turns on the M250 row's curve `MainAttributeCurve/QJB201/M250Devotion`, on axis `ContinueFireCount`. The curve multiplies the 0.109 s interval by 1.222, 1.222, 1.15, 1.15, 1.075, 1.075, 1.0, 1.0, 0.925, 0.925 at counts 0–9, and by 0.88 from count 10. That is 450 RPM stepping in pairs to 626 RPM. The overlay used a linear 450→626 ramp to shot 10. The interval into shot n reads the curve at n − 1 shots fired, which is how dfttk's QJB 201 schedules read the client's QJB 201 curves (`QJB201changgui`: keys 1.2, 1.3, 0.85, 0.8 at 0, 3, 7, 9; dfttk's intervals are its values at 1–8, then 9 sustained). The client's firing code is native; the indexing is [confirmed by a recording](#fire-rate-recordings-2026-12-22).
 
 ## TODO checks (2026-12-20)
 
@@ -143,13 +143,45 @@ Every target row is in the client's `WeaponFiringAnimTable`. Rows 21, 47, 60, 63
 - Control (Recoil H/V, and kick except on MK47): M4A1, QJB 201, MK47, QCQ171.
 - Handling (sprint-to-fire, ADS move and silent-walk speed curves offset by 4 to 7): K437, M14, ASh-12, M7, SR-3M.
 
-The Detonation redirect (`RedirectDataTables/BP`) does not override this table. Ours and the API agree that Operations reads `FloatCurve` and Warfare reads `FloatCurve_MP`. For Detonation, ours (dfttk) reads `FloatCurve` and DeltaForceAPI reads `FloatCurve_MP`. So all nine differences come down to one native rule, which one in-game check settles: on M4A1 in Detonation, Control above 45 keeps lowering recoil under `FloatCurve_MP` (floor 0.4 at 55) but not under `FloatCurve` (floor 0.3 at 45).
+The Detonation redirect (`RedirectDataTables/BP`) does not override this table. Ours and the API agree that Operations reads `FloatCurve` and Warfare reads `FloatCurve_MP`. For Detonation, ours (dfttk) reads `FloatCurve` and DeltaForceAPI reads `FloatCurve_MP`. So all nine differences come down to one native rule. The curve input is the main stat gained over the weapon's base, not the stat itself: on the M4A1 (base Control 41) `FloatCurve` reaches its floor 0.3 at +45 (Control 86) and `FloatCurve_MP` its floor 0.4 at +55 (96), and they differ from the first point gained.
+
+<a id="gunsmith-panel-check-2026-12-22"></a>**Gunsmith panel check (user, 2026-12-22; client version not recorded).** The detail panels print the resolved multipliers, so these need no firing.
+- **Detonation reads `FloatCurve`.** M4A1 with the UR Spec Ops Tactical Stock `13040000110`, AR Modular Rear Grip, AR Heavy Grip Piece and Dawn Angled Flashlight Grip, the same readings in Detonation and Operations:
+
+  | | Panel | `FloatCurve` | `FloatCurve_MP` |
+  |---|---|---|---|
+  | Control shown | 67 | 67 | 67 |
+  | Vertical recoil | 0.43 | 0.4297 | 0.4869 |
+  | Horizontal recoil | 0.63 | 0.6319 | 0.7160 |
+
+  The user confirmed the stock; the AR SpecOps barrel combo also shows 67 but would give 0.35 and 0.51. The panel is the Gunsmith's; the other eight weapons and in-match values are not checked.
+- **Displayed and effective Control are separate.** The Dawn grip's +8 is `DisplayAttrValues` only: the curve reads 59 (+18) while the panel shows 67. Its `GRecoil_V` −0.32 multiplies the curve (0.6319 × 0.68), it does not add to it.
+- **The Stability panel's hit row ("hit flinch") is `GunSwayBeHitScale`.** Stock M4A1 plus the Marksman D-2 Rear Grip `13030000114` (Stability +4 only) keeps it at 0.8; `CameraSwayBeHitScale` would show 0.60. The other rows match the model: Stability 59, breath hold 25.74 s, held recoil 0.9 (0.9025), movement 0.74, sight stability 0.65.
+- **Main stats above 100 keep counting; 100 is a display limit.** The user reported the uncapped column for both builds (Operations, default calibration):
+
+  | Build | Reading | Uncapped (seen) | Capped at 100 |
+  |---|---|---|---|
+  | M4A1 at Accuracy 115 | hip spread | 0.93° | 1.13° |
+  | PSG-1 at Control 105 | vertical, horizontal recoil | 0.49 | 0.52 |
+  | PSG-1 at Control 105 | random kick | 0.57 | 0.70 |
+
+  M4A1 parts: `13020000351`, `13130000229`, `13040000225`, `13140000043`, `13030000166`, `13330000002`, `13320000015`. PSG-1 parts: `13030000194`, `13020000486`, `13130000160`, `13040000110`, `13140000039`, `13320000001` twice. ADS time and the Stability curves end at or before 100 on every weapon.
+- **Calibration bonuses add to the part bonuses (one `Mult_A` sum).** The M4A1 of the first check with the three weight sliders at maximum (rear grip +50, stock +50, Dawn grip +20) shows vertical recoil 0.33: 0.6319 × (1 − 0.32 − 0.16). Multiplying each bonus would give 0.36. Slider step rounding is below the panel's two decimals and stays unchecked.
 
 **Row swaps.** Our packs carry every client `StaticAttributeReplace` on recoil, spread, bullet and movement rows (counts per target: ADS recoil 9 parts, hip recoil 9, hip spread 11, ADS spread 6 of 7, bullet 14 of 16, movement 7). The models resolve them through the calculator's references. Only two are missing:
 - the FS-12 `18030000006` pump-mode (`TacticalEffective`) row swaps, a [named limitation](#fs-12-pump-mode);
 - the HVK Whirlwind Gas Block `13560000002` Warfare bullet swap. The client writes it as `BulletFlyingId` inside the Warfare function, which our import renames `BulletFlyingId_Breakthrough` on other parts.
 
-**Fire-mode conversions.** SVCH Carbon Fiber Long Barrel `13020000599` sets Auto as the only mode (`SuppportFireModes` = 0, `FireRateMode` 0). The M700 HVK Whirlwind Gas Block `13560000002` adds Auto (`DefaultFireMode` 0), takes 0.30715 s off `FireInterval` and `FireCD`, swaps damage and ADS/hip recoil rows, and sets shake 8003. Our rules match on fire rate and the swaps. The fire-mode fields are dropped, and the M700 conversion sets no `FireRateMode`. Whether M700 Auto then fires at the shortened interval is native behavior.
+**Fire-mode conversions.** SVCH Carbon Fiber Long Barrel `13020000599` sets Auto as the only mode (`SuppportFireModes` = 0, `FireRateMode` 0). The M700 HVK Whirlwind Gas Block `13560000002` adds Auto (`DefaultFireMode` 0), takes 0.30715 s off `FireInterval` and `FireCD`, swaps damage and ADS/hip recoil rows, and sets shake 8003. Our rules match on fire rate and the swaps. The fire-mode fields are dropped, and the M700 conversion sets no `FireRateMode`. M700 Auto does fire at the shortened interval (0.45 − 0.30715 = 0.14285 s, 420 RPM).
+
+<a id="fire-rate-recordings-2026-12-22"></a>**Fire-rate recordings (user, 2026-12-22; firing range, client version and other attachments not recorded).** Shot times come from the audio (matched filter, 0.5 ms grid), checked against the 60 FPS ammo counter.
+- **M700 Whirlwind:** 20 shots in one magazine, mean interval 142.8 ms (420 RPM). Single intervals vary by up to 8 ms.
+- **M250 Monolith (75 rounds):** the interval into shot n reads the curve at n − 1 shots fired, as modeled. Reading it at n − 2 would repeat 133.2.
+
+  | Interval (ms) | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | from 10 |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | Recorded | 135 | 125.5 | 125 | 117.5 | 117 | 109 | 109 | 101 | 100.5 | 96 |
+  | Model | 133.2 | 125.4 | 125.4 | 117.2 | 117.2 | 109 | 109 | 100.8 | 100.8 | 95.9 |
 
 **AN-94 timing.** `WeaponAttributeTable_AN94`: `FireInterval` 0.1 s, curve `AN94_firerate` on the continuous-fire count (×1/3 for counts 0–2, ×1 from 3), `ComboResetInterval` 0.18 s and `ComboDecayRateMultiplier` −1. That gives three shots at 1,800 RPM, then 600 RPM, with 100 ms from shot 3 to 4. A pause of 180 ms or more restarts the opening; counting it from the last shot is inferred. [AN-94 timing](../recoil/an94_automatic_timing.md)
 
@@ -239,9 +271,9 @@ Of 728 weapon and part profiles, 723 were identical:
 - **Checked (direct targets):** `WeaponMainAttributeTable` gives each direct rule key factors X and Y (`GSpread_ADS` 0.67/10, velocity 1.5/10), but the game does not scale by them. A direct target takes the main stat's relative change unchanged. See [X/Y factors](#functionitems-xy-2026-12-20).
 
 **Main-stat curves and calibration (audited 2026-12-20).** Both are already client-identical, so nothing is imported:
-- `tools/audit_client_curves.py`: all 3,726 weapon × main stat × rule target × mode curves match `WeaponMainAttributeTable` (the weapon's own row, else the default) and its `FloatCurve` assets, mapping types included. Detonation reads `FloatCurve`, as dfttk does (the open in-game check above).
+- `tools/audit_client_curves.py`: all 3,726 weapon × main stat × rule target × mode curves match `WeaponMainAttributeTable` (the weapon's own row, else the default) and its `FloatCurve` assets, mapping types included. Detonation reads `FloatCurve`, as dfttk does ([confirmed on the M4A1 panel](#gunsmith-panel-check-2026-12-22)).
 - `tools/audit_client_tunes.py`: all 691 part tunes match `TunePartFunctionTable` through each part's `TuneIds`: slider type, range, rule targets, modifiers and `PartTuneCurve` curves.
-- `MinDisplayValue`/`MaxDisplayValue` (0–100; 0–200 and 0–500 for main stats 1 and 2) are named as display limits. Whether stats beyond them still act is an in-game check.
+- `MinDisplayValue`/`MaxDisplayValue` (0–100; 0–200 and 0–500 for main stats 1 and 2) are display limits: stats beyond them still act ([confirmed](#gunsmith-panel-check-2026-12-22)).
 
 Run both after a game update.
 
@@ -249,7 +281,28 @@ Run both after a game update.
 
 Nearly every recoil row also has a per-shot random range; the packs carry it and the solver does not model it ([random recoil](../recoil/random_recoil.md)).
 
-**Attribute limit table (open).** `WeaponBase/WeaponAttributeLimitTable` has 14 weapon rows. AKM's row has `VerticalRecoil` −0.6 and `HorizontalRecoil` −0.4; the other 13 have −0.5 and −0.4. All 14 also have `RecoilReroundScale` 0.5, `KeepFireStability` 0.6, `WaistBaseSpreadReduction` −0.6 and `KeepFireAccuracy` 0.6. `DataTableAssetInfo` gives it `UseScene` 152. Reading the bits from the mode folders (inferred): 8 is Operations, 16 Warfare and 128 Detonation in a match, and 4 the lobby and Gunsmith. So the table loads in matches only, like throwable damage. If these are limits on total part reduction, they bind: our AKM Detonation pattern-only Max build has `GRecoil_V` −0.82 and `GRecoil_H` −0.47 against stock. We do not model the table. An in-match AKM recording against the model settles it.
+<a id="malformed-recoil-tokens-2026-12-22"></a>**Malformed recoil tokens (2026-12-22).** Entries in `WeaponRecoilTable` horizontal lists that are not plain numbers. We read them as C `atof` (inferred: the parser is native).
+
+| Weapon | Rows | Shot | Token | Read as | Probably meant |
+|---|---|---|---|---|---|
+| MK47 | 11430, 11431 | 38 | ``3`.7`` | 3 | 3.7 |
+| MCX-LT | 11190, 11191 | 11 | `1.3-` | 1.3 | 1.3 |
+| SR-25 | 15070, 15071 | 5 | `-` | 0 | −1 |
+| Marlin | 15320, 15321 | 5 | `-` | 0 | −1 |
+| PSG-1 | 15310, 15311 | 7, then every 6th to 67 | `--2` | 0 | −2 |
+
+The last three were missed before because dfttk also reads 0. On the PSG-1, 0 drops a left kick every sixth shot, so the modeled spray drifts right. Its Lowest Recoil score uses one shot (`single-trigger-chart-v1`): solving stock Operations and Detonation with 0 and with −2 gives the same certified builds and scores. The 20-shot chart, and horizontal recoil goals or limits that read it, do depend on the reading.
+
+**Attribute limit table (does not clamp recoil, checked in a match 2026-12-22).** `WeaponBase/WeaponAttributeLimitTable` has 14 weapon rows. AKM's row has `VerticalRecoil` −0.6 and `HorizontalRecoil` −0.4, QBZ95-1 −0.5 and −0.5, the other 12 −0.5 and −0.4. All 14 also have `RecoilReroundScale` 0.5, `KeepFireStability` 0.6, `WaistBaseSpreadReduction` −0.6 and `KeepFireAccuracy` 0.6. `DataTableAssetInfo` gives it `UseScene` 152. Reading the bits from the mode folders (inferred): 8 is Operations, 16 Warfare and 128 Detonation in a match, and 4 the lobby and Gunsmith. So the table loads in matches only, like throwable damage. If these are limits on total part reduction, they bind: our AKM Detonation pattern-only Max build has `GRecoil_V` −0.82 and `GRecoil_H` −0.47 against stock. We do not model the table. **Why it does not apply (inferred from the tables):** `WeaponDisplay/WeaponAttributeDetailTable` rows 301/302 define these limits as `MULT_A_Min` (default −0.7) on `...ShootRecoil.Vertical`/`.Horizontal`, while `GRecoil_V`/`GRecoil_H` modify `.VerticalScale`/`.HorizontalScale` (`PartsFunctionGroupDataTable`). The 14 weapons include the discontinued SKS, so the table looks like a leftover. The clamp code is native.
+
+<a id="akm-limit-check-2026-12-22"></a>**In-match AKM check (user, 2026-12-22; Operations raid on Easy, client version not recorded).** Two full 30-round magazines each, stock and modded, same wall and spot, no mouse input. The modded AKM predicts vertical recoil ×0.18 and horizontal ×0.54: Scorpio Rear Grip `13030000170` (weight +50), Beaver Long Barrel Combo `13020000491`, Sandstorm Vertical Compensator `13130000168`, UR Spec Ops Tactical Stock `13040000110` (weight +50), Dawn Angled Flashlight Grip `13140000042` (weight +20).
+
+| Climb, aim point to highest hole (1920 px screenshots) | Spray 1 | Spray 2 | Mean |
+|---|---|---|---|
+| Stock | 240 px | 223 px | 231 px |
+| Modded | 38 px | 35 px | 36.5 px |
+
+The ratio is 16% (15–17% across pairs). The model gives 18%; a −0.6 clamp on the total gives 40% (about 93 px), one on part and slider bonuses alone 26% (about 60 px). So the AKM row does not clamp in-match recoil. The other 13 rows and the −0.7 default are taken to behave the same; they were not fired.
 
 **Camera-shake units.** `WeaponRecoilTable` names `RecoilShakePitch`/`Yaw` amplitudes without a unit. Degrees is only the engine's rotation convention, so this is still unconfirmed.
 

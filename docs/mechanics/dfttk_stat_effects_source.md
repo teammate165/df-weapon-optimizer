@@ -165,7 +165,7 @@ For Global/Garena verification, record patch, mode, date, weapon/item IDs and co
 <a id="stat-points-above-100--effective-stat-points-above-100"></a>
 ## Effective stat points above 100
 
-Source-model audit: 2026-11-13, dfttk snapshot `20261108-an94-bd-shop.1`. No Global/Garena client test or hidden-stat-cap verification is claimed.
+Source-model audit: 2026-11-13, dfttk snapshot `20261108-an94-bd-shop.1`. The audit itself made no client test; the 2026-12-22 panel check below did.
 
 The response chart's default 0–150 domain comes from the earlier exploratory sweep, not an engine limit. The current implementation extends it when necessary to include the current effective value plus 20. Neither 100 nor 150 is a universal clamp in the preserved numeric main-attribute resolver. Individual response curves clamp at their endpoints. Display buckets and effective main points are separate; a capped graphical bar does not establish how the game clamps its underlying performance calculation.
 
@@ -193,4 +193,4 @@ Across the saved Detonation responses, 23 of 69 weapons have at least one Contro
 - Curve definitions and raw base values are reproducible through `tools.sync_dfttk_database.assemble()` using the preserved manifest's build pack for the given weapon. Select the mode's curve ID from `attributeRules.weaponOverrides` or `attributeRules.defaults`; inspect `curves[id].points` and the mapping type.
 - [Current chart domain](../../tools/builder_stat_response.mjs).
 
-These findings do not establish whether the Global/Garena game accepts hidden effective values above 100, whether only its displayed bar is capped, or whether any particular above-100 configuration is attainable under compatibility and mode budgets. A same-build in-game comparison with visible stats plus recoil/spread measurements remains necessary for that claim.
+**Confirmed in the game's Gunsmith (2026-12-22):** Accuracy 115 on the M4A1 and Control 105 on the PSG-1 both act in full ([panel check](game_client_weapon_mechanics.md#gunsmith-panel-check-2026-12-22)).

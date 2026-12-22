@@ -45,7 +45,7 @@ result = (replacement_or_base + sum(Addend))
          * product(Mult_C)
 ```
 
-`Initial`/`final` replace the base (last applicable replacement wins). Ordinary percentage calibration shares the `Mult_A` sum with attachment percentages. For example, base 100, additive attachment +20, attachment percentage +10%, and calibration +5% produce `120 × 1.15 = 138`, rather than multiplying the percentages independently.
+`Initial`/`final` replace the base (last applicable replacement wins). Ordinary percentage calibration shares the `Mult_A` sum with attachment percentages. For example, base 100, additive attachment +20, attachment percentage +10%, and calibration +5% produce `120 × 1.15 = 138`, rather than multiplying the percentages independently. Confirmed in the game's Gunsmith for vertical recoil (2026-12-22, [panel check](game_client_weapon_mechanics.md#gunsmith-panel-check-2026-12-22)).
 
 **Muzzle velocity is an explicit exception:** calibration operations targeting `GBullet_Velocity` are collected in a second bucket and applied after ordinary weapon/attachment velocity effects. Calibration percentages on that target therefore act on the already-combined velocity. Multiple velocity calibration percentages still sum within their second bucket. Source special-attachment velocity multipliers can be applied afterward by the attribute calculator.
 
