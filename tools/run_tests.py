@@ -39,7 +39,7 @@ RUNTIME = '.scratch/calibration-check'
 NODE = [
     'build_code', 'dfapi_worker', 'choice_groups',
     'deterministic-recoil-norm', 'generate_run',
-    'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'saved_builds', 'stat_card_layout',
+    'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'saved_builds', 'stat_card_layout', 'stat_families',
     'weapon_damage',
 ]
 NODE_WITH_ARGS = {'calibration_reference': [RUNTIME]}
@@ -64,7 +64,7 @@ PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'tes
 # Tests that pass in a bare clone, without the gitignored inputs, on Linux too: CI runs them (.github/workflows/check.yml).
 # Left out for Linux: v8-norm-floor (this machine's Node build) and test_worker_workspace (Windows process lookup).
 PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'optimizer_selection', 'part_comparisons', 'proof_digest',
-            'saved_builds', 'stat_card_layout', 'weapon_damage', 'test_operation_prices', 'test_remove_worktree', 'test_run_sweep',
+            'saved_builds', 'stat_card_layout', 'stat_families', 'weapon_damage', 'test_operation_prices', 'test_remove_worktree', 'test_run_sweep',
             'test_run_tests_changed', 'test_client_table', 'test_doc_edit'}
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.

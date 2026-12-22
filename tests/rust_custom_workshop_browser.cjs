@@ -121,7 +121,7 @@ async function run() {
       await p.locator('#solver-time-limit').selectOption('120');
       await p.locator('#generate').click();
       await p.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false' && document.querySelector('#custom-objective-result'), null, {timeout: 180000});
-      assert.match(await p.locator('#rust-result').innerText(), /^WASM/);
+      assert.match(await p.locator('#rust-result').textContent(), /^WASM/);
       assert.match(await p.locator('.solution-context').innerText(), /Proven optimal/);
     };
     const local = await shown();

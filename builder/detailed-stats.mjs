@@ -144,28 +144,41 @@ export const detailedStats = {
 export const customChoiceIds = () => Object.keys(detailedStats).filter(id => !detailedStats[id].hidden);
 /** The stats the builder offers as sub stat limits. */
 export const limitChoiceIds = () => customChoiceIds().filter(id => detailedStats[id].limit !== false);
-// Custom objective families: the client's WeaponMainAttributeTable curving items. Within one, every stat moved the
-// family's benefit way on 95–100% of measured part moves (2026-12-21), so a list asking one better and another worse
-// in the same family is refused. Range is left out (velocity is its only curved stat).
-const objectiveFamilies = {
+// Stat families, the groups of both stat menus: the client's WeaponMainAttributeTable curving items, plus Weapon.
+export const statFamilies = {
   control: ['vertical', 'horizontal', 'randomKickHorizontal', 'randomKickVertical', 'springKickHorizontal',
     'springKickVertical', 'gunKickHorizontal', 'gunKickVertical'],
   handling: ['adsTime', 'adsSpeed'],
   stability: ['breath', 'movementSway', 'hitCameraSway', 'adsCameraShakeVertical', 'adsCameraShakeHorizontal',
-    'hipCameraShakeVertical', 'hipCameraShakeHorizontal'],
+    'hipCameraShakeVertical', 'hipCameraShakeHorizontal', 'hitGunSway'],
   accuracy: ['hipMaxSpread'],
+  range: ['velocity', 'adsSpread'],
+  weapon: ['fireRate'],
 };
+// Within a main stat's family, every stat moved the family's benefit way on 95–100% of measured part moves
+// (2026-12-21), so a Custom list asking one better and another worse is refused. Range is left out (velocity is its
+// only curved stat), and so is hit gun sway, which Stability points do not move.
+const independentStats = new Set([...statFamilies.range, ...statFamilies.weapon, 'hitGunSway']);
+const objectiveFamily = stat => Object.hasOwn(statFamilies, stat) ? stat : independentStats.has(stat) ? undefined
+  : Object.keys(statFamilies).find(f => statFamilies[f].includes(stat));
+const betterDirection = stat => detailedStats[stat]?.direction === 'max' ? 'lower' : 'higher';
+const opposite = {lower: 'higher', higher: 'lower'};
+
+/** The direction a stat added to this objective starts with: its better one, or the one that agrees with its family. */
+export function familyDirection(objective, stat) {
+  const family = objectiveFamily(stat), better = betterDirection(stat);
+  const first = family && (objective ?? []).find(entry => objectiveFamily(entry.stat) === family);
+  return first && first.direction !== betterDirection(first.stat) ? opposite[better] : better;
+}
 const capital = s => s[0].toUpperCase() + s.slice(1);
 
 /** Why an objective [{stat, direction}] asks opposite ways inside one family, or null when it does not. */
 export function familyConflict(objective) {
   const seen = {};
   for (const {stat, direction} of objective ?? []) {
-    const family = Object.hasOwn(objectiveFamilies, stat) ? stat
-      : Object.keys(objectiveFamilies).find(f => objectiveFamilies[f].includes(stat));
+    const family = objectiveFamily(stat);
     if (!family) continue;
-    const better = family === stat ? 'higher' : detailedStats[stat].direction === 'max' ? 'lower' : 'higher';
-    const entry = {label: family === stat ? capital(stat) : detailedStats[stat].label, direction, improves: direction === better};
+    const entry = {label: family === stat ? capital(stat) : detailedStats[stat].label, direction, improves: direction === betterDirection(stat)};
     const first = seen[family] ??= entry;
     if (first.improves !== entry.improves) {
       return `${first.label} ${first.direction} and ${entry.label} ${entry.direction} pull against each other: ` +

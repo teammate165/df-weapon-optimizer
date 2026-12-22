@@ -1,4 +1,4 @@
-import {detailedStats,detailedStatRequirements,detailedValue,limitChoiceIds} from './detailed-stats.mjs';
+import {detailedStats,detailedStatRequirements,detailedValue,limitChoiceIds,statFamilies} from './detailed-stats.mjs';
 
 export function createDetailedLimits(root,onChange){
   const add=root.querySelector('#add-limit');
@@ -19,13 +19,18 @@ export function createDetailedLimits(root,onChange){
 
   function refreshPicker(){
     picker.replaceChildren(new Option('Select a stat...', ''));
-    for(const id of limitChoiceIds()){
-      const stat=detailedStats[id];
-      if(fields.has(id))continue;
-      const option=new Option(ignored.has(id)?stat.label+' (no '+missing(id)+')':stat.label,id);
-      option.disabled=ignored.has(id);
-      if(option.disabled)option.title=ignoredReason(id);
-      picker.add(option);
+    const offered=limitChoiceIds().filter(id=>!fields.has(id));
+    for(const [family,ids] of Object.entries(statFamilies)){
+      const group=document.createElement('optgroup');
+      group.label=family[0].toUpperCase()+family.slice(1);
+      for(const id of offered.filter(id=>ids.includes(id))){
+        const stat=detailedStats[id];
+        const option=new Option(ignored.has(id)?stat.label+' (no '+missing(id)+')':stat.label,id);
+        option.disabled=ignored.has(id);
+        if(option.disabled)option.title=ignoredReason(id);
+        group.append(option);
+      }
+      if(group.children.length)picker.append(group);
     }
     add.disabled=![...picker.options].some(option=>option.value&&!option.disabled);
   }

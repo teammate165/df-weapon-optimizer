@@ -74,8 +74,8 @@ async function run() {
     assert.equal(rust.result.solver.name, 'rust');
     assert.equal(rust.result.solver.exhausted, true);
     assert.match(await page.locator('.solution-context').innerText(), /Proven optimal/);
-    assert.match(await page.locator('#rust-result').innerText(), /Max certified, Min certified, Balanced certified/);
-    assert.match(await page.locator('#rust-result').innerText(), new RegExp(rust.result.solver.stamp.data_hash));
+    assert.match(await page.locator('#rust-result').textContent(), /Max certified, Min certified, Balanced certified/);
+    assert.match(await page.locator('#rust-result').textContent(), new RegExp(rust.result.solver.stamp.data_hash));
     // Saving a result and the recoil chart work as for Exact ordinary.
     assert(await page.locator('#save-result-build').isVisible());
     const sorted = object => Object.fromEntries(Object.entries(object).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0));
@@ -113,7 +113,7 @@ async function run() {
     const open = rows.find(row => !row.certified);
     await page.locator(`[data-result="${stopped.result.results.indexOf(open)}"]`).click().catch(() => {});
     assert.match(await page.locator('.solution-context').innerText(), /Best found \(gap /);
-    assert.match(await page.locator('#rust-result').innerText(), /Best found/);
+    assert.match(await page.locator('#rust-result').textContent(), /Best found/);
 
     // Highest Agility was removed (2026-12-21): the page no longer offers it (the server refusal is in
     // tests/test_builder_server.py).

@@ -22,7 +22,7 @@ A new stat appears everywhere once it has a `statDefinitions` entry. A stat with
 
 - **Dialogs** are `<dialog id="…-dialog">` with a `.pane-heading` first child holding an `h2` and `<button type="button" data-dialog-close>Close</button>`. Keep the existing close button ids, which the browser tests use.
 - **Static structure goes in `index.html`**, not in JS `innerHTML` on first render. The slot-group switch moved there in this audit.
-- **Buttons** get `type="button"` unless they submit a form. The main action of a pane is `button.primary`; use one per view.
+- **Buttons** get `type="button"` unless they submit a form. The next action is `button.primary`, and at most one is visible at a time (dialogs aside): Equip while a part is previewed, Generate, then Apply build once results exist (Generate becomes "Search again").
 - **State attributes:** `aria-pressed` for toggles, `aria-selected` for the Builder/Optimizer tabs, `hidden` for visibility, `aria-busy` on `<body>` while a request runs (`setBusy`).
 - **Keyboard first:** an action that leads straight to typing moves focus to the input. Picking a slot focuses the part search, where Enter previews the top match and ↓ enters the list. Skip this on coarse pointers (`matchMedia('(pointer:fine)')`) so the on-screen keyboard does not cover the list.
 - Status text goes through `status(message, isError)` (`#status`, `role="status"`). Optimizer feedback goes in `#results`.
@@ -33,19 +33,20 @@ A user must be able to tell from the look alone whether something can be clicked
 
 | | Control (button, select, input, slot tile) | Readout (`.readout`: counts, badges, state) |
 |---|---|---|
-| Shape | A box: full `1px` border in `--control-line`, `3px` radius | Never a box: a `3px` colour bar at the left edge, no other border, no radius |
-| Fill | `--field`; tinted when pressed or selected | None |
+| Shape | A raised box: full `1px` border in `--control-line`, `4px` radius, `--raised` shadow | Never a box: a `3px` colour bar at the left edge, no other border, no radius |
+| Fill | `--control`, lighter than any panel; tinted when pressed or selected. Typing fields are inset: `--field` | None |
 | Hover | Border and fill change, pointer cursor | Nothing, default cursor |
 | Colour | Neutral text unless pressed; `--accent` marks the pressed or main action | The meaning's colour: `--keep` kept, `--red` excluded, `--accent` preview |
 
 - A readout and the control beside it never share a style, even about the same thing: `2 slots kept` is a readout, **Keep all equipped** is a button.
-- Containers (panels, cards, option groups) use the darker `--line`, so a `--control-line` border always means a control.
+- Plain information (stat cards, option groups, result figures) has no box, only spacing and `--line` dividers, so a full border always means a control.
 - `tests/builder_ui_browser.cjs` checks the readouts and the Keep button against this table.
 
 ## CSS
 
-- **Tokens** in `:root` (`--bg`, `--panel`, `--field`, `--line`, `--muted`, `--ink`, `--accent`, `--red`, `--keep`, `--chart-*`). Optimizer constraints have fixed colours: `--keep` (blue) means a slot is kept as-is, and `--red` means a part is excluded. Buttons are outlined when off and filled when on. New rules use `var(--token)`. If a colour is genuinely new, add a token, not a hex literal.
-- **Order is the cascade.** `style.css` was normalised in this audit: one declaration per line, dead selectors and overridden declarations removed, and checked to give identical computed styles across 7 viewports. Earlier blocks are still overridden by later ones. Add a new component as its own commented section at the **end** of the file.
+- **Tokens** in `:root` (`--bg`, `--panel`, `--field`, `--line`, `--muted`, `--ink`, `--accent`, `--good`, `--red`, `--keep`, `--chart-*`). The palette is blue-black with a lime accent (user, 2026-12-22). `--accent` marks only the selected or next thing, `--good` and `--red` only better and worse, and rarity is a border, a stripe and a light tint on mounted slots. Optimizer constraints have fixed colours: `--keep` (blue) means a slot is kept as-is, and `--red` means a part is excluded. Buttons are outlined when off and filled when on. New rules use `var(--token)`. If a colour is genuinely new, add a token, not a hex literal.
+- **One section per component.** `style.css` was rewritten on 2026-12-22: sections follow page order, and each ends with its own media queries. Change a component in its section; do not append overrides at the end of the file.
+- **Slot icons:** keep the `mask-*` longhands on `.default-slot-icon`. The Pages export turns each into its `background-*` twin, because the hosted atlas cannot be loaded as a mask.
 - **Avoid ID selectors for layout.** An ID rule (`#slots-top {display:flex}`) silently beat the mobile hide rule. If you must override one, match its specificity on purpose and say so in a comment.
 - **Workbench grid rows are `max-content`** (`.gun-canvas`), so socket rows never shrink below their tiles on short viewports. The short-viewport block (`max-height: 820px`) compacts tiles to keep 1366×768 laptops scroll-free.
 - Breakpoints in use: `760px` (mobile single pane), `1100px` (narrow desktop), `1700px` (wide), plus height queries at `760px`/`800px`/`820px`. Reuse these rather than adding new ones.
@@ -58,6 +59,13 @@ A user must be able to tell from the look alone whether something can be clicked
 - **Progress** renders as `.search-progress`: a headline, a `<progress>` bar and the detailed counters. Exact ordinary fills the bar against its time budget. Coordinate passes can stop early, so their bar is indeterminate.
 - **Solution preview:** on the Optimizer tab, the selected result's attachments fill the workbench tiles (`solutionModel()`), changed tiles are outlined, `#solution-badge` says the build is not equipped, and `#cap` shows the previewed cost prefixed with `PREVIEW ·`. The Builder tab always shows the equipped build.
 - **Wording:** the optimizer *keeps* slots (blue, `--keep`) and *excludes* parts (red). Do not use "lock" in UI text.
+
+## Calibration
+
+- The equipped part of the selected slot is tuned in `#calibration`, under the parts list; there is no dialog. The optimizer tunes its own builds, so the Optimizer tab shows tuning on the slot tiles, read-only.
+- `#tuning-effects` lists what the part's tuning changes against the same build with that part at default tuning. The reference build does not depend on the part's own sliders, so a drag reuses it.
+- Attachment rows grow with their effects. Never clamp `.part-name` or `.part-changes`.
+- Both stat menus are grouped by `statFamilies` (`builder/detailed-stats.mjs`), which also drives the Custom conflict rule and the direction a new Custom stat starts with.
 
 ## Charts
 

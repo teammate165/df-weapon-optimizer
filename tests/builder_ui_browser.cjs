@@ -77,9 +77,19 @@ const tileLayout = () => {
     assert.deepEqual(cut, [], 'stat captions and values are not cut');
     checks.push('stats pane labels and value columns');
 
+    // The weapon's own stats are large and sit beside its name, above the sockets, in both views.
+    for (const view of ['#gun-view', '#pattern-view', '#gun-view']) {
+      await page.click(view);
+      const facts = await page.$$eval('.workbench-heading #weapon-facts>div', cells => cells.map(cell => [cell.querySelector('span').firstChild.textContent.trim(),
+        parseFloat(getComputedStyle(cell.querySelector('strong')).fontSize) >= 20 && cell.getBoundingClientRect().height > 0]));
+      assert.deepEqual(facts, ['Damage', 'Fire rate', 'Velocity', 'Magazine', 'Range'].map(label => [label, true]), view);
+    }
+    checks.push('weapon stats beside the weapon name');
+    assert.equal(await page.isVisible('#price-note'), false, 'Detonation has no market prices');
+
     // Header and About: one About entry point with the four source links; no tab tag.
     assert.equal(await page.$('header .source-link'), null);
-    assert.equal(await page.textContent('#optimizer-tab'), '02 Optimizer');
+    assert.equal(await page.textContent('#optimizer-tab'), 'Optimizer');
     const links = await page.$$eval('#source-notes-dialog .about-links a', anchors => anchors.map(a => a.href));
     assert.deepEqual(links, ['https://dfttk.com/demolition/builder', 'https://github.com/AVA-2568/delta-gun-tierlist', 'https://deltaforceapi.com/', 'https://github.com/teammate165/df-weapon-optimizer']);
     checks.push('About links and header');
@@ -112,7 +122,7 @@ const tileLayout = () => {
     await ready(page);
     checks.push('sight risers: raised sight label and row');
 
-    for (const [open, dialog] of [['#choose-weapon', '#weapon-dialog'], ['#open-saved-builds', '#saved-builds-dialog'], ['#open-source-notes', '#source-notes-dialog'], ['#open-calibration', '#calibration-dialog']]) {
+    for (const [open, dialog] of [['#choose-weapon', '#weapon-dialog'], ['#open-saved-builds', '#saved-builds-dialog'], ['#open-source-notes', '#source-notes-dialog']]) {
       await page.click(open);
       assert(await page.$eval(dialog, d => d.open));
       await page.mouse.click(4, 4);
@@ -122,6 +132,58 @@ const tileLayout = () => {
       assert.equal(await page.$eval(dialog, d => d.open), false, `${dialog} closes from its Close button`);
     }
     checks.push('dialogs: Close button and backdrop');
+
+    // Calibration sits beside the parts list: the selected part's sliders, what its tuning changes, and Reset. No dialog.
+    const primaries = () => page.$$eval('button.primary', all => all.filter(b => b.offsetParent).map(b => b.id || b.textContent));
+    assert.equal(await page.$('#calibration-dialog, #open-calibration'), null);
+    await page.click('[data-slot="1"]');
+    assert(await page.$eval('#calibration', c => c.hidden), 'no calibration for an empty slot');
+    assert.deepEqual(await primaries(), [], 'nothing to equip yet');
+    const tunable = '[data-part="13030000109"]';
+    await page.click(tunable);
+    await page.waitForFunction(() => /Equip to calibrate/.test(document.querySelector('#tuning').textContent) && !document.querySelector('#calibration').hidden);
+    assert.deepEqual(await primaries(), ['equip']);
+    await page.click('#equip'); await ready(page);
+    assert.deepEqual(await primaries(), []);
+    const sliders = await page.$$('#tuning input[type=range]');
+    assert(sliders.length > 0, 'the equipped part shows its sliders');
+    assert.match(await page.textContent('#tuning-effects'), /^Default tuning/);
+    const statsBefore = await page.textContent('#stats');
+    // A quick drag: every position fires, and only the last one may stick.
+    await sliders[0].evaluate(input => { for (const v of [input.min, input.max, input.min, input.max]) { input.value = v; input.dispatchEvent(new Event('input', {bubbles: true})); } });
+    await page.waitForFunction(() => document.querySelector('#tuning-effects .benefit, #tuning-effects .loss'));
+    await page.waitForFunction(() => /updated live/.test(document.querySelector('#status').textContent));
+    assert.notEqual(await page.textContent('#stats'), statsBefore, 'Performance follows the slider');
+    assert.equal(await sliders[0].evaluate(input => input.value === input.max && input.isConnected), true, 'the slider stays put during live updates');
+    const effects = await page.$$eval('#tuning-effects span', all => all.map(e => [e.className, e.textContent]));
+    assert(effects.every(([tone, text]) => ['benefit', 'loss', 'neutral'].includes(tone) && /[+-]?\d/.test(text) && !/ [+-]?0( |$)/.test(text)), JSON.stringify(effects));
+    const ads = effects.find(([, text]) => /^ADS time/.test(text));
+    if (ads) assert.equal(ads[0], /\+/.test(ads[1]) ? 'loss' : 'benefit', 'a slower ADS is a loss');
+    assert.match(await page.textContent('[data-slot="1"] .tile-tune'), /^Tune /);
+    // Another slot takes the section with it; coming back restores the tuning.
+    await page.click('[data-slot="5"]');
+    assert(await page.$eval('#calibration', c => c.hidden));
+    await page.click('[data-slot="1"]');
+    await page.waitForFunction(() => document.querySelector('#tuning-effects .benefit, #tuning-effects .loss'));
+    await page.click('#reset-tuning');
+    await page.waitForFunction(() => /^Default tuning/.test(document.querySelector('#tuning-effects').textContent) && /updated live/.test(document.querySelector('#status').textContent));
+    assert.equal(await page.textContent('#stats'), statsBefore, 'Reset tuning returns to the default stats');
+    checks.push('calibration beside the parts list');
+
+    // Attachment effects wrap: no part row or effect is cut, down to phone width.
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      await page.setViewportSize({width, height});
+      if (width < 761) await page.click('.mobile-nav [data-pane=weapon]');
+      await page.click('[data-slot="4/8"]');
+      await page.waitForFunction(() => document.querySelectorAll('[data-part-changes] .benefit').length > 3);
+      const clipped = await page.$$eval('#parts-list :is(.part-card,.part-copy,.part-name,.part-changes,.part-changes span)', all => all
+        .filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' || e.scrollHeight > e.clientHeight + 2 && getComputedStyle(e).display !== 'inline' ||
+          e.getBoundingClientRect().right > e.closest('.part-card').getBoundingClientRect().right + 1).map(e => e.textContent));
+      assert.deepEqual(clipped, [], `${width}px: clipped attachment effects`);
+    }
+    await page.setViewportSize({width: 1440, height: 900});
+    await page.click('#reset'); await ready(page);
+    checks.push('attachment effects wrap');
 
     // A part's tooltip compares unit kick sizes, never the legacy kick ratio (weapons with kick data).
     await page.click('[data-slot="2/6"]');
@@ -138,6 +200,19 @@ const tileLayout = () => {
     const retired = ids => ids.filter(id => ['fireRate', 'gunKickHorizontal', 'gunKickVertical'].includes(id));
     assert.deepEqual(retired(await offered('#stat-picker')), []);
     assert.deepEqual(retired(await offered('#custom-objective-add')), ['fireRate']);
+    // Both menus group stats by family; a stat added to Custom follows its family's direction.
+    const groups = picker => page.$$eval(`${picker} optgroup`, all => all.map(g => g.label));
+    assert.deepEqual(await groups('#stat-picker'), ['Control', 'Handling', 'Stability', 'Accuracy', 'Range']);
+    assert.deepEqual(await groups('#custom-objective-add'), ['Control', 'Handling', 'Stability', 'Accuracy', 'Range', 'Weapon']);
+    await page.selectOption('#optimizer-preset', 'custom');
+    await page.selectOption('#custom-objective-add', 'adsTime');
+    await page.click('#custom-objective-list .custom-objective-direction');
+    await page.selectOption('#custom-objective-add', 'adsSpeed');
+    assert.deepEqual(await page.$$eval('#custom-objective-list li', all => all.map(li => [li.dataset.stat, li.dataset.direction])), [['adsTime', 'higher'], ['adsSpeed', 'lower']]);
+    assert(await page.$eval('#optimizer-weight-error', e => e.hidden), 'no conflict');
+    for (let i = 0; i < 2; i++) await page.click('#custom-objective-list .custom-objective-remove');
+    await page.selectOption('#optimizer-preset', 'recoil');
+    assert.deepEqual(await primaries(), ['generate']);
     // The weight-limit checkbox sits on its label's line, and readouts do not look like buttons.
     await page.click('#optimizer-weights>summary');
     const box = await page.$eval('#optimizer-weight-limit', input => { const range = document.createRange(); range.selectNodeContents(input.parentElement.lastChild);
@@ -177,8 +252,20 @@ const tileLayout = () => {
     assert.deepEqual(await page.$$eval('.opt-group', groups => groups.map(g => g.open)), [false, false, false], 'settings fold when results arrive');
     const applyBox = await page.$eval('[data-apply]', b => { const r = b.getBoundingClientRect(), p = document.getElementById('optimizer-panel').getBoundingClientRect(); return {bottom: r.bottom, panel: p.bottom}; });
     assert(applyBox.bottom <= applyBox.panel, 'Apply build visible without scrolling');
+    assert.deepEqual(await primaries(), ['Apply build'], 'one next action once a build can be applied');
+    assert.equal(await page.textContent('#generate'), 'Search again');
+    assert.equal(await page.$eval('.search-details', d => d.open), false);
+    assert.match(await page.textContent('.search-details summary'), /^Search details · [\d.]+ s elapsed$/);
+    assert.match(await page.textContent('.solution-context'), /Proven optimal|Best found/);
     await page.waitForFunction(() => document.querySelector('#gun-canvas').classList.contains('solution-preview'));
     assert(await page.$$eval('#gun-canvas .slot-tile.changed', tiles => tiles.length) > 0, 'previewed attachments shown on tiles');
+    // A full build adds sockets (the stock's cheek rest) that the default build lacks.
+    for (const [width, height] of [[1366, 768], [1024, 768], [1440, 900]]) {
+      await page.setViewportSize({width, height});
+      const full = await page.evaluate(tileLayout);
+      assert(await page.evaluate(() => { const top = s => document.querySelector(s).getBoundingClientRect(); return top('#gun-view').top < top('#choose-weapon').bottom && top('#weapon-facts').top < top('#choose-weapon').bottom; }), `picker, stats and view buttons share one row at ${width}`);
+      assert.deepEqual([full.overlaps, full.outside], [[], []], `${width}x${height} full build's socket tiles`);
+    }
     assert.match(await page.textContent('#cap'), /^PREVIEW · /);
     assert.equal(await page.$eval('#solution-badge', b => b.hidden), false);
     await page.hover('.result-score-info');
@@ -236,6 +323,7 @@ const tileLayout = () => {
     ops.on('pageerror', e => errors.push(e.message));
     await ops.goto(url, {waitUntil: 'domcontentloaded'}); await ready(ops);
     await ops.selectOption('#mode', 'sol'); await ready(ops);
+    assert.match(await ops.innerText('#price-note'), /daily at 5:30 AM \(UTC\+7\)/);
     const pick = async (id, name) => {
       await ops.click('#choose-weapon'); await ops.click(`[data-weapon="${id}"]`);
       await ops.waitForFunction(name => document.querySelector('#weapon-name').textContent.startsWith(name), name); await ready(ops);
