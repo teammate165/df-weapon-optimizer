@@ -207,7 +207,7 @@ export function stoppedResult(model, solverRequest, hook) {
 /** Solve in a worker. Hook lines go to onProgress; an aborted `signal` terminates the worker and resolves with
  * `stoppedResult` (never rejects for a stop). `createWorker()` returns {postMessage, terminate, onmessage, onerror}. */
 export function solveAcceleratedWasm({module, model, solverRequest, seconds = 0, hookMs = 250, signal, onProgress,
-  createWorker = () => new Worker(new URL('./accelerated-wasm-worker.mjs?v=a3d41348c622ea92', import.meta.url), {type: 'module'})}) {
+  createWorker = () => new Worker(new URL('./accelerated-wasm-worker.mjs?v=de6d421f8868e112', import.meta.url), {type: 'module'})}) {
   return new Promise((resolve, reject) => {
     let last = null, settled = false;
     const worker = createWorker();

@@ -5,7 +5,7 @@
 // Each entry:
 //   label, unit       display.
 //   direction         'max': the limit is an upper bound (value <= limit); 'min': a lower bound.
-//   path              where the calculator's attribute result (`attributes.mjs?v=a3d41348c622ea92` `current`) shows the value; the
+//   path              where the calculator's attribute result (`attributes.mjs?v=de6d421f8868e112` `current`) shows the value; the
 //                     builder's stat display reads it there.
 //   value             how the value is computed from a build's native kernel state, as an expression (below).
 //                     tests/detailed_stat_registry.mjs checks it bit for bit against `path` on every weapon.
@@ -32,7 +32,7 @@
 //                                 (the calculator's normalization of `current` by `base`).
 //   ['overrideProduct', field]    the product of (1 + baseStatModifiers[field]) over the applied special-fire
 //                                 overrides, in the kernel's order.
-//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=a3d41348c622ea92`), `scale`
+//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=de6d421f8868e112`), `scale`
 //                                 being that axis' recoil value; the chart's profile and fire modes come from the
 //                                 build state. The builder's "20-shot ... recoil" rows show this value.
 //
@@ -144,28 +144,41 @@ export const detailedStats = {
 export const customChoiceIds = () => Object.keys(detailedStats).filter(id => !detailedStats[id].hidden);
 /** The stats the builder offers as sub stat limits. */
 export const limitChoiceIds = () => customChoiceIds().filter(id => detailedStats[id].limit !== false);
-// Custom objective families: the client's WeaponMainAttributeTable curving items. Within one, every stat moved the
-// family's benefit way on 95–100% of measured part moves (2026-12-21), so a list asking one better and another worse
-// in the same family is refused. Range is left out (velocity is its only curved stat).
-const objectiveFamilies = {
+// Stat families, the groups of both stat menus: the client's WeaponMainAttributeTable curving items, plus Weapon.
+export const statFamilies = {
   control: ['vertical', 'horizontal', 'randomKickHorizontal', 'randomKickVertical', 'springKickHorizontal',
     'springKickVertical', 'gunKickHorizontal', 'gunKickVertical'],
   handling: ['adsTime', 'adsSpeed'],
   stability: ['breath', 'movementSway', 'hitCameraSway', 'adsCameraShakeVertical', 'adsCameraShakeHorizontal',
-    'hipCameraShakeVertical', 'hipCameraShakeHorizontal'],
+    'hipCameraShakeVertical', 'hipCameraShakeHorizontal', 'hitGunSway'],
   accuracy: ['hipMaxSpread'],
+  range: ['velocity', 'adsSpread'],
+  weapon: ['fireRate'],
 };
+// Within a main stat's family, every stat moved the family's benefit way on 95–100% of measured part moves
+// (2026-12-21), so a Custom list asking one better and another worse is refused. Range is left out (velocity is its
+// only curved stat), and so is hit gun sway, which Stability points do not move.
+const independentStats = new Set([...statFamilies.range, ...statFamilies.weapon, 'hitGunSway']);
+const objectiveFamily = stat => Object.hasOwn(statFamilies, stat) ? stat : independentStats.has(stat) ? undefined
+  : Object.keys(statFamilies).find(f => statFamilies[f].includes(stat));
+const betterDirection = stat => detailedStats[stat]?.direction === 'max' ? 'lower' : 'higher';
+const opposite = {lower: 'higher', higher: 'lower'};
+
+/** The direction a stat added to this objective starts with: its better one, or the one that agrees with its family. */
+export function familyDirection(objective, stat) {
+  const family = objectiveFamily(stat), better = betterDirection(stat);
+  const first = family && (objective ?? []).find(entry => objectiveFamily(entry.stat) === family);
+  return first && first.direction !== betterDirection(first.stat) ? opposite[better] : better;
+}
 const capital = s => s[0].toUpperCase() + s.slice(1);
 
 /** Why an objective [{stat, direction}] asks opposite ways inside one family, or null when it does not. */
 export function familyConflict(objective) {
   const seen = {};
   for (const {stat, direction} of objective ?? []) {
-    const family = Object.hasOwn(objectiveFamilies, stat) ? stat
-      : Object.keys(objectiveFamilies).find(f => objectiveFamilies[f].includes(stat));
+    const family = objectiveFamily(stat);
     if (!family) continue;
-    const better = family === stat ? 'higher' : detailedStats[stat].direction === 'max' ? 'lower' : 'higher';
-    const entry = {label: family === stat ? capital(stat) : detailedStats[stat].label, direction, improves: direction === better};
+    const entry = {label: family === stat ? capital(stat) : detailedStats[stat].label, direction, improves: direction === betterDirection(stat)};
     const first = seen[family] ??= entry;
     if (first.improves !== entry.improves) {
       return `${first.label} ${first.direction} and ${entry.label} ${entry.direction} pull against each other: ` +
@@ -185,7 +198,7 @@ for (const stat of Object.values(detailedStats)) {
 export const detailedStatRequirements = {firingKickProfile: 'firing-kick data', cameraShakeProfile: 'camera-shake data'};
 
 // Pack data an expression reads (`read`): a profile table chosen by one of the build's resolved references, or a
-// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=a3d41348c622ea92` P).
+// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=de6d421f8868e112` P).
 export const detailedStatSources = {
   aiming: {reference: 'aimingProfileId', table: ['handling', 'aimingProfiles'], referenceTargets: {}},
   movement: {reference: 'movementProfileId', table: ['handling', 'movementProfiles'],

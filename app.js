@@ -1,23 +1,23 @@
-import {createGenerateRun, slotState} from './generate-run.mjs?v=a3d41348c622ea92';
-import {createClient} from './deployment.js?v=a3d41348c622ea92';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=a3d41348c622ea92';
-import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=a3d41348c622ea92';
-import {decodeBuildCode,parseBuildCode} from './build-code.js?v=a3d41348c622ea92';
-import {slotIcons} from './assets/slot-icons.js?v=a3d41348c622ea92';
-import {portraits} from './assets/portraits.js?v=a3d41348c622ea92';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=a3d41348c622ea92';
-import {majorStatGroups,recoilSpanMetrics,cardSections,statLabel} from './stat-definitions.js?v=a3d41348c622ea92';
-import {createStatResponseView} from './stat-response-view.js?v=a3d41348c622ea92';
-import {createRecoilChart} from './recoil-chart.js?v=a3d41348c622ea92';
-import {createWeaponImage} from './weapon-layers.js?v=a3d41348c622ea92';
-import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=a3d41348c622ea92';
-import {detailedStats,familyConflict} from './detailed-stats.mjs?v=a3d41348c622ea92';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=a3d41348c622ea92';
-import {createCustomObjective,customStatLabel} from './custom-objective.js?v=a3d41348c622ea92';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=a3d41348c622ea92';
-import {fmt,plural} from './ui/format.js?v=a3d41348c622ea92';
-import {initDialogs,openDialog} from './ui/dialog.js?v=a3d41348c622ea92';
-import {createPopover} from './ui/popover.js?v=a3d41348c622ea92';
+import {attachmentBudget, createGenerateRun, slotState} from './generate-run.mjs?v=de6d421f8868e112';
+import {createClient} from './deployment.js?v=de6d421f8868e112';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=de6d421f8868e112';
+import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=de6d421f8868e112';
+import {decodeBuildCode,parseBuildCode} from './build-code.js?v=de6d421f8868e112';
+import {slotIcons} from './assets/slot-icons.js?v=de6d421f8868e112';
+import {portraits} from './assets/portraits.js?v=de6d421f8868e112';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=de6d421f8868e112';
+import {majorStatGroups,cardSections,statDefinition} from './stat-definitions.js?v=de6d421f8868e112';
+import {createStatResponseView} from './stat-response-view.js?v=de6d421f8868e112';
+import {createRecoilChart} from './recoil-chart.js?v=de6d421f8868e112';
+import {createWeaponImage} from './weapon-layers.js?v=de6d421f8868e112';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=de6d421f8868e112';
+import {detailedStats,familyConflict} from './detailed-stats.mjs?v=de6d421f8868e112';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=de6d421f8868e112';
+import {createCustomObjective,customStatLabel} from './custom-objective.js?v=de6d421f8868e112';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=de6d421f8868e112';
+import {fmt,plural} from './ui/format.js?v=de6d421f8868e112';
+import {initDialogs,openDialog} from './ui/dialog.js?v=de6d421f8868e112';
+import {createPopover} from './ui/popover.js?v=de6d421f8868e112';
 initDialogs();
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
@@ -57,11 +57,12 @@ function updateLimitFeedback(message){
  $('detailed-limit-status').textContent=message??(detailedLimits.valid()
   ?'Limits will be checked when you generate.':'Enter a nonnegative value for each sub stat limit.');
 }
-function clearResults(){foldSettings(true);updateLimitFeedback();updateSearchNote();hideAccuracyInfo();solutionPreviewSerial++;solutionPreviewCache.clear();state.solutionPreview=null;state.solutionPreviewLoading=false;state.results=null;$('results').replaceChildren();}
+function setGenerateAction(applicable){$('generate').classList.toggle('primary',!applicable);$('generate').textContent=applicable?'Search again':'Generate best build';}
+function clearResults(){setGenerateAction(false);foldSettings(true);updateLimitFeedback();updateSearchNote();hideAccuracyInfo();solutionPreviewSerial++;solutionPreviewCache.clear();state.solutionPreview=null;state.solutionPreviewLoading=false;state.results=null;$('results').replaceChildren();}
 function clearPreview(){state.previewSerial++;state.preview=null;state.previewLoading=false;$('preview-summary').hidden=true;}
 const showPane=bindToggleGroup(document.querySelectorAll('.mobile-nav [data-pane]'),'pane',value=>{document.querySelector('.workspace').dataset.pane=value;});
 function pane(value){document.querySelector('.workspace').dataset.pane=value;showPane(value);}
-function tab(value){clearPreview();state.tab=value;for(const id of ['builder','optimizer']){$(`${id}-panel`).hidden=id!==value;$(`${id}-tab`).setAttribute('aria-selected',String(id===value));$(`${id}-tab`).tabIndex=id===value?0:-1;}if(state.model){renderStats();drawGraph();updateActions();}if(value==='optimizer')pane('parts');}
+function tab(value){clearPreview();state.tab=value;for(const id of ['builder','optimizer']){$(`${id}-panel`).hidden=id!==value;$(`${id}-tab`).setAttribute('aria-selected',String(id===value));$(`${id}-tab`).tabIndex=id===value?0:-1;}if(state.model){renderTuning();renderStats();drawGraph();updateActions();}if(value==='optimizer')pane('parts');}
 for(const id of ['builder','optimizer']){$(`${id}-tab`).onclick=()=>tab(id);$(`${id}-tab`).onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?'builder':e.key==='End'?'optimizer':id==='builder'?'optimizer':'builder';tab(next);$(`${next}-tab`).focus();}};}
 bindToggleGroup(document.querySelectorAll('.slot-groups [data-slot-group]'),'slotGroup',group=>{$('gun-canvas').dataset.slotGroup=group;});
 function asset(id){if(Object.hasOwn(portraits,id)&&portraits[id]===null)return null;const source=state.model?.display?.[id]?.imagePath??portraits[id];return source?new URL(source,'https://dfttk.com/').href:`https://playerhub.df.qq.com/playerhub/60004/object/${encodeURIComponent(id)}.png`;}
@@ -95,7 +96,7 @@ function adopt(model){
 function render(){
  detailedLimits.update(state.model.stats.current,state.model.ignored_stat_ids??[]);
  const mode=$('mode').value,w=state.catalog.weapons.find(w=>w.id===$('weapon').value);
- $('weapon-name').textContent=w.name;$('stage-title').textContent=w.name;
+ $('weapon-name').textContent=w.name;$('price-note').hidden=mode!=='sol';
  $('operations-budgets').hidden=mode!=='sol';
  renderParts();renderTuning();renderStats();drawGraph();updateActions();updatePreset();
 }
@@ -126,7 +127,8 @@ function renderSlots(){
  const isRaised=slot=>raisedIds.includes(slot.socketId)||slots.some(parent=>raisedIds.includes(parent.socketId)&&slot.slotPath.startsWith(parent.slotPath+'/'));
  for(const slot of slots){const part=shown(slot.slotPath),explicit=part?.source==='equipped',item=explicit?part.itemId:null;
  const equipped=mounted(slot.slotPath),changed=Boolean(preview)&&(equipped?.source==='equipped'?equipped.itemId:null)!==item;
- const html=`<button class="slot-tile ${state.slot===slot.slotPath&&!preview?'active':''} ${explicit?'mounted rarity-'+rarityClass(item):''} ${state.locks.has(slot.slotPath)?'locked':''} ${changed?'changed':''}" data-slot="${esc(slot.slotPath)}" aria-pressed="${state.slot===slot.slotPath}" aria-label="${esc(slotName(slot)+' socket '+slot.slotPath)}" title="${esc(slotName(slot)+' / '+slot.slotPath+' / '+(item?name(item):slot.defaultItemId?'Bundled default':'Empty'))}">${item?portrait(item,slotName(slot),slot.socketId):defaultSlotIcon(slot.socketId)}<span class="tile-copy"><strong>${esc(slotName(slot))}</strong><small>${item?esc(name(item)):slot.defaultItemId?'Default':'Empty'}</small></span></button>`;
+ const tuned=explicit?controlsAt(model,slot.slotPath):[],values=tuned.map(t=>[tuningLabel(t),tuningDisplay(t,preview?t.value:state.tunes[t.slotPath]?.[t.id]??t.value)]);
+ const html=`<button class="slot-tile ${state.slot===slot.slotPath&&!preview?'active':''} ${explicit?'mounted rarity-'+rarityClass(item):''} ${state.locks.has(slot.slotPath)?'locked':''} ${changed?'changed':''}" data-slot="${esc(slot.slotPath)}" aria-pressed="${state.slot===slot.slotPath}" aria-label="${esc(slotName(slot)+' socket '+slot.slotPath)}" title="${esc(slotName(slot)+' / '+slot.slotPath+' / '+(item?name(item):slot.defaultItemId?'Bundled default':'Empty')+values.map(([label,value])=>` / ${label} ${value}`).join(''))}">${item?portrait(item,slotName(slot),slot.socketId):defaultSlotIcon(slot.socketId)}<span class="tile-copy"><strong>${esc(slotName(slot))}</strong><small>${item?esc(name(item)):slot.defaultItemId?'Default':'Empty'}</small>${values.length?`<span class="tile-tune">Tune ${esc(values.map(([,value])=>value).join(' / '))}</span>`:''}</span></button>`;
  const area=areaFor(slot);
  if(area!=='top'){rails[area].push(html);continue;}
  if(railIds.includes(slot.socketId)){
@@ -193,7 +195,7 @@ function tacticalMarkup(row){
  if(!row?.available)return '';
  const benefits=tacticalBenefits(row?.tactical);if(!benefits.length)return '';
  const caption=row.tactical.included?'When ON · Included in totals · strongest bonus only':'When deployed · Not included in totals';
- return `<span class="tactical-benefits"><span class="tactical-caption">${caption}</span>${benefits.map(b=>`<span class="benefit">${esc(b.label)} ${esc(b.value)}</span>`).join(' / ')}</span>`;
+ return `<span class="tactical-benefits"><span class="tactical-caption">${caption}</span>${benefits.map(b=>`<span class="benefit">${esc(b.label)} ${esc(b.value)}</span>`).join(' ')}</span>`;
 }
 function paintPartSummaries(entry){
  document.querySelectorAll('[data-part-changes]').forEach(element=>{
@@ -201,7 +203,7 @@ function paintPartSummaries(entry){
   const row=entry.items?.get(element.dataset.partChanges),changes=changesFor(entry,element.dataset.partChanges);
   if(!row?.available){element.textContent='Not compatible with this build';return;}
   const major=changes.filter(change=>change.path.startsWith('panel.'));
-  element.innerHTML=major.length?major.map(change=>`<span class="${change.tone}">${esc(majorStatGroups.find(g=>'panel.'+g.key===change.path)?.title??change.label)} ${signedPartNumber(change.delta)}</span>`).join(' / '):`<span class="neutral">${changes.length?'Detailed effects only':'No stat change'}</span>`;
+  element.innerHTML=major.length?major.map(change=>`<span class="${change.tone}">${esc(majorStatGroups.find(g=>'panel.'+g.key===change.path)?.title??change.label)} ${signedPartNumber(change.delta)}</span>`).join(' '):`<span class="neutral">${changes.length?'Detailed effects only':'No stat change'}</span>`;
   element.innerHTML+=tacticalMarkup(row);
  });
 }
@@ -226,11 +228,11 @@ async function previewPart(id,equipAfter=false){
  for(const key of Object.keys(r.tunes))if(key===path||key.startsWith(path+'/'))delete r.tunes[key];
  try{const model=await api('evaluate',r);if(serial!==state.previewSerial)return;
   if(id&&!model.build.mounted.some(m=>m.slotPath===path&&m.itemId===id))throw Error('This attachment cannot mount with the current parent or coupled selections.');
-  state.preview={id,model};state.previewLoading=false;renderParts();renderStats();drawGraph();status('PREVIEW · '+(id?name(id):'Default')+' · Equip to apply.');
+  state.preview={id,model};state.previewLoading=false;renderParts();renderTuning();renderStats();drawGraph();status('PREVIEW · '+(id?name(id):'Default')+' · Equip to apply.');
   if(equipAfter)equipPreview();
  }catch(error){if(serial!==state.previewSerial)return;state.previewLoading=false;updateActions();status(error.message,true);}
 }
-function cancelPreview(){clearPreview();renderParts();renderStats();drawGraph();updateActions();status('Equipped build restored.');}
+function cancelPreview(){clearPreview();renderParts();renderTuning();renderStats();drawGraph();updateActions();status('Equipped build restored.');}
 function equipPreview(){cancelLiveCalibration();if(!state.preview||state.previewLoading)return;const model=state.preview.model;clearPreview();adopt(model);$('parts-list').scrollTop=0;status('Attachment equipped · Stats and calibration updated.');}
 function updateActions(){
  const keep=$('keep-slot'),locked=state.locks.has(state.slot);
@@ -251,7 +253,7 @@ function updateActions(){
  keep.textContent=locked?'Allow optimizer to change this slot':'Keep this slot as-is';
  const part=mounted(state.slot),allLocked=state.config.length>0&&state.config.every(x=>state.locks.has(x.slotPath));$('lock').disabled=state.busy||!state.config.length;$('lock').setAttribute('aria-pressed',String(allLocked));$('lock').textContent=allLocked?'Release all kept':'Keep all equipped';
  $('generate').disabled=state.busy||!validWeightSelection()||!detailedLimits.valid();
- $('equip').disabled=state.busy||state.previewLoading||!state.preview;$('equip').textContent=state.previewLoading?'Comparing…':state.preview?'Equip attachment':'Equipped';$('cancel-preview').hidden=!state.preview&&!state.previewLoading;
+ $('equip').hidden=!state.preview&&!state.previewLoading;$('equip').disabled=state.busy||state.previewLoading||!state.preview;$('equip').textContent=state.previewLoading?'Comparing…':'Equip attachment';$('cancel-preview').hidden=!state.preview&&!state.previewLoading;
  $('selection-info').textContent=state.preview?(state.preview.id?name(state.preview.id):'Restore default')+' · '+costText(state.preview.id):part?.source==='equipped'?name(part.itemId):'Default / empty slot. Select a part to compare.';
  $('kept-count').textContent=`${plural(state.locks.size,'slot')} kept`;
  $('excluded-count').textContent=`${plural(forbiddenParts.size,'part')} excluded`;
@@ -299,26 +301,54 @@ function tuningDisplay(t,value){
  const neutral=t.values.findIndex(v=>Math.abs(v-t.control.range.defaultValue)<1e-6);
  return fmt(index-neutral,3);
 }
+const tuningNames={'\u539a\u5ea6':'Thickness','\u957f\u5ea6':'Length','\u91cd\u91cf':'Weight','\u4f4d\u7f6e':'Position','\u91cd\u5fc3':'Balance','\u914d\u91cd':'Weight','\u77b3\u8ddd':'Eye Relief','\u7f29\u653e\u500d\u7387':'Zoom','\u6258\u816e\u677f\u5b89\u88c5\u4f4d\u7f6e':'Cheek Pad Placement','托垫安装位置':'Stock Pad Placement','\u5b89\u88c5\u4f4d\u7f6e':'Position'};
+const tuningLabel=t=>{const raw=t.control.labels.mainLocId.replace('authoring:','');return tuningNames[raw]??raw;};
+// A part's sliders in the order the game lists them.
+const controlsAt=(model,path)=>model.controls.filter(control=>control.slotPath===path).reverse();
+const atDefault=t=>Math.abs((state.tunes[t.slotPath]?.[t.id]??t.value)-t.control.range.defaultValue)<1e-6;
+// The selected slot's equipped part, tuned beside the parts list. A previewed part is tuned after it is equipped.
 function renderTuning(){
- const controls=state.model.controls,bySlot=new Map();
- for(const control of controls){if(!bySlot.has(control.slotPath))bySlot.set(control.slotPath,[]);bySlot.get(control.slotPath).push(control);}
- $('tune-part').textContent=`${controls.length} sliders / ${bySlot.size} attachments`;
- if(!controls.length){$('tuning').innerHTML='<p class="tune-note">Equip a tunable attachment to calibrate it.</p>';renderCalibrationSummary();return;}
- const tuningNames={'\u539a\u5ea6':'Thickness','\u957f\u5ea6':'Length','\u91cd\u91cf':'Weight','\u4f4d\u7f6e':'Position','\u91cd\u5fc3':'Balance','\u914d\u91cd':'Weight','\u77b3\u8ddd':'Eye Relief','\u7f29\u653e\u500d\u7387':'Zoom','\u6258\u816e\u677f\u5b89\u88c5\u4f4d\u7f6e':'Cheek Pad Placement','托垫安装位置':'Stock Pad Placement','\u5b89\u88c5\u4f4d\u7f6e':'Position'};
- $('tuning').innerHTML=[...bySlot].map(([path,list])=>`<section class="tune-group ${path===state.slot?'selected-tune-group':''}"><h3>${esc(name(list[0].itemId))}<small>Socket ${esc(path)}</small></h3>${[...list].reverse().map(t=>{
-  const raw=t.control.labels.mainLocId.replace('authoring:',''),label=tuningNames[raw]??raw;
-  const value=state.tunes[t.slotPath]?.[t.id]??t.value,index=t.values.findIndex(v=>Math.abs(v-value)<1e-6);
-  return `<label class="tune"><span>${esc(label)}<small>${tuningDisplay(t,t.values[0])} to ${tuningDisplay(t,t.values.at(-1))}</small></span><input type="range" data-tune="${esc(t.id)}" data-tune-slot="${esc(t.slotPath)}" min="0" max="${t.values.length-1}" value="${index}" step="1" aria-label="${esc(name(t.itemId)+' '+label)}"><output>${tuningDisplay(t,value)}</output><button type="button" class="stat-info" data-tune-curve="${esc(t.id)}" data-tune-slot="${esc(t.slotPath)}" data-tune-title="${esc(name(t.itemId)+' '+label.toLowerCase())}" aria-label="${esc(label)} response curve" title="${esc(label)} response curve">i</button></label>`;
- }).join('')}</section>`).join('');
- $('tuning').querySelectorAll('[data-tune-curve]').forEach(button=>button.onclick=event=>{event.preventDefault();
-  showStatResponse({response_tune:{slot:button.dataset.tuneSlot,id:button.dataset.tuneCurve},title:button.dataset.tuneTitle});});
- $('tuning').querySelectorAll('input').forEach(input=>{
-  const t=controls.find(c=>c.id===input.dataset.tune&&c.slotPath===input.dataset.tuneSlot);
-  input.oninput=()=>{const value=t.values[Number(input.value)];input.nextElementSibling.textContent=tuningDisplay(t,value);(state.tunes[t.slotPath]??={})[t.id]=value;clearPreview();
-   calibrationRevision++;calibrationPending={revision:calibrationRevision,request:structuredClone(equippedRequest())};status('Updating calibration...');pumpCalibration();
-  };
- });
- renderCalibrationSummary();
+ const previewing=Boolean(state.preview),controls=controlsAt(previewing?state.preview.model:state.model,state.slot);
+ $('calibration').hidden=!controls.length;$('reset-tuning').hidden=previewing;
+ if(previewing||!controls.length){$('tuning').innerHTML='<p class="helper">Equip to calibrate.</p>';$('tuning-effects').replaceChildren();return;}
+ $('tuning').innerHTML=controls.map(t=>{
+  const label=tuningLabel(t),value=state.tunes[t.slotPath]?.[t.id]??t.value,index=t.values.findIndex(v=>Math.abs(v-value)<1e-6);
+  return `<label class="tune"><span>${esc(label)}<small>${tuningDisplay(t,t.values[0])} to ${tuningDisplay(t,t.values.at(-1))}</small></span><input type="range" data-tune="${esc(t.id)}" data-tune-slot="${esc(t.slotPath)}" min="0" max="${t.values.length-1}" value="${index}" step="1" aria-label="${esc(name(t.itemId)+' '+label)}"><output>${tuningDisplay(t,value)}</output><button type="button" class="stat-info" data-tune-curve="${esc(t.id)}" aria-label="${esc(label)} response curve" title="${esc(label)} response curve">i</button></label>`;
+ }).join('');
+ for(const t of controls){
+  const input=$('tuning').querySelector(`input[data-tune="${CSS.escape(t.id)}"]`),curve=$('tuning').querySelector(`[data-tune-curve="${CSS.escape(t.id)}"]`);
+  curve.onclick=event=>{event.preventDefault();showStatResponse({response_tune:{slot:t.slotPath,id:t.id},title:name(t.itemId)+' '+tuningLabel(t).toLowerCase()});};
+  input.oninput=()=>{const value=t.values[Number(input.value)];input.nextElementSibling.textContent=tuningDisplay(t,value);(state.tunes[t.slotPath]??={})[t.id]=value;queueCalibration();};
+ }
+ renderTuningEffects();
+}
+function queueCalibration(){
+ clearPreview();calibrationRevision++;calibrationPending={revision:calibrationRevision,request:structuredClone(equippedRequest())};status('Updating calibration...');pumpCalibration();
+}
+$('reset-tuning').onclick=()=>{
+ for(const t of controlsAt(state.model,state.slot))(state.tunes[t.slotPath]??={})[t.id]=t.control.range.defaultValue;
+ renderTuning();queueCalibration();
+};
+// What the selected part's tuning changes, against this build with that part at default tuning. The reference does not
+// depend on the part's own sliders, so a drag reuses it.
+let tuningReference={key:null,current:null};
+async function renderTuningEffects(){
+ const path=state.slot,controls=controlsAt(state.model,path),box=$('tuning-effects');
+ if(state.preview||!controls.length)return;
+ if(controls.every(atDefault)){box.textContent='Default tuning. Move a slider to see what it changes.';return;}
+ const tunes=structuredClone(state.tunes);delete tunes[path];
+ const reference={...equippedRequest(),tunes},key=JSON.stringify(reference);
+ if(tuningReference.key!==key){
+  tuningReference={key,current:null};box.textContent='Comparing tuning...';
+  try{const model=await api('evaluate',reference);if(tuningReference.key!==key)return;tuningReference.current=model.stats.current;}
+  catch(error){if(tuningReference.key===key){tuningReference.key=null;box.textContent='Tuning comparison unavailable.';}return;}
+  // The slot, preview or sliders may have moved on while it loaded.
+  return renderTuningEffects();
+ }
+ if(!tuningReference.current)return;
+ // Held and unstable breath sway are fixed multiples of breath sway.
+ const changes=statChanges(tuningReference.current,state.model.stats.current).filter(({path})=>!path.startsWith('stability.breathLegend.'));
+ box.innerHTML='<b>Vs default tuning</b> '+(changes.map(({label,unit,delta,tone})=>`<span class="${tone}">${esc(label)} ${signedPartNumber(delta)}${unitSuffix(unit)?' '+esc(unit):''}</span>`).join(' ')||'No stat change');
 }
 async function pumpCalibration(){
  if(calibrationRunning)return;calibrationRunning=true;
@@ -326,21 +356,9 @@ async function pumpCalibration(){
   try{const model=await api('evaluate',pending.request);if(pending.revision!==calibrationRevision)continue;
    // Keep slider nodes and immediate input values intact while the pointer is down.
    state.model=model;state.config=structuredClone(model.build.config);state.tunes=structuredClone(model.tunes);
-   renderStats();drawGraph();renderCalibrationSummary();refreshPartComparisons();status('Calibration updated live.');
+   renderStats();drawGraph();renderTuningEffects();refreshPartComparisons();status('Calibration updated live.');
   }catch(error){if(pending.revision!==calibrationRevision)continue;state.tunes=structuredClone(state.model.tunes);renderTuning();status(error.message,true);}
  }}finally{calibrationRunning=false;}
-}
-function renderCalibrationSummary(){
- if(!state.model)return;const {base,current}=state.model.stats;
- const row=path=>{const [group,key]=path.split('.');return [statLabel(path),current[group][key],base[group][key]];};
- const recoilSpan='recoil.'+recoilSpanMetrics[1][0];
- // Unit kick sizes where the weapon has firing-kick data, else the legacy kick ratio.
- const unitKicks=['randomKickHorizontal','randomKickVertical'].every(key=>Number.isFinite(current.recoil[key])&&Number.isFinite(base.recoil[key]));
- const metrics=[...majorStatGroups.map(g=>[g.title,current.panel[g.key],base.panel[g.key]]),row('handling.adsTimeMs'),
-  row(Number.isFinite(current.recoil[recoilSpanMetrics[1][0]])&&Number.isFinite(base.recoil[recoilSpanMetrics[1][0]])?recoilSpan:'recoil.autoVertical'),
-  row('stability.adsCameraShakeVertical'),
-  ...(unitKicks?[row('recoil.randomKickHorizontal'),row('recoil.randomKickVertical')]:[row('recoil.fireWeaponStability')])];
- $('calibration-stats').innerHTML=metrics.map(([label,value,baseline])=>`<span>${esc(label)}<strong>${fmt(value,3)}<small>${value-baseline>0?'+':''}${fmt(value-baseline,3)}</small></strong></span>`).join('');
 }
 // One row of a stats card (stat-definitions.js cardSections): its name and shared unit, then captioned values in the
 // card's fixed value columns. Changes vs the reference build are coloured; the reference value is on hover.
@@ -365,15 +383,20 @@ function renderStats(){
  $('stats').innerHTML=majorStatGroups.map(group=>{
   const {title,key}=group,value=current.panel[key],diff=value-(state.preview?eq:base).panel[key];
   const sections=cardSections(group,current,base);
-  return `<article class="stat-overview" data-stat="${key}" style="--stat-columns:${statColumns[group.detail]}"><div class="overview-title"><div class="overview-name"><h3>${title}</h3><button class="stat-info" data-response="${group.attribute}" aria-label="${title} response curve" title="${title} response curve">i</button></div><strong>${fmt(value,0)}<span class="delta ${diff<0?'negative':''}">${diff>0?'+':''}${fmt(diff,0)}</span></strong></div><div class="meter"><i style="width:${Math.max(0,Math.min(100,value))}%"></i></div><div class="stat-rows">${sections.map(section=>statSection(section,statColumns[group.detail])).join('')}</div></article>`;
+  return `<article class="stat-overview" data-stat="${key}" style="--stat-columns:${statColumns[group.detail]}"><div class="overview-title"><div class="overview-name"><h3>${title}</h3><button class="stat-info" data-response="${group.attribute}" aria-label="${title} response curve" title="${title} response curve">i</button></div><strong>${fmt(value,0)}<span class="delta ${diff<0?'loss':diff>0?'benefit':''}">${diff>0?'+':''}${fmt(diff,0)}</span></strong></div><div class="meter"><i style="width:${Math.max(0,Math.min(100,value))}%"></i></div><div class="stat-rows">${sections.map(section=>statSection(section,statColumns[group.detail])).join('')}</div></article>`;
  }).join('');
  document.querySelectorAll('[data-response]').forEach(button=>button.onclick=()=>showStatResponse({response_stat:button.dataset.response}));
  $('preview-summary').hidden=!state.preview;if(state.preview)$('preview-summary').textContent='Preview only - Equip to apply';
  const ws=current.weaponStats,pellets=ws.pellets>1?`×${ws.pellets}`:'';
- $('tactical').innerHTML=`<span title="Damage${pellets?' per pellet':''} ${fmt(ws.damage,1)} · armor damage ${fmt(ws.armorDamage,1)}">DAMAGE <button type="button" class="stat-info" id="damage-curve" aria-label="Damage over distance" title="Damage over distance">i</button><strong>${fmt(ws.damage,1)}${pellets} <small>${pellets?'pellets':'per shot'}</small></strong></span>`+[['FIRE RATE',current.weaponStats.fireRateRpm,'rpm'],['VELOCITY',current.weaponStats.muzzleVelocityMps,'m/s'],['MAGAZINE',current.weaponStats.magazineCapacity,'rounds'],['RANGE',current.weaponStats.validDamageRangeMeters,'m']].map(([label,v,unit])=>`<span>${label}<strong>${fmt(v,0)} <small>${unit}</small></strong></span>`).join('');
+ // Damage, fire rate and the rest sit beside the weapon name, with their change against the same reference as the stats pane.
+ const reference=(state.preview?eq:base).weaponStats;
+ $('weapon-facts').innerHTML=[['damage','Damage',pellets?'pellets':'per shot',1],['fireRateRpm','Fire rate','rpm',0],['muzzleVelocityMps','Velocity','m/s',0],['magazineCapacity','Magazine','rounds',0],['validDamageRangeMeters','Range','m',0]].map(([key,label,unit,digits])=>{
+  const diff=ws[key]-reference[key],gain=diff*statDefinition('weaponStats.'+key).better,tone=!(Math.abs(diff)>1e-7)?'':gain>0?'benefit':gain<0?'loss':'neutral';
+  const damage=key==='damage';
+  return `<div${damage?` title="Damage${pellets?' per pellet':''} ${fmt(ws.damage,1)} · armor damage ${fmt(ws.armorDamage,1)}"`:''}><span>${label}${damage?' <button type="button" class="stat-info" id="damage-curve" aria-label="Damage over distance" title="Damage over distance">i</button>':''}</span><strong>${fmt(ws[key],digits)}${damage?pellets:''} <small>${unit}</small>${tone?` <em class="${tone}">${diff>0?'+':''}${fmt(diff,digits)}</em>`:''}</strong></div>`;
+ }).join('');
  $('damage-curve').onclick=()=>showStatResponse({response_damage:true});
 }
-$('open-calibration').onclick=()=>{clearPreview();renderStats();drawGraph();renderTuning();openDialog($('calibration-dialog'));};
 const recoilChart=createRecoilChart({svg:$('graph'),distanceInput:$('mannequin-distance'),distanceOutput:$('mannequin-distance-value')});
 function graphView(show){$('gun-canvas').hidden=show;$('pattern-canvas').hidden=!show;setPressed([$('gun-view')],()=>!show);setPressed([$('pattern-view')],()=>show);if(show)drawGraph();}
 $('gun-view').onclick=()=>graphView(false);$('pattern-view').onclick=()=>graphView(true);
@@ -521,7 +544,7 @@ $('optimizer-search-method').onchange=()=>{syncSearchMethod();updateSearchNote()
 
 $('generate').onclick=async()=>{
  if(state.busy||!state.model)return;
- if($('mode').value==='sol'&&!$('budget-0').validity.valid){status('Enter a maximum attachment budget of 0 or more.',true);$('budget-0').focus();return;}
+ if($('mode').value==='sol'&&!$('budget-0').validity.valid){status('Enter a budget of 0 or more.',true);$('budget-0').focus();return;}
  const coordinate=coordinatePasses(),rust=rustSearch();
  const timeLimit=Number($('solver-time-limit').value);
  let started=Date.now(),progress,searchProgress=null;
@@ -535,9 +558,9 @@ $('generate').onclick=async()=>{
   const budget=timeLimit;
   const clock=budget===0?`${elapsed}s elapsed / no time limit`:`${elapsed}s of ${budget}s`;
   if(!p)return `Preparing exact search... ${clock}.`;
-  const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced'})[p.category]??'Proving';
-  // Each phase's incumbent and gap are in its own units: Max loss, Min price, Balanced merit.
-  const unit=({maximum:'loss',minimum:'price',balanced:'merit'})[p.category]??'',digits=p.category==='minimum'?0:4;
+  const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced',alternates:'Proving Max and alternates'})[p.category]??'Proving';
+  // Each phase's incumbent and gap are in its own units: Max and alternates loss, Min price, Balanced merit.
+  const unit=({maximum:'loss',minimum:'price',balanced:'merit',alternates:'loss'})[p.category]??'',digits=p.category==='minimum'?0:4;
   const best=Number.isFinite(p.incumbent)?` Best ${unit} ${fmt(p.incumbent,digits)}${Number.isFinite(p.gap)?`, gap ${fmt(p.gap,digits)}`:''}.`:' No build found yet.';
   return `${stage} / ${clock}.${best} ${count(p.nodes)} nodes${Number.isFinite(p.nodes_per_second)?` (${count(p.nodes_per_second)}/s)`:''}, ${count(p.frontier)} open, ${count(p.active_workers)} threads active.`;
  };
@@ -554,7 +577,7 @@ $('generate').onclick=async()=>{
   const p=searchProgress,elapsed=Math.floor((Date.now()-started)/1000);
   const phases={maximum:1,minimum:2,balanced:3},phase=phases[p?.category];
   const headline=coordinate?(p?.pass?`${p.direction} · pass ${p.pass} of ${p.passes}`:'Starting coordinate search')
-   :(phase?`Phase ${phase} of 3 · ${({1:'Proving Max',2:'Proving Min',3:'Proving Balanced'})[phase]}`:'Preparing exact search');
+   :p?.category==='alternates'?'Proving Max and alternates':(phase?`Phase ${phase} of 3 · ${({1:'Proving Max',2:'Proving Min',3:'Proving Balanced'})[phase]}`:'Preparing exact search');
   const clock=!coordinate&&timeLimit>0?`${elapsed}s of ${timeLimit}s`:`${elapsed}s`;
   const bar=!coordinate&&timeLimit>0?`<progress value="${Math.min(elapsed,timeLimit)}" max="${timeLimit}" aria-label="Search time used"></progress>`:'<progress aria-label="Search in progress"></progress>';
   $('results').innerHTML=`<div class="search-progress" role="status"><div class="search-progress-head"><strong>${esc(headline)}</strong><span>${esc(clock)}</span></div>${bar}<p class="search-feedback">${esc(progressText())}</p></div>`;
@@ -571,7 +594,7 @@ $('generate').onclick=async()=>{
    minimum_stats:Object.fromEntries(['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').map(k=>[k,Number($('minimum-'+k).value)])),
   };
   if(detailedLimits.active())input.stat_limits=detailedLimits.values();
-  if(input.mode==='sol')input.budget=Number($('budget-0').value);
+  if(input.mode==='sol')input.budget=attachmentBudget(Number($('budget-0').value),state.catalog.weapons.find(w=>w.id===input.weapon_id));
   const costs=input.mode==='bd'?state.catalog.shop.partCosts:state.catalog.prices;
   const {result,request:r}=await run.execute(input,{build:state.model.build,locks:state.locks,forbiddenParts,costs,name},{
    onSearch(){
@@ -589,7 +612,7 @@ $('generate').onclick=async()=>{
    const ignored=result.ignored_stat_limits?.length?' Some limits were ignored: this weapon has no firing-kick data.':'';
    updateLimitFeedback((match?'A build meets all active limits.':noMatch)+ignored);
   }
-  state.results={...result,request:r};state.resultIndex=0;
+  state.results={...result,request:r,elapsed_ms:Date.now()-started};state.resultIndex=0;
   clearInterval(progress);renderResults();foldSettings(false);
   const incomplete=result.solver?.exhausted===false;
   status(r.stat_limits&&!match?noMatch:result.solver?.interrupted?'Search stopped. Each build shows its proof status and gap.':incomplete?'Search incomplete. See each build for its proof status.':
@@ -637,20 +660,27 @@ function renderedDetailedLimits(row,limits){
 function renderResults(){
  hideAccuracyInfo();
  const run=state.results,rows=run.results,row=rows[state.resultIndex];
- const rank={Max:0,Balanced:1,Min:2};
+ const rank={Max:0,'Alternate 1':1,'Alternate 2':2,Balanced:1,Min:2};
  const ordered=rows.map((r,i)=>({r,i})).sort((a,b)=>(rank[solutionName(a.r)]??3)-(rank[solutionName(b.r)]??3));
  const picker=rows.length>1?`<div class="result-picker">${ordered.map(({r,i})=>`<button data-result="${i}" title="${esc(r.category_note??solutionName(r))}" aria-pressed="${state.resultIndex===i}">${esc(solutionName(r))}</button>`).join('')}</div>`:'';
  const stat=(key,label)=>`<section class="solution-panel solution-preview-stat" data-stat="${key}" aria-label="${label}"><div class="solution-cell-title"><span>${label}</span></div><strong>${fmt(row.stats[key])}</strong></section>`;
- const gap=row.proof==='Best found'&&Number.isFinite(row.gap)?` (gap ${({Max:`${fmt(row.gap,4)} loss`,Min:`${fmt(row.gap,0)} price`})[row.label]??`${fmt(row.gap,4)} merit`})`:'';
+ const gap=row.proof==='Best found'&&Number.isFinite(row.gap)?` (gap ${({Max:`${fmt(row.gap,4)} loss`,'Alternate 1':`${fmt(row.gap,4)} loss`,'Alternate 2':`${fmt(row.gap,4)} loss`,Min:`${fmt(row.gap,0)} price`})[row.label]??`${fmt(row.gap,4)} merit`})`:'';
  const context=`<p class="solution-context">${esc(name(run.weapon_id))} &middot; ${esc(run.mode.toUpperCase())} &middot; ${esc(solutionName(row))}${row.proof?' &middot; '+esc(row.proof+gap):''}</p>`;
- const solver=run.solver?.name==='rust'?`<p class="helper" id="rust-result">${run.solver.engine==='wasm'?'WASM':'Rust (local)'} &middot; ${esc((run.solver.stats?.nodes??0).toLocaleString())} nodes &middot; model ${esc(run.solver.stamp?.data_hash??'')} &middot; ${esc(Object.entries(run.solver.labels??{}).map(([label,status])=>`${label} ${status==='certified'?'certified':'Best found'}`).join(', '))}</p>`:'';
+ const solver=run.solver?.name==='rust'?`<details class="search-details"><summary>Search details &middot; ${fmt(run.elapsed_ms/1000,1)} s elapsed</summary><p class="helper" id="rust-result">${run.solver.engine==='wasm'?'WASM':'Rust (local)'} &middot; ${esc((run.solver.stats?.nodes??0).toLocaleString())} nodes &middot; model ${esc(run.solver.stamp?.data_hash??'')} &middot; ${esc(Object.entries(run.solver.labels??{}).map(([label,status])=>`${label} ${status==='certified'?'certified':'Best found'}`).join(', '))}</p></details>`:'';
  const cap=run.pattern_constraint;
  const pattern=cap?`<p class="helper" id="pattern-constraint-result">${cap.pattern_model==='legacy-multiplier-v1'?'Pattern proxy':'Pattern loss'} ${row.status==='best_found'?`${fmt(row.components.pattern)} / `:''}cap ${fmt(cap.maximum)} &middot; reference ${fmt(cap.reference)}</p>`:'';
  // Custom: each priority-list entry's exact value, in list order.
  const custom=run.objective&&row.objective_values?`<p class="helper" id="custom-objective-result">${run.objective.map(({stat},i)=>`${esc(customStatLabel(stat))} ${fmt(row.objective_values[i],3)}`).join(' &middot; ')}</p>`:'';
- $('results').innerHTML=context+solver+picker+pattern+custom+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>Cost</span><strong>${row.cost===null?'Unpriced':fmt(row.cost,0)}</strong></section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`);
+ // Operations: how an alternate compares with Max, and why there are fewer than two.
+ const max=rows.find(r=>r.label==='Max'),weapon=state.catalog.weapons.find(w=>w.id===run.weapon_id);
+ const versus=row.differences?.length?`<p class="helper" id="alternate-result">${row.differences[0]} main parts differ from Max &middot; score ${fmt(solutionScore(run,row)-solutionScore(run,max))}</p>`:'';
+ const note=run.alternates_note?`<p class="helper" id="alternates-note">${esc(run.alternates_note)}</p>`:'';
+ const total=run.mode==='sol'&&row.cost!==null&&Number.isFinite(weapon?.price);
+ const cost=row.cost===null?'Unpriced':fmt(total?row.cost+weapon.price:row.cost,0);
+ const split=total?`<small>Weapon ${fmt(weapon.price,0)} + attachments ${fmt(row.cost,0)}</small>`:'';
+ $('results').innerHTML=picker+context+versus+note+pattern+custom+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>${total?'Total cost':'Cost'}</span><strong>${cost}</strong>${split}</section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`)+solver;
  document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);renderResults();});
- const apply=$('results').querySelector('[data-apply]');
+ const apply=$('results').querySelector('[data-apply]');setGenerateAction(Boolean(apply));
  if(apply)apply.onclick=()=>{
   const changedContext=$('weapon').value!==run.weapon_id||$('mode').value!==run.mode;
   $('weapon').value=run.weapon_id;$('mode').value=run.mode;
@@ -671,7 +701,7 @@ const hideAccuracyInfo=()=>scoreInfo.hide();
 function showAccuracyInfo(button,objective){
  if(objective.preset==='custom'){
   const list=objective.objective.map(({stat,direction})=>`${esc(customStatLabel(stat))} (${direction})`).join(', then ')||'Add at least one stat.';
-  scoreInfo.show(button,`<strong>Custom scoring</strong><p>${list}</p><p>Builds rank on the first stat; each next stat breaks exact ties. Relative score is the first stat's improvement over the default build, in percent. Min and Balanced need a nonzero default value.</p>`);
+  scoreInfo.show(button,`<strong>Custom scoring</strong><p>${list}</p><p>Builds rank on the first stat; each next stat breaks exact ties. Relative score is the first stat's improvement over the default build, in percent. Detonation's Min and Balanced need a nonzero default value.</p>`);
   return;
  }
  const template=presetTemplates[objective.preset],weights=objective[template.field];
@@ -764,7 +794,7 @@ $('import-code-form').onsubmit=async event=>{
  event.preventDefault();setBusy(true);$('import-code-status').textContent='Decoding build code...';
  try{
   const {code,label,mode}=parseBuildCode($('import-code').value);
-  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=a3d41348c622ea92',location.href)});
+  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=de6d421f8868e112',location.href)});
   await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},'The Workshop could not mount every part of this build.');
   const modeName=$('mode').selectedOptions[0].textContent;
   $('import-code-dialog').close();$('import-code').value='';

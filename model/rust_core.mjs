@@ -1,11 +1,12 @@
 // Host-neutral core of the Rust solver's JavaScript side: request mapping, native replay of every returned row,
 // and conversion to Exact ordinary's and the Workshop's result shapes. Shared by the Node CLI (rust_solve.mjs,
 // rust_workshop.mjs) and the browser runner (builder/wasm-solver.mjs), so it imports nothing from node:*.
-import {presets} from './optimizer_presets.mjs?v=a3d41348c622ea92';
-import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=a3d41348c622ea92';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=a3d41348c622ea92';
-import {timedRecoil} from './timed_recoil.mjs?v=a3d41348c622ea92';
-import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=a3d41348c622ea92';
+import {presets} from './optimizer_presets.mjs?v=de6d421f8868e112';
+import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=de6d421f8868e112';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=de6d421f8868e112';
+import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=de6d421f8868e112';
+import {timedRecoil} from './timed_recoil.mjs?v=de6d421f8868e112';
+import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=de6d421f8868e112';
 
 // The request keys the Rust solver models: Lowest Recoil with every constraint Exact ordinary accepts
 // (user ruling 2026-12-05). Anything else would change the question.
@@ -30,7 +31,9 @@ export function prepareSolve({pack, mode, weights, request = {}, modules}) {
     ...modules, mode, resolve}), resolve, request, settings.patternReduction);
   const solverRequest = {weights: weights ?? {pattern: 0.5, camera: 0, kick: 0.5}, stat_limits: limits,
     minimum_stats: Object.entries(minimums), ...(patternConstraint ? {pattern_max: patternConstraint.maximum} : {}),
-    ...(objective ? {objective} : {}), ...(request.max_only === true ? {max_only: true} : {})};
+    ...(objective ? {objective} : {}), ...(request.max_only === true ? {max_only: true} : {}),
+    // Operations returns Max and up to two builds that differ enough from it, not Balanced and Min.
+    ...(mode === 'sol' && request.max_only !== true ? {alternates: true} : {})};
   const stock = objective ? objectiveStock(objective, pack, mode, modules) : null;
   if (objective) {
     const values = objectiveValues(objective, pack, mode, modules.curves.o(pack, [], mode), {}, modules);
@@ -108,9 +111,19 @@ export function replayRow({row, pack, mode, weights, modules, shop, prices, limi
 export function checkResult(out, {pack, mode, weights, modules, shop, prices, limits = {}, minimums = {}, patternConstraint = null,
   objective = null, stock = null}) {
   let mismatch = false;
-  for (const result of out.results) {
+  const alternates = out.proven && 'alternate1' in out.proven;
+  const difference = alternates ? createDifference({pack, mode, kernel: modules.kernel, costs: mode === 'bd' ? shop.partCosts : prices}) : null;
+  for (const [index, result] of out.results.entries()) {
     const replay = replayRow({row: result, pack, mode, weights, modules, shop, prices, limits, minimums,
       patternMax: patternConstraint?.maximum ?? null, nativeValues: !out.stopped, objective, stock});
+    if (alternates && index) {
+      // Counted again from the builds themselves, one number per better result.
+      result.differences = out.results.slice(0, index).map(other => difference.count(result.config, other.config));
+      if (result.differences.some(n => n < MIN_DIFFERENCE)) {
+        replay.identical = false;
+        replay.problems.push(`differs from a better result in only ${Math.min(...result.differences)} parts`);
+      }
+    }
     result.replay = replay.identical ? 'identical' : replay.problems;
     if (objective) {
       // Each entry's raw value in list order, and the improvement score (null: Max only).
@@ -124,6 +137,7 @@ export function checkResult(out, {pack, mode, weights, modules, shop, prices, li
     }
   }
   out.replay_ok = !mismatch;
+  if (alternates && out.results.length && out.results.length < 3) out.alternates_note = alternatesNote(out.results.length - 1, out.search_complete !== false);
   const ignored = ignoredStatLimits(pack, limits);
   if (JSON.stringify(ignored) !== JSON.stringify(out.ignored_stat_limits ?? [])) {
     throw new Error(`ignored stat limits differ: js ${JSON.stringify(ignored)} rust ${JSON.stringify(out.ignored_stat_limits)}`);
@@ -139,21 +153,22 @@ export function checkResult(out, {pack, mode, weights, modules, shop, prices, li
   return out;
 }
 
-const PHASE_LABELS = {maximum: 'Max', minimum: 'Min', balanced: 'Balanced'};
+const PHASE_LABELS = {maximum: 'Max', minimum: 'Min', balanced: 'Balanced', alternate1: 'Alternate 1', alternate2: 'Alternate 2'};
 
 /** Today's Exact ordinary output shape for a Rust solve (spec §8), as prove_weapon --out and the sweep oracle
  * write it: rows carry `proof` ('Proven optimal' / 'Best found') as compare_proofs and sweep reports read it, plus
  * `certified`; `solver` holds `exhausted`, `proven` and the phases that ran (with each open phase's bound and gap),
  * and the Rust additions (`name: 'rust'`, the model stamp, labels, node and frontier statistics). */
 export function exactOrdinaryResult(out, {weights}) {
-  const phases = out.phases.filter(phase => phase.proven || phase.nodes > 0).map(phase => ({phase: phase.phase,
+  const phases = out.phases.filter(phase => phase.proven || phase.nodes > 0 || phase.gap !== null).map(phase => ({phase: phase.phase,
     label: PHASE_LABELS[phase.phase], elapsed_ms: phase.ms, nodes: phase.nodes, layouts: phase.layouts,
     parked: phase.parked, exhausted: phase.proven, bound: phase.bound, gap: phase.gap}));
   const labels = Object.fromEntries(out.results.map(row => [row.label, row.status]));
   return {weapon_id: out.weapon_id, mode: out.mode, preset: 'recoil', weights,
     ...(out.pattern_constraint ? {pattern_constraint: out.pattern_constraint} : {}),
-    // Rows in the Node solver's order (Max, Balanced, Min).
-    results: ['Max', 'Balanced', 'Min'].flatMap(label => out.results.filter(row => row.label === label))
+    ...(out.alternates_note ? {alternates_note: out.alternates_note} : {}),
+    // Rows in the Node solver's order (Max, Balanced, Min); Operations: Max, then its alternates.
+    results: ['Max', 'Alternate 1', 'Alternate 2', 'Balanced', 'Min'].flatMap(label => out.results.filter(row => row.label === label))
       .map(({status, replay, ...row}) => ({...row, status: 'best_found', certified: status === 'certified',
         proof: status === 'certified' ? 'Proven optimal' : 'Best found', replay})),
     solver: {name: 'rust', exhausted: out.exit === 0, proven: out.proven, labels, phases,
@@ -166,8 +181,8 @@ export function exactOrdinaryResult(out, {weights}) {
 // Workshop request keys that are not constraints: the weapon, the display and the search knobs.
 const SEARCH_KEYS = ['weapon_id', 'mode', 'search_method', 'time_limit_seconds', 'shot_count',
   'budgets', 'budget', 'weights', 'objective_weights'];
-const PHASES = {max: 'maximum', min: 'minimum', bal: 'balanced'};
-const PHASE_OF_LABEL = {Max: 'maximum', Min: 'minimum', Balanced: 'balanced'};
+const PHASES = {max: 'maximum', min: 'minimum', bal: 'balanced', top: 'alternates'};
+const PHASE_OF_LABEL = Object.fromEntries(Object.entries(PHASE_LABELS).map(([phase, label]) => [label, phase]));
 
 /** One solver progress line (`t ph inc lb|ub gap n nps fr pk act`) as a Workshop progress event. */
 export function workshopProgress(line) {
@@ -214,7 +229,7 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
       : {loss, handling, score: 100 - loss}),
       stats: Object.fromEntries(Object.entries(statIds).map(([key, id]) => [key, state.numeric.mainAttr[id]])),
       components, config: build.config, tunes, mounted: build.mounted,
-      ...(details && {detailedValues: details.detailedValues}), label: row.label, budget: budget ?? null,
+      ...(details && {detailedValues: details.detailedValues}), label: row.label, ...(row.differences && {differences: row.differences}), budget: budget ?? null,
       status: 'best_found', proof: row.proof, certified: row.certified, gap,
       recoil_path: timedRecoil(pack, build, tunes, request, modules)};
   });
@@ -231,6 +246,7 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
     baseline: scorer.baseline, score_direction: 'higher',
     proof_scope: 'Ordinary attachment identities and all legal tuning positions under the modeled catalog rules',
     ...(converted.pattern_constraint && {pattern_constraint: converted.pattern_constraint}),
+    ...(converted.alternates_note && {alternates_note: converted.alternates_note}),
     recoil_norm: scorer.normVersion,
     ...(detailedStatsFor && {stat_limits: limits}),
     ...(out.ignored_stat_limits?.length && {ignored_stat_limits: out.ignored_stat_limits}),

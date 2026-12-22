@@ -1,17 +1,18 @@
 // The Custom preset's priority list: main and detailed stats in priority order, each lower or
 // higher is better. Reorder by dragging an entry or with Alt+ArrowUp / Alt+ArrowDown on a focused entry.
-import {customChoiceIds,detailedStats} from './detailed-stats.mjs?v=a3d41348c622ea92';
-import {majorStatGroups} from './stat-definitions.js?v=a3d41348c622ea92';
-import {esc} from './ui/dom.js?v=a3d41348c622ea92';
+import {customChoiceIds,detailedStats,familyDirection,statFamilies} from './detailed-stats.mjs?v=de6d421f8868e112';
+import {majorStatGroups} from './stat-definitions.js?v=de6d421f8868e112';
+import {esc} from './ui/dom.js?v=de6d421f8868e112';
 
 export const MAX_CUSTOM_ENTRIES=8;
 const unsuffixed=new Set(['units','pts']);
+const familyOf=stat=>Object.keys(statFamilies).find(family=>family===stat||statFamilies[family].includes(stat));
 const choices=()=>[
  // Lowest Recoil's score at the default weights (tools/custom_objective.mjs PERCEIVED_RECOIL): lower only.
- {stat:'perceivedRecoil',label:'Perceived recoil',direction:'lower',lowerOnly:true},
- ...majorStatGroups.map(({title})=>({stat:title.toLowerCase(),label:title,direction:'higher'})),
- ...customChoiceIds().map(id=>{const {label,unit,direction}=detailedStats[id];
-  return {stat:id,label:unsuffixed.has(unit)?label:`${label} (${unit})`,direction:direction==='max'?'lower':'higher'};}),
+ {stat:'perceivedRecoil',label:'Perceived recoil',lowerOnly:true},
+ ...majorStatGroups.map(({title})=>({stat:title.toLowerCase(),label:title})),
+ ...customChoiceIds().map(id=>{const {label,unit}=detailedStats[id];
+  return {stat:id,label:unsuffixed.has(unit)?label:`${label} (${unit})`};}),
 ];
 export const customStatLabel=stat=>choices().find(choice=>choice.stat===stat)?.label??detailedStats[stat]?.label??stat; // a saved list may hold a stat no longer offered
 
@@ -27,14 +28,16 @@ export function createCustomObjective(root,onChange){
    `<button type="button" class="custom-objective-direction"${fixed?' disabled':''} aria-label="${label}: ${direction} is better${fixed?'':', switch'}">${direction==='lower'?'Lower':'Higher'}</button>`+
    `<button type="button" class="custom-objective-remove" aria-label="Remove ${label}" title="Remove ${label}">&times;</button></li>`;}).join('');
   const listed=new Set(entries.map(entry=>entry.stat));
-  add.innerHTML=`<option value="">+ Add stat</option>`+choices().filter(choice=>!listed.has(choice.stat)).map(choice=>`<option value="${esc(choice.stat)}">${esc(choice.label)}</option>`).join('');
+  add.innerHTML=`<option value="">+ Add stat</option>`+[undefined,...Object.keys(statFamilies)].map(family=>{
+   const options=choices().filter(choice=>familyOf(choice.stat)===family&&!listed.has(choice.stat)).map(choice=>`<option value="${esc(choice.stat)}">${esc(choice.label)}</option>`).join('');
+   return family&&options?`<optgroup label="${family[0].toUpperCase()+family.slice(1)}">${options}</optgroup>`:options;}).join('');
   add.disabled=entries.length>=MAX_CUSTOM_ENTRIES;
   if(focusStat)list.querySelector(`li[data-stat="${CSS.escape(focusStat)}"]`)?.focus();
  }
  const changed=focusStat=>{render(focusStat);onChange?.();};
  const move=(from,to)=>{if(to<0||to>=entries.length||from===to)return false;const [entry]=entries.splice(from,1);entries.splice(to,0,entry);return true;};
  const indexOf=li=>entries.findIndex(entry=>entry.stat===li?.dataset.stat);
- add.onchange=()=>{const choice=choices().find(c=>c.stat===add.value);if(choice&&entries.length<MAX_CUSTOM_ENTRIES)entries.push({stat:choice.stat,direction:choice.direction});changed();};
+ add.onchange=()=>{const choice=choices().find(c=>c.stat===add.value);if(choice&&entries.length<MAX_CUSTOM_ENTRIES)entries.push({stat:choice.stat,direction:choice.lowerOnly?'lower':familyDirection(entries,choice.stat)});changed();};
  list.onclick=e=>{
   const li=e.target.closest('li'),i=indexOf(li);if(i<0)return;
   if(e.target.closest('.custom-objective-direction')){if(choices().find(c=>c.stat===entries[i].stat)?.lowerOnly)return;entries[i].direction=entries[i].direction==='lower'?'higher':'lower';changed(entries[i].stat);}

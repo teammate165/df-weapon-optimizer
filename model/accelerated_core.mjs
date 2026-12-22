@@ -1,11 +1,11 @@
 // Host-neutral core of the Accelerated solver's JavaScript side: request mapping, native replay of every returned row,
 // and conversion to Exact ordinary's and the Workshop's result shapes. Shared by the Node CLI (accelerated_solve.mjs,
 // accelerated_workshop.mjs) and the browser runner (builder/accelerated-wasm.mjs), so it imports nothing from node:*.
-import {presets} from './optimizer_presets.mjs?v=a3d41348c622ea92';
-import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=a3d41348c622ea92';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=a3d41348c622ea92';
-import {timedRecoil} from './timed_recoil.mjs?v=a3d41348c622ea92';
-import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=a3d41348c622ea92';
+import {presets} from './optimizer_presets.mjs?v=de6d421f8868e112';
+import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=de6d421f8868e112';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=de6d421f8868e112';
+import {timedRecoil} from './timed_recoil.mjs?v=de6d421f8868e112';
+import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=de6d421f8868e112';
 
 // The request keys the Accelerated solver models: Lowest Recoil with every constraint Exact ordinary accepts
 // (user ruling 2026-12-05). Anything else would change the question.

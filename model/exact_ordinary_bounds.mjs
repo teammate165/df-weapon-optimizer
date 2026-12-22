@@ -1,16 +1,16 @@
-import {createOrderedAxisIntervals} from '../optimization/ordered-axis-intervals.mjs?v=a3d41348c622ea92';
-import {createNativeChartInterval} from './branch_score_bounds.mjs?v=a3d41348c622ea92';
-import {timedRecoil} from './timed_recoil.mjs?v=a3d41348c622ea92';
-import {gunStabilityTiming, verticalRmsLowerBound} from './gun_stability.mjs?v=a3d41348c622ea92';
-import {shortfall, statIds} from './optimizer_policy.mjs?v=a3d41348c622ea92';
-import {detailedStats, detailedStatInputs, evaluateDetailedStat} from '../detailed-stats.mjs?v=a3d41348c622ea92';
-import {recoilSpan, recoilSpanRange} from './recoil_span.mjs?v=a3d41348c622ea92';
+import {createOrderedAxisIntervals} from '../optimization/ordered-axis-intervals.mjs?v=de6d421f8868e112';
+import {createNativeChartInterval} from './branch_score_bounds.mjs?v=de6d421f8868e112';
+import {timedRecoil} from './timed_recoil.mjs?v=de6d421f8868e112';
+import {gunStabilityTiming, verticalRmsLowerBound} from './gun_stability.mjs?v=de6d421f8868e112';
+import {shortfall, statIds} from './optimizer_policy.mjs?v=de6d421f8868e112';
+import {detailedStats, detailedStatInputs, evaluateDetailedStat} from '../detailed-stats.mjs?v=de6d421f8868e112';
+import {recoilSpan, recoilSpanRange} from './recoil_span.mjs?v=de6d421f8868e112';
 // Named sets from the stat-target registry; see stat_targets.mjs for where
 // they disagree with other modules' sets (fire timing, other targets).
-import {kickScore} from './kick_score.mjs?v=a3d41348c622ea92';
+import {kickScore} from './kick_score.mjs?v=de6d421f8868e112';
 import {chartAxisTargets as axes, kickTargets, kickScoreTargets, stabilityScaleTargets,
   ordinaryFireTimingTargets as fireTimingTargets, opticTargets, ordinaryInertTargets as inertTargets,
-  ordinaryOtherTargets as otherTargets, gunStabilityInputTargets, velocityTuneTarget, tuneModifierByTarget, reducibleLimitTargets} from './stat_targets.mjs?v=a3d41348c622ea92';
+  ordinaryOtherTargets as otherTargets, gunStabilityInputTargets, velocityTuneTarget, tuneModifierByTarget, reducibleLimitTargets} from './stat_targets.mjs?v=de6d421f8868e112';
 
 // The handling tie-break's ADS target.
 const adsTarget = 'GAiming_ADSTime';
