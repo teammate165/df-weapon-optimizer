@@ -10,7 +10,7 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {Worker} from 'node:worker_threads';
 import {exportModel} from '../tools/export_rust_model.mjs';
-import {parseFlags, REPO} from '../tools/proof_cli.mjs';
+import {loadWeapon, parseFlags, REPO} from '../tools/proof_cli.mjs';
 import {compileWasm, runWasm, solveWasm, WASI_IMPORTS} from '../builder/wasm-solver.mjs';
 
 const {flags} = parseFlags(process.argv.slice(2), {usage: 'node tests/wasm_solver.mjs --data <dir> [--binary <exe>] [--wasm <file>]',
@@ -46,6 +46,29 @@ for (const [weapon, mode, weights] of cases) {
   const out = runWasm(module, {model, solverRequest, hookMs: 100, onLine: line => hooks.push(line)});
   assert.equal(shape(out), shape(expected), `${weapon} ${mode}: WebAssembly differs from native`);
   console.log(`${weapon} ${mode}: identical (${((performance.now() - t) / 1e3).toFixed(2)} s, ${hooks.length} hook lines)`);
+}
+
+// Live Operations prices are nearly all different; the export's often tie. Without ties the patch packages once kept
+// every twin and QBZ95-1 needed gigabytes, which crashed the page (2026-12-22). A made-up offset per part separates them.
+{
+  const {pack, shop, prices} = loadWeapon(flags.data, '18010000008');
+  const distinct = Object.fromEntries(Object.keys(prices).sort().map((id, i) => [id, prices[id] == null ? prices[id] : prices[id] + 7 * i]));
+  const {model} = await exportModel({weapon: '18010000008', mode: 'sol', request: {budget: 300000}, inline: {pack, shop, prices: distinct}});
+  const Instance = WebAssembly.Instance;
+  let memory;
+  WebAssembly.Instance = function (...args) {
+    const instance = new Instance(...args);
+    memory = instance.exports.memory;
+    return instance;
+  };
+  try {
+    runWasm(module, {model, solverRequest: {weights: {pattern: 0.6, camera: 0.25, kick: 0.15}, stat_limits: {}, minimum_stats: []}, seconds: 1});
+  } finally {
+    WebAssembly.Instance = Instance;
+  }
+  const mb = memory.buffer.byteLength / 1e6;
+  assert(mb < 500, `QBZ95-1 with all-different prices used ${mb.toFixed(0)} MB`);
+  console.log(`18010000008 sol, all-different prices: ${mb.toFixed(0)} MB`);
 }
 
 // In a worker: progress arrives as hook lines, and an abort terminates the worker and resolves with the last hook's

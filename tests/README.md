@@ -5,6 +5,7 @@ There is no package manager. CI (`.github/workflows/check.yml`) runs only the sy
 ```powershell
 python tools/run_tests.py                                   # fast Node + Python suite
 python tools/run_tests.py --data .scratch/<export>/data     # + data-dependent solver tests
+python tools/run_tests.py --all                      # those and the browser tests, one fresh export
 python tools/run_tests.py Rust                       # name filter
 ```
 

@@ -6,6 +6,7 @@
     python tools/run_tests.py rust     # only tests whose name contains a substring
     python tools/run_tests.py --portable      # only tests that need no gitignored input (CI)
     python tools/run_tests.py --browser       # browser tests (*.cjs) on a fresh export (~2 min)
+    python tools/run_tests.py --all           # --data and --browser together on one fresh export (~4 min)
 
 Data-dependent tests need a current Pages export (python tools/build_github_pages.py
 --output .scratch/<dir>); a stale export trips the oracle's fixture
@@ -70,13 +71,14 @@ PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'optimi
 # When you fix one, delete its entry; `--known` prints the list.
 KNOWN_FAILING = {}
 # Browser tests against the served export; rust_workshop_browser starts its own local Workshop.
-BROWSER = [['github_pages'], ['builder_ui_browser'], ['wasm_solver_browser'], ['preset_weights_browser'],
-           ['rust_workshop_browser'], ['rust_custom_workshop_browser']]
+# Each chain runs one test at a time, both chains at once: the Workshop tests rebuild the same .scratch/local-site.
+BROWSER = [['github_pages', 'builder_ui_browser', 'wasm_solver_browser', 'preset_weights_browser'],
+           ['rust_workshop_browser', 'rust_custom_workshop_browser']]
 BROWSER_EXPORT = 'browser-export'
 
 
 def browser_jobs(filter_text):
-    """Build and serve a fresh export; return (jobs, env, server) for the browser tests."""
+    """Build and serve a fresh export; return (chains of jobs, env, server) for the browser tests."""
     subprocess.run([sys.executable, 'tools/build_github_pages.py', '--output', f'.scratch/{BROWSER_EXPORT}'],
                    cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     with socket.socket() as probe:
@@ -92,8 +94,8 @@ def browser_jobs(filter_text):
             time.sleep(0.1)
     env = dict(os.environ, STATIC_SITE_URL=f'http://127.0.0.1:{port}/{BROWSER_EXPORT}/',
                RUST_DATA=f'.scratch/{BROWSER_EXPORT}/data')
-    jobs = [(name, ['node', f'tests/{name}.cjs', *extra]) for name, *extra in BROWSER if filter_text in name]
-    return jobs, env, server
+    chains = [[(name, ['node', f'tests/{name}.cjs']) for name in chain if filter_text in name] for chain in BROWSER]
+    return chains, env, server
 
 
 def main():
@@ -107,11 +109,14 @@ def main():
     parser.add_argument('--force', action='store_true', help='rerun even if this tree already passed')
     parser.add_argument('--timeout', type=int, default=300)
     parser.add_argument('--jobs', type=int, default=max(1, min(6, (os.cpu_count() or 2) // 4)),
-                        help='tests run at once (default: a quarter of the CPUs, at most 6); browser tests run one at a time')
+                        help='tests run at once (default: a quarter of the CPUs, at most 6); browser tests run in two chains besides')
     parser.add_argument('--known', action='store_true', help='print the known failures and exit')
     parser.add_argument('--portable', action='store_true', help='run only the tests that need no gitignored input')
     parser.add_argument('--browser', action='store_true', help='run the browser tests on a fresh export instead')
+    parser.add_argument('--all', action='store_true', help='run the --data and the browser tests together on one fresh export')
     args = parser.parse_args()
+    if args.all and (args.data or args.changed or args.portable or args.browser):
+        parser.error('--all already picks the tests: use it alone or with a name filter')
     if args.known:
         for name, (failure, notes) in KNOWN_FAILING.items():
             print(f'{name}: {failure}. {notes}')
@@ -128,12 +133,19 @@ def main():
         stamp = green_stamp(['browser', args.filter], None)
         if stamp_hit(stamp, args.force):
             return
-        jobs, env, server = browser_jobs(args.filter)
+        chains, env, server = browser_jobs(args.filter)
         try:
-            run_jobs(jobs, max(args.timeout, 1200), env, browser=True, stamp=stamp)
+            run_jobs([], args.timeout, browser=True, stamp=stamp, chains=chains, chain_env=env)
         finally:
             server.terminate()
         return
+    chains, env, server = [], None, None
+    if args.all:
+        stamp = green_stamp(['all', args.filter], None)
+        if stamp_hit(stamp, args.force):
+            return
+        chains, env, server = browser_jobs(args.filter)
+        args.data = f'.scratch/{BROWSER_EXPORT}/data'
     jobs = [(name, ['node', f'tests/{name}.mjs']) for name in NODE]
     jobs += [(name, ['node', f'tests/{name}.mjs', *extra]) for name, extra in NODE_WITH_ARGS.items()]
     jobs += [(name, ['node', *flags, f'tests/{name}.mjs']) for name, flags in NODE_FLAGS.items()]
@@ -157,10 +169,15 @@ def main():
     jobs = [job for job in jobs if args.filter in job[0] and (not args.portable or job[0] in PORTABLE)]
     if args.changed:
         jobs = changed_jobs(jobs, args.changed)
-    stamp = green_stamp([args.filter, args.data or '', *[name for name, _ in jobs]], args.data)
-    if stamp_hit(stamp, args.force):
-        return
-    run_jobs(jobs, args.timeout, None, browser=False, data=args.data, stamp=stamp, parallel=args.jobs)
+    if not args.all:
+        stamp = green_stamp([args.filter, args.data or '', *[name for name, _ in jobs]], args.data)
+        if stamp_hit(stamp, args.force):
+            return
+    try:
+        run_jobs(jobs, args.timeout, browser=args.all, data=args.data, stamp=stamp, parallel=args.jobs, chains=chains, chain_env=env)
+    finally:
+        if server:
+            server.terminate()
 
 
 def git(*args, env=None):
@@ -289,27 +306,31 @@ def run_one(name, command, timeout, env):
     return name, ok, detail, f'  (log: {log.relative_to(ROOT).as_posix()})', time.time() - start
 
 
-def run_jobs(jobs, timeout, env, browser, data=None, stamp=None, parallel=1):
-    """Runs the jobs `parallel` at a time, slowest-first by the last recorded durations; prints each as it ends."""
+def run_jobs(jobs, timeout, browser, data=None, stamp=None, parallel=1, chains=(), chain_env=None):
+    """Runs the jobs `parallel` at a time, slowest-first by the last recorded durations, and beside them each chain
+    (browser tests) one test after another; prints each as it ends."""
     new_failures, durations_file = [], ROOT / '.scratch/test-stamps/durations.json'
     try:
         durations = json.loads(durations_file.read_text())
     except (OSError, ValueError):
         durations = {}
     jobs = sorted(jobs, key=lambda job: -durations.get(job[0], 30))
-    with ThreadPoolExecutor(max_workers=parallel) as pool:
-        def started(name, command):
-            if parallel == 1:  # serial runs (the browser tests) say which test is running; its log grows meanwhile
-                print(f'{"start":>10}  {name}  (log: .scratch/test-logs/{name}.log)', flush=True)
-            return run_one(name, command, timeout, env)
-        futures = [pool.submit(started, name, command) for name, command in jobs]
-        for future in as_completed(futures):
-            name, ok, detail, log, seconds = future.result()
+    with ThreadPoolExecutor(max_workers=parallel + len(chains)) as pool:
+        def one(name, command, limit=timeout, env=None):
+            _, ok, detail, log, seconds = run_one(name, command, limit, env)
             durations[name] = round(seconds, 1)
             report(name, ok, detail, log, seconds, new_failures)
+
+        def in_turn(chain):
+            for name, command in chain:  # browser tests are long: say which is running; its log grows meanwhile
+                print(f'{"start":>10}  {name}  (log: .scratch/test-logs/{name}.log)', flush=True)
+                one(name, command, max(timeout, 1200), chain_env)
+        futures = [pool.submit(in_turn, chain) for chain in chains] + [pool.submit(one, *job) for job in jobs]
+        for future in as_completed(futures):
+            future.result()
     durations_file.parent.mkdir(parents=True, exist_ok=True)
     durations_file.write_text(json.dumps(durations, indent=0, sort_keys=True))
-    finish(new_failures, data, browser, stamp, len(jobs))
+    finish(new_failures, data, browser, stamp, len(jobs) + sum(map(len, chains)))
 
 
 def report(name, ok, detail, log, seconds, new_failures):

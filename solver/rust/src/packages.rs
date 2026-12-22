@@ -99,13 +99,17 @@ pub struct Packages {
     last: usize,
     /// Packages the node cut drops (block assignments in `block` order).
     dropped: HashSet<Vec<u16>>,
-    /// Per package (block assignment): its twins for the leaf cut, cheapest first: (assignment, price).
+    /// Per package (block assignment): its `MAX_TWINS` most preferred twins for the leaf cut, cheapest first:
+    /// (assignment, price).
     leaf_twins: HashMap<Vec<u16>, Vec<(Vec<u16>, f64)>>,
     pub layer1: usize,
     pub layer3: usize,
 }
 
 const MAX_PACKAGES: usize = 1 << 15;
+/// Twins kept per package. Every kept twin is a proof on its own, so dropping the rest only loses leaf cuts.
+/// Keeping all is quadratic in the packages: gigabytes when every price differs (live Operations prices).
+const MAX_TWINS: usize = 32;
 
 fn quoted(s: &str) -> String {
     serde_json::to_string(s).unwrap()
@@ -241,15 +245,17 @@ impl Packages {
             }
             false
         };
-        let preferred = |q: &(Vec<u16>, Vec<i64>, f64), p: &(Vec<u16>, Vec<i64>, f64)| q.2 < p.2 || (q.2 == p.2 && less(&q.0, &p.0));
+        // Most preferred first, so a package's twins all come before it, cheapest first.
+        let ranks = |p: &[u16]| -> Vec<u32> { p.iter().enumerate().map(|(i, &c)| slots[i].rank[c as usize]).collect() };
+        packages.sort_by_cached_key(|p| (p.2 as u64, ranks(&p.0))); // prices are whole numbers (checked above)
         let mut dropped = HashSet::new();
         let mut leaf_twins: HashMap<Vec<u16>, Vec<(Vec<u16>, f64)>> = HashMap::new();
         let (mut layer1, mut layer3) = (0, 0);
-        for p in &packages {
+        for (at, p) in packages.iter().enumerate() {
             let mut twins: Vec<(Vec<u16>, f64)> = Vec::new();
             let mut node_cut = None;
-            for q in &packages {
-                if !preferred(q, p) || !covers(&q.1, &p.1, &key_dirs) {
+            for q in &packages[..at] {
+                if !covers(&q.1, &p.1, &key_dirs) || (q.2 == p.2 && !less(&q.0, &p.0)) {
                     continue;
                 }
                 let same_fill = q.0.iter().zip(&p.0).enumerate().all(|(i, (&a, &b))| (a == 0) == (b == 0) && (a == 0 || slots[i].swap[b as usize][a as usize]));
@@ -257,7 +263,9 @@ impl Packages {
                     node_cut = Some(q.1 == p.1);
                     break;
                 }
-                twins.push((q.0.clone(), q.2));
+                if twins.len() < MAX_TWINS {
+                    twins.push((q.0.clone(), q.2));
+                }
             }
             match node_cut {
                 Some(equal) => {
@@ -265,7 +273,6 @@ impl Packages {
                     if equal { layer1 += 1 } else { layer3 += 1 }
                 }
                 None if !twins.is_empty() => {
-                    twins.sort_by(|a, b| a.1.total_cmp(&b.1));
                     leaf_twins.insert(p.0.clone(), twins);
                 }
                 None => {}

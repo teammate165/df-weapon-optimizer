@@ -1156,6 +1156,8 @@ these conditions, checked on the compiled model:
   evaluated on the complete assignment with `Q` substituted, holds; equal
   prices compare the full canonical keys. Patches host nothing, so the rest
   resolves unchanged.
+  Only the 32 most preferred twins of a package are kept (`MAX_TWINS`): each is a
+  complete proof on its own, so leaving some out loses cuts, never exactness.
 - A dropped build's twin may itself be dropped (by packages, symmetry or
   equivalent items), but each step goes to a strictly preferred build of the
   full domain, which is finite, so the build a phase certifies without the
@@ -1508,6 +1510,15 @@ Stall reports and numbers: [stall report](../sweeps/rust_profile_stalls.md#2026-
 - *Claim:* a pin's value needs the exact least loss over the representative's tunings and its set of loss-optimal tunings (the ties). It does not need the best tail.
 - *Proof:* the loss and limit controls are still searched completely. Only the controls after `limit_end`, which write no loss and no limit input, are scored at their defaults. So a loss leaf is feasible at the defaults exactly when some completion of those controls is (`tune.rs`, the `loss_only` branch). The pinned node's tail is still the node bound's tail, raised only by the tie bounds (`search.rs` `Pin::Exact`), so it never takes the default-slider row's tail. The row found is a real build, so it may serve as an incumbent.
 - *Checklist:* cache: the cached pin holds the loss and the ties, both unchanged by this rule. Representative: unscorable is handled as before.
+
+**No tuning for a node its own bound kills** (`search.rs` `bound_after`, `dead`, 2026-12-22).
+- *Claim:* a pinned tuning may be skipped when the node's bound is strictly above the phase's loss cutoff.
+- *Proof:* the skipped node keeps its plain bound, which was already valid, and is not marked pinned. A loss above the cutoff fails the phase test at the selected price, the least price any completion can have, so the node is dead in this phase with or without the exact loss. If a later phase needs it, it is parked and re-tested with that valid bound, and its children can pin then.
+- *Checklist:* cache: nothing is claimed or stored. Ties: the test is strict, so a node that can tie the incumbent is still tuned.
+
+**Balanced hill climb** (`search.rs` `climb_balanced`, 2026-12-22).
+- *Claim:* offering its rows cannot change a certificate.
+- *Proof:* each row is a complete layout that passed the legality model and the budget, scored by `best_tuning`, as in `propose`. Balanced's winner is the best of all rows under a total order, so extra genuine rows only raise the incumbent sooner. The climb removes no node from the frontier.
 
 **Decided references** (`boxeval.rs` `BExpr::Read`, `Refs`; `bound.rs` `ref_nodes`, `refs_of`).
 - *Claim:* the 2026-12-06 profile argument ([above](#rust-solver-the-boxs-ads-recoil-profile-2026-12-06)) holds for every reference a loss or limit reads, for example the waist-spread profile that a barrel swaps.

@@ -23,6 +23,7 @@ The goal is a certified result in less time, with certificates unchanged. The Ru
    | `pin`: `schedule or RMS unknown` leads | The firing schedule is unknown where it is read | `boxeval.rs` `uses_timing` |
    | Nodes grow, gap shrinks slowly | A loose bound | `ACCEL_PROFILE=1` time split, then the bound in `boxeval.rs` |
    | `ACCEL_PROFILE=1`: pinned tunings dominate | Each pin's tuning is too big (limits, tie-break controls) | `ACCEL_TRACE_TUNE=1` prints tunings over 100 ms with their layout: feed one to `--diag-config` |
+   | `ph` is `bal` for most of the run: its gap shrinks slowly, or `inc` jumps late | A slow Balanced proof: many nodes at mid prices, a late first build, or a merit bound that pairs one completion's score with another's price | `why:` `dead, not tuned`; `search.rs` `climb_balanced`, `balanced_bound`; [2026-12-22 case](../../../docs/sweeps/rust_profile_stalls.md#2026-12-22-slow-balanced-proofs-car-15-m4a1-fixed-in-part) |
    | Last seconds on one busy worker, the rest idle | A dive tail: one subtree held by one worker | `search.rs` `dive` donation |
    | Refused at preparation | An operation the model cannot express | the refusal message; check that it tests only mountable items |
 

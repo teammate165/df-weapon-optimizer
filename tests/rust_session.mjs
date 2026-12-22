@@ -62,10 +62,10 @@ for (const [weapon, weights] of [['18020000001', fifty], ['18010000038', fifty],
   console.log(`${weapon}: identical with ${hooked.hooks.length} hook lines`);
 }
 
-// Deadline honoured: M4A1 kick only stopped by --seconds before the search completes.
+// Deadline honoured: M4A1 at the default weights (over 10 s; kick only now finishes within 0.4 s) stopped by --seconds.
 {
   const file = await modelFile('18010000001');
-  const stopped = solve(file, kick, ['--seconds', '0.4', '--hook-ms', '50']);
+  const stopped = solve(file, {pattern: 0.6, camera: 0.25, kick: 0.15}, ['--seconds', '0.4', '--hook-ms', '50']);
   assert.equal(stopped.result.interrupted, true);
   assert(stopped.result.stats.elapsed_ms <= 400 + 250, `elapsed ${stopped.result.stats.elapsed_ms} ms`);
   assert.equal(stopped.result.search_complete, false);
@@ -75,6 +75,17 @@ for (const [weapon, weights] of [['18020000001', fifty], ['18010000038', fifty],
     assert.equal(row.status === 'certified', stopped.result.proven[phaseOf[row.label]], JSON.stringify(row.label));
   }
   console.log(`M4A1 0.4 s: interrupted after ${stopped.result.stats.elapsed_ms} ms, ${stopped.hooks.length} hook lines`);
+}
+
+// Balanced starts from a good build: CAR-15 stopped as its Balanced search begins (a node count, not a time) already
+// has a score above 70 for the default weights. Best-first search alone had 57 there; the certified best is 74.65.
+{
+  const file = await modelFile('18010000031');
+  const {result} = solve(file, {pattern: 0.6, camera: 0.25, kick: 0.15}, ['--stop-after', 'bal:1']);
+  const row = result.results.find(r => r.label === 'Balanced');
+  assert.deepEqual([result.proven.minimum, result.proven.balanced, row.status], [true, false, 'best_found']);
+  assert(100 - row.loss > 70, `early Balanced score ${100 - row.loss}`);
+  console.log(`CAR-15: early Balanced score ${(100 - row.loss).toFixed(2)}`);
 }
 
 // Overhead: QJB 201 kick only, one run each (node counts must match, so only the hook's own cost differs).

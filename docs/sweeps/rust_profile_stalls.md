@@ -235,3 +235,19 @@ Where both found a build, the new one is at least as good: pattern V lower 5.178
 - *Nodes with a curve-mapped main open:* the lattice needs a point Mult_C. Splitting the box per main value would make the bound exact per value, at one evaluation per value.
 - *Constant objectives under bands:* best-first with every key equal finds its first build late.
 - None of the band cases certifies in 10 s, and the band requests need the scratch model's `__floor` twins, which the benchmark file cannot express. Pattern H higher certifies in 3 s with an identical build under both binaries and would make a good benchmark once floors on cap-direction stats are requestable.
+
+## 2026-12-22: slow Balanced proofs (CAR-15, M4A1; fixed in part)
+
+- **Report:** CAR-15 at the default weights ended Best found after 30 s on WebAssembly, with a Balanced score of 57 (certified best: 74.65).
+- **Cause 1, wasted tunings (fixed):** a pinned tuning ran even when the node's own bound already killed it. CAR-15 ran 71k tunings; 13k were needed.
+- **Cause 2, late incumbent (fixed):** best-first order reached a good Balanced row only after 44 s on WebAssembly. `climb_balanced` now hill-climbs from the best row when the phase starts.
+- **Cause 3, loose merit bound (open):** the Balanced bound pairs the score of filling the optional rail slots with the price of leaving them empty. Bounding each price band separately cut CAR-15's Balanced nodes from 645k to 203k (34 s to 27 s), but M4A1's gap at 60 s grew from 0.98 to 1.57, so it is not in the solver.
+
+| Case, one native thread | Before | After |
+|---|---|---|
+| CAR-15 bd, all phases | certified, 84 s | certified, 28 s |
+| CAR-15 sol, Balanced gap at 45 s | 1.56 | 0.07 |
+| M4A1 bd, Balanced gap at 45 s | 1.84 | 1.01 |
+| M4A1 sol, Balanced gap at 45 s | 1.41 | 0.19 |
+
+Regression checks: `tests/rust_session.mjs` (early Balanced score) and the benchmark case "CAR-15 default weights".

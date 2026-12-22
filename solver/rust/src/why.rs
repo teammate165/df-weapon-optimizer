@@ -15,6 +15,9 @@ pub fn on() -> bool {
 /// A count that climbs while `n` stands still is a tuning that cannot finish.
 pub static DEFERRALS: AtomicU64 = AtomicU64::new(0);
 
+/// Pinnable nodes left untuned because their own bound already kills them in this phase.
+pub static DEAD_PINS: AtomicU64 = AtomicU64::new(0);
+
 /// Max keep test outcomes (`Search::max_alive`).
 pub const KEEP: [&str; 7] = ["dead", "no incumbent", "loss< pinned", "loss< unpinned", "loss= unpinned", "loss= handling<", "loss= handling="];
 static KEEP_N: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
@@ -44,6 +47,6 @@ pub fn report() -> String {
         names.iter().zip(counts).map(|(n, c)| format!("{n} {}", c.load(Relaxed))).collect::<Vec<_>>().join(", ")
     };
     let sample = SAMPLE.lock().map(|s| s.clone()).unwrap_or_default();
-    format!("why: max keep [{}]; pin [{}]; deferrals {}; sample {}", list(&KEEP, &KEEP_N), list(&PIN, &PIN_N),
-        DEFERRALS.load(Relaxed), if sample.is_empty() { "-" } else { &sample })
+    format!("why: max keep [{}]; pin [{}]; dead, not tuned {}; deferrals {}; sample {}", list(&KEEP, &KEEP_N), list(&PIN, &PIN_N),
+        DEAD_PINS.load(Relaxed), DEFERRALS.load(Relaxed), if sample.is_empty() { "-" } else { &sample })
 }

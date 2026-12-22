@@ -9,6 +9,7 @@
 // - the native oracle's brute-force fixtures against the Rust solver (--rust --rust-only),
 //   split into --shards processes (--shard=i/n); the camera check is summed over the shards here;
 // - tests/rust_scoring.mjs (JavaScript and Rust scores bit-identical);
+// - tests/rust_session.mjs (hook lines, the deadline, the early Balanced build);
 // - tests/rust_interface.mjs, one process per weapon.
 // Then tools/bench_rust.mjs --runs 1 against the standing baseline (.scratch/rust/bench-baseline.json, or
 // --baseline): every benchmark certificate must equal the baseline's; a case the baseline lacks is reported as missing.
@@ -90,6 +91,7 @@ const group = await Promise.all([
   run('cargo-test', 'cargo', ['test', '--release'], join(REPO, 'solver')),
   ...Array.from({length: shards}, (_, i) => run(`oracle-${i + 1}of${shards}`, node,
     ['tests/native_oracle.mjs', data, `--shard=${i}/${shards}`])),
+  run('session', node, ['tests/rust_session.mjs', '--data', data, '--skip-overhead']),
   run('scoring', node, ['tests/rust_scoring.mjs', '--data', data]),
   ...weapons.map(weapon => run(`interface-${weapon}`, node, ['tests/rust_interface.mjs', '--data', data, '--weapons', weapon])),
 ]);

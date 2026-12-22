@@ -110,7 +110,8 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
   const solveStarted = performance.now();
   const out = await runSolver(binary, args, {model: readFileSync(modelFile, 'utf8'), request: JSON.stringify(solverRequest)}, {
     onProgress: onProgress ?? (progress ? row => console.error(JSON.stringify(row)) : undefined),
-    onLog: progress ? chunk => process.stderr.write(chunk) : undefined, stopOnSigint, signal});
+    // Diagnostics asked for through ACCEL_* variables always show.
+    onLog: progress || Object.keys(process.env).some(key => key.startsWith('ACCEL_') && key !== 'ACCEL_SCRATCH') ? chunk => process.stderr.write(chunk) : undefined, stopOnSigint, signal});
   out.solve_wall_ms = Math.round(performance.now() - solveStarted);
   checkResult(out, {pack, mode, weights, modules, shop, prices, limits, minimums, patternConstraint, objective, stock});
   out.export_ms = Math.round(exportMs);

@@ -876,10 +876,18 @@ impl<'a> Worker<'a> {
         let mut tuned_here = false;
         let mut deferred = false;
         let mut pin_note = String::new();
-        if let Some(core) = nb.core {
+        // A node its own bound already kills in this phase needs no exact loss: the tuning could only confirm it.
+        // These were most tunings of a Balanced proof (CAR-15: 71k tunings, 13k needed).
+        let dead = nb.core.is_some() && {
+            self.refresh_view();
+            self.view.loss_cutoff(selected_cost).is_some_and(|k| nb.loss > k)
+        };
+        if dead && crate::why::on() {
+            crate::why::DEAD_PINS.fetch_add(1, AtomicOrdering::Relaxed);
+        }
+        if let Some(core) = nb.core.filter(|_| !dead) {
             // Every completion shares this loss: the best tuning of the decided purchases gives it exactly.
             // A cached "above c" still decides the node when c is at least this phase's cutoff.
-            self.refresh_view();
             let cutoff = self.view.loss_cutoff(selected_cost);
             let reuse = |v: &Pin| match v {
                 Pin::Above(c) => cutoff.is_some_and(|k| *c >= k),
@@ -1044,6 +1052,73 @@ impl<'a> Worker<'a> {
         self.prof[3] += t.elapsed().as_secs_f64();
         if let Ok(Some(row)) = tuned {
             self.offer(row);
+        }
+    }
+
+    /// Early Balanced incumbent: hill climbing on the merit from the best row so far (else Max), one slot changed per
+    /// step (swap, add, or remove with whatever it hosts). Best-first search alone reaches a good Balanced row late
+    /// (CAR-15 on WebAssembly: 44 s). Candidates are bounded, tuned and offered like any node, so this only prunes
+    /// sooner, as `propose` does.
+    fn climb_balanced(&mut self) {
+        self.refresh_view();
+        let start = {
+            let g = locked(self.shared);
+            g.balanced.as_ref().or(g.max.as_ref()).map(|row| row.config.clone())
+        };
+        let (Some(config), Some((_, min_cost, _, max_cost))) = (start, self.view.line) else { return };
+        let legality = self.legality;
+        let mut at: Vec<u16> = legality.groups.iter()
+            .map(|g| config.iter().find(|(path, _)| *path == g.path)
+                .and_then(|(_, item)| g.choices.iter().position(|c| c.item == *item)).map_or(0, |i| i as u16 + 1))
+            .collect();
+        loop {
+            // Every neighbour by its plain merit bound, best first.
+            let mut near: Vec<(f64, f64, Vec<u16>)> = Vec::new();
+            for (g, group) in legality.groups.iter().enumerate() {
+                for c in (0..=group.choices.len() as u16).filter(|&c| c != at[g]) {
+                    if self.time_up() {
+                        return;
+                    }
+                    let mut next = at.clone();
+                    next[g] = c;
+                    let hosted = format!("{}/", group.path);
+                    for (slot, other) in next.iter_mut().zip(&legality.groups) {
+                        if other.path.starts_with(&hosted) {
+                            *slot = 0;
+                        }
+                    }
+                    let cost: f64 = next.iter().zip(&legality.groups).map(|(&c, g)| if c == 0 { 0.0 } else { g.choices[c as usize - 1].cost }).sum();
+                    if !(cost > min_cost && cost < max_cost && cost <= self.b.budget) {
+                        continue;
+                    }
+                    self.s.assignment.copy_from_slice(&next);
+                    self.s.touch();
+                    if !self.s.possible() {
+                        continue;
+                    }
+                    let bound = self.b.node(self.p, &mut self.s, cost);
+                    if bound.feasible {
+                        near.push((self.view.merit(100.0 - bound.loss, cost), cost, next));
+                    }
+                }
+            }
+            near.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let before = self.view.balanced_merit;
+            for (merit, cost, next) in near {
+                if merit <= self.view.balanced_merit || self.time_up() {
+                    break;
+                }
+                let best = self.view.balanced_merit;
+                if let Some(node) = self.bound(&next, next.len(), cost).filter(|n| n.pinned && self.view.balanced_alive(n)) {
+                    self.propose(&node);
+                    if self.view.balanced_merit > best {
+                        at = next;
+                    }
+                }
+            }
+            if self.view.balanced_merit <= before {
+                return;
+            }
         }
     }
 
@@ -1823,9 +1898,13 @@ impl<'a> Search<'a> {
         let mut interrupted = false;
         let mut open_bound = [None; 3];
         let mut failure = None;
+        let mut advanced = false;
         loop {
             let stage_started = Instant::now();
             let stage = locked(&shared).stage;
+            if advanced && stage == Stage::Balanced && self.opts.propose {
+                workers[0].climb_balanced();
+            }
             if workers.len() == 1 {
                 workers[0].work();
             } else {
@@ -1886,6 +1965,7 @@ impl<'a> Search<'a> {
                 }
             }
             pool.phase_nodes.store(0, AtomicOrdering::Relaxed);
+            advanced = true;
         }
         finished.store(true, AtomicOrdering::Relaxed);
         if let Some(h) = reporter {
