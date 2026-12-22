@@ -1,8 +1,8 @@
 // Response curves for the Workshop's chart dialog, one shape for three kinds: a main stat (the same effective-main-
 // attribute intervention as build_stat_curves.mjs, holding the resolved equipment and calibration fixed), one
 // calibration slider, and damage over distance.
-import {addDetailedValues,detailedStatValues,ignoredStatIds} from './detailed_stat_values.mjs?v=de6d421f8868e112';
-import {detailedStats} from '../detailed-stats.mjs?v=de6d421f8868e112';
+import {addDetailedValues,detailedStatValues,ignoredStatIds} from './detailed_stat_values.mjs?v=bc15550af9472673';
+import {detailedStats} from '../detailed-stats.mjs?v=bc15550af9472673';
 const definitions={
  '3':[
   ['vertical','Vertical recoil','×','lower','raw','aimContinueVerticalRecoilScale'],['horizontal','Horizontal recoil','×','lower','raw','aimContinueHorizontalRecoilScale'],

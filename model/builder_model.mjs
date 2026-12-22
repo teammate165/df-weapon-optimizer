@@ -1,10 +1,10 @@
-import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=de6d421f8868e112';
-import {generate} from './optimizer_engine.mjs?v=de6d421f8868e112';
-import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=de6d421f8868e112';
-import {statIds} from './optimizer_policy.mjs?v=de6d421f8868e112';
-import {presets} from './optimizer_presets.mjs?v=de6d421f8868e112';
-import {objectiveValues,validateObjective} from './custom_objective.mjs?v=de6d421f8868e112';
-import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs?v=de6d421f8868e112';
+import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=bc15550af9472673';
+import {generate} from './optimizer_engine.mjs?v=bc15550af9472673';
+import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=bc15550af9472673';
+import {statIds} from './optimizer_policy.mjs?v=bc15550af9472673';
+import {presets} from './optimizer_presets.mjs?v=bc15550af9472673';
+import {objectiveValues,validateObjective} from './custom_objective.mjs?v=bc15550af9472673';
+import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs?v=bc15550af9472673';
 
 // Damage per shot (per pellet) and pellets, which the calculator does not report: the mode's base damage (or a
 // part's replacement damage profile) times the

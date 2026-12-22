@@ -1,4 +1,4 @@
-import {detailedStats,detailedStatRequirements,detailedValue,limitChoiceIds,statFamilies} from './detailed-stats.mjs?v=de6d421f8868e112';
+import {detailedStats,detailedStatRequirements,detailedValue,limitChoiceIds,statFamilies} from './detailed-stats.mjs?v=bc15550af9472673';
 
 export function createDetailedLimits(root,onChange){
   const add=root.querySelector('#add-limit');
