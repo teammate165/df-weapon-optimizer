@@ -17,3 +17,9 @@ jobs:
           python-version: '3.11'
       - run: python tools/check_syntax.py
       - run: python tools/run_tests.py --portable
+  solver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release --locked
+        working-directory: solver

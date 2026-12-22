@@ -10,7 +10,8 @@
 //   split into --shards processes (--shard=i/n); the camera check is summed over the shards here;
 // - tests/rust_scoring.mjs (JavaScript and Rust scores bit-identical);
 // - tests/rust_session.mjs (hook lines, the deadline, the early Balanced build);
-// - tests/rust_interface.mjs, one process per weapon.
+// - tests/rust_interface.mjs, one process per weapon;
+// - tests/rust_bounds.mjs (sampled bound soundness) on AKM and M4A1, without a limit and with an ADS time limit.
 // Then tools/bench_rust.mjs --runs 1 against the standing baseline (.scratch/rust/bench-baseline.json, or
 // --baseline): every benchmark certificate must equal the baseline's; a case the baseline lacks is reported as missing.
 // Timings from one run under no other load are indicative only; use --runs 3 alone for speed claims. --accept, after
@@ -86,7 +87,8 @@ if (!flags['skip-build']) {
   if (build.code !== 0) report();
 }
 // The interface test's weapons: the benchmark cases marked `interface`.
-const weapons = readJson(join(REPO, 'data/rust_benchmarks.json')).cases.filter(c => c.interface).map(c => c.weapon);
+const benchmarks = readJson(join(REPO, 'data/rust_benchmarks.json'));
+const weapons = benchmarks.cases.filter(c => c.interface).map(c => c.weapon);
 const group = await Promise.all([
   run('cargo-test', 'cargo', ['test', '--release'], join(REPO, 'solver')),
   ...Array.from({length: shards}, (_, i) => run(`oracle-${i + 1}of${shards}`, node,
@@ -94,6 +96,8 @@ const group = await Promise.all([
   run('session', node, ['tests/rust_session.mjs', '--data', data, '--skip-overhead']),
   run('scoring', node, ['tests/rust_scoring.mjs', '--data', data]),
   ...weapons.map(weapon => run(`interface-${weapon}`, node, ['tests/rust_interface.mjs', '--data', data, '--weapons', weapon])),
+  ...benchmarks.bounds.map(({weapon, ads}) =>
+    run(`bounds-${weapon}${ads ? '-ads' + ads : ''}`, node, ['tests/rust_bounds.mjs', '--data', data, '--weapon', weapon, ...(ads ? ['--ads', String(ads)] : [])])),
 ]);
 results.push(...group);
 // The camera check needs one certificate change across all shards (each shard reports its count).

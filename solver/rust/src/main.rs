@@ -654,6 +654,17 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
     let (mut checked, mut violations, mut prefix_checks, mut pinned_checks, mut tune_checks) = (0usize, 0usize, 0usize, 0usize, 0usize);
     let mut worst_gap = f64::INFINITY;
     let (mut loss_sum, mut gap_sum) = (0.0f64, 0.0f64);
+    // Every stored hull must contain each position it stands for, in its final form. Blocks built before the joint kick
+    // sums were set certified wrong M4A1 builds (2026-12-22), which random tunings almost never expose.
+    for c in b.nodes.iter().flat_map(|n| &n.controls) {
+        let holds = |hull: &Contrib, k: usize| hull.hull(&c.points[k]) == *hull;
+        let blocks = c.distinct.chunks(solver::tune::BLOCK);
+        if blocks.len() != c.blocks.len() || blocks.zip(&c.blocks).any(|(run, hull)| run.iter().any(|&k| !holds(hull, k)))
+            || c.distinct.iter().any(|&k| !holds(&c.hull, k)) {
+            violations += 1;
+            eprintln!("HULL VIOLATION {}: a stored hull misses a position", c.tune_id);
+        }
+    }
     let mut attempts = 0usize;
     while checked < samples && attempts < samples * 50 {
         attempts += 1;

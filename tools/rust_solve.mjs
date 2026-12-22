@@ -88,8 +88,9 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
   checkpoint, resume, onProgress, progressSeconds = 2, stopOnSigint = false, inline, signal}) {
   if (!existsSync(binary)) throw new Error(`No solver binary at ${binary}; run: cargo build --release --manifest-path solver/Cargo.toml`);
   const started = performance.now();
-  let pack, shop, prices, modules;
+  let pack, shop, prices, modules, model;
   if (modelFile) {
+    model = readFileSync(modelFile, 'utf8');
     ({modules} = await loadRuntime(runtime));
     ({pack, shop, prices} = loadWeapon(data, weapon));
   } else {
@@ -98,7 +99,9 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
     modelFile = rustScratch('models', `${weapon}-${mode}-${exported.model.stamp.data_hash}` +
       (Object.keys(request).length ? '-request' : '') + '.json');
     mkdirSync(dirname(modelFile), {recursive: true});
-    writeFileSync(modelFile, JSON.stringify(exported.model));
+    // The solver gets this text, not the file: parallel solves of one weapon write the same file.
+    model = JSON.stringify(exported.model);
+    writeFileSync(modelFile, model);
   }
   const exportMs = performance.now() - started;
   const {solverRequest, patternConstraint, limits, minimums, objective, stock} = prepareSolve({pack, mode, weights, request, modules});
@@ -108,7 +111,7 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
   if (resume) args.push('--resume', resume);
   if (progress || onProgress) args.push('--progress', '--progress-seconds', String(progressSeconds));
   const solveStarted = performance.now();
-  const out = await runSolver(binary, args, {model: readFileSync(modelFile, 'utf8'), request: JSON.stringify(solverRequest)}, {
+  const out = await runSolver(binary, args, {model, request: JSON.stringify(solverRequest)}, {
     onProgress: onProgress ?? (progress ? row => console.error(JSON.stringify(row)) : undefined),
     // Diagnostics asked for through ACCEL_* variables always show.
     onLog: progress || Object.keys(process.env).some(key => key.startsWith('ACCEL_') && key !== 'ACCEL_SCRATCH') ? chunk => process.stderr.write(chunk) : undefined, stopOnSigint, signal});

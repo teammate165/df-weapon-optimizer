@@ -15,7 +15,7 @@ detail belongs in .claude/reference/, reached by a pointer line.
 
 Two more guardrails:
 - Per-weapon special cases: maintained tools/ JS may not name a weapon id (an 11-digit '18...' literal), nor
-  tools/ Python compare against one,
+  the Rust solver (solver/rust/src), nor tools/ Python compare against one,
   because fixes are global (AGENTS.md). Builder UI art (builder/) is exempt. KNOWN_WEAPON_CASES lists the
   cases that mirror the pinned calculator's own weapon-id rules; never add our own.
 - TODO.md budget: at most TODO_BUDGET bytes. While it is over budget, a commit may not make it larger.
@@ -118,6 +118,13 @@ def weapon_case_errors(names, staged):
                                                    for known, text in KNOWN_WEAPON_CASES):
                 errors.append(f'{name}:{number}: names a weapon id; derive the condition from pack data '
                               '(fixes are global, AGENTS.md)')
+    # The Rust solver's files are not in `names` (JavaScript and Python only).
+    rust = subprocess.run(['git', 'grep', '-nE', *(['--cached'] if staged else []), r'"18[0-9]{9}"', '--', 'solver/rust/src'],
+                          cwd=ROOT, capture_output=True, text=True, encoding='utf-8', errors='replace')
+    if rust.returncode > 1:
+        errors.append(f'solver/rust/src weapon id check failed: {rust.stderr.strip()}')
+    errors += [':'.join(line.split(':', 2)[:2]) + ': names a weapon id; derive the condition from the model '
+               '(fixes are global, AGENTS.md)' for line in rust.stdout.splitlines()]
     return errors
 
 
@@ -138,6 +145,7 @@ UNLISTED_TESTS = {
     'site_check.cjs': 'helper shared by the browser tests',
     'oracle_stat_fixtures.mjs': 'fixture data shared by native_oracle and detailed_stat_registry',
     'native_oracle.mjs': 'run by tools/verify_rust.mjs (sharded) and tools/run_sweep.py',
+    'rust_bounds.mjs': 'run by tools/verify_rust.mjs',
     'special_effects.mjs': 'run by test_special_effects.py',
     'timed_recoil.mjs': 'run by test_recoil_generator.py',
 }

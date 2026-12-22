@@ -4,7 +4,7 @@
 //
 //   node tools/diff_rust.mjs --control <exe> [--binary <exe>] [--data <export>/data]
 //        [--weapons <id,id>|bench|all] [--modes bd,sol,mp] [--weights default,pattern,camera,kick,...]
-//        [--seconds 30] [--concurrency 4] [--out <summary.json>]
+//        [--limits adsTime:-4%,adsTime:-10%] [--seconds 30] [--concurrency 4] [--out <summary.json>]
 //
 // --control is the build before the change (copy it to .scratch/rust/control-<sha>.exe before rebuilding);
 // --binary defaults to solver/target/release. --weapons bench (default) takes the benchmark file's weapons; all
@@ -14,11 +14,13 @@
 // or an inline JSON object. --objectives replaces the weight sets with Custom priority lists (Max only): grid (the
 // 17-list Custom grid below), names such as hipMaxSpread:lower>adsTime:lower, or an inline JSON list. Each case runs both builds with --seconds as the cutoff; every witness is replayed in
 // JavaScript (tools/rust_solve.mjs), so a replay mismatch is an error, not a difference.
+// --limits adds each case again under each stat limit, set relative to that stat on the case's unlimited best Max (an
+// ADS time limit 4% below it binds). Bounds that only run under stat limits are untested without it.
 //
 // Outcomes per case: identical (both certified, same certificates), tie (same cost, loss and Handling per
 // category but another build or tune: an equally optimal witness, e.g. a tune that writes nothing the weights read;
-// worth a look only if the change was meant to keep tie-breaking), different (a certified value differs: a bug in
-// one of the builds), new (only the treatment certified: a stall fixed), lost (only the control
+// worth a look only if the change was meant to keep tie-breaking), different (a certified value differs, or
+// one build's Best found Max beats the other's certified Max: a bug in one of the builds), new (only the treatment certified: a stall fixed), lost (only the control
 // certified: a regression; rerun it alone at a longer --seconds to tell a slowdown from a lost proof), open (neither
 // certified within the cutoff), error (prints the solver's last stderr lines).
 // Exit codes: 0 = no different, lost or error; 1 otherwise.
@@ -26,15 +28,16 @@ import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import {cpus} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
+import {detailedStatValues} from './detailed_stat_values.mjs';
 import {DEFAULT_BINARY, solveRust} from './rust_solve.mjs';
-import {DEFAULT_DATA, fail, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
+import {DEFAULT_DATA, fail, loadRuntime, loadWeapon, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
 
 const usage = `node tools/diff_rust.mjs --control <exe> [--binary <exe>] [--data <dir>] [--weapons <ids>|bench|all]
   [--modes bd] [--weights default,pattern,camera,kick | --objectives grid|<name,...>|'<json list>'] [--seconds 30]
-  [--concurrency 4] [--out <json>]`;
+  [--limits adsTime:-4%,...] [--concurrency 4] [--out <json>]`;
 const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {control: undefined, binary: DEFAULT_BINARY,
   data: undefined, weapons: 'bench', modes: 'bd', weights: 'default,pattern,camera,kick', seconds: '30',
-  concurrency: '4', out: undefined, objectives: undefined}});
+  concurrency: '4', out: undefined, objectives: undefined, limits: undefined}});
 if (!flags.control) fail('Missing --control <exe>', usage);
 
 const SETS = {
@@ -60,6 +63,11 @@ const objectiveSets = flags.objectives === undefined ? null
   : (flags.objectives === 'grid' ? [...SINGLES.flatMap(n => [n, n + '>adsTime:lower']), 'adsTime:lower>perceivedRecoil:lower']
     : flags.objectives.split(',')).map(name => [name, parseList(name)]);
 
+const limitSets = (flags.limits?.split(',') ?? []).map(text => {
+  const [, stat, percent] = text.match(/^(\w+):([+-]?[\d.]+)%$/) ?? fail(`--limits: ${text} is not <stat>:<percent>%`, usage);
+  return {text, stat, factor: 1 + Number(percent) / 100};
+});
+
 function weaponList() {
   if (flags.weapons === 'bench') {
     return [...new Set(readJson(join(REPO, 'data/rust_benchmarks.json')).cases.map(c => c.weapon))];
@@ -80,17 +88,36 @@ const values = key => JSON.stringify(JSON.parse(key).map(row => row.slice(0, 4))
 const concurrency = Math.max(1, Number(flags.concurrency));
 const threads = Math.max(1, Math.floor(cpus().length / concurrency));
 const seconds = Number(flags.seconds);
-const cases = weaponList().flatMap(weapon => flags.modes.split(',').flatMap(mode => objectiveSets
+const unlimited = weaponList().flatMap(weapon => flags.modes.split(',').flatMap(mode => objectiveSets
   ? objectiveSets.map(([set, objective]) => ({weapon, mode, set, request: {preset: 'custom', objective, max_only: true}}))
-  : weightSets.map(([set, weights]) => ({weapon, mode, set, weights}))));
+  : weightSets.map(([set, weights]) => ({weapon, mode, set, request: {weights}}))));
+const cases = unlimited.flatMap(c => [c, ...limitSets.map(limit => ({...c, set: `${c.set} ${limit.text}`, limit, base: c}))]);
+
+/** The case's request; a relative limit is resolved once per unlimited case, from the new build's best Max. */
+const bests = new Map();
+async function limited({request, limit, base}) {
+  if (!limit) return request;
+  if (!bests.has(base)) {
+    bests.set(base, (async () => {
+      const {weapon, mode} = base, {modules} = await loadRuntime(), {pack} = loadWeapon(flags.data, weapon);
+      const best = (await solveRust({weapon, mode, weights: request.weights, request: {...request, max_only: true}, seconds,
+        binary: resolve(flags.binary), data: flags.data, threads})).results[0];
+      return id => detailedStatValues(pack, mode, modules.curves.o(pack, best.config, mode), best.tunes, modules, undefined, [id])[id];
+    })());
+  }
+  const value = (await bests.get(base))(limit.stat);
+  if (!Number.isFinite(value)) throw new Error(`no ${limit.stat} value on the unlimited best build`);
+  return {...request, stat_limits: {[limit.stat]: Math.round(value * limit.factor * 1e4) / 1e4}};
+}
 
 async function side(c, binary) {
   const started = performance.now();
   try {
-    const out = await solveRust({weapon: c.weapon, mode: c.mode, ...(c.weights ? {weights: c.weights} : {request: c.request}), seconds, binary,
+    const out = await solveRust({weapon: c.weapon, mode: c.mode, weights: c.request.weights, request: c.request, seconds, binary,
       data: flags.data, threads});
     return {exit: out.exit, wall_s: (performance.now() - started) / 1e3, nodes: out.stats.nodes,
-      certificate: out.exit === 0 ? certificate(out) : null};
+      certificate: out.exit === 0 ? certificate(out) : null, max: {proven: out.exit === 0 || out.results[0]?.status === 'certified',
+        loss: out.results[0]?.loss ?? Infinity}};
   } catch (error) {
     return {exit: 1, wall_s: (performance.now() - started) / 1e3, error: String(error.message ?? error).slice(0, 300)};
   }
@@ -102,6 +129,9 @@ function outcome(control, treatment) {
     if (control.certificate === treatment.certificate) return 'identical';
     return values(control.certificate) === values(treatment.certificate) ? 'tie' : 'different';
   }
+  // Every row replays, so a real build better than a certified Max disproves that certificate.
+  const beaten = (a, b) => a.max.proven && b.max.loss < a.max.loss;
+  if (beaten(control, treatment) || beaten(treatment, control)) return 'different';
   if (treatment.exit === 0) return 'new';
   if (control.exit === 0) return 'lost';
   return 'open';
@@ -115,9 +145,15 @@ await Promise.all(Array.from({length: Math.min(concurrency, cases.length)}, asyn
   while (next < cases.length) {
     const c = cases[next++];
     // Control and treatment run back to back in one slot, so both see the same machine load.
-    const control = await side(c, resolve(flags.control));
-    const treatment = await side(c, resolve(flags.binary));
-    const row = {...c, outcome: outcome(control, treatment), control, treatment};
+    let request, control, treatment;
+    try {
+      request = await limited(c);
+      control = await side({...c, request}, resolve(flags.control));
+      treatment = await side({...c, request}, resolve(flags.binary));
+    } catch (error) {
+      control = treatment = {exit: 1, wall_s: 0, error: `limit: ${error.message}`.slice(0, 300)};
+    }
+    const row = {weapon: c.weapon, mode: c.mode, set: c.set, request, outcome: outcome(control, treatment), control, treatment};
     rows.push(row);
     if (row.outcome !== 'identical') {
       console.log(`${row.outcome.padEnd(9)} ${c.weapon} ${c.mode} ${c.set}: control ${control.wall_s.toFixed(1)} s` +
