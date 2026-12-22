@@ -39,7 +39,7 @@ if (differing.length) {
 }
 const solverOf = proof => proof.solver ?? proof.result?.solver?.name ?? 'node';
 const mixed = solverOf(a) !== solverOf(b);
-const order = ['Max', 'Balanced', 'Min'];
+const order = ['Max', 'Alternate 1', 'Alternate 2', 'Balanced', 'Min'];
 const labelOf = row => row.label ?? row.category ?? row.name;
 const certificate = proof => proof.result.results.map(row => ({label: labelOf(row), proof: row.proof,
   cost: row.cost, loss: row.loss, score: row.score, handling: row.handling,

@@ -22,6 +22,7 @@
     {"name": "M4A1 Operations Custom ADS time then perceived recoil, shake limit", "weapon": "18010000001", "mode": "sol", "request": {"preset": "custom", "objective": [{"stat": "adsTime", "direction": "lower"}, {"stat": "perceivedRecoil", "direction": "lower"}], "stat_limits": {"adsCameraShakeVertical": 0.6}, "max_only": true}},
     {"name": "AKM Operations Custom hip spread", "weapon": "18010000006", "mode": "sol", "request": {"preset": "custom", "objective": [{"stat": "hipMaxSpread", "direction": "lower"}], "max_only": true}},
     {"name": "QJB 201 Operations kick only", "weapon": "18040000004", "mode": "sol", "request": {"weights": {"pattern": 0, "camera": 0, "kick": 1}}},
-    {"name": "M4A1 Operations Custom vertical camera shake", "weapon": "18010000001", "mode": "sol", "request": {"preset": "custom", "objective": [{"stat": "adsCameraShakeVertical", "direction": "lower"}], "max_only": true}}
+    {"name": "M4A1 Operations Custom vertical camera shake", "weapon": "18010000001", "mode": "sol", "request": {"preset": "custom", "objective": [{"stat": "adsCameraShakeVertical", "direction": "lower"}], "max_only": true}},
+    {"name": "AKM Operations ADS limited", "weapon": "18010000006", "mode": "sol", "request": {"weights": {"pattern": 0.6, "camera": 0.25, "kick": 0.15}, "stat_limits": {"adsTime": 300}}}
   ]
 }

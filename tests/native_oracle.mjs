@@ -2,6 +2,8 @@
 // Rust solver's certificates, plus the sweep engine (--full-budget-catalog, tools/run_sweep.py).
 //   node tests/native_oracle.mjs <export>/data [--shard=i/n] [--fixture-filter=<text>] [--skip-fixtures] [--catalog]
 //        [--full-budget-catalog --weapon=<id> --mode=<bd|sol|mp> --seconds=<s> --threads=<n> --cross-check ...]
+import { attachmentBudget } from '../builder/generate-run.mjs';
+import { createDifference, MIN_DIFFERENCE } from '../tools/build_difference.mjs';
 import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -360,7 +362,56 @@ const fixtures = [
     id: '18010000001', mode: 'sol', budget,
     sockets: [['1', '13030000109'], ['3', '13040000104', '13040000105'], ['4/8', '13140000021']],
   })),
+  // Operations alternates: enough independent main parts for three results, beside parts that never count (a panel,
+  // a sight, a magazine of the default size), a budget that binds and one that does not.
+  ...[90000, 400000].map(budget => ({
+    id: '18010000001', mode: 'sol', budget, alternates: 3, weightsOnly: budget === 400000,
+    sockets: [['1', '13030000109'], ['3', '13040000104', '13040000105'], ['4/8', '13140000021', '13140000023'],
+      ['5', '13120000030', '13120000234'], ['4/19', '13320000001']],
+    restrictSockets: true,
+  })),
+  // Two of the four main parts are locked, so no build can differ in three.
+  {
+    id: '18010000001', mode: 'sol', budget: 400000, alternates: 1, weightsOnly: true,
+    sockets: [['1', '13030000109'], ['3', '13040000104'], ['4/8', '13140000021', '13140000023'], ['5', '13120000234']],
+    fixed: [{ slotPath: '1', itemId: '13030000109' }, { slotPath: '3', itemId: '13040000104' }],
+  },
+  // Counted parts whose effects are a patch's (AKM grip bases, cap, stock pad, bipod): a patch package that ranks behind
+  // its twin may still be the alternate, because the twin has other parts. Once certified Max alone (review 2026-12-22).
+  {
+    id: '18010000006', mode: 'sol', budget: 400000, weightsOnly: true, customObjective: [{ stat: 'control', direction: 'higher' }],
+    sockets: [['1', '13030000167'], ['1/43', '13330000001', '13330000002'], ['3', '13040000116'], ['3/28', '13240000006'],
+      ['4/10', '13170000004'], ['54', '13430000001']],
+    restrictSockets: true,
+  },
 ];
+
+// Operations alternates by brute force: the best row, then twice the best row that differs from every better pick
+// in at least three parts.
+function oracleAlternates(rows, order, difference) {
+  const signatures = new Map();
+  const config = row => {
+    if (!signatures.has(row.configKey)) {
+      signatures.set(row.configKey, JSON.parse(row.configKey).map(([slotPath, itemId]) => ({ slotPath, itemId })));
+    }
+    return signatures.get(row.configKey);
+  };
+  const best = candidates => candidates.reduce((a, b) => !a || order(b, a) < 0 || order(b, a) === 0 && b.configKey < a.configKey ? b : a, null);
+  const picks = [];
+  let left = rows;
+  while (picks.length < 3) {
+    const pick = best(left);
+    if (!pick) break;
+    picks.push(pick);
+    // One count per layout: tunings never count.
+    const near = new Map();
+    left = left.filter(row => {
+      if (!near.has(row.configKey)) near.set(row.configKey, difference.count(config(row), config(pick)) < MIN_DIFFERENCE);
+      return !near.get(row.configKey);
+    });
+  }
+  return new Map(picks.map((row, i) => [['Max', 'Alternate 1', 'Alternate 2'][i], row]));
+}
 
 // A twin copies an attachment's operations, tuning and price, so every build that
 // uses one ties exactly with the same build using the other.
@@ -389,6 +440,7 @@ const rustBinary = fileURLToPath(new URL('../solver/target/release/solver' +
   (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
 let rustCase = 0;
 let rustCameraDiffers = 0;
+const rustAlternates = [0, 0, 0, 0];  // Fixtures by how many results the alternates search returned.
 function verifyRust(fixture, pack, request, sockets) {
   const { id, mode } = fixture;
   assert(existsSync(rustBinary), 'Build the Rust solver: cargo build --release --manifest-path solver/Cargo.toml');
@@ -422,9 +474,11 @@ function verifyRust(fixture, pack, request, sockets) {
       }
     }
     const expected = oracleCategories(rows);
-    const solve = (...flags) => {
+    const solve = (...all) => {
+      const flags = all.filter(flag => flag !== '--alternates');
       const run = spawnSync(rustBinary, ['solve', '--model', file, '--request',
         JSON.stringify({ weights, stat_limits: request.stat_limits ?? {}, minimum_stats: Object.entries(request.minimum_stats ?? {}),
+          ...(all.includes('--alternates') && { alternates: true }),
           ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}) }), '--seconds', '0', ...flags], { encoding: 'utf8', maxBuffer: 1 << 28 });
       assert.equal(run.status, 0, `Rust solver did not certify ${id} ${flags}: exit ${run.status} ${run.stderr.slice(-400)}`);
       return JSON.parse(run.stdout);
@@ -442,6 +496,22 @@ function verifyRust(fixture, pack, request, sockets) {
       for (const flags of [['--no-packages'], ['--no-dominance'], ['--no-packages', '--no-symmetry']]) {
         assert.equal(rowsKey(solve(...flags)), rowsKey(out), `Rust certificates changed with ${flags}`);
       }
+    }
+    if (mode !== 'mp') {
+      // Operations' search (three results together), on every priced fixture: brute force, then one thread, and a
+      // parking cap of one node, which makes it walk from the root again instead of reopening parked nodes.
+      const picks = oracleAlternates(rows, compare, createDifference({ pack, mode, kernel, costs: mode === 'bd' ? shop.partCosts : prices }));
+      if (fixture.alternates) assert.equal(picks.size, fixture.alternates, 'The fixture lost its alternates');
+      const alternates = solve('--alternates');
+      const got = alternates.results.map(row => [row.label, row.cost, row.loss, row.handling, ordinaryConfigKey(row.config)]);
+      assert.deepEqual(got, [...picks].map(([label, row]) => [label, row.cost, row.loss, row.handling, row.configKey]),
+        'Rust alternates ' + JSON.stringify({ id, weights }));
+      assert(alternates.results.every(row => row.status === 'certified'));
+      // Without proposals: one can offer a row that a wrong cut then hides.
+      for (const flags of [['--threads', '1'], ['--park-cap', '1'], ['--no-propose'], ['--no-packages', '--no-symmetry']]) {
+        assert.equal(rowsKey(solve('--alternates', ...flags)), rowsKey(alternates), `Rust alternates changed with ${flags}`);
+      }
+      rustAlternates[picks.size]++;
     }
     const context = JSON.stringify({ id, weights, got: out.results.map(r => [r.label, r.cost, r.loss, r.handling]),
       oracle: [...expected].map(([label, r]) => [label, r.cost, r.loss, r.handling]) });
@@ -487,7 +557,8 @@ function verifyRust(fixture, pack, request, sockets) {
     checked.push({ pattern: weights.pattern, camera: weights.camera, categories: out.results.length, nodes: out.stats.nodes });
   }
   if (certificates[0] !== certificates[1]) rustCameraDiffers++;
-  if (!fixture.weightsOnly) checked.push(...verifyCustomObjectives(fixture, pack, request, sockets, file));
+  if (fixture.customObjective) checked.push(...verifyCustomObjectives(fixture, pack, request, sockets, file, [{ objective: fixture.customObjective }]));
+  else if (!fixture.weightsOnly) checked.push(...verifyCustomObjectives(fixture, pack, request, sockets, file));
   return checked;
 }
 
@@ -506,6 +577,8 @@ const customObjectives = [
   { objective: [{ stat: 'perceivedRecoil', direction: 'lower' }] },
   { objective: [{ stat: 'adsTime', direction: 'lower' }, { stat: 'perceivedRecoil', direction: 'lower' }] },
   { objective: [{ stat: 'adsCameraShakeVertical', direction: 'lower' }] },
+  // 2026-12-22: a binding ADS-time limit under perceived recoil, the trade the coupled pairs and split bound charge.
+  { objective: [{ stat: 'perceivedRecoil', direction: 'lower' }], limitMedian: 'adsTime' },
 ];
 // `picked` limits the check to some of the objectives (a part of a split fixture).
 function verifyCustomObjectives(fixture, pack, request, sockets, file, picked = customObjectives) {
@@ -598,9 +671,10 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, picked = 
         }
       }
     }
-    const run = spawnSync(rustBinary, ['solve', '--model', file, '--request',
-      JSON.stringify({ weights: mixedWeights, objective, stat_limits, minimum_stats: Object.entries(request.minimum_stats ?? {}),
-        ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}) }), '--seconds', '0'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+    const solve = (extra, ...flags) => spawnSync(rustBinary, ['solve', '--model', file, '--request',
+      JSON.stringify({ ...extra, weights: mixedWeights, objective, stat_limits, minimum_stats: Object.entries(request.minimum_stats ?? {}),
+        ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}) }), '--seconds', '0', ...flags], { encoding: 'utf8', maxBuffer: 1 << 28 });
+    const run = solve({});
     const context = JSON.stringify({ id, objective, stat_limits, oracle: [...expected].map(([l, r]) => [l, r.cost, r.loss, r.tail, r.configKey]) });
     assert.equal(run.status, 0, `Rust custom objective did not certify: exit ${run.status} ${run.stderr.slice(-400)} ${context}`);
     const out = JSON.parse(run.stdout);
@@ -613,6 +687,16 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, picked = 
       assert.deepEqual([row.cost, row.loss, row.tail], [optimum.cost, optimum.loss, optimum.tail], context + ' got ' + got);
       const tied = rows.filter(other => lex(other, optimum) === 0).map(other => other.configKey).sort();
       assert.equal(ordinaryConfigKey(row.config), tied[0], 'Custom objective did not take the canonical tied build ' + context);
+    }
+    if (mode !== 'mp') {
+      const picks = [...oracleAlternates(rows, lex, createDifference({ pack, mode, kernel, costs: mode === 'bd' ? shop.partCosts : prices }))]
+        .map(([label, r]) => [label, r.cost, r.loss, r.tail, r.configKey]);
+      for (const flags of [[], ['--threads', '1', '--no-propose']]) {
+        const alternates = solve({ alternates: true }, ...flags);
+        assert.equal(alternates.status, 0, `Rust custom alternates did not certify ${alternates.stderr.slice(-400)} ${context}`);
+        assert.deepEqual(JSON.parse(alternates.stdout).results.map(r => [r.label, r.cost, r.loss, r.tail, ordinaryConfigKey(r.config)]), picks,
+          `Rust custom alternates ${flags} ${context}`);
+      }
     }
     checked.push({ objective: objective.map(t => t.stat).join('>'), categories: out.results.length, nodes: out.stats.nodes });
   }
@@ -790,7 +874,7 @@ if (shard) assert(Number.isInteger(shard.index) && Number.isInteger(shard.count)
 const shardOf = new Map();
 if (shard) {
   const index = fixtures.findIndex(fixture => fixture.verifyPatchPackages === true);
-  const parts = [[0, 2, 4, 7], [1, 3], [5, 6]];
+  const parts = [[0, 2, 4, 7], [1, 3], [5, 6, 8]];
   assert.deepEqual(parts.flat().sort((a, b) => a - b), customObjectives.map((_, i) => i), 'Every Custom objective needs exactly one part');
   fixtures.splice(index, 1, { ...fixtures[index], weightsOnly: true }, ...parts.map(customPart => ({ ...fixtures[index], customPart })));
   const size = fixture => fixture.sockets.reduce((product, [, ...choices]) => product * (choices.length + 1), 1);
@@ -811,7 +895,7 @@ for (const [index, fixture] of (skipFixtures ? [] : fixtures).entries()) {
 if (!fixtureFilter && !skipFixtures) {
   // Known failure: camera at weight 0 vs weighted. Dropping the camera term must change some certificate.
   if (!shard) assert(rustCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');
-  report.push({ rust_camera_changes: rustCameraDiffers });
+  report.push({ rust_camera_changes: rustCameraDiffers, rust_alternates: rustAlternates });
 }
 
 if (options.includes('--catalog')) {
@@ -847,14 +931,17 @@ if (options.includes('--full-budget-catalog')) {
   const weapon = optionValue('weapon');
   const mode = optionValue('mode');
   const time_limit_seconds = Number(optionValue('seconds', '300'));
-  const operationsBudget = Number(optionValue('operations-budget', '300000'));
+  // --total-budget: Operations as the page asks it, the weapon's price included.
+  const totalBudget = Number(optionValue('total-budget', 'NaN'));
+  const operationsBudget = id => Number.isNaN(totalBudget) ? Number(optionValue('operations-budget', '300000'))
+    : attachmentBudget(totalBudget, weapons.find(row => row.id === id));
   const overridesPath = optionValue('request-overrides');
   const caseLog = optionValue('case-log');
   const rustThreads = optionValue('threads');
   assert(time_limit_seconds === 0 ? weapon && mode :
     Number.isFinite(time_limit_seconds) && time_limit_seconds >= 1 && time_limit_seconds <= 1000,
   'Use 1–1000 seconds, or 0 for an unlimited single weapon and mode');
-  assert(Number.isFinite(operationsBudget) && operationsBudget >= 0);
+  if (Number.isNaN(totalBudget)) assert(operationsBudget() >= 0, 'Bad --operations-budget');
   assert(!mode || ['bd', 'sol', 'mp'].includes(mode));
   assert(!weapon || weapons.some(({ id }) => id === weapon), 'Unknown weapon ID');
   assert(!overridesPath || (weapon && mode), 'Request overrides require one weapon and mode');
@@ -867,7 +954,7 @@ if (options.includes('--full-budget-catalog')) {
   catalog: for (const { id } of selectedWeapons) {
     const pack = loadPack(id);
     for (const mode of modes) {
-      const budget = mode === 'bd' ? shop.weapons[id].gunsmithLimit : mode === 'sol' ? operationsBudget : undefined;
+      const budget = mode === 'bd' ? shop.weapons[id].gunsmithLimit : mode === 'sol' ? operationsBudget(id) : undefined;
       const request = { mode, budget, preset: 'recoil', shot_count: 20, time_limit_seconds,
         config, tunes, fixed, minimum_stats, pattern_reduction_percent: cap === undefined ? undefined : Number(cap) };
       const start = performance.now();
@@ -912,8 +999,9 @@ if (options.includes('--full-budget-catalog')) {
         cases.push({ id, request, wall_ms,
           cpu_ms: (cpu.user + cpu.system) / 1000, peak_rss_kib: process.resourceUsage().maxRSS,
           solver: result.solver, pattern_constraint: result.pattern_constraint,
-          witnesses: result.results.map(({ label, status, proof, cost, loss, handling, components, config, tunes }) =>
-            ({ label, status, proof, cost, loss, handling, pattern: components?.pattern, config, tunes })),
+          ...(result.alternates_note && { alternates_note: result.alternates_note }),
+          witnesses: result.results.map(({ label, status, proof, cost, loss, handling, components, config, tunes, differences }) =>
+            ({ label, status, proof, cost, loss, handling, pattern: components?.pattern, config, tunes, differences })),
           ...(cross_check && { cross_check }), ...(cross_check?.status === 'failed' && { error: cross_check.reason }) });
       } catch (error) {
         cases.push({ id, request, wall_ms: performance.now() - start, error: error.stack ?? String(error) });

@@ -11,6 +11,15 @@ For the current full ordinary M4A1 research solver, Balanced uses a strict price
 
 The current exact M4A1 solver and the builder automatic optimizer use a 60% Minimum Acceptable threshold. The exact search uses the proven attainable gain and the anytime optimizer uses the best gain found. The following benchmark sections preserve their original thresholds. [Current results](#minimum-acceptable-at-60-percent).
 
+## Operations: Max and alternates (2026-12-22)
+
+Operations no longer returns Balanced and Min: the player sets the price through the budget. It returns **Max** and up to two **alternates**, each the best build that differs from every better result in at least 3 main parts. Detonation keeps Max, Balanced and Min; Warfare keeps Max only.
+
+- **Budget** on the page is the total, weapon included (default 500,000). The solvers and tools still take the attachment budget: the page subtracts the weapon's price.
+- **Counts as a difference:** barrel, handguard, stock, pistol grip, muzzle, foregrip, bipod, magazine capacity, and any other socket not listed below, even at an equal score. Linked parts count as one (stock and cheek pad; grip and its pieces).
+- **Never counts:** patches and handguard panels, sights and risers, lasers and lights, rail parts, mag assists, magazines of the same size, charms, tuning, the same part in another slot of its kind, and parts with identical stats and price.
+- Fewer than two alternates: the result says why. The rules are `tools/build_difference.mjs`; the [proof](pruning_proofs.md#operations-alternates-2026-12-22).
+
 ## Reference results
 
 | G18 mode and budget | Maximum cost / gain | Half-max gain | Minimum cost / gain | Balanced cost / gain |

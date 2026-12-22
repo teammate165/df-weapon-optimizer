@@ -251,3 +251,30 @@ Where both found a build, the new one is at least as good: pattern V lower 5.178
 | M4A1 sol, Balanced gap at 45 s | 1.41 | 0.19 |
 
 Regression checks: `tests/rust_session.mjs` (early Balanced score) and the benchmark case "CAR-15 default weights".
+
+## 2026-12-22: AKM Operations with an ADS time limit, alternates never certify (fixed)
+
+- **Report:** AKM Operations, 300,000 attachments, `adsTime` at most 300. Custom [perceived recoil, ADS time] certifies Max in about 5 s; its alternates are open after 100 s. Lowest Recoil with the limit stalls too, so Custom and the ADS tie-break are not the cause.
+- **Cause:** the bound handles the loss and the limit separately. Some sliders trade recoil against ADS time (the stock position goes from 98 to 2 on the build below). The bound lets each slider take its best recoil, checks the limit apart, and never charges recoil for meeting it. Each pinned tuning then searches the slider combinations in between: 277 of 287 core-seconds.
+
+| Build's parts (loss, perceived recoil) | Bound, no limit | Bound, 300 ms limit | True best, 300 ms limit | Gap |
+|---|---:|---:|---:|---:|
+| Max | 7.786 | 7.786 | 7.800 | 0.014 |
+| Alternate 1 (10 s run) | 8.329 | 8.329 | 8.693 | 0.364 |
+| Alternate 2 (10 s run) | 7.642 | 7.642 | 8.815 | 1.173 |
+
+- **Why the alternates suffer:** Max's best sliders nearly meet the limit already. Alternates sit on it, and their higher cutoff keeps every layout whose bound is below them alive. In 10 s: 24,946 pins and 26.3 M tuning bounds, against 7,111 and 0.1 M for the whole solve without a limit.
+- **Ruled out:** patches (without any it still stalls, 23.7 M tuning bounds), and one unlucky limit (280 to 400 ms all stay open at 10 s).
+- **Fix** (proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#rust-solver-exact-shaving-products-coupled-targets-and-mult_a-lattices-2026-12-22)), AKM at 300 ms, all threads:
+
+| Step | Max alone | With both alternates |
+|---|---:|---:|
+| Before | about 5.6 s (4.7 to 9.0) | open at 100 s |
+| `restrict` tests only sliders that write a limit input, without computing the loss | 0.8 s | open at 12 s, 8 times the nodes |
+| Weighted pairs: recoil + k × ADS time carried as one sum | 0.2 s | 1.7 s |
+| Trading sliders first, split trades, position blocks | not measured | 1.6 s; tunings 13 to 0.3 core-s |
+
+- **Also faster:** M4A1 Operations without a limit, about 0.8 to 0.36 s (position blocks).
+- **A bug caught on the way:** the first version of the position blocks certified wrong M4A1 builds. The blocks were built before the joint kick sums were set. Comparing a request without limits against the control build showed it; the limited cases did not.
+- **`--check-bound` false alarms:** it reported 110 `PIN` violations in 600 M4A1 samples, before this change too. It ignored that a plateau pin holds only on its plateau; it now applies the search's condition and reports 0.
+- **Still open:** M4A1 Operations at 300 to 340 ms, far below its best build's ADS time (tunings with three trading sliders are deferred by the thousand; Max is not proven in 10 s), and Custom horizontal gun kick under an ADS limit (open before and after).

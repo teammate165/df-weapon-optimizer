@@ -48,6 +48,17 @@ for (const [weapon, mode, weights] of cases) {
   console.log(`${weapon} ${mode}: identical (${((performance.now() - t) / 1e3).toFixed(2)} s, ${hooks.length} hook lines)`);
 }
 
+// Operations: Max and its alternates, all three proven together, equal native's.
+for (const weapon of ['18020000003', '18010000013']) {
+  const {model} = await exportModel({weapon, mode: 'sol', request: {budget: 270000}, data: flags.data});
+  const solverRequest = {weights: {pattern: 0.6, camera: 0.25, kick: 0.15}, stat_limits: {}, minimum_stats: [], alternates: true};
+  const expected = native(model, solverRequest), t = performance.now();
+  const out = runWasm(module, {model, solverRequest});
+  assert.deepEqual(expected.results.map(row => [row.label, row.status]), ['Max', 'Alternate 1', 'Alternate 2'].map(label => [label, 'certified']));
+  assert.equal(shape(out), shape(expected), `${weapon} alternates: WebAssembly differs from native`);
+  console.log(`${weapon} sol alternates: identical (${((performance.now() - t) / 1e3).toFixed(2)} s)`);
+}
+
 // Live Operations prices are nearly all different; the export's often tie. Without ties the patch packages once kept
 // every twin and QBZ95-1 needed gigabytes, which crashed the page (2026-12-22). A made-up offset per part separates them.
 {

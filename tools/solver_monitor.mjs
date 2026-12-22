@@ -13,8 +13,8 @@ const staticFiles = new Map([
 ]);
 const modes = {bd: 'Detonation', sol: 'Operations', mp: 'Warfare'};
 const progressLine = /^(\d+) (bd|sol|mp) (\w+) at (\d+)s: (\d+) nodes, (\d+) full evaluations$/;
-// Rust progress: `Progress {"t":..,"ph":"max|min|bal","inc":..,"lb"|"ub":..,"gap":..,"n":..,"done":1?}`.
-const rustPhase = {max: 'maximum', min: 'minimum', bal: 'balanced'};
+// Rust progress: `Progress {"t":..,"ph":"max|min|bal|top","inc":..,"lb"|"ub":..,"gap":..,"n":..,"done":1?}`.
+const rustPhase = {max: 'maximum', min: 'minimum', bal: 'balanced', top: 'alternates'};
 const key = row => row.id + '-' + row.mode;
 
 async function optional(path) {

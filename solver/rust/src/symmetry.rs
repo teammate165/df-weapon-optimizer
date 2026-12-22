@@ -50,6 +50,11 @@ impl Symmetry {
         self.redundant_count
     }
 
+    /// Is this choice an equal twin of a smaller-id item at the same slot?
+    pub fn is_redundant(&self, d: usize, c: usize) -> bool {
+        self.redundant[d].get(c).copied().unwrap_or(false)
+    }
+
     pub fn classes(&self) -> &[Vec<usize>] {
         &self.classes
     }
@@ -58,7 +63,7 @@ impl Symmetry {
     /// with an equivalent smaller-id twin?
     pub fn violates(&self, assign: &[u16], d: usize) -> bool {
         let c = assign[d];
-        if c != UNDECIDED && self.redundant[d].get(c as usize).copied().unwrap_or(false) {
+        if c != UNDECIDED && self.is_redundant(d, c as usize) {
             return true;
         }
         let Some((class, pos)) = self.member[d] else { return false };
@@ -81,14 +86,15 @@ impl Symmetry {
         false
     }
 
-    pub fn new(m: &Model, legality: &Legality, control_adds: &dyn Fn(u32) -> bool) -> Symmetry {
+    /// `alternates`: builds are told apart by their counted parts (`differ.rs`), so only parts that count alike merge.
+    pub fn new(m: &Model, legality: &Legality, control_adds: &dyn Fn(u32) -> bool, alternates: bool) -> Symmetry {
         let groups = &legality.groups;
         let mut sym = Symmetry::none(groups.len());
         let mounts = &m.mounts;
         let group_keys: HashSet<&str> = mounts.groups.iter().map(|g| g.key.as_str()).collect();
         let required: HashSet<&str> = m.items.values().filter_map(|i| i.r#override.as_ref()).flat_map(|o| o.requires.iter().map(String::as_str)).collect();
         let mut by_signature: HashMap<String, Vec<usize>> = HashMap::new();
-        for g in patch_groups(m, legality, control_adds) {
+        for g in patch_groups(m, legality, control_adds, alternates) {
             let group = &groups[g];
             let mut sig: Vec<String> = group.choices.iter().map(|c| format!("{}={}", c.item, c.cost)).collect();
             sig.sort();
@@ -172,6 +178,7 @@ impl Symmetry {
                 let twin = group.choices.iter().any(|cj| {
                     quoted(&cj.item) < quoted(&ci.item)
                         && cj.cost == ci.cost
+                        && (!alternates || counted(m, cj) == counted(m, ci))
                         && item_plain(&group.path, &cj.item)
                         && signature(&cj.item) == signature(&ci.item)
                         && item_swap_invariant(m, &group.path, &ci.item, &cj.item)
@@ -410,13 +417,20 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
     ok
 }
 
+/// What a choice counts as when builds are told apart: (family, label), or none.
+fn counted<'a>(m: &'a Model, c: &crate::legal::Choice) -> Option<(&'a String, &'a String)> {
+    let p = &m.mounts.players[c.player];
+    p.family.as_ref().zip(p.label.as_ref())
+}
+
 /// Decision groups whose every choice is a pure patch at a finite price, on plain nodes (no default mount, no
 /// hosted sockets, no tuning): the candidate slots of symmetry classes and patch packages.
 ///
 /// A pure patch writes only integer `Addend`s (magnitude ≤ 2^20, to buckets no other source writes inexactly and no
 /// tuning control adds to) and zero `Mult_A`; it has no laser, reference, tuning, sockets, ammo, special fire, and no
-/// override requires it.
-pub fn patch_groups(m: &Model, legality: &Legality, control_adds: &dyn Fn(u32) -> bool) -> Vec<usize> {
+/// override requires it. With `alternates`, slots with a counted part stay out: a build that ranks behind its twin may
+/// still be the alternate when the two hold different counted parts.
+pub fn patch_groups(m: &Model, legality: &Legality, control_adds: &dyn Fn(u32) -> bool, alternates: bool) -> Vec<usize> {
     let groups = &legality.groups;
     let mounts = &m.mounts;
     let group_keys: HashSet<&str> = mounts.groups.iter().map(|g| g.key.as_str()).collect();
@@ -450,6 +464,9 @@ pub fn patch_groups(m: &Model, legality: &Legality, control_adds: &dyn Fn(u32) -
             })
     };
     for (g, group) in groups.iter().enumerate() {
+        if alternates && group.choices.iter().any(|c| counted(m, c).is_some()) {
+            continue;
+        }
         if group.choices.is_empty() || !group.choices.iter().all(|c| pure(&c.item) && c.cost.is_finite()) {
             if std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some() && group.choices.iter().any(|c| pure(&c.item)) {
                 let impure: Vec<&str> = group.choices.iter().filter(|c| !pure(&c.item)).map(|c| c.item.as_str()).collect();

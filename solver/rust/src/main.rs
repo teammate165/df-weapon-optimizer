@@ -87,6 +87,9 @@ struct SolveRequest {
     /// Search and report Max alone (an all-weapons "lowest X" table needs nothing else).
     #[serde(default)]
     max_only: bool,
+    /// Operations: Max and up to two alternates that differ in enough parts, instead of Min and Balanced.
+    #[serde(default)]
+    alternates: bool,
 }
 
 /// The request's constraints (`tools/optimizer_policy.mjs` semantics), and the stat-limit ids ignored on this weapon
@@ -294,6 +297,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let budget = if priceless { 0.0 } else { m.mounts.budget.ok_or("Detonation or Operations budget required")? };
     let mut bounder = Bounder::new(&prepared, &legality, eval, budget)?;
     let mut block_spans: Vec<(usize, usize)> = Vec::new();
+    let alternates = request.alternates && !request.max_only && !priceless;
     // Decision order: the slots whose open table loosens the root bound most go first; a slot follows the
     // slot of its host. (Any order is exact; this one makes bounds tight early.)
     {
@@ -329,6 +333,9 @@ fn solve(args: &[String]) -> Result<i32, String> {
             None
         };
         let parents: Vec<Option<usize>> = (0..n).map(parent).collect();
+        // Alternates: parts that tell two builds apart go before the rest, so a branch that cannot differ enough ends
+        // before its patches and sights are enumerated.
+        let counted: Vec<bool> = (0..n).map(|g| alternates && legality.groups[g].choices.iter().any(|c| prepared.model.mounts.players[c.player].family.is_some())).collect();
         let mut placed = vec![false; n];
         let mut order = Vec::with_capacity(n);
         let under = |g: usize, host: usize| -> bool {
@@ -362,7 +369,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
                 .max_by(|&a, &b| {
                     let (la, ga) = lift(a, &placed);
                     let (lb, gb) = lift(b, &placed);
-                    la.total_cmp(&lb).then(ga.cmp(&gb)).then(influence[a].total_cmp(&influence[b])).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a))
+                    counted[a].cmp(&counted[b]).then(la.total_cmp(&lb)).then(ga.cmp(&gb)).then(influence[a].total_cmp(&influence[b])).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a))
                 })
                 .unwrap();
             placed[next] = true;
@@ -372,7 +379,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
                 let start = order.len() - 1;
                 while let Some(g) = (0..n)
                     .filter(|&g| !placed[g] && under(g, next) && parents[g].is_none_or(|q| placed[q]))
-                    .max_by(|&a, &b| influence[a].total_cmp(&influence[b]).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a)))
+                    .max_by(|&a, &b| counted[a].cmp(&counted[b]).then(influence[a].total_cmp(&influence[b])).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a)))
                 {
                     placed[g] = true;
                     order.push(g);
@@ -467,18 +474,18 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let symmetry = if args.iter().any(|a| a == "--no-symmetry") {
         solver::symmetry::Symmetry::none(legality.groups.len())
     } else {
-        solver::symmetry::Symmetry::new(&prepared.model, &legality, &|w| inexact_tuned.contains(&w))
+        solver::symmetry::Symmetry::new(&prepared.model, &legality, &|w| inexact_tuned.contains(&w), alternates)
     };
     let packages = if args.iter().any(|a| a == "--no-packages") {
         None
     } else {
         let directions = solver::packages::request_directions(&prepared.model, &limits, &objective);
         solver::packages::Packages::new(&prepared.model, &legality, &|w| inexact_tuned.contains(&w), &directions,
-            !args.iter().any(|a| a == "--no-dominance"))
+            !args.iter().any(|a| a == "--no-dominance"), alternates)
     };
     let package_json = packages.as_ref().map(|k| json!({"layer1": k.layer1, "layer3": k.layer3}));
     eprintln!("patch packages {package_json:?}");
-    let pair_names: Vec<String> = bounder.eval.pairs.iter().map(|&(x, y)| format!("{}~{}", prepared.model.targets[bounder.eval.target_ids[x] as usize], prepared.model.targets[bounder.eval.target_ids[y] as usize])).collect();
+    let pair_names: Vec<String> = bounder.eval.links.pairs.iter().map(|&(x, y, k)| format!("{}*{k}~{}", prepared.model.targets[bounder.eval.target_ids[x] as usize], prepared.model.targets[bounder.eval.target_ids[y] as usize])).collect();
     eprintln!("coupled pairs {pair_names:?}; Mult_A lattices {:?}", bounder.eval.lattice);
     let classes: Vec<Vec<&str>> = symmetry.classes().iter().map(|c| c.iter().map(|&g| legality.groups[g].path.as_str()).collect()).collect();
     eprintln!("symmetry classes {classes:?}, {} equivalent-item choices dropped", symmetry.redundant_count());
@@ -548,7 +555,8 @@ fn solve(args: &[String]) -> Result<i32, String> {
         Some(v) => v.parse::<f64>().map_err(|_| "--hook-ms needs milliseconds")? / 1e3,
         None => 0.0,
     };
-    let opts = Options { threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, hook_every, block_end, symmetry, packages,
+    let differ = if alternates { Some(std::sync::Arc::new(solver::differ::Differ::new(&prepared.model.mounts, &legality)?)) } else { None };
+    let opts = Options { differ, threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, hook_every, block_end, symmetry, packages,
         max_only: priceless || objective.max_only() || request.max_only, frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
         tune_budget: flag(args, "--tune-budget").map_or(Ok(8_000), |v| v.parse::<u64>().map_err(|_| "--tune-budget needs a count"))? };
     let mut out = Search::new(&prepared, &bounder, &legality, opts).run()?;
@@ -569,7 +577,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
     };
     let label = |proven: bool| if proven { "certified" } else { "best_found" };
     let mut results = Vec::new();
-    for (name, row, proven) in [("Max", &out.max, out.proven[0]), ("Min", &out.min, out.proven[1]), ("Balanced", &out.balanced, out.proven[2])] {
+    for (name, row, proven) in solver::search::labels(alternates).into_iter().zip([&out.max, &out.min, &out.balanced]).zip(out.proven).map(|((n, r), p)| (n, r, p)) {
         if let Some(r) = row {
             let mut j = row_json(&prepared, r);
             if limits.any() {
@@ -595,6 +603,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         let Some(bound) = out.open_bound[i] else { return (Value::Null, Value::Null) };
         let gap = match i {
             0 => out.max.as_ref().map(|r| r.loss - bound),
+            _ if alternates => [&out.min, &out.balanced][i - 1].as_ref().map(|r| r.loss - bound),
             1 => out.min.as_ref().map(|r| r.cost - bound),
             _ => out.balanced.as_ref().map(|r| {
                 let (mn, mx) = (out.min.as_ref().unwrap(), out.max.as_ref().unwrap());
@@ -604,7 +613,8 @@ fn solve(args: &[String]) -> Result<i32, String> {
         };
         (json!(bound), gap.map_or(Value::Null, |g| json!(g.max(0.0))))
     };
-    let phases: Vec<Value> = ["maximum", "minimum", "balanced"].iter().zip(&out.stats).zip(out.proven).enumerate()
+    let phase_names = if alternates { ["maximum", "alternate1", "alternate2"] } else { ["maximum", "minimum", "balanced"] };
+    let phases: Vec<Value> = phase_names.iter().zip(&out.stats).zip(out.proven).enumerate()
         .map(|(i, ((name, s), proven))| {
             let (bound, gap) = gap(i);
             json!({"phase": name, "ms": s.ms, "nodes": s.nodes, "layouts": s.layouts, "parked": s.parked, "proven": proven,
@@ -618,7 +628,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         "stat_limits": request.stat_limits, "ignored_stat_limits": ignored_limits,
         "minimum_stats": request.minimum_stats.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(),
         "pattern_max": request.pattern_max,
-        "proven": {"maximum": out.proven[0], "minimum": out.proven[1], "balanced": out.proven[2]},
+        "proven": {phase_names[0]: out.proven[0], phase_names[1]: out.proven[1], phase_names[2]: out.proven[2]},
         "search_complete": all, "interrupted": out.interrupted, "resumed": resumed, "checkpoint": checkpoint,
         "max_lower_bound": out.max_lower, "results": results, "phases": phases,
         "frontier": {"open": out.open_nodes, "parked": out.parked_nodes, "peak": out.frontier_peak},
@@ -754,6 +764,15 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
             let (fm, fcost) = p.graph.mount(&p.model.mounts, &config)?;
             let full = best_tuning(p, b, &config, &fm, fcost, &mut stats, None)?;
             match (best_tuning(p, b, &prefix_config, &pm, pcost, &mut stats, None)?, full) {
+                // A plateau pin claims less (`search.rs`): with the representative on the plateau, a completion's loss is
+                // the pin's or at least the off-plateau bound; with it off the plateau, the pin is not used.
+                (Some(pr), Some(fr)) if nb.plateau.is_some() => {
+                    let (plat, off) = nb.plateau.as_ref().unwrap();
+                    if b.on_plateau(&pm, plat) && fr.loss != pr.loss && fr.loss < *off {
+                        violations += 1;
+                        eprintln!("PLATEAU VIOLATION depth {cut} {:?}: pinned {} off-plateau bound {off} exact {}", config, pr.loss, fr.loss);
+                    }
+                }
                 (Some(pr), Some(fr)) => {
                     if pr.loss != fr.loss {
                         violations += 1;
@@ -782,7 +801,7 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
                         }
                     }
                 }
-                (None, Some(_)) => {
+                (None, Some(_)) if nb.plateau.is_none() => {
                     violations += 1;
                     eprintln!("PIN VIOLATION depth {cut} {:?}: decided purchases unscorable, layout scorable", config);
                 }

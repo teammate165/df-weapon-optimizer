@@ -91,6 +91,9 @@ fn json_string(s: &str) -> String {
     serde_json::to_string(s).unwrap()
 }
 
+/// Positions per block (`TuneControl::blocks`): about the square root of the usual 101-position grid.
+pub const BLOCK: usize = 10;
+
 /// One control of the layout being tuned.
 struct Slot<'a> {
     node: usize,
@@ -101,9 +104,11 @@ struct Slot<'a> {
     positions: Vec<usize>,
     grid: &'a [f64],
     points: &'a [Contrib],
+    blocks: &'a [Contrib],
     hull: Contrib,
     loss: bool,
     limit: bool,
+    limited: bool,
 }
 
 #[derive(Default)]
@@ -158,17 +163,19 @@ fn layout_slots<'a>(p: &'a Prepared, b: &'a Bounder, mounted: &[MountedNode]) ->
         let path = m.mounts.nodes[mn.node].path.as_str();
         for (ci, c) in info.controls.iter().enumerate() {
             let groups = c.distinct.clone();
-            slots.push(Slot { node: mn.node, control: ci, path, tune_id: &c.tune_id, positions: groups, grid: &c.grid, points: &c.points, hull: c.hull, loss: c.loss, limit: c.limit });
+            slots.push(Slot { node: mn.node, control: ci, path, tune_id: &c.tune_id, positions: groups, grid: &c.grid, points: &c.points, blocks: &c.blocks, hull: c.hull, loss: c.loss, limit: c.limit, limited: c.limited });
         }
     }
     // Loss controls first, then controls that write only stat-limit inputs, then handling-only controls (larger
     // domains first within each tier).
     // Under stat limits smaller domains go first: a control whose own positions trade a loss input against a
     // limit input is then decided before its hull hides the conflict (measured on AN-94 limited).
+    // Of the loss controls, those that also write a limit input go first: until they are decided, coupled pairs let
+    // each trade assume another one pays for the limit (M4A1, ADS limit: 2026-12-22).
     let small_first = b.eval.limits.any();
     slots.sort_by_key(|s| {
         let size = if small_first { s.positions.len() as i64 } else { -(s.positions.len() as i64) };
-        (if s.loss { 0 } else if s.limit { 1 } else { 2 }, size)
+        (if s.loss { 0 } else if s.limit { 1 } else { 2 }, !(small_first && s.limited), size)
     });
     let loss_controls = slots.iter().filter(|s| s.loss).count();
     // Suffix hulls of the remaining controls.
@@ -288,11 +295,17 @@ fn restrict(
         let mut pre = acc.plus(&h[depth]);
         let mut narrowed = false;
         for j in depth + 1..end.min(n) {
+            // Skipping a control only leaves its hull wider. One that writes no limit input is rarely narrowed (only
+            // through a coupled pair), and testing those was most of a pinned tuning's time (AKM, ADS limit: 2026-12-22).
+            if !slots[j].limited && b.eval.limits.pattern_max.is_none() {
+                pre = pre.plus(&h[j]);
+                continue;
+            }
             let others = pre.plus(&post[j + 1]);
             let mut hull: Option<Contrib> = None;
             for &k in &slots[j].positions {
                 *bounds += 1;
-                if b.eval.bound(p, &others.plus(&slots[j].points[k]).to_box(&b.weapon, timing.clone(), mains)).is_some() {
+                if b.eval.possible(p, &others.plus(&slots[j].points[k]).to_box(&b.weapon, timing.clone(), mains)) {
                     hull = Some(match hull {
                         None => slots[j].points[k],
                         Some(x) => x.hull(&slots[j].points[k]),
@@ -618,7 +631,9 @@ pub fn best_tuning(
             return Ok(());
         }
         let restricted;
-        let (hulls, suffix) = if b.eval.limits.any() && depth + 1 < ctx.limit_end {
+        // After a control that writes no limit input, the parent's narrowed hulls stand (`restrict`).
+        let narrow = depth == 0 || slots[depth - 1].limited || b.eval.limits.pattern_max.is_some();
+        let (hulls, suffix) = if narrow && b.eval.limits.any() && depth + 1 < ctx.limit_end {
             let Some(r) = restrict(p, b, &acc, slots, hulls, depth, ctx.limit_end, timing, mains, &mut stats.bounds) else { return Ok(()) };
             restricted = r;
             (&restricted.0[..], &restricted.1[..])
@@ -626,16 +641,27 @@ pub fn best_tuning(
             (hulls, suffix)
         };
         let s = &slots[depth];
-        let mut children: Vec<(f64, Tail, usize, Contrib)> = Vec::with_capacity(s.positions.len());
-        for &k in &s.positions {
-            let next = acc.plus(&s.points[k]);
-            stats.bounds += 1;
-            let bound = b.eval.bound(p, &next.plus(&suffix[depth + 1]).to_box(&b.weapon, timing.clone(), mains));
-            let Some(bound) = bound else { continue };
-            children.push((bound.loss, bound.tail, k, next));
-        }
-        children.sort_by(|a, c| a.0.total_cmp(&c.0).then(a.1.total_cmp(&c.1)));
-        for (loss_lb, tail_lb, k, next) in children {
+        // Best bound first, over blocks and positions: a block's bound holds for each of its positions, so a pruned
+        // block needs no bound per position. `Err(j)`: block j; `Ok(k)`: position k. Last is best.
+        type Child = (f64, Tail, Result<usize, usize>, Contrib);
+        let mut children: Vec<Child> = Vec::with_capacity(s.positions.len());
+        let expand = |of: Option<usize>, children: &mut Vec<Child>, stats: &mut TuneStats| {
+            let mut push = |child: Result<usize, usize>, part: &Contrib| {
+                let next = acc.plus(part);
+                stats.bounds += 1;
+                if let Some(bound) = b.eval.bound(p, &next.plus(&suffix[depth + 1]).to_box(&b.weapon, timing.clone(), mains)) {
+                    children.push((bound.loss, bound.tail, child, next));
+                }
+            };
+            match of {
+                None if s.positions.len() > 2 * BLOCK => s.blocks.iter().enumerate().for_each(|(j, h)| push(Err(j), h)),
+                None => s.positions.iter().for_each(|&k| push(Ok(k), &s.points[k])),
+                Some(j) => s.positions.chunks(BLOCK).nth(j).unwrap().iter().for_each(|&k| push(Ok(k), &s.points[k])),
+            }
+            children.sort_by(|a, c| c.0.total_cmp(&a.0).then(c.1.total_cmp(&a.1)));
+        };
+        expand(None, &mut children, stats);
+        while let Some((loss_lb, tail_lb, child, next)) = children.pop() {
             if stats.cutoff.is_some_and(|c| loss_lb > c) {
                 stats.cut = true;
                 continue;
@@ -658,6 +684,13 @@ pub fn best_tuning(
                     }
                 }
             }
+            let k = match child {
+                Ok(k) => k,
+                Err(j) => {
+                    expand(Some(j), &mut children, stats);
+                    continue;
+                }
+            };
             chosen[depth] = k;
             let saved = ctx.exact_loss;
             recurse(depth + 1, next, ctx, slots, hulls, suffix, loss_controls, chosen, best, stats, p, b, timing, mains, tunes_of, exact, config, config_key, cost)?;

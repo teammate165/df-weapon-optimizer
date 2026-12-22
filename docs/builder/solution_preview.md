@@ -15,7 +15,8 @@ provide data and score semantics rather than separate preview layouts.
   Agility weights default-normalized Handling, hip accuracy and ADS recoil at 50/30/20.
 - Cost uses the existing quoted attachment total; unavailable values say Unpriced.
 - Keep the same two-row structure on desktop and mobile. Apply and Save actions
-  remain beneath the preview, with Max/Balanced/Min selection for every automatic preset/mode.
+  remain beneath the preview, with a button per result.
+- Operations shows the total cost, split into weapon and attachments. An alternate also shows how many main parts differ from Max and its score difference; `alternates_note` explains a missing alternate.
 
 Scoring information belongs beside the objective selector. The Relative score cell has one information button explaining that the score is improvement over the default build on the chosen objective (default 0, higher is better) and not an in-game stat. The four stat cells contain only raw effective points; they have no icon or tooltip. The preset heading has an information button. Hover, keyboard focus or click
 opens a short card explaining effective Accuracy points versus the relative
@@ -30,6 +31,8 @@ Browser reproduction: `.scratch/browser-qa/agility-distinct-check.cjs`.
 Evidence: `.scratch/browser-qa/agility-distinct-report.json`.
 
 ## Standard optimizer output
+
+Operations returns Max and up to two alternates ([rules](../optimization/category_rules.md#operations-max-and-alternates-2026-12-22)); its `output_standard` from Coordinate passes is `max_alternates`. The rest of this section covers Detonation and Warfare.
 
 Every automatic preset returns exactly three choices in this order: **Max**, **Balanced**, **Min**. This is shared engine behavior, including future presets, not a frontend-only duplicate of one response. Legacy custom effectiveness-target requests remain an explicit research interface outside this default contract; legacy three-budget requests still produce one result per budget, ordered by the three standard names.
 

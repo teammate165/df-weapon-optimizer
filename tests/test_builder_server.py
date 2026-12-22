@@ -109,7 +109,8 @@ class BuilderTests(unittest.TestCase):
                 if mode == 'sol':
                     request['budget'] = 300000
                 result = execute('optimize', request)
-                self.assertEqual([r['label'] for r in result['results']], ['Max', 'Balanced', 'Min'])
+                self.assertEqual([r['label'] for r in result['results']],
+                                 ['Max', 'Alternate 1', 'Alternate 2'] if mode == 'sol' else ['Max', 'Balanced', 'Min'])
                 base = execute('evaluate', dict(weapon_id=request['weapon_id'], mode=mode))
                 self.assertEqual(result['baseline_stats'], base['effective_stats'])
                 for row in result['results']:

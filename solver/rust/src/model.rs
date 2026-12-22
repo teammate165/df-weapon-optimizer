@@ -2,7 +2,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 10;
+pub const SCHEMA: u32 = 11;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -254,6 +254,9 @@ pub struct Player {
     pub item: String,
     pub var: Ref,
     pub cost: Option<f64>,
+    /// What the part counts as when two builds are compared (`tools/build_difference.mjs`); None: never counts.
+    pub family: Option<String>,
+    pub label: Option<String>,
 }
 
 #[derive(Deserialize, Debug)]

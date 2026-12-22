@@ -3,7 +3,7 @@ const integer = new Intl.NumberFormat();
 const compact = new Intl.NumberFormat(undefined, {notation: 'compact', maximumFractionDigits: 2});
 const number = (n, format = integer) => Number.isFinite(n) ? format.format(n) : '—';
 const loss = value => Number.isFinite(value) ? value.toFixed(5) : '—';
-const phaseName = {maximum: 'Max', minimum: 'Min', balanced: 'Balanced'};
+const phaseName = {maximum: 'Max', minimum: 'Min', balanced: 'Balanced', alternates: 'Max and alternates'};
 const badgeName = {active: 'Active', certified: 'Certified', queued: 'Queued', skipped: 'Skipped',
   failed: 'Failed', open: 'Proof open', inactive: 'Process absent', unqueued: 'Not run'};
 const key = row => row.id + '-' + row.mode;
@@ -226,7 +226,7 @@ function renderChart() {
     context.fillText(duration(maxTime * i / 4), Math.min(x, right - 45), bottom + 17);
   }
   context.lineWidth = 2;
-  const colors = {maximum: '#daf37d', minimum: '#6ee1c0', balanced: '#f0bb7f'};
+  const colors = {maximum: '#daf37d', minimum: '#6ee1c0', balanced: '#f0bb7f', alternates: '#daf37d'};
   for (const sample of samples) {
     const x = left + (right - left) * sample.seconds / maxTime;
     const y = bottom - (bottom - top) * sample[metricName] / maxY;

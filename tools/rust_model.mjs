@@ -8,6 +8,7 @@
 //   buildRustModel({pack, shop, prices, mode, modules, request, stamp}) -> model (JSON-safe object)
 //
 // Contract with the Rust side (solver/src/model.rs). Rust refuses any other schema.
+import {createDifference} from './build_difference.mjs';
 import {compileMounts} from './scip_mount_model.mjs';
 import {presets} from './optimizer_presets.mjs';
 import {KICK_TO_UNITS2, PERCEIVED_REFERENCE} from './perceived_recoil.mjs';
@@ -28,7 +29,7 @@ import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDet
 // Schema 8: each recoil profile's `random`, random recoil's pattern multiplier [H, V] (the scorer's `randomMultiplier`);
 // fields the game client supplies carry its names (WeaponRecoilTable sections, WeaponAttributeTable timing fields,
 // AimingOnAnimTime), mapped here from the pack's dfttk layout. Fields with no client source keep their names.
-export const RUST_MODEL_SCHEMA = 10;
+export const RUST_MODEL_SCHEMA = 11;
 
 export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
@@ -307,9 +308,12 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
   // linear constraints of compileMounts plus the policy above.
   const ref = value => typeof value === 'number' ? value : String(value);
   const model = compiled.model;
+  // What each part counts as when two builds are compared (Operations' alternates).
+  const difference = createDifference({pack, mode, kernel, costs: mode === 'bd' ? shop.partCosts : prices});
   const mounts = {
     budget: compiled.budget,
-    players: [...compiled.players.values()].map(p => ({path: p.path, item: p.item, var: ref(p.value), cost: p.cost ?? null})),
+    players: [...compiled.players.values()].map(p => ({path: p.path, item: p.item, var: ref(p.value), cost: p.cost ?? null,
+      ...(difference.part(p.path, p.item) ?? {family: null, label: null})})),
     nodes: compiled.nodes.map(n => ({path: n.path, item: n.item, host: n.host, socket_id: Number(n.socketId),
       equipped: ref(n.equipped), default_mounted: ref(n.defaultMounted), active: ref(n.active), controls: controlKey(n)})),
     groups: compiled.groups.map(g => ({key: g.key, path: g.path, host: g.host,

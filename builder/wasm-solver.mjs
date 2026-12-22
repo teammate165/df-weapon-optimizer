@@ -189,8 +189,16 @@ export function handleWorkerMessage(data, post) {
  * (they finished before the stop) keep their certified rows; the rest are Best found. */
 export function stoppedResult(model, solverRequest, hook) {
   const progress = hook?.hook ?? null;
-  const names = ['maximum', 'minimum', 'balanced'];
-  const phase = {max: 'maximum', min: 'minimum', bal: 'balanced'}[progress?.ph];
+  const names = solverRequest.alternates ? ['maximum', 'alternate1', 'alternate2'] : ['maximum', 'minimum', 'balanced'];
+  const proves = names.filter((name, i) => hook?.proven?.[i] !== true);
+  // Operations proves its three results together, so its open phase is the first result not proven yet. The hook's
+  // bound covers every open node, so it bounds Max; an alternate may still come from a parked one and gets none.
+  const phase = {max: 'maximum', min: 'minimum', bal: 'balanced', top: proves[0]}[progress?.ph];
+  const maxGap = () => {
+    const max = hook.results[0]?.loss, lb = progress.lb;
+    if (phase !== 'maximum' || !Number.isFinite(max) || !Number.isFinite(lb)) return {bound: null, gap: null};
+    return {bound: Math.min(lb, max), gap: Math.max(0, max - lb)};
+  };
   const proven = Object.fromEntries(names.map((name, i) => [name, hook?.proven?.[i] === true]));
   return {solver: 'rust', stamp: model.stamp, weapon_id: model.weapon_id, mode: model.mode,
     weights: solverRequest.weights, stat_limits: solverRequest.stat_limits, pattern_max: solverRequest.pattern_max ?? null,
@@ -199,7 +207,8 @@ export function stoppedResult(model, solverRequest, hook) {
     phases: [...names.filter(name => proven[name]).map(name => ({phase: name, ms: 0, nodes: 0, layouts: 0, parked: 0,
       proven: true, bound: null, gap: 0})),
     ...(phase && !proven[phase] ? [{phase, ms: Math.round(progress.t * 1e3), nodes: progress.n, layouts: 0, parked: progress.pk ?? 0,
-      proven: false, bound: progress.lb ?? progress.ub ?? null, gap: progress.gap ?? null}] : [])],
+      proven: false, ...(solverRequest.alternates ? maxGap()
+        : {bound: progress.lb ?? progress.ub ?? null, gap: progress.gap ?? null})}] : [])],
     frontier: progress ? {open: progress.fr ?? null, parked: progress.pk ?? null, peak: null} : null,
     stats: {threads: 1, nodes: progress?.n ?? 0, elapsed_ms: progress ? Math.round(progress.t * 1e3) : 0}};
 }

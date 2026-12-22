@@ -121,7 +121,7 @@ def build(destination, local=False):
     css.write_text(style, 'utf-8')
     (destination / 'assets/slot-icons.js').write_text(icons.replace('"dfttk-slot-icons.webp"', json.dumps(atlas)), 'utf-8')
     modules = ['builder_model', 'kick_score', 'perceived_recoil', 'recoil_span', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'custom_objective', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'stat_targets', 'stat_directions', 'horizontal_speed',
-               'rust_core', 'rust_model']
+               'rust_core', 'rust_model', 'build_difference']
     (destination / 'model').mkdir(exist_ok=True)
     for name in modules:
         # builder/ modules ship at the site root, so model/ imports them from '../'.

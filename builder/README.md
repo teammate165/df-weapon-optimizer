@@ -12,6 +12,8 @@ The separate no-deadline M4A1 exhaustive-screening experiment page now lives at 
 
 Generate defaults to **WASM**, the exact search in this browser, for Lowest Recoil and Custom. [Coordinate passes](../docs/optimization/recoil_generator.md#coordinate-passes) is the fast alternative for Lowest Recoil. By default each preset shares 100 points, and editing one weight redistributes the remaining points proportionally. Turn off **Limit total to 100 points** to edit each weight independently. The generator scores each entry as a share of the total.
 
+In Operations, **Budget** is the total including the weapon (default 500,000), and the results are Max and up to two alternates that differ in at least 3 main parts.
+
 Sub stat limits are optional and work with or without the four effective-stat minimums. Add one or more limits in Optimize, then generate with either search method. Results show the resolved value for each limit met. An exact search (WASM or Rust (local)) certifies whether a qualifying build exists when the traversal completes.
 
 Run from the project root with Python 3 and Node.js:
@@ -22,7 +24,7 @@ python tools/builder_server.py
 
 Open http://127.0.0.1:8766. Stop with Ctrl+C.
 
-The local Workshop also offers **Rust (local)**: the same Lowest Recoil question as WASM, solved by the Rust solver on this computer (build it once with `cargo build --release --manifest-path solver/Cargo.toml`). Each build is labelled *Proven optimal* (certified) or *Best found*. **Stop search** ends it early and keeps every phase's best build so far with its gap (Max in loss, Min in price, Balanced in merit); a second click cancels. `$env:DF_RUST_THREADS='8'` before starting the server caps its threads. It is not on the live site. No Python or frontend packages need installing. The model modules in `.scratch/calibration-check/` must exist; prepare them with `python tools/verify_calibration_reference.py` if missing.
+The local Workshop also offers **Rust (local)**: the same Lowest Recoil question as WASM, solved by the Rust solver on this computer (build it once with `cargo build --release --manifest-path solver/Cargo.toml`). Each build is labelled *Proven optimal* (certified) or *Best found*. **Stop search** ends it early and keeps every phase's best build so far with its gap (Max and the Operations alternates in loss, Min in price, Balanced in merit); a second click cancels. `$env:DF_RUST_THREADS='8'` before starting the server caps its threads. It is not on the live site. No Python or frontend packages need installing. The model modules in `.scratch/calibration-check/` must exist; prepare them with `python tools/verify_calibration_reference.py` if missing.
 
 For **Lowest Recoil**, select **WASM** to enumerate
 concrete ordinary attachment configurations and their legal calibration tuples.

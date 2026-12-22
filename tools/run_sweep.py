@@ -166,7 +166,7 @@ def cmd_new(args):
                                                          capture_output=True, text=True).stdout.strip(),
                   dirty=bool(subprocess.run(['git', 'status', '--porcelain'], cwd=ROOT,
                                             capture_output=True, text=True).stdout.strip()),
-                  data=str(data), modes=args.mode, seconds=args.seconds, concurrency=args.concurrency,
+                  data=str(data), modes=args.mode, seconds=args.seconds, total_budget=args.total_budget, concurrency=args.concurrency,
                   cross_check=args.cross_check, excluded=sorted(excluded), solver='rust',
                   threads=args.threads)
     write_json(sweep / 'config.json', config)
@@ -224,9 +224,20 @@ def cmd_run(args):
         print('Verifying oracle fixtures once for the sweep...', flush=True)
         save('verifying fixtures')
         started = time.time()
-        with (sweep / 'fixtures.log').open('wb') as out:
-            code = subprocess.run([node, 'tests/native_oracle.mjs', config['data']],
-                                  cwd=source, stdout=out, stderr=subprocess.STDOUT, env=env, **flags).returncode
+        # Shards side by side, as in tools/verify_rust.mjs; fixtures.log joins their logs.
+        shards, children = 8, []
+        for i in range(shards):
+            scratch = sweep / 'fixture-shards' / str(i)
+            scratch.mkdir(parents=True, exist_ok=True)
+            with (scratch / 'out.json').open('wb') as out, (scratch / 'err.log').open('wb') as err:
+                children.append((scratch, subprocess.Popen(
+                    [node, 'tests/native_oracle.mjs', config['data'], f'--shard={i}/{shards}'],
+                    cwd=source, stdout=out, stderr=err, env=dict(env, ACCEL_SCRATCH=str(scratch)), **flags)))
+        code = max(abs(child.wait()) for _, child in children)
+        (sweep / 'fixtures.log').write_bytes(b''.join((d / name).read_bytes() for d, _ in children for name in ('out.json', 'err.log')))
+        # A shard only counts the fixtures whose certificate changes with camera weighted; the whole run needs one.
+        if not code and not sum(row.get('rust_camera_changes', 0) for d, _ in children for row in read_json(d / 'out.json')):
+            code = 1
         write_json(fixtures, dict(passed=code == 0, exit_code=code, seconds=round(time.time() - started, 1)))
         if code:
             write_json(manifest, dict(previous, state='fixtures_failed'))
@@ -285,6 +296,7 @@ def cmd_run(args):
                     node, 'tests/native_oracle.mjs', config['data'], '--full-budget-catalog', '--skip-fixtures',
                     '--require-certificates', f"--weapon={row['id']}", f"--mode={row['mode']}",
                     f"--seconds={config['seconds']}",
+                    *([f"--total-budget={config['total_budget']}"] if config.get('total_budget') else []),
                     *([f"--threads={config['threads']}"] if config.get('threads') else []),
                     *(['--cross-check'] if config.get('cross_check', True) else []),
                 ], cwd=source, stdout=stdout, stderr=stderr, env=env, **flags)
@@ -424,6 +436,8 @@ def main():
     new.add_argument('--first', help='comma list of weapon ids to run first')
     new.add_argument('--data', help='existing export data dir (default: build a fresh export)')
     new.add_argument('--seconds', type=int, default=0, help='per-case time limit; 0 = no limit (default)')
+    new.add_argument('--total-budget', type=int, help='Operations: budget per weapon with the weapon included, as on the '
+                     'page (default: 300,000 for attachments alone)')
     new.add_argument('--concurrency', type=int, default=4, help='cases at once (default 4)')
     new.add_argument('--solver', choices=('rust',), default='rust',
                      help='rust (solver/; the only solver, accepted for old command lines)')

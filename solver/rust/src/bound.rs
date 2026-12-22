@@ -10,7 +10,7 @@
 //! - A search node's bound walks the mount tree under the current assignment: decided slots contribute their
 //!   possible mounted items (a hull when activation is still open), undecided slots contribute their table at
 //!   the remaining budget. The composed box is evaluated once (`boxeval`).
-use crate::boxeval::{BoxIn, Evaluator, JointKick, Sched, TargetBox, Timing, KICK6, NJ, NPAIRS, SCORED};
+use crate::boxeval::{BoxIn, Evaluator, JointKick, Links, Sched, Split, TargetBox, Timing, KICK6, NJ, NPAIRS, SCORED};
 use crate::fold::{self, Tunes};
 use crate::interval::{down, up, Iv, Prod, Sum};
 use crate::legal::{Atom, Legality, Session, UNDECIDED};
@@ -33,7 +33,8 @@ pub struct Contrib {
     /// Joint kick sums (`boxeval::JointKick`): per parameter set, a lower bound of this part's term (plus: sum,
     /// hull: min; 0 for nothing mounted).
     pub joint: [f64; NJ],
-    /// Per coupled pair (x, y) (`Evaluator::pairs`): Mult_A of y minus Mult_A of x, as its own sum (`fill_diffs`).
+    /// Per coupled pair (x, y, k) (`Evaluator::pairs`): Mult_A of y minus k times Mult_A of x, as its own sum (`fill_diffs`);
+    /// the last entry is the `Split` sum.
     pub diff: [Sum; NPAIRS],
 }
 
@@ -156,22 +157,44 @@ fn joint_of(j: &JointKick, c: &Contrib) -> [f64; NJ] {
     out
 }
 
+/// `TuneControl::blocks`. Rebuild after any change to `points` (the joint kick sums are set last).
+fn block_hulls(points: &[Contrib], distinct: &[usize]) -> Vec<Contrib> {
+    distinct.chunks(crate::tune::BLOCK).map(|run| run[1..].iter().fold(points[run[0]], |a, &k| a.hull(&points[k]))).collect()
+}
+
 /// Set an item's or a tuning position's pair differences from its own Mult_A sums (each encloses its real sum). The
 /// difference's magnitude and term count add both sides', so its `widen` also covers both float running sums.
-fn fill_diffs(c: &mut Contrib, pairs: &[(usize, usize)]) {
-    for (j, &(x, y)) in pairs.iter().enumerate() {
+fn fill_diffs(c: &mut Contrib, links: &Links) {
+    for (j, &(x, y, k)) in links.pairs.iter().enumerate() {
         let (a, b) = (c.mult_a[x], c.mult_a[y]);
         c.diff[j] = if a.n == 0 && b.n == 0 {
             Sum::default()
         } else {
-            Sum { lo: down(b.lo - a.hi), hi: up(b.hi - a.lo), mag: up(a.mag + b.mag), n: a.n + b.n }
+            let (p, q) = (k * a.lo, k * a.hi);
+            let (lo, hi) = (down(p.min(q)), up(p.max(q)));
+            Sum { lo: down(b.lo - hi), hi: up(b.hi - lo), mag: up(up(k.abs() * a.mag) + b.mag), n: a.n + b.n }
         };
+    }
+    if let Some(s) = &links.split {
+        let scaled = |t: usize, k: f64| {
+            let a = c.mult_a[t];
+            if a.n == 0 {
+                return Sum::default();
+            }
+            let (p, q) = (k * a.lo, k * a.hi);
+            Sum { lo: down(p.min(q)), hi: up(p.max(q)), mag: up(k.abs() * a.mag), n: a.n }
+        };
+        c.diff[NPAIRS - 1] = scaled(s.y1, s.c1).add(&scaled(s.y2, s.c2)).add(&scaled(s.x, s.sign));
     }
 }
 
 /// Coupled pairs (`Evaluator::pairs`): two read targets, at least one limited, that every present tuning control
-/// writes with the same Mult_A values at every position (or not at all), and at least one control writes.
-fn alike_pairs(p: &Prepared, eval: &Evaluator, router: &Router) -> Vec<(usize, usize)> {
+/// writes with the same Mult_A values at every position (or not at all), and at least one control writes (k = 1).
+/// Then trades: a limited x and a loss or tail input y that some control moves along the line y = k·x + c, most
+/// controls first. Without them the bound let each such control take its best y and its best x at once.
+/// Last, two trades of the same x that no control makes together form the `Split`, and the targets written like its
+/// y1 or y2 are paired with them, so a slice of y1 or y2 narrows those too.
+fn alike_pairs(p: &Prepared, eval: &Evaluator, router: &Router) -> Links {
     let m = &p.model;
     let mut read: Vec<usize> = eval.loss_targets();
     read.extend(eval.tail_targets());
@@ -209,12 +232,46 @@ fn alike_pairs(p: &Prepared, eval: &Evaluator, router: &Router) -> Vec<(usize, u
             }
             let alike = per_control.iter().all(|w| w.get(&x) == w.get(&y));
             let written = per_control.iter().any(|w| w.contains_key(&x));
-            if alike && written && pairs.len() < NPAIRS {
-                pairs.push((x, y));
+            if alike && written && pairs.len() < NPAIRS - 1 {
+                pairs.push((x, y, 1.0));
             }
         }
     }
-    pairs
+    let mut trades: Vec<(usize, usize, f64, usize)> = Vec::new();
+    for w in &per_control {
+        for &x in limited.iter().filter(|x| read.contains(x)) {
+            for &y in read.iter().filter(|&&y| y != x && !pairs.iter().any(|&(a, b, _)| (a, b) == (x, y) || (a, b) == (y, x))) {
+                let (Some([vx]), Some([vy])) = (w.get(&x).map(|v| &v[..]), w.get(&y).map(|v| &v[..])) else { continue };
+                let span = |v: &Vec<u64>| f64::from_bits(v[v.len() - 1]) - f64::from_bits(v[0]);
+                // Any finite nonzero k is sound; rounding only merges equal slopes that differ in the last bits.
+                let k = (span(vy) / span(vx) * 1e6).round() / 1e6;
+                if !(k.is_finite() && k != 0.0) {
+                    continue;
+                }
+                match trades.iter_mut().find(|t| (t.0, t.1, t.2) == (x, y, k)) {
+                    Some(t) => t.3 += 1,
+                    None => trades.push((x, y, k, 1)),
+                }
+            }
+        }
+    }
+    trades.sort_by(|a, b| b.3.cmp(&a.3).then((a.0, a.1).cmp(&(b.0, b.1))).then(a.2.total_cmp(&b.2)));
+    pairs.extend(trades.iter().take(NPAIRS - 1 - pairs.len()).map(|&(x, y, k, _)| (x, y, k)));
+    let split = trades.first().and_then(|&(x, y1, k1, _)| {
+        let apart = |y: usize| !per_control.iter().any(|w| w.contains_key(&y1) && w.contains_key(&y));
+        let &(_, y2, k2, _) = trades.iter().find(|t| t.0 == x && (t.2 < 0.0) == (k1 < 0.0) && apart(t.1))?;
+        Some(Split { x, y1, y2, c1: 1.0 / k1.abs(), c2: 1.0 / k2.abs(), sign: -k1.signum() })
+    });
+    if let Some(s) = &split {
+        for y in [s.y1, s.y2] {
+            for &z in read.iter().filter(|&&z| z != y && !limited.contains(&z)) {
+                if pairs.len() < NPAIRS - 1 && per_control.iter().all(|w| w.get(&y) == w.get(&z)) {
+                    pairs.push((y, z, 1.0));
+                }
+            }
+        }
+    }
+    Links { pairs, split }
 }
 
 /// Per slot, the largest step (at least 1e-5) that every Mult_A term the model can write there is a whole multiple of,
@@ -451,9 +508,13 @@ pub struct TuneControl {
     pub loss: bool,
     /// Writes a stat-limit input that is not a loss input (tuned after the loss controls, before handling-only).
     pub limit: bool,
+    /// Writes a stat-limit input, loss input or not (`tune.rs` `restrict` tests only these).
+    pub limited: bool,
     /// Grid indices kept: one per distinct contribution, the one whose key text sorts first (computed once here;
     /// comparing contributions is expensive).
     pub distinct: Vec<usize>,
+    /// The hull of each run of `BLOCK` entries of `distinct`: a tuning bounds a whole run before its positions.
+    pub blocks: Vec<Contrib>,
     pub handling: bool,
 }
 
@@ -631,8 +692,8 @@ impl Bounder {
                 v
             },
         };
-        let pairs = alike_pairs(p, &eval, &router);
-        eval.set_pairs(pairs.clone());
+        let links = alike_pairs(p, &eval, &router);
+        eval.set_links(links.clone());
         eval.lattice = lattice_steps(p, &eval, &router);
         if eval.mains.len() > MAX_MAINS {
             return Err("too many curve-mapped main attributes".into());
@@ -668,7 +729,7 @@ impl Bounder {
             let shift = (value - base) as i64;
             weapon.mains[k] = (weapon.mains[k].0 + shift, weapon.mains[k].1 + shift);
         }
-        fill_diffs(&mut weapon, &pairs);
+        fill_diffs(&mut weapon, &links);
         // Cost levels.
         let mut step = 0u64;
         let gcd = |mut a: u64, mut b: u64| {
@@ -718,7 +779,7 @@ impl Bounder {
                 router.apply(&mut c, &op.writes, op.modifier, op.value, op.value, op.laser.is_some())?;
                 timing_writer |= router.writes_timing(&op.writes);
             }
-            fill_diffs(&mut c, &pairs);
+            fill_diffs(&mut c, &links);
             let fixed = c;
             let mut timing_tuned = false;
             let mut tune_controls = Vec::new();
@@ -751,7 +812,7 @@ impl Bounder {
                     continue; // writes nothing scored at these weights: left untuned
                 }
                 let mut points = vec![Contrib::zero(); control.grid.len()];
-                let (mut loss, mut limit, mut handling) = (false, false, false);
+                let (mut loss, mut limit, mut limited, mut handling) = (false, false, false, false);
                 for (writes, modifier, values, velocity) in &functions {
                     if router.writes_timing(writes) {
                         timing_tuned = true;
@@ -761,6 +822,7 @@ impl Bounder {
                     }
                     loss |= writes.iter().any(|w| core_targets.contains(w));
                     limit |= writes.iter().any(|w| loss_targets.contains(w));
+                    limited |= writes.iter().any(|w| eval.limit_reads.contains(w));
                     handling |= writes.iter().any(|w| handling_targets.contains(w));
                     for (k, &v) in values.iter().enumerate() {
                         if *velocity {
@@ -771,12 +833,13 @@ impl Bounder {
                     }
                 }
                 for point in &mut points {
-                    fill_diffs(point, &pairs);
+                    fill_diffs(point, &links);
                 }
                 let hull = points.iter().skip(1).fold(points[0], |a, b| a.hull(b));
                 c = c.plus(&hull);
                 let distinct = crate::tune::distinct_positions(&control.grid, &points);
-                tune_controls.push(TuneControl { tune_id: control.tune_id.clone(), grid: control.grid.clone(), points, hull, loss, limit: limit && !loss, handling, distinct });
+                let blocks = block_hulls(&points, &distinct);
+                tune_controls.push(TuneControl { blocks, tune_id: control.tune_id.clone(), grid: control.grid.clone(), points, hull, loss, limit: limit && !loss, limited, handling, distinct });
             }
             if timing_writer || timing_tuned {
                 timing_nodes.push(i);
@@ -1070,6 +1133,7 @@ impl Bounder {
                     }
                 }
                 control.hull.joint = h;
+                control.blocks = block_hulls(&control.points, &control.distinct);
                 for q in 0..NJ {
                     total[q] += h[q];
                 }

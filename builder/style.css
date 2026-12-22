@@ -2465,6 +2465,10 @@ main {
   margin-top: 4px;
   color: var(--ink);
 }
+.solution-preview .solution-preview-top>small {
+  font-size: 10px;
+  color: var(--muted);
+}
 .solution-preview .solution-preview-top>strong {
   color: var(--accent);
 }
@@ -2912,6 +2916,7 @@ header {
 }
 #operations-budgets {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
@@ -2921,6 +2926,10 @@ header {
 }
 #operations-budgets input {
   width: 45%;
+}
+#budget-help {
+  width: 100%;
+  margin: 0;
 }
 #optimizer-panel .solution-actions {
   align-items: stretch;

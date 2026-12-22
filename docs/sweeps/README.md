@@ -15,6 +15,19 @@ Catalog sweeps run the staged Exact ordinary solver per weapon and mode and repl
 | [PSG-1 Detonation proof](psg1_detonation_proof.md) | Max proof work and the asymmetric kick mount bound. |
 | [Exact ordinary slow configurations](exact_ordinary_slow_configurations.md) | User-reported SVCH and AN-94 slow proofs. |
 
+## Operations sweep: Max and alternates (2026-12-22)
+
+`.scratch/operations-alternates-20261222-142509`: Rust solver, Lowest Recoil 60/25/15, 500,000 total budget with the weapon, 60 s search limit, 4 cases at once with 6 threads each, Compound Bow included.
+
+| Planned | Certified | Failed/open | Skipped | Cross-check |
+| --- | --- | --- | --- | --- |
+| 68 | 68 | 0 | 0 | 68 passed |
+
+- **Results per weapon:** Max and two alternates on 66; Max alone on SV-98 and QSZ-92G (no other build differs in 3 main parts).
+- **Solve time:** median 0.25 s, 58 under 1 s, 66 under 10 s. Slowest: .357 Revolver 48.3 s, M700 22.2 s, CAR-15 2.7 s.
+- **Score below Max:** Alternate 1 median 0.68 (worst 31.1, 725 Double-Barrel), Alternate 2 median 1.10 (worst 43.1, Desert Eagle).
+- **AWM** (838,419 alone) does not fit; at 1,200,000 it certified in 0.3 s with one alternate (score 15.8 against 62.7).
+
 ## Rust all-mode sweep (2026-12-07)
 
 `.scratch/arsenal-accel-20261207-012235`: Rust solver, Detonation, Operations and Warfare, Compound Bow excluded, 4 cases at once with 6 threads each, 60 s skip rule (never triggered).

@@ -22,6 +22,13 @@
 //! - Balanced: price strictly between Min's and Max's, score above Min's, largest endpoint-line merit
 //!   `score − minScore − slope·(price − minPrice)`; ties to the stronger row.
 //!
+//! Operations with alternates (`Options::differ`) runs one phase instead, `Stage::Top`, for three results together:
+//! Max, then the best build that differs from it in at least `MIN_DIFFERENCE` part families, then the best that
+//! differs so from both. A node is alive while a completion could still beat one of the three and differ enough from
+//! the better ones. A better Max or first alternate changes which builds are allowed, so dead nodes are parked and
+//! tested again when the frontier runs dry; the phase ends when none is alive. Proof: `pruning_proofs.md`,
+//! "Operations alternates".
+//!
 //! Pruning is tie-safe: a node is dropped for a phase only when its bound is strictly worse than the
 //! incumbent (an equal bound may still win a tie).
 //!
@@ -31,6 +38,7 @@
 //! keeps its plain bound). The frontier plus the parked nodes then cover every completion not yet decided, so
 //! the state can be saved (`Saved`) and resumed into the same certificates as an uninterrupted run.
 use crate::bound::{Bits, Bounder, Contrib, NodeBound};
+use crate::differ::{count, Differ, Signature, MIN_DIFFERENCE};
 use crate::legal::{Legality, Session, UNDECIDED};
 use crate::scorer::Prepared;
 use crate::objective::Tail;
@@ -192,6 +200,8 @@ pub enum Stage {
     Max,
     Min,
     Balanced,
+    /// Max and both alternates together (Operations). Their rows sit in the Max, Min and Balanced fields, in order.
+    Top,
     Done,
 }
 
@@ -327,6 +337,7 @@ fn stage_name(stage: Stage) -> &'static str {
         Stage::Max => "max",
         Stage::Min => "min",
         Stage::Balanced => "bal",
+        Stage::Top => "top",
         Stage::Done => "done",
     }
 }
@@ -394,6 +405,22 @@ pub struct Options {
     pub propose: bool,
     /// First budget (tuning bound evaluations) of a pinned tuning before it is deferred; 0: never defer.
     pub tune_budget: u64,
+    /// Operations: search Max and two alternates together (`Stage::Top`), told apart by these part families.
+    pub differ: Option<Arc<Differ>>,
+}
+
+/// The result labels, in the order of the Max, Min and Balanced fields.
+pub fn labels(top: bool) -> [&'static str; 3] {
+    if top { ["Max", "Alternate 1", "Alternate 2"] } else { ["Max", "Min", "Balanced"] }
+}
+
+/// One of `Stage::Top`'s three results, as a worker prunes with it.
+#[derive(Clone)]
+struct Pick {
+    loss: f64,
+    tail: Tail,
+    cost: f64,
+    parts: Signature,
 }
 
 /// The incumbents a worker prunes with (see the module comment).
@@ -415,12 +442,17 @@ struct View {
     /// unpinned nodes on it, and on an equal (loss, tail) on the price, which Max ranks next. This closes the plateaus
     /// where every build ties (a stat that is 0 on every build: 725 spring kick, 20 s Best found -> 4 ms).
     custom: bool,
+    /// `Stage::Top`: Max and the alternates found so far, how builds are told apart, and the loss no final result
+    /// can exceed (`Shared::horizon`).
+    top: Arc<[Option<Pick>; 3]>,
+    differ: Option<Arc<Differ>>,
+    horizon: f64,
 }
 
 impl View {
     fn stage_index(&self) -> usize {
         match self.stage {
-            Stage::Max => 0,
+            Stage::Max | Stage::Top => 0,
             Stage::Min => 1,
             _ => 2,
         }
@@ -450,7 +482,14 @@ impl View {
     /// The largest loss at which a node with this selected price could still be alive in the current phase (the
     /// phase tests are nonincreasing in the loss), or None when no loss is too large. A core whose every tuning
     /// has a larger loss can only make its nodes dead, so its pinned tuning may stop there.
-    fn loss_cutoff(&self, selected_cost: f64) -> Option<f64> {
+    fn loss_cutoff(&self, assign: &[u16], selected_cost: f64) -> Option<f64> {
+        if self.stage == Stage::Top {
+            let mut cutoff = -f64::MAX;
+            for (pick, _) in self.top.iter().zip(self.reach(assign)).filter(|(_, reach)| *reach) {
+                cutoff = cutoff.max(pick.as_ref()?.loss);
+            }
+            return Some(cutoff);
+        }
         let alive = |loss: f64| -> bool {
             match self.stage {
                 Stage::Max => self.max.is_none_or(|m| loss <= m.0),
@@ -462,7 +501,7 @@ impl View {
                         score > min_score && self.merit(score, selected_cost) >= self.balanced_merit
                     }
                 },
-                Stage::Done => false,
+                Stage::Top | Stage::Done => false,
             }
         };
         let (mut lo, mut hi) = (ordered(-f64::MAX), ordered(f64::MAX));
@@ -486,17 +525,39 @@ impl View {
 
     // ---- phase tests ----
 
-    fn max_alive(&self, n: &Node) -> bool {
-        let alive = if self.custom {
-            self.max.is_none_or(|m| n.loss < m.0 || n.loss == m.0 && match n.tail.cmp_lex(&m.1) {
-                std::cmp::Ordering::Less => true,
-                std::cmp::Ordering::Equal => self.max_cost.is_nan()
-                    || self.cost_lb(n, None, None).is_some_and(|c| c <= self.max_cost),
-                std::cmp::Ordering::Greater => false,
-            })
+    /// Could a completion rank at or before a row with this loss, tail and price?
+    fn could_beat(&self, n: &Node, loss: f64, tail: &Tail, cost: f64) -> bool {
+        n.loss < loss || n.loss == loss && if self.custom {
+            match n.tail.cmp_lex(tail) {
+                Ordering::Less => true,
+                Ordering::Equal => cost.is_nan() || self.cost_lb(n, None, None).is_some_and(|c| c <= cost),
+                Ordering::Greater => false,
+            }
         } else {
-            self.max.is_none_or(|m| n.loss < m.0 || n.loss == m.0 && (!n.pinned || n.tail.le_lex(&m.1)))
-        };
+            !n.pinned || n.tail.le_lex(tail)
+        }
+    }
+
+    /// `Stage::Top`: for each result, could a completion still differ enough from every better one?
+    fn reach(&self, assign: &[u16]) -> [bool; 3] {
+        let differ = self.differ.as_ref().expect("Stage::Top has part families");
+        let far = |pick: &Option<Pick>| pick.as_ref().is_none_or(|p| differ.most(assign, &p.parts) >= MIN_DIFFERENCE);
+        let first = far(&self.top[0]);
+        [true, first, first && far(&self.top[1])]
+    }
+
+    /// `Stage::Top`: which of the three results a completion could still take.
+    fn top_alive(&self, n: &Node) -> [bool; 3] {
+        let beats: [bool; 3] = std::array::from_fn(|i| self.top[i].as_ref().is_none_or(|p| self.could_beat(n, p.loss, &p.tail, p.cost)));
+        if !beats.contains(&true) {
+            return beats;
+        }
+        let reach = self.reach(&n.assign);
+        std::array::from_fn(|i| beats[i] && reach[i])
+    }
+
+    fn max_alive(&self, n: &Node) -> bool {
+        let alive = self.max.is_none_or(|m| self.could_beat(n, m.0, &m.1, self.max_cost));
         if crate::why::on() {
             crate::why::keep(match self.max {
                 None => 1,
@@ -543,6 +604,7 @@ impl View {
             Stage::Max => self.max_alive(n),
             Stage::Min => self.min_alive(n),
             Stage::Balanced => self.balanced_alive(n),
+            Stage::Top => self.top_alive(n).contains(&true),
             Stage::Done => false,
         }
     }
@@ -561,13 +623,14 @@ impl View {
                 }
                 n.score_ub() >= self.threshold && self.cost_lb(n, None, Some(self.max_cost)).is_some()
             }
+            Stage::Top => n.loss <= self.horizon,
             _ => false,
         }
     }
 
     fn keys(&self, n: &Node) -> (f64, f64) {
         match self.stage {
-            Stage::Max => (n.loss, n.tail.values().first().copied().unwrap_or(0.0)),
+            Stage::Max | Stage::Top => (n.loss, n.tail.values().first().copied().unwrap_or(0.0)),
             Stage::Min => (self.cost_lb(n, None, None).unwrap_or(f64::INFINITY), n.loss),
             _ => (-self.balanced_bound(n).unwrap_or(f64::NEG_INFINITY), n.loss),
         }
@@ -586,6 +649,32 @@ struct Shared {
     balanced_merit: f64,
     line: Option<(f64, f64, f64, f64)>,
     error: Option<String>,
+    differ: Option<Arc<Differ>>,
+    /// `Stage::Top`: the best row per set of counted parts. Such builds differ equally from every other build, so
+    /// the three results can always be picked again from here.
+    by_parts: HashMap<Signature, Row>,
+    top: Arc<[Option<Pick>; 3]>,
+    /// The loss no final result can exceed: the worst of three rows that pairwise differ in at least 5 families.
+    /// Any build is within 2 families of at most one of them (triangle inequality), so Max and the first alternate
+    /// leave one of the three allowed. Nodes above it are dropped for good.
+    horizon: f64,
+    /// Have the counted parts of Max and the first alternate stayed the same since the last walk from the root began?
+    /// Changing back does not count: nodes dropped in between were tested against other parts.
+    walk: bool,
+}
+
+/// The best row, the best at least `apart` families from it, and the best at least that far from both.
+fn spread(rows: &HashMap<Signature, Row>, apart: usize) -> [Option<(&Signature, &Row)>; 3] {
+    let mut out: [Option<(&Signature, &Row)>; 3] = [None; 3];
+    for i in 0..3 {
+        let taken: Vec<&Signature> = out[..i].iter().flatten().map(|x| x.0).collect();
+        if taken.len() < i {
+            break;
+        }
+        out[i] = rows.iter().filter(|(parts, _)| taken.iter().all(|t| count(parts, t) >= apart))
+            .min_by(|a, b| compare_rows(a.1, b.1));
+    }
+    out
 }
 
 /// The frontier and everything workers exchange per node (spec §5.2), kept off the incumbents' lock. The open
@@ -679,7 +768,9 @@ impl Pool {
     }
 
     /// The better top of two random heaps, else the first non-empty heap from a random start.
-    fn pop(&self, rng: &mut u64) -> Option<Entry> {
+    /// `max_loss`: with alternates, Max's loss so far. The heaps keep nodes that only an alternate needs, so a deferred
+    /// node that could still beat Max goes before them; otherwise Max would wait for the alternates' whole search.
+    fn pop(&self, rng: &mut u64, max_loss: Option<f64>) -> Option<Entry> {
         let n = self.queues.len();
         let mut next = || {
             *rng ^= *rng << 13;
@@ -695,6 +786,13 @@ impl Pool {
             (None, None) => None,
         };
         let start = pick.unwrap_or_else(&mut next);
+        if let Some(loss) = max_loss.filter(|loss| self.top(start).is_some_and(|t| t.0 > *loss)) {
+            let mut deferred = locked(&self.deferred);
+            if deferred.peek().is_some_and(|e| e.k1 <= loss) {
+                self.queued.fetch_sub(1, AtomicOrdering::Relaxed);
+                return deferred.pop();
+            }
+        }
         for i in 0..n {
             if let Some(e) = locked(&self.queues[(start + i) % n]).pop() {
                 self.queued.fetch_sub(1, AtomicOrdering::Relaxed);
@@ -738,6 +836,38 @@ impl Shared {
             exact_levels: b.levels.exact,
             step: b.levels.step,
             custom: b.eval.objective.custom,
+            top: self.top.clone(),
+            differ: self.differ.clone(),
+            horizon: self.horizon,
+        }
+    }
+
+    /// The counted parts of Max and the first alternate: what decides which builds the later results allow.
+    fn walk_key(&self) -> [Signature; 2] {
+        std::array::from_fn(|i| self.top[i].as_ref().map_or_else(Vec::new, |p| p.parts.clone()))
+    }
+
+    fn offer_top(&mut self, row: Row) {
+        let parts = self.differ.as_ref().expect("Stage::Top has part families").config_signature(&row.config);
+        if self.by_parts.get(&parts).is_some_and(|old| compare_rows(&row, old) != Ordering::Less) {
+            return;
+        }
+        let (loss, matters) = (row.loss, self.balanced.as_ref().is_none_or(|worst| compare_rows(&row, worst) == Ordering::Less));
+        self.by_parts.insert(parts, row);
+        if matters {
+            let key = self.walk_key();
+            let picks = spread(&self.by_parts, MIN_DIFFERENCE);
+            self.top = Arc::new(picks.map(|x| x.map(|(parts, r)| Pick { loss: r.loss, tail: r.tail, cost: r.cost, parts: parts.clone() })));
+            let [max, first, second] = picks.map(|x| x.map(|(_, r)| r.clone()));
+            (self.max, self.min, self.balanced) = (max, first, second);
+            if self.walk_key() != key {
+                self.walk = false;
+            }
+        }
+        if loss < self.horizon {
+            if let [_, _, Some((_, third))] = spread(&self.by_parts, 2 * MIN_DIFFERENCE - 1) {
+                self.horizon = self.horizon.min(third.loss);
+            }
         }
     }
 
@@ -747,6 +877,9 @@ impl Shared {
     }
 
     fn offer(&mut self, row: Row) {
+        if self.stage == Stage::Top {
+            return self.offer_top(row);
+        }
         // Best row per exact price (prices are nonnegative, so bit order is price order).
         let key = row.cost.to_bits();
         match self.archive.get(&key) {
@@ -780,7 +913,7 @@ impl Shared {
                     }
                 }
             }
-            Stage::Done => {}
+            Stage::Top | Stage::Done => {}
         }
     }
 }
@@ -880,7 +1013,7 @@ impl<'a> Worker<'a> {
         // These were most tunings of a Balanced proof (CAR-15: 71k tunings, 13k needed).
         let dead = nb.core.is_some() && {
             self.refresh_view();
-            self.view.loss_cutoff(selected_cost).is_some_and(|k| nb.loss > k)
+            self.view.loss_cutoff(assign, selected_cost).is_some_and(|k| nb.loss > k)
         };
         if dead && crate::why::on() {
             crate::why::DEAD_PINS.fetch_add(1, AtomicOrdering::Relaxed);
@@ -888,7 +1021,7 @@ impl<'a> Worker<'a> {
         if let Some(core) = nb.core.filter(|_| !dead) {
             // Every completion shares this loss: the best tuning of the decided purchases gives it exactly.
             // A cached "above c" still decides the node when c is at least this phase's cutoff.
-            let cutoff = self.view.loss_cutoff(selected_cost);
+            let cutoff = self.view.loss_cutoff(assign, selected_cost);
             let reuse = |v: &Pin| match v {
                 Pin::Above(c) => cutoff.is_some_and(|k| *c >= k),
                 _ => true,
@@ -1035,10 +1168,23 @@ impl<'a> Worker<'a> {
     /// (each phase's winner is the unique best under `compare_rows`), only how soon nodes are pruned. Nothing is
     /// stored or looked up across runs: the build comes from this request's own search.
     fn propose(&mut self, n: &Node) {
+        if self.view.stage != Stage::Top {
+            return self.propose_apart(n, &[]);
+        }
+        // One completion per result the node could still take, each far enough from the better ones.
+        for i in 0..3 {
+            if self.view.top_alive(n)[i] {
+                let better: Vec<Signature> = self.view.top[..i].iter().flatten().map(|p| p.parts.clone()).collect();
+                self.propose_apart(n, &better);
+            }
+        }
+    }
+
+    fn propose_apart(&mut self, n: &Node, better: &[Signature]) {
         let mut assign = n.assign.to_vec();
         let mut cost = n.selected_cost;
         let mut steps = PROPOSE_STEPS;
-        if !self.complete(&mut assign, n.depth, &mut cost, &mut steps) {
+        if !self.complete(&mut assign, n.depth, &mut cost, &mut steps, better) {
             return;
         }
         self.proposals += 1;
@@ -1122,8 +1268,12 @@ impl<'a> Worker<'a> {
         }
     }
 
-    /// The cheapest-first legal completion of groups d.. within the budget (depth-first, at most `steps` tries).
-    fn complete(&mut self, assign: &mut [u16], d: usize, cost: &mut f64, steps: &mut u32) -> bool {
+    /// The cheapest-first legal completion of groups d.. within the budget (depth-first, at most `steps` tries)
+    /// that differs in at least `MIN_DIFFERENCE` families from each of `better`.
+    fn complete(&mut self, assign: &mut [u16], d: usize, cost: &mut f64, steps: &mut u32, better: &[Signature]) -> bool {
+        if better.iter().any(|b| self.view.differ.as_ref().is_some_and(|x| x.most(assign, b) < MIN_DIFFERENCE)) {
+            return false;
+        }
         if d == assign.len() {
             return true;
         }
@@ -1141,12 +1291,16 @@ impl<'a> Worker<'a> {
                 continue;
             }
             assign[d] = c as u16;
+            // An equal twin of a walked part must not pass for a different one.
+            if self.view.stage == Stage::Top && self.opts.symmetry.is_redundant(d, c) {
+                continue;
+            }
             self.s.assignment.copy_from_slice(assign);
             self.s.touch();
             // The prefix before d is legal (the node, then each step below): only group d changed.
             if self.s.possible_after(self.legality.group_bit(d)) {
                 *cost += p;
-                if self.complete(assign, d + 1, cost, steps) {
+                if self.complete(assign, d + 1, cost, steps, better) {
                     return true;
                 }
                 *cost -= p;
@@ -1169,7 +1323,7 @@ impl<'a> Worker<'a> {
         self.tune.ties_overflow = false;
         // Only tunings that can keep a node alive in this phase matter: tune up to the loss cutoff (proof in
         // pruning_proofs.md, "Pinned loss with a cutoff").
-        let cutoff = self.view.loss_cutoff(cost);
+        let cutoff = self.view.loss_cutoff(assign, cost);
         self.tune.cutoff = cutoff;
         self.tune.cut = false;
         self.tune.loss_only = true;
@@ -1490,7 +1644,7 @@ impl<'a> Worker<'a> {
                 break;
             }
             let t_pop = Instant::now();
-            let Some(entry) = pool.pop(&mut self.rng) else {
+            let Some(entry) = pool.pop(&mut self.rng, (self.view.stage == Stage::Top).then(|| self.view.max.map(|m| m.0)).flatten()) else {
                 self.prof[4] += t_pop.elapsed().as_secs_f64();
                 if pool.pending.load(AtomicOrdering::SeqCst) == 0 {
                     pool.wake.notify_all();
@@ -1542,8 +1696,13 @@ fn phase_gap(g: &Shared, pool: &Pool) -> (Option<f64>, Option<f64>, Option<f64>)
     let key = pool.min_key().min(pool.held_min());
     let open = key.is_finite().then_some(key);
     match g.stage {
-        Stage::Max | Stage::Min => {
-            let inc = if g.stage == Stage::Max { g.max.as_ref().map(|r| r.loss) } else { g.min.as_ref().map(|r| r.cost) };
+        Stage::Max | Stage::Min | Stage::Top => {
+            let inc = match g.stage {
+                Stage::Max => g.max.as_ref().map(|r| r.loss),
+                Stage::Min => g.min.as_ref().map(|r| r.cost),
+                // All three close together: the gap is the last one's, open while one is missing.
+                _ => g.balanced.as_ref().map(|r| r.loss),
+            };
             let bound = match (open, inc) {
                 (Some(b), Some(i)) => Some(b.min(i)),
                 (b, None) => b,
@@ -1564,6 +1723,30 @@ fn phase_gap(g: &Shared, pool: &Pool) -> (Option<f64>, Option<f64>, Option<f64>)
     }
 }
 
+/// An interrupted `Stage::Top`: per result, is it proven, and the lowest loss a node that could still take it allows.
+/// Max's test only tightens, so nodes dropped by a parking overflow cannot take it; an alternate they might.
+fn top_state(g: &Shared, pool: &Pool, b: &Bounder) -> ([bool; 3], [Option<f64>; 3]) {
+    let view = g.view(b);
+    let mut open = [f64::INFINITY; 3];
+    let mut test = |n: &Node| {
+        for (bound, _) in open.iter_mut().zip(view.top_alive(n)).filter(|(_, alive)| *alive) {
+            *bound = bound.min(n.loss);
+        }
+    };
+    pool.for_each_open(&mut test);
+    locked(&pool.parked).iter().for_each(&mut test);
+    let dropped = pool.park_overflow.load(AtomicOrdering::SeqCst);
+    let mut proven = [false; 3];
+    for i in 0..3 {
+        proven[i] = open[i] == f64::INFINITY && (i == 0 || proven[i - 1] && !dropped);
+    }
+    let bounds = std::array::from_fn(|i| {
+        let row = view.top[i].as_ref().map_or(f64::INFINITY, |p| p.loss);
+        Some(open[i].min(row)).filter(|x| x.is_finite() && !proven[i] && (i == 0 || !dropped))
+    });
+    (proven, bounds)
+}
+
 /// Number formatting for progress lines: 7 significant digits, null when absent or not finite.
 fn num(v: Option<f64>) -> String {
     match v {
@@ -1581,6 +1764,9 @@ fn num(v: Option<f64>) -> String {
 /// has no positive stock value, so `100 - loss` is no score) picks Max alone.
 fn picks(g: &Shared, max_only: bool) -> (Option<Row>, Option<Row>, Option<Row>) {
     let max = g.max.clone();
+    if g.differ.is_some() {
+        return (max, g.min.clone(), g.balanced.clone());
+    }
     let (mut min, mut balanced) = (None, None);
     if let Some(mx) = max.as_ref().filter(|_| !max_only) {
         if mx.score() > 0.0 {
@@ -1616,9 +1802,15 @@ fn picks(g: &Shared, max_only: bool) -> (Option<Row>, Option<Row>, Option<Row>) 
 /// row is certified; the rest are Best found.
 fn hook_line(g: &Shared, pool: &Pool, elapsed: f64, prev: &mut (Stage, u64, f64), max_only: bool) -> String {
     let progress = progress_line(g, pool, elapsed, false, prev);
-    let proven = [g.stage > Stage::Max, g.stage > Stage::Min, g.stage > Stage::Balanced];
+    let proven = if g.stage == Stage::Top {
+        // Exact with one worker only: with more, a node can change hands between the two reads.
+        let open = pool.min_key().min(pool.held_min());
+        [pool.held.len() == 1 && g.max.as_ref().is_some_and(|m| open > m.loss), false, false]
+    } else {
+        [g.stage > Stage::Max, g.stage > Stage::Min, g.stage > Stage::Balanced]
+    };
     let (max, min, balanced) = picks(g, max_only);
-    let rows: Vec<serde_json::Value> = [("Max", max), ("Min", min), ("Balanced", balanced)].into_iter().zip(proven)
+    let rows: Vec<serde_json::Value> = labels(g.differ.is_some()).into_iter().zip([max, min, balanced]).zip(proven)
         .filter_map(|((label, row), proven)| row.map(|r| {
             let mut j = row_json(&r);
             j["label"] = serde_json::json!(label);
@@ -1637,7 +1829,7 @@ pub fn row_json(row: &Row) -> serde_json::Value {
 }
 
 /// One compact progress line (spec §8, about 200 bytes), keys in this order:
-/// `t` seconds since the search started (resumed runs continue the count), `ph` max | min | bal,
+/// `t` seconds since the search started (resumed runs continue the count), `ph` max | min | bal | top,
 /// `inc` the phase's incumbent and `lb` (Max loss, Min price) or `ub` (Balanced merit) its bound over the open
 /// nodes, `gap` their distance (0 = proven), `n` nodes bounded in this phase, `nps` nodes per second since the
 /// previous line, `fr` frontier size, `pk` parked nodes, `act` workers holding a node, `done` 1 when the phase
@@ -1680,6 +1872,24 @@ impl<'a> Search<'a> {
         let parked = std::mem::take(&mut *locked(&pool.parked));
         let rewalk = pool.park_overflow.swap(false, AtomicOrdering::SeqCst);
         match g.stage {
+            Stage::Top => {
+                // Nodes dropped by a parking overflow were tested against the results of their time. A whole walk
+                // under the same Max and first alternate has tested everything against today's.
+                if rewalk && g.walk {
+                    g.stage = Stage::Done;
+                    return None;
+                }
+                if rewalk {
+                    g.walk = true;
+                } else {
+                    let view = g.view(b);
+                    if !parked.iter().any(|n| view.alive(n)) {
+                        *locked(&pool.parked) = parked;
+                        g.stage = Stage::Done;
+                        return None;
+                    }
+                }
+            }
             Stage::Max => {
                 let Some(max) = &g.max else {
                     g.stage = Stage::Done;
@@ -1757,6 +1967,7 @@ impl<'a> Search<'a> {
             "max" => Ok(Stage::Max),
             "min" => Ok(Stage::Min),
             "bal" => Ok(Stage::Balanced),
+            "top" => Ok(Stage::Top),
             other => Err(format!("checkpoint: unknown phase {other}")),
         };
         let pool = Arc::new(Pool::new(threads));
@@ -1764,6 +1975,7 @@ impl<'a> Search<'a> {
             Mutex::new(Shared {
                 stage: match &resume {
                     Some(r) => stage_of(&r.stage)?,
+                    None if self.opts.differ.is_some() => Stage::Top,
                     None => Stage::Max,
                 },
                 archive: resume.as_ref().map_or_else(BTreeMap::new, |r| r.archive.iter().map(|row| (row.cost.to_bits(), row.clone())).collect()),
@@ -1774,8 +1986,19 @@ impl<'a> Search<'a> {
                 balanced_merit: resume.as_ref().and_then(|r| r.balanced_merit).unwrap_or(f64::NEG_INFINITY),
                 line: resume.as_ref().and_then(|r| r.line),
                 error: None,
+                differ: self.opts.differ.clone(),
+                by_parts: HashMap::new(),
+                top: Arc::new([None, None, None]),
+                horizon: f64::INFINITY,
+                walk: false,
             }),
         );
+        if self.opts.differ.is_some() {
+            let mut g = locked(&shared);
+            for row in resume.iter().flat_map(|r| &r.archive) {
+                g.offer(row.clone());
+            }
+        }
         pool.peak.store(resume.as_ref().map_or(0, |r| r.frontier_peak), AtomicOrdering::Relaxed);
         pool.park_overflow.store(resume.as_ref().is_some_and(|r| r.rewalk), AtomicOrdering::SeqCst);
         let pinned = PinCache::new();
@@ -1920,13 +2143,13 @@ impl<'a> Search<'a> {
                 break;
             }
             let index = match stage {
-                Stage::Max => 0,
+                Stage::Max | Stage::Top => 0,
                 Stage::Min => 1,
                 _ => 2,
             };
             stats[index].ms += stage_started.elapsed().as_millis();
             let done = !pool.stopped.load(AtomicOrdering::SeqCst) && pool.queued.load(AtomicOrdering::SeqCst) == 0;
-            if stage == Stage::Max {
+            if index == 0 {
                 max_lower = if done {
                     g.max.as_ref().map_or(f64::INFINITY, |m| m.loss)
                 } else {
@@ -1938,15 +2161,23 @@ impl<'a> Search<'a> {
             if !done {
                 interrupted = true;
                 open_bound[index] = phase_gap(&g, &pool).1;
+                if stage == Stage::Top {
+                    (proven, open_bound) = top_state(&g, &pool, self.b);
+                }
                 break;
             }
-            proven[index] = true;
+            proven[index] = stage != Stage::Top;
             if self.opts.progress_every > 0.0 {
                 let elapsed = prior_ms as f64 / 1e3 + started.elapsed().as_secs_f64();
                 println!("{}", progress_line(&g, &pool, elapsed, true, &mut done_prev));
             }
             match Self::advance(&mut g, self.b, &self.opts, &mut stats, &pool) {
-                None => break,
+                None => {
+                    if stage == Stage::Top {
+                        proven = [true; 3];
+                    }
+                    break;
+                }
                 Some(rewalk) => {
                     let view = g.view(self.b);
                     drop(g);
@@ -2047,7 +2278,7 @@ impl<'a> Search<'a> {
                 threshold: g.threshold.is_finite().then_some(g.threshold),
                 line: g.line,
                 balanced_merit: g.balanced_merit.is_finite().then_some(g.balanced_merit),
-                archive: g.archive.values().cloned().collect(),
+                archive: g.archive.values().chain(g.by_parts.values()).cloned().collect(),
                 proven: out.proven,
                 stats: std::array::from_fn(|i| SavedStats {
                     nodes: out.stats[i].nodes,
@@ -2091,10 +2322,36 @@ mod tests {
         archive.insert(0, row(0.0, 0.0, "stock"));
         archive.insert(10, max.clone());
         let g = Shared { stage: Stage::Done, archive, max: Some(max), threshold: f64::NEG_INFINITY, min: None, balanced: None,
-            balanced_merit: f64::NEG_INFINITY, line: None, error: None };
+            balanced_merit: f64::NEG_INFINITY, line: None, error: None, differ: None, by_parts: HashMap::new(),
+            top: Arc::new([None, None, None]), horizon: f64::INFINITY, walk: false };
         let (mx, mn, bal) = picks(&g, true);
         assert!(mx.is_some() && mn.is_none() && bal.is_none());
         let (_, mn, _) = picks(&g, false);
         assert!(mn.is_some(), "without max_only the stock row is Min");
+    }
+
+    /// A walk from the root in which Max's parts change and change back dropped nodes against the parts in between,
+    /// so it is not a whole walk under one Max.
+    #[test]
+    fn a_walk_ends_when_max_changes_parts_and_back() {
+        let slots = ["x", "y", "z"];
+        let differ = Differ {
+            parts: (0..3).map(|f| vec![None, Some((f, 2 * f)), Some((f, 2 * f + 1))]).collect(),
+            touches: vec![1, 2, 4],
+            paths: slots.iter().enumerate().map(|(i, s)| (s.to_string(), i)).collect(),
+            items: vec![HashMap::from([("a".into(), 1), ("b".into(), 2)]); 3],
+        };
+        let build = |loss: f64, item: &str| Row { config: slots.iter().map(|s| (s.to_string(), item.to_string())).collect(), ..row(loss, 1.0, item) };
+        let mut g = Shared { stage: Stage::Top, archive: BTreeMap::new(), max: None, threshold: f64::NEG_INFINITY, min: None, balanced: None,
+            balanced_merit: f64::NEG_INFINITY, line: None, error: None, differ: Some(Arc::new(differ)), by_parts: HashMap::new(),
+            top: Arc::new([None, None, None]), horizon: f64::INFINITY, walk: false };
+        g.offer(build(10.0, "a"));
+        g.offer(build(11.0, "b"));
+        g.walk = true;
+        g.offer(build(9.5, "a"));
+        assert!(g.walk, "a better Max with the same parts keeps the walk");
+        g.offer(build(9.0, "b"));
+        g.offer(build(8.0, "a"));
+        assert!(!g.walk, "the walk saw two different Max builds");
     }
 }

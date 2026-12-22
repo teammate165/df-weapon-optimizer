@@ -1584,7 +1584,60 @@ Stall report and numbers: [stall report](../sweeps/rust_profile_stalls.md#2026-1
 - *Proof:* the real sum of a build's terms is `δN + Σeᵢ` with `|eᵢ| ≤ 1e-13`; a build mounts far fewer than 1,000 terms on one target, so the term error is under 1e-10. The float running sum is within `n·EPS·mag ≤ 1000 · 2.3e-16 · 1e4 < 3e-9` of the real sum. Both are well under `τ`, so the float value is within `τ` of `δN`. No lattice point inside `[lo, hi]` is lost: the rounded ends keep `τ` of slack each way, and an end that lands on a lattice point to within rounding of the division keeps it. An empty result means no build in the box.
 - *Checklist (all four):* inputs: only fields of slots already loss, tail or limit inputs, and the model's own operation values. No cache key changes: the shaved box feeds the bound only, and pins, tie records and representatives are as before. Ties: unchanged, losses still compare exactly at leaves. Rounding: outward, as above. Zero weights: the slot sets come from `core_loss_targets`, `tail_targets` and the limits. Scope: stat limits only; the unlimited bound (`bound_unlimited`) is untouched.
 
+**Weighted pairs** (2026-12-22, `Links::pairs`; the coupled targets above with a slope `k`).
+- *Claim:* for any finite `k ≠ 0`, carrying `diff = Σ (term to y) − k·Σ (term to x)` and intersecting `y` with `k·x + d` and `x` with `(y − d)/k` drops no build. `alike_pairs` picks `k` as the slope along which a tuning control moves a limited `x` and a loss or tail input `y` (AKM: recoil −1.0, kick −0.8 per unit of ADS time), so such a control leaves `diff` constant and the bound charges recoil for meeting the limit.
+- *Proof:* the argument above with `x` replaced by `k·x`. Each term range is scaled with outward rounding. `y`'s float sum is within `n₂·EPS·m₂` of its real sum and `k·x`'s within `|k|·n₁·EPS·m₁`; the carried magnitude `|k|·m₁ + m₂` and count `n₁ + n₂` dominate both. `couple` scales and divides interval ends with outward rounding and takes the smaller and larger result, so the sign of `k` does not matter. How `k` is chosen affects speed only.
+
+**Split trades** (2026-12-22, `Links::split`, `Evaluator::split_loss`).
+- *Claim:* let `y1`, `y2` be two slots traded against the same `x` by different controls. The box carries `D ∋ c1·y1 + c2·y2 + s·x` (`c1, c2 > 0`, `s = ±1`) as one sum. The least loss bound over slices of `y1`'s range, each with `y2 ≥ (D.lo − max(s·x) − c1·y1.hi)/c2`, bounds the loss of every limit-meeting build in the box.
+- *Proof:* `D` encloses the float values by the weighted-pair argument with three terms. The slices cover `y1`'s range, so a limit-meeting build lies in one of them. There `c2·y2 ≥ D.lo − s·x − c1·y1`, which is at least the stated floor, computed with downward rounding; `couple` and `box_bound` then bound that slice as they bound any box. A slice with no possible value holds no limit-meeting build. A child slice takes the larger of its own bound and its parent's, both valid. The later entries keep the unsliced box's bound. Slicing runs before `shave_products`, which rewrites the Mult_A fields it reads; the slices do not need that rewrite, whose unsliced result is the starting bound.
+
+**Cheaper `restrict`** (2026-12-22). `restrict` only narrows hulls, so skipping any of its tests is sound. It now skips controls that write no limit input, does not rerun after such a control (the parent's narrowed hulls still contain every limit-meeting completion of the child), and asks `Evaluator::possible`, which runs the same limit tests as `bound` without computing the loss.
+
+**Position blocks** (2026-12-22, `TuneControl::blocks`; every request, limited or not).
+- *Claim:* a tuning may bound a run of 10 positions by their hull, and skip the run when that bound fails the test a position's bound would have to pass.
+- *Proof:* the hull contains each position's contribution, so its box contains each position's box and its bound is no higher. Every skip test in `best_tuning` is monotone in the bound. A run that passes is replaced by its positions. The hull must be built from the finished points: the joint kick sums are set after the controls are created, and blocks built before that certified wrong M4A1 builds (caught the same day, before any release; `setup_joint` now rebuilds them).
+
+*Checklist (these four):* inputs: only fields of slots already loss, tail or limit inputs. Zero weights: the pairs come from the same slot sets. Cache keys and representatives: unchanged. Ties: losses still compare exactly at loss leaves, and an equal block bound is opened. Rounding: outward. Scope: pairs, split and `restrict` under stat limits only; blocks always. *Evidence:* the oracle brute-forces perceived recoil under a binding ADS-time limit; `--check-bound` found 0 violations in 4,560 samples (AKM and M4A1, with and without limits).
+
 **Loss-only pin cutoff** (`tune.rs` `best_tuning`, children of a node at or below the loss leaf).
 - *Claim:* in a pin's tuning (`loss_only` and `record_ties`, set only by `pinned_loss`), once the best row's loss equals the current loss leaf's exact loss, the leaf's remaining limit-control completions can be skipped.
 - *Proof:* `pinned_loss` reads the row's loss, the ties recorded at loss leaves (before this cutoff), and `tail[0]`, which the loss fixes. The skipped completions share the leaf's loss, so they change none of these.
 - *Checklist:* cache: the cached pin holds the loss and the ties, both unchanged. Ties: recorded at `depth == loss_controls`, before any skip. Proposals and full leaf tunings still search the whole tail: a proposal's tail prunes, and skipping it lost two Custom grid cases at 10 s.
+
+## Operations alternates (2026-12-22)
+
+Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `differ.rs`; the counting rules are in `tools/build_difference.mjs`). Order builds by `compare_rows`. Max `M` is the first; Alternate 1 `A` is the first that differs from `M` in at least 3 part families; Alternate 2 `C` is the first that differs so from both. One search proves all three.
+
+**Distance.** A build's value in a family is the set of its counted labels, and `count` is the number of families whose sets differ. That is a Hamming distance, so the triangle inequality holds.
+
+**Partial bound** (`Differ::most`).
+- *Claim:* no completion of a node differs from a fixed build in more families than `most` says.
+- *Proof:* a family that no undecided group can write has its final set already. Every other family counts as different. The unit test checks every completion of a small model.
+
+**One row per set of counted parts** (`by_parts`).
+- *Claim:* picking the three results from the best row per signature equals picking them from all rows seen.
+- *Proof:* rows with one signature are equally far from every build, so each pick allows all or none of them, and the best one ranks first. Two of them can never both be results: they are 0 apart.
+
+**Dead nodes and termination** (`top_alive`, `advance`).
+- *Claim:* when no frontier or parked node is alive against the current picks, the picks are final.
+- *Proof:* suppose the true `M` was never offered. The node holding it could still beat the current Max, so it is alive: a contradiction. So Max is `M`. The true `A` differs from `M` in 3 families, so `most` allows it, and it ranks at or before the current Alternate 1, so its node is alive unless it was offered. The same holds for `C` once `M` and `A` are fixed.
+- A dead node can come back to life: a new Max or Alternate 1 with other parts allows other builds. Dead nodes are therefore parked, not dropped, and tested again when the frontier is empty.
+
+**Parking overflow** (`Shared::walk`). Past `park_cap` dead nodes are lost, so the search walks again from the root.
+- *Claim:* a whole walk during which the counted parts of Max and Alternate 1 never changed is final, lost nodes included.
+- *Proof:* with those parts fixed, the three `reach` tests are fixed and each pick only improves, so a node that was dead at any moment of the walk is dead at its end. Any change clears `walk`, also one that is later undone: nodes lost in between were tested against other parts (unit test `a_walk_ends_when_max_changes_parts_and_back`).
+
+**Horizon.** Nodes above the horizon are dropped for good.
+- *Claim:* if three offered rows differ pairwise in at least 5 families, no result ranks after the worst of them.
+- *Proof:* a build within 2 families of two of the rows would put them at most 4 apart, so each build is within 2 families of at most one row. `M` and `A` together rule out at most two of the three, and the third is allowed as Alternate 2. So `C`, and with it `A` and `M`, is no worse. The test is strict (`loss > horizon` drops), so ties survive.
+
+**Pin cutoff** (`loss_cutoff`). The largest loss among the results the node can still reach; none while a reachable result is missing. A larger loss beats no reachable result, so the node is dead whatever the exact loss is. A cached `Above(c)` is reused only when `c` is at least the current cutoff, as in the other phases.
+
+**Interruption** (`top_state`). Max is proven when no open or parked node could beat it: that test only tightens, so overflow does not matter. An alternate is proven only if every better result is and no node was lost.
+
+**Equal parts.**
+- Parts with the same effects, tuning, sockets and price share one label (`nameOf`), so an equal copy under another id never counts as a difference.
+- The patch rules choose slots by effect, and some counted parts have only patch effects (AKM grip bases, bipod, stock pad). With alternates on, `patch_groups` leaves out every slot with a counted choice, and `redundant` twins must have the same family and label. So symmetry and packages only ever merge or drop a build in favour of one with the same signature that ranks no worse: the kept build takes any result the dropped one could. Before this, an AKM case certified a wrong alternate (review, 2026-12-22; now an oracle fixture).
+
+**Checklist:** ties: strict tests only, as for Max. Cache: pins hold exact losses or `Above(c)`, unchanged. Decision order: counted groups first, which any exact search allows. Rounding: `most` is integer. Scope: Operations only, off under `max_only`. Checked against brute force for recoil and Custom, with one and all threads and with `--park-cap 1`.

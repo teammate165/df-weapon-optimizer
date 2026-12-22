@@ -4,6 +4,7 @@ pub mod bound;
 pub mod boxeval;
 pub mod chart;
 pub mod curves;
+pub mod differ;
 pub mod fire;
 pub mod fold;
 pub mod interval;

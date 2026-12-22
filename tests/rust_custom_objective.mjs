@@ -109,8 +109,14 @@ if (zero) {
   assert(Math.abs(maxOf(alone).objective_values[0] - maxOf(recoil).loss) < 1e-9,
     `perceived entry ${maxOf(alone).objective_values[0]} vs Lowest Recoil ${maxOf(recoil).loss}`);
   for (const row of alone.results) assert.equal(row.replay, 'identical');
-  const limited = await solve(AKM, 'sol', {...custom([perceived, {stat: 'adsTime', direction: 'lower'}]), stat_limits: {adsTime: 300}});
+  const question = {...custom([perceived, {stat: 'adsTime', direction: 'lower'}]), stat_limits: {adsTime: 300}};
+  const limited = await solve(AKM, 'sol', {...question, max_only: true});
   assert.equal(limited.exit, 0, 'AKM perceived + ADS time not certified');
+  // The alternates stayed open after 100 s until the bound charged recoil for meeting the ADS limit (2026-12-22).
+  const together = await solve(AKM, 'sol', question, {seconds: 45});
+  assert.equal(together.exit, 0, 'AKM perceived + ADS time alternates not certified');
+  assert.equal(together.results[0].loss, limited.results[0].loss);
+  for (const row of together.results) assert.equal(row.replay, 'identical');
   for (const row of limited.results) {
     assert.equal(row.replay, 'identical');
     assert(row.objective_values[1] <= 300, `ADS time ${row.objective_values[1]}`);

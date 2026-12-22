@@ -3,6 +3,7 @@ import {timedRecoil} from './timed_recoil.mjs';
 import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs';
 import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs';
 import {presets} from './optimizer_presets.mjs';
+import {alternatesNote,createDifference,MIN_DIFFERENCE} from './build_difference.mjs';
 import {selectCategories,cheapestGate} from './optimizer_selection.mjs';
 
 async function loadRuntime(directory) {
@@ -55,6 +56,8 @@ export async function generatePasses(input, runtime) {
   const baseline_stats=Object.fromEntries(Object.entries(statIds).map(([key,id])=>[key,baseNumeric.mainAttr[id]]));
   const baselinePath=timedRecoil(pack,resolve([]),{},r,timedModules);
   const costs=mode==='bd'?shop.partCosts:prices;
+  const difference=mode==='sol'?createDifference({pack,mode,kernel,costs}):null;
+  let alternatesFound=2;
   const cost=build=> {
     let total=0; const missing=[];
     for (const m of build.mounted.filter(m=>m.source==='equipped')) {
@@ -127,10 +130,18 @@ export async function generatePasses(input, runtime) {
     }
     return out;
   };
-  const search=(budget,seed,target=null,anchor=null)=>{
-    const direction=target===null?'Max':seed?'Reduce cost':'Build from locks';
+  // `apart`: builds the result must differ from in MIN_DIFFERENCE parts (Operations alternates).
+  const search=(budget,seed,target=null,anchor=null,apart=null)=>{
+    const direction=apart?`Alternate ${apart.length}`:target===null?'Max':seed?'Reduce cost':'Build from locks';
     const targetScore=target===null?null:targetLoss(anchor,target);
-    const better=constraints.better(targetScore);
+    const ranks=constraints.better(targetScore);
+    // How many parts a build still lacks. Fewer comes first, so a search that starts at Max walks away from it.
+    const lacking=new WeakMap();
+    const lacks=c=>{
+      if(!lacking.has(c.config))lacking.set(c.config,apart.reduce((sum,row)=>sum+Math.max(0,MIN_DIFFERENCE-difference.count(c.config,row.config)),0));
+      return lacking.get(c.config);
+    };
+    const better=apart?(a,b)=>lacks(a)-lacks(b)?lacks(a)<lacks(b):ranks(a,b):ranks;
     let completed=0,incumbent;
     report(direction,0,budget,null,true);
     const evaluateSingle=(config,tunes={})=>{
@@ -251,7 +262,7 @@ export async function generatePasses(input, runtime) {
       if(passesWithoutImprovement>=noImprovementLimit){converged=true;break;}
     }
     runs.push({direction,target_effectiveness_percent:target,budget,completed_passes:completed,converged});
-    return {...best,converged};
+    return apart&&lacks(best)?null:{...best,converged};
   };
   const publish=(best,label,budget,target=null,anchor=null,categoryNote=null)=>{
     if(!best){results.push({label,budget,status:'not_found',reason:'No valid starting build found within the budget.'});return;}
@@ -272,10 +283,27 @@ export async function generatePasses(input, runtime) {
     const label=budgets.length===1?'Max':['Min','Balanced','Max'][index];
     if(settings.automatic && budgets.length===1 && (mode==='mp' || !anchor || !eligible(anchor))){
       publish(anchor,'Max',budget);
+      if(mode==='sol')continue;
       for(const name of ['Balanced','Min']){
         if(anchor&&eligible(anchor))results.push({label:name,budget,status:'unavailable',reason:'Cost is unavailable in Warfare; no distinct price-based alternative can be selected.'});
         else publish(anchor,name,budget);
       }
+      continue;
+    }
+    if(settings.automatic && budgets.length===1 && mode==='sol'){
+      const rank=comparator(settings.minimums),picks=[anchor];
+      while(picks.length<3){
+        const next=[anchor,null].map(seed=>search(budget,seed,null,null,picks)).filter(row=>row&&eligible(row));
+        if(!next.length)break;
+        picks.push(next.reduce((a,b)=>rank(b,a)?b:a));
+      }
+      // The picks differ pairwise, so if an alternate's search beat Max they only trade places.
+      picks.sort((a,b)=>rank(a,b)?-1:rank(b,a)?1:0);
+      for(const [i,pick] of picks.entries()){
+        publish(pick,i?`Alternate ${i}`:'Max',budget);
+        if(i)results.at(-1).differences=picks.slice(0,i).map(other=>difference.count(pick.config,other.config));
+      }
+      alternatesFound=picks.length-1;
       continue;
     }
     if(budgets.length===1 && mode!=='mp' && anchor && eligible(anchor)){
@@ -307,7 +335,7 @@ export async function generatePasses(input, runtime) {
       }
     }else publish(anchor,label,budget);
   }
-  if(settings.automatic){
+  if(settings.automatic&&mode!=='sol'){
     results.sort((a,b)=>['Max','Balanced','Min'].indexOf(a.label)-['Max','Balanced','Min'].indexOf(b.label));
     const seen=new Set();
     for(let i=0;i<results.length;i++)if(results[i].status==='best_found'){
@@ -317,5 +345,5 @@ export async function generatePasses(input, runtime) {
     }
   }
   const ignoredLimits=ignoredStatLimits(pack,settings.detailedLimits);
-  return {...(ignoredLimits.length?{ignored_stat_limits:ignoredLimits}:{}),...(patternConstraint?{pattern_constraint:patternConstraint}:{}),search_method:'coordinate_passes',solver:{name:'Coordinate passes',passes,runs,evaluated,elapsed_ms:performance.now()-started,global_optimality:false},weapon_id:pack.weaponId,mode,preset:settings.preset,output_standard:settings.automatic?'max_balanced_min':'custom_targets',recoil_context:'ads',selection:!settings.automatic?'custom_targets':objectiveNames?.length>1?'lexicographic':'weighted',objective_names:objectiveNames,limitations,cheapest_gate_percent:mode==='mp'?null:cheapestGate,minimum_stats:settings.minimums,...(detailedStatsFor?{stat_limits:settings.detailedLimits}:{}),effectiveness_definition:'ADS recoil improvement over default; Handling breaks recoil ties',experimental:true,method:'Coordinate search; no global optimality guarantee',score_model:presets[settings.preset].description,weights,baseline,baseline_stats,baseline_score:0,baseline_loss:100,score_direction:'higher',score_definition:'Percent reduction of primary loss from the default build; default = 0; higher is better',baseline_recoil_path:baselinePath,tier,provenance:input.provenance,results};
+  return {...(ignoredLimits.length?{ignored_stat_limits:ignoredLimits}:{}),...(patternConstraint?{pattern_constraint:patternConstraint}:{}),search_method:'coordinate_passes',solver:{name:'Coordinate passes',passes,runs,evaluated,elapsed_ms:performance.now()-started,global_optimality:false},weapon_id:pack.weaponId,mode,preset:settings.preset,...(alternatesFound<2?{alternates_note:alternatesNote(alternatesFound,false)}:{}),output_standard:settings.automatic?mode==='sol'?'max_alternates':'max_balanced_min':'custom_targets',recoil_context:'ads',selection:!settings.automatic?'custom_targets':objectiveNames?.length>1?'lexicographic':'weighted',objective_names:objectiveNames,limitations,cheapest_gate_percent:mode==='mp'?null:cheapestGate,minimum_stats:settings.minimums,...(detailedStatsFor?{stat_limits:settings.detailedLimits}:{}),effectiveness_definition:'ADS recoil improvement over default; Handling breaks recoil ties',experimental:true,method:'Coordinate search; no global optimality guarantee',score_model:presets[settings.preset].description,weights,baseline,baseline_stats,baseline_score:0,baseline_loss:100,score_direction:'higher',score_definition:'Percent reduction of primary loss from the default build; default = 0; higher is better',baseline_recoil_path:baselinePath,tier,provenance:input.provenance,results};
 }

@@ -37,8 +37,32 @@ pub const SCORED: usize = CORE + 8;
 pub const KICK6: [usize; 6] = [KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V];
 /// Most parameter sets of the joint kick bound (`JointKick`).
 pub const NJ: usize = 8;
-/// Most coupled target pairs (`Evaluator::pairs`).
-pub const NPAIRS: usize = 4;
+/// Most coupled target pairs (`Links::pairs`), plus one entry for the `Split` sum.
+pub const NPAIRS: usize = 8;
+
+/// Linear relations between Mult_A sums that a box carries (`bound.rs` `alike_pairs`).
+#[derive(Clone, Debug, Default)]
+pub struct Links {
+    /// Coupled targets (`Evaluator::couple`): (x, y, k), carrying y − k·x.
+    pub pairs: Vec<(usize, usize, f64)>,
+    pub split: Option<Split>,
+}
+
+/// Two loss inputs y1 and y2 that different controls trade against the same limited x: the box carries
+/// c1·y1 + c2·y2 + sign·x, which such a control does not change. The pairs alone let y1's controls and y2's
+/// controls each assume the others meet the limit (`Evaluator::split_loss`).
+#[derive(Clone, Debug)]
+pub struct Split {
+    pub x: usize,
+    pub y1: usize,
+    pub y2: usize,
+    pub c1: f64,
+    pub c2: f64,
+    pub sign: f64,
+}
+
+/// Halvings of y1's range per `split_loss` call (two bounds each).
+const SPLITS: usize = 6;
 
 /// Enclosures of one target's fold fields: the possible `initial` writes (and whether one always happens),
 /// the addend sum, the Mult_A sum and the Mult_C product.
@@ -105,7 +129,8 @@ pub struct BoxIn {
     pub refs: Option<Refs>,
     /// Joint kick sums (`JointKick`): per parameter set, a lower bound of the build's log-linear kick term.
     pub joint: [f64; NJ],
-    /// Per coupled pair (x, y) of `Evaluator::pairs`: an enclosure of every build's float Mult_A of y minus that of x.
+    /// Per coupled pair (x, y, k) of `Links::pairs`: an enclosure of every build's float Mult_A of y minus k times
+    /// that of x; the last entry encloses the `Split` sum.
     pub diffs: [Iv; NPAIRS],
 }
 
@@ -141,12 +166,12 @@ pub struct Evaluator {
     /// Floors: (index into `mains`, base, minimum), in request order.
     floor_mains: Vec<(usize, f64, f64)>,
     /// Targets the limited stats read.
-    limit_reads: Vec<u32>,
+    pub limit_reads: Vec<u32>,
     /// Box slots a stat limit and the loss or a later entry read (`shave`).
     shave_slots: Vec<usize>,
     /// Coupled targets (`couple`): slot pairs (x, y) that every tuning control writes with the same Mult_A values, so
     /// within a layout their Mult_A sums differ by a constant (`Bounder::new` sets them).
-    pub pairs: Vec<(usize, usize)>,
+    pub links: Links,
     /// Per slot, a step every Mult_A term written to it is a whole multiple of (0: none; `Bounder::new` sets them).
     pub lattice: [f64; SCORED],
     /// The joint kick bound's parameters, when it applies (`Bounder::new` sets them).
@@ -676,7 +701,7 @@ impl Evaluator {
             tail_reads,
             tail_span,
             shave_slots: Vec::new(),
-            pairs: Vec::new(),
+            links: Links::default(),
             lattice: [0.0; SCORED],
         };
         let (loss, tail) = (e.core_loss_targets(), e.tail_targets());
@@ -849,18 +874,24 @@ impl Evaluator {
         self.bound_with(p, b, false)
     }
 
-    fn bound_with(&self, p: &Prepared, b: &BoxIn, check_limits: bool) -> Option<Bound> {
-        if let Timing::Infeasible = b.timing {
-            return None;
+    /// Can some build in the box meet the stat limits? `bound(..).is_some()` without the loss, which costs most of it.
+    pub fn possible(&self, p: &Prepared, b: &BoxIn) -> bool {
+        if self.limits.pattern_max.is_some() {
+            return self.bound(p, b).is_some();
         }
+        !matches!(b.timing, Timing::Infeasible) && self.mapped(b).is_none_or(|mut tb| self.narrow(&mut tb, b) && self.shave_products(&mut tb, b))
+    }
+
+    /// The box's targets with the main-attribute curve mappings applied, after the fold in model order. None when a
+    /// main leaves its curve table.
+    fn mapped(&self, b: &BoxIn) -> Option<[TargetBox; SCORED]> {
         let mut tb = b.targets;
-        // Main-attribute curve mappings, applied after the fold in model order.
         for map in &self.mappings {
             let (lo, hi) = b.mains[map.main];
             let base = self.main_bases[map.main] as i64;
             let (a, z) = (base + lo - map.lo, base + hi - map.lo);
             if a < 0 || z as usize >= map.table.len() {
-                return Some(Bound { loss: f64::NEG_INFINITY, tail: crate::objective::Tail::neg_infinite(crate::objective::MAX_TERMS as u8) });
+                return None;
             }
             let mut r = Iv::point(map.table[a as usize]);
             for k in a..=z {
@@ -877,20 +908,92 @@ impl Evaluator {
                 MappingType::AbsoluteThenScale => unreachable!(),
             }
         }
-        if check_limits && self.limits.any() {
-            if !self.limits_possible(&tb, b) {
-                return None;
-            }
-            if !self.shave(&mut tb, b) {
-                return None;
-            }
-            if !self.pairs.is_empty() && !(self.couple(&mut tb, b) && self.limits_possible(&tb, b)) {
-                return None;
-            }
-            if !self.shave_products(&mut tb, b) {
-                return None;
-            }
+        Some(tb)
+    }
+
+    /// Narrow the box to what the stat limits allow. False: no build in it meets them.
+    fn narrow(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn) -> bool {
+        !self.limits.any()
+            || (self.limits_possible(tb, b)
+                && self.shave(tb, b)
+                && (self.links.pairs.is_empty() || (self.couple(tb, b) && self.limits_possible(tb, b))))
+    }
+
+    /// Raise the loss bound of a box whose cheapest y1 and y2 cannot be had together under the limit on x (proof in
+    /// `docs/optimization/pruning_proofs.md`, "Split trades"): cut y1's range into slices, give each slice the least y2
+    /// the carried sum allows, and return the least loss bound over the slices, halving the least one each time.
+    /// None: no slice holds a limit-meeting build.
+    fn split_loss(&self, p: &Prepared, tb: &[TargetBox; SCORED], b: &BoxIn, whole: f64) -> Option<f64> {
+        let Some(s) = &self.links.split else { return Some(whole) };
+        let d = b.diffs[NPAIRS - 1].lo;
+        // Least c1·y1 + c2·y2 of a build whose x lies in `tb`.
+        let need = |tb: &[TargetBox; SCORED]| {
+            let x = tb[s.x].mult_a;
+            down(d - if s.sign > 0.0 { x.hi } else { -x.lo })
+        };
+        let (y1, y2) = (tb[s.y1].mult_a, tb[s.y2].mult_a);
+        // Active only when the box's low corner breaks the relation by more than rounding.
+        if !(y1.lo.is_finite() && y1.hi.is_finite() && y2.lo.is_finite() && s.c1 * y1.lo + s.c2 * y2.lo + 1e-9 < need(tb)) {
+            return Some(whole);
         }
+        let slice = |lo: f64, hi: f64| -> f64 {
+            let mut t = *tb;
+            t[s.y1].mult_a = Iv::new(lo, hi);
+            if !self.couple(&mut t, b) {
+                return f64::INFINITY;
+            }
+            let least = down(down(need(&t) - up(s.c1 * t[s.y1].mult_a.hi)) / s.c2);
+            let m = t[s.y2].mult_a;
+            if least > m.hi {
+                return f64::INFINITY;
+            }
+            t[s.y2].mult_a = Iv::new(m.lo.max(least), m.hi);
+            if !self.couple(&mut t, b) {
+                return f64::INFINITY;
+            }
+            self.box_bound(p, &t, b, true).map_or(f64::INFINITY, |r| r.loss)
+        };
+        let mut parts = [(f64::INFINITY, 0.0, 0.0); SPLITS + 1];
+        parts[0] = (whole, y1.lo, y1.hi);
+        for n in 1..=SPLITS {
+            let i = (0..n).min_by(|&i, &j| parts[i].0.total_cmp(&parts[j].0)).unwrap();
+            let (loss, lo, hi) = parts[i];
+            let mid = 0.5 * (lo + hi);
+            if loss == f64::INFINITY || !(lo < mid && mid < hi) {
+                break;
+            }
+            // A slice's bound may round below its parent's; the parent's still holds.
+            parts[i] = (slice(lo, mid).max(loss), lo, mid);
+            parts[n] = (slice(mid, hi).max(loss), mid, hi);
+        }
+        let least = parts.iter().map(|x| x.0).fold(f64::INFINITY, f64::min);
+        (least < f64::INFINITY).then_some(least)
+    }
+
+    fn bound_with(&self, p: &Prepared, b: &BoxIn, check_limits: bool) -> Option<Bound> {
+        if let Timing::Infeasible = b.timing {
+            return None;
+        }
+        let Some(mut tb) = self.mapped(b) else {
+            return Some(Bound { loss: f64::NEG_INFINITY, tail: crate::objective::Tail::neg_infinite(crate::objective::MAX_TERMS as u8) });
+        };
+        if !check_limits || !self.limits.any() {
+            return self.box_bound(p, &tb, b, check_limits);
+        }
+        if !self.narrow(&mut tb, b) {
+            return None;
+        }
+        let split = tb;
+        if !self.shave_products(&mut tb, b) {
+            return None;
+        }
+        let mut bound = self.box_bound(p, &tb, b, true)?;
+        bound.loss = self.split_loss(p, &split, b, bound.loss)?;
+        Some(bound)
+    }
+
+    /// The bound of a box whose targets are already mapped and narrowed.
+    fn box_bound(&self, p: &Prepared, tb: &[TargetBox; SCORED], b: &BoxIn, check_limits: bool) -> Option<Bound> {
         let value = |i: usize| -> Iv {
             let t = &tb[i];
             let start = match (t.initial, t.forced) {
@@ -901,7 +1004,7 @@ impl Evaluator {
             start.add(t.addend).mul(Iv::point(1.0).add(t.mult_a)).mul(t.mult_c)
         };
         if self.objective.custom {
-            return self.custom_bound(p, &tb, b, &value);
+            return self.custom_bound(p, tb, b, &value);
         }
         let (lower, pattern) = self.recoil_lower(p, &value, b);
         // The pattern cap: every build's pattern is at least the bound.
@@ -1094,28 +1197,31 @@ impl Evaluator {
     }
 
     /// Set the coupled pairs; their limited members are shaved too, so a limit on one reaches the other.
-    pub fn set_pairs(&mut self, pairs: Vec<(usize, usize)>) {
+    pub fn set_links(&mut self, links: Links) {
         let limited = self.limit_slots();
-        for &(x, y) in &pairs {
+        for &(x, y, _) in &links.pairs {
             for t in [x, y] {
                 if limited.contains(&t) && !self.shave_slots.contains(&t) {
                     self.shave_slots.push(t);
                 }
             }
         }
-        self.pairs = pairs;
+        self.links = links;
     }
 
     /// Intersect each coupled pair's Mult_A ranges through their difference (proof in
-    /// `docs/optimization/pruning_proofs.md`, "Coupled targets"): y = x + d with d in `b.diffs`, so x lies in
-    /// x ∩ (y − d) and y in y ∩ (x + d). False when one becomes empty: no build in the box meets the limits.
+    /// `docs/optimization/pruning_proofs.md`, "Coupled targets"): y = k·x + d with d in `b.diffs`, so x lies in
+    /// x ∩ (y − d)/k and y in y ∩ (k·x + d). False when one becomes empty: no build in the box meets the limits.
     fn couple(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn) -> bool {
-        for (j, &(x, y)) in self.pairs.iter().enumerate() {
+        for (j, &(x, y, k)) in self.links.pairs.iter().enumerate() {
             let d = b.diffs[j];
             let (mx, my) = (tb[x].mult_a, tb[y].mult_a);
             // Real enclosures, rounded outward (Iv::add/sub enclose float results, not real ones).
             let vx = Iv::new(down(my.lo - d.hi), up(my.hi - d.lo));
-            let vy = Iv::new(down(mx.lo + d.lo), up(mx.hi + d.hi));
+            let ends = |a: f64, b: f64| Iv::new(down(a.min(b)), up(a.max(b)));
+            let vx = if k == 1.0 { vx } else { ends(vx.lo / k, vx.hi / k) };
+            let kx = if k == 1.0 { mx } else { ends(k * mx.lo, k * mx.hi) };
+            let vy = Iv::new(down(kx.lo + d.lo), up(kx.hi + d.hi));
             let nx = Iv::new(mx.lo.max(vx.lo), mx.hi.min(vx.hi));
             let ny = Iv::new(my.lo.max(vy.lo), my.hi.min(vy.hi));
             // An unbounded end gives NaN, which down/up turn into ±∞: no narrowing.

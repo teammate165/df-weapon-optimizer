@@ -20,8 +20,8 @@ import {existsSync, readdirSync, readFileSync, statSync} from 'node:fs';
 import {basename, dirname, join} from 'node:path';
 
 const usage = 'node tools/proof_digest.mjs <progress.jsonl | proof.json | case.log>... | <sweep dir> <weapon id> [--mode bd]';
-const PHASES = {maximum: 'max', minimum: 'min', balanced: 'bal'};
-const LABELS = {max: 'Max', min: 'Min', bal: 'Bal'};
+const PHASES = {maximum: 'max', minimum: 'min', balanced: 'bal', alternate1: 'alt1', alternate2: 'alt2'};
+const LABELS = {max: 'Max', min: 'Min', bal: 'Bal', top: 'Max+alternates', alt1: 'Alt 1', alt2: 'Alt 2'};
 const phaseName = value => PHASES[value] ?? value;
 
 function fail(message) {

@@ -117,9 +117,9 @@ fn quoted(s: &str) -> String {
 
 impl Packages {
     /// None when any condition the proof needs fails (the reduction is then off).
-    pub fn new(m: &Model, legality: &Legality, control_adds: &dyn Fn(u32) -> bool, dirs: &HashMap<String, Dir>, dominance: bool) -> Option<Packages> {
+    pub fn new(m: &Model, legality: &Legality, control_adds: &dyn Fn(u32) -> bool, dirs: &HashMap<String, Dir>, dominance: bool, alternates: bool) -> Option<Packages> {
         let groups = &legality.groups;
-        let mut block = crate::symmetry::patch_groups(m, legality, control_adds);
+        let mut block = crate::symmetry::patch_groups(m, legality, control_adds, alternates);
         if block.len() < 2 {
             return None;
         }

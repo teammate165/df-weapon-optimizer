@@ -231,6 +231,41 @@ const tileLayout = () => {
     await shared.close();
     checks.push('Legacy toggle: hidden by default, shown, unmounted when unticked');
 
+    // Operations: one budget that includes the weapon, and Max with alternates that differ from it.
+    const ops = await browser.newPage({viewport: {width: 1440, height: 900}});
+    ops.on('pageerror', e => errors.push(e.message));
+    await ops.goto(url, {waitUntil: 'domcontentloaded'}); await ready(ops);
+    await ops.selectOption('#mode', 'sol'); await ready(ops);
+    const pick = async (id, name) => {
+      await ops.click('#choose-weapon'); await ops.click(`[data-weapon="${id}"]`);
+      await ops.waitForFunction(name => document.querySelector('#weapon-name').textContent.startsWith(name), name); await ready(ops);
+      await ops.click('#optimizer-tab');
+    };
+    await pick('18020000003', 'Vector');
+    assert.equal(await ops.textContent('label[for="budget-0"]'), 'Budget');
+    assert.equal(await ops.inputValue('#budget-0'), '500000');
+    assert.equal(await ops.textContent('#budget-help'), 'Includes the weapon');
+    await ops.click('#generate');
+    await ops.waitForSelector('.result-picker', {timeout: 60000});
+    assert.deepEqual(await ops.$$eval('.result-picker button', b => b.map(x => x.textContent)), ['Max', 'Alternate 1', 'Alternate 2']);
+    const number = text => Number(text.replace(/[^\d]/g, ''));
+    for (const index of [0, 1, 2]) {
+      await ops.click(`[data-result="${index}"]`);
+      const cost = await ops.$eval('[aria-label="Build cost"]', cell => ({total: cell.querySelector('strong').textContent, split: cell.querySelector('small').textContent}));
+      const [weapon, parts] = cost.split.split('+').map(number);
+      assert(weapon > 0 && weapon + parts === number(cost.total) && number(cost.total) <= 500000, JSON.stringify(cost));
+      const versus = await ops.$('#alternate-result');
+      assert.equal(Boolean(versus), index > 0);
+      if (versus) assert(parseInt(await versus.textContent(), 10) >= 3);
+    }
+    // A budget below the weapon's own price.
+    await ops.click('#requirements-group > summary');
+    await ops.fill('#budget-0', '1000');
+    await ops.click('#generate');
+    await ops.waitForFunction(() => /over your budget of 1,000/.test(document.querySelector('#results').textContent));
+    await ops.close();
+    checks.push('Operations: total budget, Max with two alternates, a budget below the weapon price');
+
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({passed: true, url, checks}, null, 2));
   } finally {

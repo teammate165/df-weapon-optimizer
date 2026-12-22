@@ -3,6 +3,14 @@ export function slotState(build,slotPath){
  return {slotPath,itemId:part?.itemId??'',...(part?.source==='equipped'?{}:{keepDefault:true})};
 }
 
+/** Operations: what is left of a total budget for attachments once the weapon is paid for. */
+export function attachmentBudget(total, weapon) {
+  if (!Number.isFinite(weapon.price)) throw Error(`${weapon.name} has no Operations price, so a total budget can't be checked.`);
+  const show = value => value.toLocaleString('en-US');
+  if (weapon.price > total) throw Error(`The weapon alone costs ${show(weapon.price)}, which is over your budget of ${show(total)}.`);
+  return total - weapon.price;
+}
+
 function prepareRequest(input, {build, locks, forbiddenParts, costs, name}) {
   const locked_slots = [...locks];
   const fixed = input.config.filter(row => locked_slots.some(path =>

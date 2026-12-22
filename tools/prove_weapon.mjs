@@ -1,4 +1,4 @@
-// Run one whole proof (Max, Min, Balanced) with the Rust solver (solver/; spec §8), as a sweep case does,
+// Run one whole proof (Max, Min, Balanced; Operations: Max and its alternates) with the Rust solver (solver/; spec §8), as a sweep case does,
 // through tools/rust_solve.mjs of the --code tree with that tree's solver/target/release binary (or --binary).
 //
 //   node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <root>] [--data <dir>] [--runtime <dir>]

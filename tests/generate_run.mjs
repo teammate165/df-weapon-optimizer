@@ -1,5 +1,5 @@
 ﻿import assert from 'node:assert/strict';
-import {createGenerateRun} from '../builder/generate-run.mjs';
+import {attachmentBudget, createGenerateRun} from '../builder/generate-run.mjs';
 
 const input = {mode:'bd', config:[{slotPath:'2/6',itemId:'part'}], stat_limits:{adsTime:1}};
 const context = {build:{mounted:[]}, locks:new Set(['2']), forbiddenParts:new Set(), costs:{part:0}, name:id=>id};
@@ -27,4 +27,11 @@ await assert.rejects(cancelled.execute(input,context),{name:'AbortError'});
 const invalid = createGenerateRun(() => assert.fail('Invalid requests must not reach the adapter'));
 await assert.rejects(invalid.execute(input,{...context,costs:{}}),/locked and has no Detonation mod cost/);
 await assert.rejects(invalid.execute(input,{...context,forbiddenParts:new Set(['part'])}),/both locked and excluded/);
+// Operations: the budget includes the weapon.
+assert.equal(attachmentBudget(500000, {name:'M4A1', price:129953}), 370047);
+assert.equal(attachmentBudget(129953, {name:'M4A1', price:129953}), 0);
+assert.throws(() => attachmentBudget(500000, {name:'AWM', price:838419}),
+  {message:'The weapon alone costs 838,419, which is over your budget of 500,000.'});
+assert.throws(() => attachmentBudget(500000, {name:'AWM', price:null}),
+  {message:"AWM has no Operations price, so a total budget can't be checked."});
 console.log('Generate snapshot, validation and cancellation checks passed');

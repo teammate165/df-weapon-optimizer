@@ -47,7 +47,7 @@ NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
 NODE_DATA = ['scoring_fast_paths',
              'detailed_stat_limit_order', 'detailed_stat_registry', 'stat_response_curves',
              'horizontal_speed', 'kick_preset', 'kick_score', 'perceived_recoil', 'laser_stacking', 'weapon_layers', 'coordinate_cross_check', 'stat_directions',
-             'rust_core']
+             'rust_core', 'build_difference']
 # Rust solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
 RUST = 'rust_scoring'
 RUST_INTERFACE = 'rust_interface'
@@ -157,6 +157,7 @@ def main():
             jobs.append((RUST, ['node', f'tests/{RUST}.mjs', '--data', args.data]))
             jobs.append((RUST_INTERFACE, ['node', f'tests/{RUST_INTERFACE}.mjs', '--data', args.data]))
             jobs.append((RUST_SESSION, ['node', f'tests/{RUST_SESSION}.mjs', '--data', args.data, '--skip-overhead']))
+            jobs.append(('operations_alternates', ['node', 'tests/operations_alternates.mjs', '--data', args.data]))
             jobs.append(('rust_custom_objective', ['node', 'tests/rust_custom_objective.mjs', '--data', args.data]))
             if WASM_SOLVER_FILE.exists():
                 jobs.append((WASM_SOLVER, ['node', f'tests/{WASM_SOLVER}.mjs', '--data', args.data]))

@@ -1,4 +1,4 @@
-import {createGenerateRun, slotState} from './generate-run.mjs';
+import {attachmentBudget, createGenerateRun, slotState} from './generate-run.mjs';
 import {createClient} from './deployment.js';
 import {imageLoaded,prepareImageCache} from './image-loading.js';
 import {createSavedBuildStore,savedScoringNote} from './saved-builds.js';
@@ -521,7 +521,7 @@ $('optimizer-search-method').onchange=()=>{syncSearchMethod();updateSearchNote()
 
 $('generate').onclick=async()=>{
  if(state.busy||!state.model)return;
- if($('mode').value==='sol'&&!$('budget-0').validity.valid){status('Enter a maximum attachment budget of 0 or more.',true);$('budget-0').focus();return;}
+ if($('mode').value==='sol'&&!$('budget-0').validity.valid){status('Enter a budget of 0 or more.',true);$('budget-0').focus();return;}
  const coordinate=coordinatePasses(),rust=rustSearch();
  const timeLimit=Number($('solver-time-limit').value);
  let started=Date.now(),progress,searchProgress=null;
@@ -535,9 +535,9 @@ $('generate').onclick=async()=>{
   const budget=timeLimit;
   const clock=budget===0?`${elapsed}s elapsed / no time limit`:`${elapsed}s of ${budget}s`;
   if(!p)return `Preparing exact search... ${clock}.`;
-  const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced'})[p.category]??'Proving';
-  // Each phase's incumbent and gap are in its own units: Max loss, Min price, Balanced merit.
-  const unit=({maximum:'loss',minimum:'price',balanced:'merit'})[p.category]??'',digits=p.category==='minimum'?0:4;
+  const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced',alternates:'Proving Max and alternates'})[p.category]??'Proving';
+  // Each phase's incumbent and gap are in its own units: Max and alternates loss, Min price, Balanced merit.
+  const unit=({maximum:'loss',minimum:'price',balanced:'merit',alternates:'loss'})[p.category]??'',digits=p.category==='minimum'?0:4;
   const best=Number.isFinite(p.incumbent)?` Best ${unit} ${fmt(p.incumbent,digits)}${Number.isFinite(p.gap)?`, gap ${fmt(p.gap,digits)}`:''}.`:' No build found yet.';
   return `${stage} / ${clock}.${best} ${count(p.nodes)} nodes${Number.isFinite(p.nodes_per_second)?` (${count(p.nodes_per_second)}/s)`:''}, ${count(p.frontier)} open, ${count(p.active_workers)} threads active.`;
  };
@@ -554,7 +554,7 @@ $('generate').onclick=async()=>{
   const p=searchProgress,elapsed=Math.floor((Date.now()-started)/1000);
   const phases={maximum:1,minimum:2,balanced:3},phase=phases[p?.category];
   const headline=coordinate?(p?.pass?`${p.direction} · pass ${p.pass} of ${p.passes}`:'Starting coordinate search')
-   :(phase?`Phase ${phase} of 3 · ${({1:'Proving Max',2:'Proving Min',3:'Proving Balanced'})[phase]}`:'Preparing exact search');
+   :p?.category==='alternates'?'Proving Max and alternates':(phase?`Phase ${phase} of 3 · ${({1:'Proving Max',2:'Proving Min',3:'Proving Balanced'})[phase]}`:'Preparing exact search');
   const clock=!coordinate&&timeLimit>0?`${elapsed}s of ${timeLimit}s`:`${elapsed}s`;
   const bar=!coordinate&&timeLimit>0?`<progress value="${Math.min(elapsed,timeLimit)}" max="${timeLimit}" aria-label="Search time used"></progress>`:'<progress aria-label="Search in progress"></progress>';
   $('results').innerHTML=`<div class="search-progress" role="status"><div class="search-progress-head"><strong>${esc(headline)}</strong><span>${esc(clock)}</span></div>${bar}<p class="search-feedback">${esc(progressText())}</p></div>`;
@@ -571,7 +571,7 @@ $('generate').onclick=async()=>{
    minimum_stats:Object.fromEntries(['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').map(k=>[k,Number($('minimum-'+k).value)])),
   };
   if(detailedLimits.active())input.stat_limits=detailedLimits.values();
-  if(input.mode==='sol')input.budget=Number($('budget-0').value);
+  if(input.mode==='sol')input.budget=attachmentBudget(Number($('budget-0').value),state.catalog.weapons.find(w=>w.id===input.weapon_id));
   const costs=input.mode==='bd'?state.catalog.shop.partCosts:state.catalog.prices;
   const {result,request:r}=await run.execute(input,{build:state.model.build,locks:state.locks,forbiddenParts,costs,name},{
    onSearch(){
@@ -637,18 +637,25 @@ function renderedDetailedLimits(row,limits){
 function renderResults(){
  hideAccuracyInfo();
  const run=state.results,rows=run.results,row=rows[state.resultIndex];
- const rank={Max:0,Balanced:1,Min:2};
+ const rank={Max:0,'Alternate 1':1,'Alternate 2':2,Balanced:1,Min:2};
  const ordered=rows.map((r,i)=>({r,i})).sort((a,b)=>(rank[solutionName(a.r)]??3)-(rank[solutionName(b.r)]??3));
  const picker=rows.length>1?`<div class="result-picker">${ordered.map(({r,i})=>`<button data-result="${i}" title="${esc(r.category_note??solutionName(r))}" aria-pressed="${state.resultIndex===i}">${esc(solutionName(r))}</button>`).join('')}</div>`:'';
  const stat=(key,label)=>`<section class="solution-panel solution-preview-stat" data-stat="${key}" aria-label="${label}"><div class="solution-cell-title"><span>${label}</span></div><strong>${fmt(row.stats[key])}</strong></section>`;
- const gap=row.proof==='Best found'&&Number.isFinite(row.gap)?` (gap ${({Max:`${fmt(row.gap,4)} loss`,Min:`${fmt(row.gap,0)} price`})[row.label]??`${fmt(row.gap,4)} merit`})`:'';
+ const gap=row.proof==='Best found'&&Number.isFinite(row.gap)?` (gap ${({Max:`${fmt(row.gap,4)} loss`,'Alternate 1':`${fmt(row.gap,4)} loss`,'Alternate 2':`${fmt(row.gap,4)} loss`,Min:`${fmt(row.gap,0)} price`})[row.label]??`${fmt(row.gap,4)} merit`})`:'';
  const context=`<p class="solution-context">${esc(name(run.weapon_id))} &middot; ${esc(run.mode.toUpperCase())} &middot; ${esc(solutionName(row))}${row.proof?' &middot; '+esc(row.proof+gap):''}</p>`;
  const solver=run.solver?.name==='rust'?`<p class="helper" id="rust-result">${run.solver.engine==='wasm'?'WASM':'Rust (local)'} &middot; ${esc((run.solver.stats?.nodes??0).toLocaleString())} nodes &middot; model ${esc(run.solver.stamp?.data_hash??'')} &middot; ${esc(Object.entries(run.solver.labels??{}).map(([label,status])=>`${label} ${status==='certified'?'certified':'Best found'}`).join(', '))}</p>`:'';
  const cap=run.pattern_constraint;
  const pattern=cap?`<p class="helper" id="pattern-constraint-result">${cap.pattern_model==='legacy-multiplier-v1'?'Pattern proxy':'Pattern loss'} ${row.status==='best_found'?`${fmt(row.components.pattern)} / `:''}cap ${fmt(cap.maximum)} &middot; reference ${fmt(cap.reference)}</p>`:'';
  // Custom: each priority-list entry's exact value, in list order.
  const custom=run.objective&&row.objective_values?`<p class="helper" id="custom-objective-result">${run.objective.map(({stat},i)=>`${esc(customStatLabel(stat))} ${fmt(row.objective_values[i],3)}`).join(' &middot; ')}</p>`:'';
- $('results').innerHTML=context+solver+picker+pattern+custom+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>Cost</span><strong>${row.cost===null?'Unpriced':fmt(row.cost,0)}</strong></section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`);
+ // Operations: how an alternate compares with Max, and why there are fewer than two.
+ const max=rows.find(r=>r.label==='Max'),weapon=state.catalog.weapons.find(w=>w.id===run.weapon_id);
+ const versus=row.differences?.length?`<p class="helper" id="alternate-result">${row.differences[0]} main parts differ from Max &middot; score ${fmt(solutionScore(run,row)-solutionScore(run,max))}</p>`:'';
+ const note=run.alternates_note?`<p class="helper" id="alternates-note">${esc(run.alternates_note)}</p>`:'';
+ const total=run.mode==='sol'&&row.cost!==null&&Number.isFinite(weapon?.price);
+ const cost=row.cost===null?'Unpriced':fmt(total?row.cost+weapon.price:row.cost,0);
+ const split=total?`<small>Weapon ${fmt(weapon.price,0)} + attachments ${fmt(row.cost,0)}</small>`:'';
+ $('results').innerHTML=context+solver+picker+versus+note+pattern+custom+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>${total?'Total cost':'Cost'}</span><strong>${cost}</strong>${split}</section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`);
  document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);renderResults();});
  const apply=$('results').querySelector('[data-apply]');
  if(apply)apply.onclick=()=>{
@@ -671,7 +678,7 @@ const hideAccuracyInfo=()=>scoreInfo.hide();
 function showAccuracyInfo(button,objective){
  if(objective.preset==='custom'){
   const list=objective.objective.map(({stat,direction})=>`${esc(customStatLabel(stat))} (${direction})`).join(', then ')||'Add at least one stat.';
-  scoreInfo.show(button,`<strong>Custom scoring</strong><p>${list}</p><p>Builds rank on the first stat; each next stat breaks exact ties. Relative score is the first stat's improvement over the default build, in percent. Min and Balanced need a nonzero default value.</p>`);
+  scoreInfo.show(button,`<strong>Custom scoring</strong><p>${list}</p><p>Builds rank on the first stat; each next stat breaks exact ties. Relative score is the first stat's improvement over the default build, in percent. Detonation's Min and Balanced need a nonzero default value.</p>`);
   return;
  }
  const template=presetTemplates[objective.preset],weights=objective[template.field];
