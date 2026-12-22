@@ -36,7 +36,7 @@ The goal is a certified result in less time, with certificates unchanged. The Ru
 4. **Fix globally.** Fix the class, not the weapon: no per-weapon branches, no stored answers. Answer the [soundness checklist](../../../docs/optimization/pruning_proofs.md#checklist-for-a-new-bound-pin-or-pruning-rule) for any bound, pin or pruning change. Before rebuilding, copy the current binary to `.scratch/rust/control-<sha>.exe`. Done when the 10 s reproduction certifies.
 5. **Gate.**
    Measure each rebuild on 3–5 targeted 10 s cases; run the gate once, when the fixes are done, in the background, and wait for its notification.
-   - `node tools/verify_rust.mjs --data <export>/data`: every check plus the benchmark certificates against the standing baseline, about 7 min.
+   - `node tools/verify_rust.mjs --data <export>/data`: every check plus the benchmark certificates against the standing baseline, about 4 min.
    - `node tools/diff_rust.mjs --control .scratch/rust/control-<sha>.exe --data <export>/data --weights default,pattern,camera,kick`: the benchmark weapons at each weight set alone. Add `--weapons all --modes bd,sol,mp` when the fix touches request handling, and run it again with `--objectives grid --seconds 10` when it touches Custom objectives or pins.
 
    Expected: no `different` or `lost` cases; the stalled case shows as `new`. A `tie` is an equally optimal build; it needs a look only if the change was meant to keep tie-breaking. A `lost` at the cutoff may be a slowdown: rerun it alone at `--seconds 30`. A `different` is a soundness bug: see [Wrong certificate](#wrong-certificate). Done when both pass.

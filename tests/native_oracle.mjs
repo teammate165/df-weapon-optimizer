@@ -400,6 +400,7 @@ function verifyRust(fixture, pack, request, sockets) {
   // The process id keeps parallel oracle processes (--shard) off each other's model files.
   const file = join(directory, `${id}-${process.pid}-${rustCase++}.json`);
   writeFileSync(file, JSON.stringify(rustModel));
+  if (fixture.customPart) return verifyCustomObjectives(fixture, pack, request, sockets, file, fixture.customPart.map(i => customObjectives[i]));
   const checked = [];
   const certificates = [];
   // Known failure: a pattern weight of exactly 0 stalled the Rust pinned tunings forever (2026-12-07).
@@ -486,7 +487,7 @@ function verifyRust(fixture, pack, request, sockets) {
     checked.push({ pattern: weights.pattern, camera: weights.camera, categories: out.results.length, nodes: out.stats.nodes });
   }
   if (certificates[0] !== certificates[1]) rustCameraDiffers++;
-  checked.push(...verifyCustomObjectives(fixture, pack, request, sockets, file));
+  if (!fixture.weightsOnly) checked.push(...verifyCustomObjectives(fixture, pack, request, sockets, file));
   return checked;
 }
 
@@ -506,14 +507,29 @@ const customObjectives = [
   { objective: [{ stat: 'adsTime', direction: 'lower' }, { stat: 'perceivedRecoil', direction: 'lower' }] },
   { objective: [{ stat: 'adsCameraShakeVertical', direction: 'lower' }] },
 ];
-function verifyCustomObjectives(fixture, pack, request, sockets, file) {
+// `picked` limits the check to some of the objectives (a part of a split fixture).
+function verifyCustomObjectives(fixture, pack, request, sockets, file, picked = customObjectives) {
   const { id, mode } = fixture;
   const mainIds = { control: '3', handling: '5', stability: '6', accuracy: '4' };
   const resolve = config => curves.o(pack, config, mode);
   const costs = mode === 'bd' ? shop.partCosts : prices;
-  const raw = (stat, build, tunes) => {
-    if (mainIds[stat]) return kernel.u(pack, build, { mode, tacticalEffective: true, tunes }).numeric.mainAttr[mainIds[stat]];
-    return detailedStatValues(pack, mode, build, tunes, modules, undefined, [stat])[stat];
+  const scorer = native(pack, { ...request, weights: mixedWeights }, fixture.portableLegacyNorm);
+  const minimums = Object.entries(request.minimum_stats ?? {});
+  const bounded = minimums.length > 0 || Number.isFinite(scorer.cap);
+  const limitIds = Object.keys(request.stat_limits ?? {});
+  const stats = [...new Set([...picked.flatMap(({ objective }) => objective.map(term => term.stat)), ...limitIds])];
+  const mains = stats.filter(stat => mainIds[stat]);
+  const detailed = stats.filter(stat => !mainIds[stat] && stat !== 'perceivedRecoil');
+  // Every needed stat of one build, once for all objectives (each native state costs about 50 us).
+  const measure = (build, tunes) => {
+    const values = detailed.length ? detailedStatValues(pack, mode, build, tunes, modules, undefined, detailed) : {};
+    if (mains.length) {
+      const { mainAttr } = kernel.u(pack, build, { mode, tacticalEffective: true, tunes }).numeric;
+      for (const stat of mains) values[stat] = mainAttr[mainIds[stat]];
+    }
+    // Perceived recoil's value is Lowest Recoil's loss at the default weights (tools/custom_objective.mjs).
+    if (stats.includes('perceivedRecoil')) values.perceivedRecoil = objectiveValues([{ stat: 'perceivedRecoil' }], pack, mode, build, tunes, modules)[0];
+    return values;
   };
   const builds = [];
   for (const config of selections(sockets)) {
@@ -525,40 +541,41 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file) {
       return control && control.enabled !== false ? [{ path: row.slotPath, id: tuneId, control }] : [];
     }));
     const cost = mode === 'mp' ? null : build.mounted.filter(row => row.source === 'equipped').reduce((sum, row) => sum + costs[row.itemId], 0);
-    // tuneGrid yields one object it keeps mutating: keep a copy per position.
-    for (const tunes of tuneGrid(controls)) builds.push({ config, build, tunes: structuredClone(tunes), cost, configKey: ordinaryConfigKey(config) });
+    const configKey = ordinaryConfigKey(config);
+    for (const tunes of tuneGrid(controls)) {
+      // Eligibility as the recoil rows: budget, floors and pattern cap here, limits per objective below.
+      let eligible = cost === null || cost <= request.budget + 1e-8;
+      if (eligible && bounded) {
+        const base = scorer.score(config, tunes);
+        eligible = minimums.reduce((sum, [k, m]) => sum + Math.max(0, m - base.stats[k]), 0) <= 1e-8 && base.components.pattern <= scorer.cap;
+      }
+      builds.push({ cost, configKey, eligible, stats: measure(build, tunes) });
+    }
   }
-  const scorer = native(pack, { ...request, weights: mixedWeights }, fixture.portableLegacyNorm);
-  // Perceived recoil's value is Lowest Recoil's loss at the default weights (tools/custom_objective.mjs).
-  const value = (stat, b) => stat === 'perceivedRecoil'
-    ? objectiveValues([{ stat }], pack, mode, b.build, b.tunes, modules)[0] : raw(stat, b.build, b.tunes);
+  const stockStats = measure(resolve([]), {});
   const checked = [];
-  for (const { objective, limitMedian } of customObjectives) {
-    const stock = value(objective[0].stat, { config: [], build: resolve([]), tunes: {} });
+  for (const { objective, limitMedian } of picked) {
+    const stock = stockStats[objective[0].stat];
     const valid = Number.isFinite(stock) && stock > 0;
     const key = (term, v) => term.direction === 'higher' ? -v : v;
     let stat_limits = { ...(request.stat_limits ?? {}) };
     if (limitMedian) {
-      const values = builds.map(b => raw(limitMedian, b.build, b.tunes)).filter(Number.isFinite).sort((a, b) => a - b);
+      const values = builds.map(b => b.stats[limitMedian]).filter(Number.isFinite).sort((a, b) => a - b);
       stat_limits[limitMedian] = values[Math.floor(values.length / 2)];
     }
     const rows = [];
     for (const b of builds) {
-      // Eligibility as the recoil rows (budget, floors, pattern cap, limits) plus every term finite.
-      const base = scorer.score(b.config, b.tunes);
-      if (!(b.cost === null || b.cost <= request.budget + 1e-8)) continue;
-      const shortfall = Object.entries(request.minimum_stats ?? {}).reduce((sum, [k, m]) => sum + Math.max(0, m - base.stats[k]), 0);
-      if (!(shortfall <= 1e-8) || !(base.components.pattern <= scorer.cap)) continue;
+      if (!b.eligible) continue;
       const limitsMet = Object.entries(stat_limits).every(([sid, limit]) => {
-        const v = raw(sid, b.build, b.tunes);
+        const v = b.stats[sid];
         return Number.isFinite(v) && (detailedStats[sid].direction === 'min' ? v >= limit : v <= limit);
       });
       if (!limitsMet) continue;
-      const values = objective.map(term => value(term.stat, b));
+      const values = objective.map(term => b.stats[term.stat]);
       if (!values.every(Number.isFinite)) continue;
       const keys = objective.map((term, i) => key(term, values[i]));
       const loss = !valid ? keys[0] : objective[0].direction === 'higher' ? 200 - 100 * values[0] / stock : 100 * values[0] / stock;
-      rows.push({ ...b, loss, tail: keys, gain: valid ? 100 - loss : 0, values });
+      rows.push({ cost: b.cost, configKey: b.configKey, loss, tail: keys, gain: valid ? 100 - loss : 0 });
     }
     const lex = (a, b) => {
       if (a.loss !== b.loss) return a.loss - b.loss;
@@ -719,6 +736,7 @@ async function verifyFixture(fixture) {
     // tuning position: its limit is checked as non-binding.
     constantLimit = Boolean(metric) && seen.size === 1;
   }
+  if (fixture.customPart) return { id, mode, customPart: fixture.customPart, solver: verifyRust(fixture, pack, request, sockets) };
   const rows = [];
   let layouts = 0;
   let evaluations = 0;
@@ -767,9 +785,14 @@ const shard = shardText && (([index, count]) => ({ index: +index, count: +count 
 if (shard) assert(Number.isInteger(shard.index) && Number.isInteger(shard.count) && shard.index >= 0 && shard.index < shard.count,
   '--shard=i/n needs 0 <= i < n');
 // Largest first to the least-loaded shard, sized by the fixture's layout count (each socket: its choices or empty);
-// the CI-19 patch fixture then runs alone. Every process computes the same assignment.
+// Every process computes the same assignment. The CI-19 patch fixture (544,600 builds) dwarfs the rest, so its
+// recoil weights and its Custom objectives run as separate parts, grouped by the native states they need.
 const shardOf = new Map();
 if (shard) {
+  const index = fixtures.findIndex(fixture => fixture.verifyPatchPackages === true);
+  const parts = [[0, 2, 4, 7], [1, 3], [5, 6]];
+  assert.deepEqual(parts.flat().sort((a, b) => a - b), customObjectives.map((_, i) => i), 'Every Custom objective needs exactly one part');
+  fixtures.splice(index, 1, { ...fixtures[index], weightsOnly: true }, ...parts.map(customPart => ({ ...fixtures[index], customPart })));
   const size = fixture => fixture.sockets.reduce((product, [, ...choices]) => product * (choices.length + 1), 1);
   const load = Array(shard.count).fill(0);
   for (const index of fixtures.map((_, i) => i).sort((a, b) => size(fixtures[b]) - size(fixtures[a]) || a - b)) {

@@ -1,7 +1,7 @@
 // One command to verify a Rust solver change, as fast as the machine allows: build once, then run every
 // correctness check in parallel, then (optionally) the benchmark's certificate gate alone.
 //
-//   node tools/verify_rust.mjs --data <export>/data [--baseline <bench summary.json>] [--accept] [--shards 6]
+//   node tools/verify_rust.mjs --data <export>/data [--baseline <bench summary.json>] [--accept] [--shards 8]
 //        [--skip-build] [--out <dir>]
 //
 // Parallel group (each its own process, logs in --out, default .scratch/verify-rust/<stamp>/):
@@ -24,9 +24,9 @@ import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {DEFAULT_DATA, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
 
-const usage = 'node tools/verify_rust.mjs [--data <export>/data] [--baseline <summary.json>] [--accept] [--shards 6] [--skip-build] [--out <dir>]';
+const usage = 'node tools/verify_rust.mjs [--data <export>/data] [--baseline <summary.json>] [--accept] [--shards 8] [--skip-build] [--out <dir>]';
 const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['skip-build', 'accept'],
-  defaults: {data: undefined, baseline: undefined, shards: '6', out: undefined}});
+  defaults: {data: undefined, baseline: undefined, shards: '8', out: undefined}});
 const data = resolve(flags.data ?? DEFAULT_DATA);
 await warnIfCpuBusy('verify');
 const shards = Number(flags.shards);
