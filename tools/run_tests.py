@@ -56,16 +56,18 @@ RUST_SESSION = 'rust_session'
 # The browser's WebAssembly runner vs native: needs the wasm32-wasip1 build (see docs/github_pages.md).
 WASM_SOLVER = 'wasm_solver'
 WASM_SOLVER_FILE = ROOT / 'solver/target/wasm32-wasip1/release/solver.wasm'
+# These run the built solver: without it they are listed in the final line, and the tree is not stamped green.
+NEEDS_SOLVER = [RUST, RUST_INTERFACE, RUST_SESSION, 'operations_alternates', 'rust_custom_objective', WASM_SOLVER]
 RUST_BINARY = ROOT / 'solver/target/release' / ('solver.exe' if sys.platform == 'win32' else 'solver')
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_rust_ctrl_c', 'test_run_sweep',
-          'test_run_tests_changed', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_doc_edit', 'test_build_github_pages', 'test_shot_times']
+          'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_doc_edit', 'test_build_github_pages', 'test_shot_times']
 # Tests that pass in a bare clone, without the gitignored inputs, on Linux too: CI runs them (.github/workflows/check.yml).
 # Left out for Linux: v8-norm-floor (this machine's Node build) and test_worker_workspace (Windows process lookup).
 PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'optimizer_selection', 'part_comparisons', 'proof_digest',
             'saved_builds', 'stat_card_layout', 'stat_families', 'weapon_damage', 'test_operation_prices', 'test_remove_worktree', 'test_run_sweep',
-            'test_run_tests_changed', 'test_client_table', 'test_doc_edit'}
+            'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_client_table', 'test_doc_edit'}
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
@@ -153,32 +155,33 @@ def main():
         jobs.append(('wasm_solver_imports', ['node', 'tests/wasm_solver_imports.mjs']))
     if args.data:
         jobs += [(name, ['node', f'tests/{name}.mjs', args.data]) for name in NODE_DATA]
-        if RUST_BINARY.exists():
-            jobs.append((RUST, ['node', f'tests/{RUST}.mjs', '--data', args.data]))
-            jobs.append((RUST_INTERFACE, ['node', f'tests/{RUST_INTERFACE}.mjs', '--data', args.data]))
-            jobs.append((RUST_SESSION, ['node', f'tests/{RUST_SESSION}.mjs', '--data', args.data, '--skip-overhead']))
-            jobs.append(('operations_alternates', ['node', 'tests/operations_alternates.mjs', '--data', args.data]))
-            jobs.append(('rust_custom_objective', ['node', 'tests/rust_custom_objective.mjs', '--data', args.data]))
-            if WASM_SOLVER_FILE.exists():
-                jobs.append((WASM_SOLVER, ['node', f'tests/{WASM_SOLVER}.mjs', '--data', args.data]))
-            else:
-                print(f'(skipped {WASM_SOLVER}: build solver/ for --target wasm32-wasip1)')
-        else:
-            print(f'(skipped {RUST}: build the solver with cargo build --release in solver/)')
+        jobs += [(name, ['node', f'tests/{name}.mjs', '--data', args.data, *(['--skip-overhead'] if name == RUST_SESSION else [])])
+                 for name in NEEDS_SOLVER]
     jobs += [(name, [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', f'{name}.py'])
              for name in PYTHON]
     jobs = [job for job in jobs if args.filter in job[0] and (not args.portable or job[0] in PORTABLE)]
     if args.changed:
         jobs = changed_jobs(jobs, args.changed)
-    if not args.all:
+    jobs, not_run = split_unbuilt(jobs)
+    if not_run:
+        stamp = None
+    elif not args.all:
         stamp = green_stamp([args.filter, args.data or '', *[name for name, _ in jobs]], args.data)
         if stamp_hit(stamp, args.force):
             return
     try:
-        run_jobs(jobs, args.timeout, browser=args.all, data=args.data, stamp=stamp, parallel=args.jobs, chains=chains, chain_env=env)
+        run_jobs(jobs, args.timeout, browser=args.all, data=args.data, stamp=stamp, parallel=args.jobs, chains=chains, chain_env=env,
+                 not_run=not_run)
     finally:
         if server:
             server.terminate()
+
+
+def split_unbuilt(jobs):
+    """(jobs that can run, names of those whose solver build is missing)."""
+    missing = [name for name, _ in jobs if name in NEEDS_SOLVER
+               and not (RUST_BINARY.exists() and (name != WASM_SOLVER or WASM_SOLVER_FILE.exists()))]
+    return [job for job in jobs if job[0] not in missing], missing
 
 
 def git(*args, env=None):
@@ -307,7 +310,7 @@ def run_one(name, command, timeout, env):
     return name, ok, detail, f'  (log: {log.relative_to(ROOT).as_posix()})', time.time() - start
 
 
-def run_jobs(jobs, timeout, browser, data=None, stamp=None, parallel=1, chains=(), chain_env=None):
+def run_jobs(jobs, timeout, browser, data=None, stamp=None, parallel=1, chains=(), chain_env=None, not_run=()):
     """Runs the jobs `parallel` at a time, slowest-first by the last recorded durations, and beside them each chain
     (browser tests) one test after another; prints each as it ends."""
     new_failures, durations_file = [], ROOT / '.scratch/test-stamps/durations.json'
@@ -331,7 +334,7 @@ def run_jobs(jobs, timeout, browser, data=None, stamp=None, parallel=1, chains=(
             future.result()
     durations_file.parent.mkdir(parents=True, exist_ok=True)
     durations_file.write_text(json.dumps(durations, indent=0, sort_keys=True))
-    finish(new_failures, data, browser, stamp, len(jobs) + sum(map(len, chains)))
+    finish(new_failures, data, browser, stamp, len(jobs) + sum(map(len, chains)), not_run)
 
 
 def report(name, ok, detail, log, seconds, new_failures):
@@ -345,11 +348,13 @@ def report(name, ok, detail, log, seconds, new_failures):
         new_failures.append(name)
 
 
-def finish(new_failures, data, browser, stamp, count):
+def finish(new_failures, data, browser, stamp, count, not_run=()):
     if not data and not browser:
-        print(f'SKIPPED {len(NODE_DATA) + 5} data-dependent solver tests (Rust, stat registry):'
+        print(f'SKIPPED {len(NODE_DATA) + len(NEEDS_SOLVER)} data-dependent solver tests (Rust, stat registry):'
               ' pass --data to run them')
-    print('FAILED: ' + ', '.join(new_failures) if new_failures else 'OK')
+    print(('FAILED: ' + ', '.join(new_failures) if new_failures else 'OK')
+          + (f'; NOT RUN, solver not built: {", ".join(not_run)} (cargo build --release --manifest-path solver/Cargo.toml; '
+             'tools/build_github_pages.py builds the WebAssembly one)' if not_run else ''))
     if stamp and not new_failures:
         stamp.write_text(time.strftime('%Y-%m-%d %H:%M') + f', {count} tests')
     sys.exit(1 if new_failures else 0)

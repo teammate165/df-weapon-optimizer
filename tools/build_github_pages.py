@@ -88,6 +88,18 @@ def build_wasm_solver(destination):
         sys.exit(f'solver.wasm check failed:\n{(check.stderr or check.stdout).strip()}')
 
 
+def clear_release(destination):
+    """Delete the Pages checkout's tracked files, so a file the build no longer writes leaves the live site.
+    Only a checkout's own root that is not a source tree qualifies; anything else there is left alone."""
+    destination = destination.resolve()
+    git = lambda *args: subprocess.run(['git', '-C', str(destination), *args], capture_output=True, text=True,
+                                       encoding='utf-8', check=True).stdout
+    if not (destination / '.git').exists() or (destination / 'tools').exists():
+        sys.exit(f'--release needs a checkout of the Pages branch (main) as --output: {destination}')
+    for name in filter(None, git('ls-files', '-z').split('\0')):
+        (destination / name).unlink(missing_ok=True)
+
+
 def build(destination, local=False):
     # Retired research pages and modules live under builder/archive and tools/archive and are never exported.
     destination = destination.resolve()
@@ -217,4 +229,5 @@ if __name__ == '__main__':
         if changes:
             sys.exit('Release builds come from a commit. Uncommitted shipped source:\n' + changes +
                      '\nBuild from a clean worktree of source (see .claude/skills/deploy-live).')
+        clear_release(args.output)
     build(args.output, local=args.local)

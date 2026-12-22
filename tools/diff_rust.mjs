@@ -119,6 +119,11 @@ async function side(c, binary) {
       certificate: out.exit === 0 ? certificate(out) : null, max: {proven: out.exit === 0 || out.results[0]?.status === 'certified',
         loss: out.results[0]?.loss ?? Infinity}};
   } catch (error) {
+    // Every case would fail the same way.
+    const schema = String(error.message).match(/unknown model schema Some\((\d+)\); this solver reads schema (\d+)/);
+    if (schema) fail(`${binary} reads model schema ${schema[2]}, but this checkout writes ${schema[1]}. If the newer schema only adds ` +
+      `fields (git log -p solver/rust/src/model.rs), check out the control's commit in a worktree, set SCHEMA = ${schema[1]} there, ` +
+      'rebuild and pass that binary: the solver ignores unknown fields. Otherwise the two cannot be compared here.');
     return {exit: 1, wall_s: (performance.now() - started) / 1e3, error: String(error.message ?? error).slice(0, 300)};
   }
 }

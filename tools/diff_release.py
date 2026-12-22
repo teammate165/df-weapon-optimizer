@@ -12,8 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-TOKEN = re.compile(r'\?v=[0-9a-f]{16}')
-assert TOKEN.sub('', "import {a} from './b.mjs?v=58de20c41f0745ab';") == "import {a} from './b.mjs';"
+TOKEN = re.compile(rb'\?v=[0-9a-f]{16}')
 
 
 def git(pages, *args):
@@ -21,7 +20,12 @@ def git(pages, *args):
 
 
 def old(pages, path):
-    return git(pages, 'show', f'HEAD:{path}').decode('utf-8')
+    return git(pages, 'show', f'HEAD:{path}')
+
+
+def plain(content):
+    """File bytes (solver.wasm is binary) without version tokens or Windows line endings."""
+    return TOKEN.sub(b'', content).replace(b'\r\n', b'\n')
 
 
 def options(pack):
@@ -37,7 +41,7 @@ def main(pages):
     deleted = [line[3:] for line in status if 'D' in line[:2]]
     changed = [line[3:] for line in status if line[:2].strip() == 'M']
     packs = {}
-    real = [p for p in changed if TOKEN.sub('', old(pages, p)) != TOKEN.sub('', (pages / p).read_text('utf-8'))]
+    real = [p for p in changed if plain(old(pages, p)) != plain((pages / p).read_bytes())]
     print(f'{len(changed)} modified, {len(real)} beyond version tokens; {len(added)} new, {len(deleted)} deleted')
     for label, paths in (('new', added), ('deleted', deleted)):
         for p in paths:

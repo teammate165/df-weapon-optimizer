@@ -19,6 +19,8 @@ Two more guardrails:
   because fixes are global (AGENTS.md). Builder UI art (builder/) is exempt. KNOWN_WEAPON_CASES lists the
   cases that mirror the pinned calculator's own weapon-id rules; never add our own.
 - TODO.md budget: at most TODO_BUDGET bytes. While it is over budget, a commit may not make it larger.
+- Stylesheet (builder/style.css): colours are tokens, so a hex literal belongs in :root; and @media uses only
+  the shared CSS_WIDTHS and CSS_HEIGHTS breakpoints.
 - Registered tests: every tests/*.mjs, *.cjs and *.py is named in tools/run_tests.py or listed in
   UNLISTED_TESTS (helpers and files another test runs), so no test silently never runs. Retire one into
   tests/archive/.
@@ -128,6 +130,24 @@ def weapon_case_errors(names, staged):
     return errors
 
 
+CSS_WIDTHS = {760, 1100, 1300}  # max-width; the matching min-width is one more
+CSS_HEIGHTS = {820}
+
+
+def css_errors(text):
+    errors, in_root = [], False
+    for number, line in enumerate(text.splitlines(), 1):
+        in_root = line.startswith(':root') or in_root and line != '}'
+        if not in_root and re.search(r'[\w-]+\s*:[^;{}]*#[0-9a-fA-F]{3,8}\b[^{}]*;', line):
+            errors.append(f'builder/style.css:{number}: hex colour outside :root; use or add a token')
+        if line.lstrip().startswith('@media'):
+            for bound, axis, size in re.findall(r'(min|max)-(width|height):\s*(\d+)px', line):
+                if int(size) - (bound == 'min') not in (CSS_WIDTHS if axis == 'width' else CSS_HEIGHTS):
+                    errors.append(f'builder/style.css:{number}: {bound}-{axis} {size}px is not a shared breakpoint '
+                                  '(CSS_WIDTHS, CSS_HEIGHTS in tools/check_syntax.py)')
+    return errors
+
+
 def todo_budget_errors(staged):
     size = len(read('TODO.md', staged).encode('utf-8'))
     if size <= TODO_BUDGET:
@@ -174,14 +194,14 @@ def main():
         errors = [error for error in pool.map(check, names) if error]
         imports_failed, imports_report = imports.result()
     limit_errors = (word_limit_errors() + weapon_case_errors(names, args.staged) + todo_budget_errors(args.staged)
-                    + unregistered_test_errors(args.staged))
+                    + unregistered_test_errors(args.staged) + css_errors(read('builder/style.css', args.staged)))
     for error in errors:
         print(error, file=sys.stderr)
     for error in limit_errors:
         print(error, file=sys.stderr)
     print(f'syntax: {len(names) - len(errors)} of {len(names)} files ok')
     print(imports_report, file=sys.stderr if imports_failed else sys.stdout)
-    print(f'word limit, weapon ids, TODO budget, registered tests: {"ok" if not limit_errors else f"{len(limit_errors)} errors"}')
+    print(f'word limit, weapon ids, TODO budget, registered tests, stylesheet: {"ok" if not limit_errors else f"{len(limit_errors)} errors"}')
     sys.exit(1 if errors or limit_errors or imports_failed else 0)
 
 

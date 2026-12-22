@@ -44,12 +44,13 @@ A user must be able to tell from the look alone whether something can be clicked
 
 ## CSS
 
-- **Tokens** in `:root` (`--bg`, `--panel`, `--field`, `--line`, `--muted`, `--ink`, `--accent`, `--good`, `--red`, `--keep`, `--chart-*`). The palette is blue-black with a lime accent (user, 2026-12-22). `--accent` marks only the selected or next thing, `--good` and `--red` only better and worse, and rarity is a border, a stripe and a light tint on mounted slots. Optimizer constraints have fixed colours: `--keep` (blue) means a slot is kept as-is, and `--red` means a part is excluded. Buttons are outlined when off and filled when on. New rules use `var(--token)`. If a colour is genuinely new, add a token, not a hex literal.
+- **Show looks side by side.** For a new palette or layout, show the user two or three variants of the same screen in one message and build the one they pick (the 2026-12-22 palette took five rounds, one guess at a time).
+- **Tokens** in `:root` (`--bg`, `--panel`, `--field`, `--line`, `--muted`, `--ink`, `--accent`, `--good`, `--red`, `--keep`, `--chart-*`). The palette is blue-black with a lime accent (user, 2026-12-22). `--accent` marks only the selected or next thing, `--good` and `--red` only better and worse, and rarity is a border, a stripe and a light tint on mounted slots. Optimizer constraints have fixed colours: `--keep` (blue) means a slot is kept as-is, and `--red` means a part is excluded. New rules use `var(--token)`; a new colour is a new token (`tools/check_syntax.py` fails a hex literal outside `:root`).
 - **One section per component.** `style.css` was rewritten on 2026-12-22: sections follow page order, and each ends with its own media queries. Change a component in its section; do not append overrides at the end of the file.
 - **Slot icons:** keep the `mask-*` longhands on `.default-slot-icon`. The Pages export turns each into its `background-*` twin, because the hosted atlas cannot be loaded as a mask.
 - **Avoid ID selectors for layout.** An ID rule (`#slots-top {display:flex}`) silently beat the mobile hide rule. If you must override one, match its specificity on purpose and say so in a comment.
 - **Workbench grid rows are `max-content`** (`.gun-canvas`), so socket rows never shrink below their tiles on short viewports. The short-viewport block (`max-height: 820px`) compacts tiles to keep 1366×768 laptops scroll-free.
-- Breakpoints in use: `760px` (mobile single pane), `1100px` (narrow desktop), `1700px` (wide), plus height queries at `760px`/`800px`/`820px`. Reuse these rather than adding new ones.
+- **Breakpoints** are the `CSS_WIDTHS` and `CSS_HEIGHTS` in `tools/check_syntax.py`, which fails any other: `760px` (mobile single pane), `1100px` (narrow desktop), `1300px` (compact header and weapon stats), and a height query at `820px`.
 
 ## Optimizer panel
 
@@ -80,4 +81,4 @@ Use the `.chart-grid`, `.chart-reference` (dashed default path), `.chart-series`
 
 1. `python tools/build_github_pages.py --output .scratch/<dir>`, then serve it with `tools/serve_github_pages_preview.py` (see the `local-preview` skill).
 2. `node tests/builder_ui_browser.cjs` (socket layout at 1920/1440/1366/1024/390, mobile slot groups, registry labels, dialog closing, saving an Exact ordinary result) and `node tests/github_pages.cjs`, both with `STATIC_SITE_URL` set.
-3. For a pure CSS refactor, compare computed styles before and after across viewports rather than only by eye. The audit's harness snapshotted every element's computed style in about 30 UI states and diffed them.
+3. `node tools/ui_shots.cjs [name filter]`, also with `STATIC_SITE_URL`: screenshots each main state at six widths into `.scratch/ui-shots/` and fails on clipped text, sideways scroll, two primary buttons or console errors. Then look at the images.

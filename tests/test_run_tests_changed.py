@@ -25,6 +25,16 @@ class ReachTest(unittest.TestCase):
         self.assertNotIn('solver/', run_tests.reach('tests/saved_builds.mjs'))
 
 
+class UnbuiltSolverTest(unittest.TestCase):
+    def test_unbuilt_solver_tests_are_named(self):
+        binary, run_tests.RUST_BINARY = run_tests.RUST_BINARY, Path('missing')
+        try:
+            jobs, not_run = run_tests.split_unbuilt([('rust_scoring', []), ('kick_score', [])])
+        finally:
+            run_tests.RUST_BINARY = binary
+        self.assertEqual((jobs, not_run), ([('kick_score', [])], ['rust_scoring']))
+
+
 class TimeoutTest(unittest.TestCase):
     def test_timeout_kills_grandchildren_and_keeps_the_log(self):
         # The test prints, then starts a grandchild that writes its pid and sleeps past the timeout.

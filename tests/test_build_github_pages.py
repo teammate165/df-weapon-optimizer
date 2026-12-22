@@ -1,4 +1,6 @@
-"""build_github_pages.check_imports: an export whose module imports a file the export lacks fails the build."""
+"""build_github_pages.check_imports: an export whose module imports a file the export lacks fails the build.
+clear_release: only a Pages checkout is cleared, and only of its tracked files."""
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -29,6 +31,23 @@ class CheckImportsTest(unittest.TestCase):
                             'model/a.mjs': "import {w} from '../optimizer_weights.mjs?v=abc';\nexport * from './b.mjs';",
                             'model/b.mjs': 'export const b = 2;'})
         build_github_pages.check_imports(root)
+
+
+class ClearReleaseTest(unittest.TestCase):
+    def test_removes_tracked_files_only(self):
+        root = Path(tempfile.mkdtemp())
+        (root / 'accelerated.wasm').write_bytes(b'old')
+        subprocess.run(['git', 'init', '-q', str(root)], check=True)
+        subprocess.run(['git', '-C', str(root), 'add', '-A'], check=True)
+        (root / 'untracked.txt').write_text('keep')
+        build_github_pages.clear_release(root)
+        self.assertEqual(sorted(p.name for p in root.iterdir()), ['.git', 'untracked.txt'])
+
+    def test_refuses_other_folders(self):
+        plain = Path(tempfile.mkdtemp())
+        for folder in (plain, build_github_pages.ROOT):
+            with self.assertRaisesRegex(SystemExit, 'needs a checkout of the Pages branch'):
+                build_github_pages.clear_release(folder)
 
 
 if __name__ == '__main__':

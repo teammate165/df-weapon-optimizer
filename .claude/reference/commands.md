@@ -1,6 +1,8 @@
 # Commands
 
-Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit, weapon-id literals in `tools/`, TODO.md may not grow while over 15 KB) runs as the pre-commit hook and in CI on `source`; CI also runs `run_tests.py --portable`.
+Scripted edits to any file, code included, go through `tools/doc_edit.py` (`edit`, `replace_line`): each match must be unique, else nothing is written.
+
+Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit, weapon-id literals in `tools/`, stylesheet colours and breakpoints, TODO.md may not grow while over 15 KB) runs as the pre-commit hook and in CI on `source`; CI also runs `run_tests.py --portable`.
 
 ```powershell
 python tools/builder_server.py [--dev]               # http://127.0.0.1:8766: the live site (fresh export, WebAssembly Exact) + Rust (local); --dev serves builder/ raw, searches on the server
@@ -18,6 +20,7 @@ python tools/run_tests.py <substring>                # filter by test name
 python tools/run_tests.py --portable                 # the tests that need no gitignored input (what CI runs)
 python tools/run_tests.py --browser                  # browser tests (*.cjs) on a fresh export, served for you
 python tools/run_tests.py --all                      # --data and --browser together on one fresh export (~4 min): before a release
+node tools/ui_shots.cjs [name filter]                # screenshots and layout checks of a served export (STATIC_SITE_URL)
 node tests/<name>.mjs [args]                         # one Node test (args per tests/README.md)
 python -m unittest discover -s tests -p test_<name>.py   # one Python test
 
@@ -57,7 +60,5 @@ Without `--data`, every tool reads `.scratch/github-pages-site/data` (`python to
 A run over 2 min writes its output to a log, runs in the background and is watched through the log; piping it into `tail` hides every progress line until it ends. Solves in tests carry a time limit, so a stall fails with a message.
 
 On Windows a windowless process runs on efficiency cores only (about half speed); the Rust solver opts out of power throttling itself. For the Workshop's exact searches, `$env:DF_RUST_THREADS='8'` before `builder_server.py` caps the Rust solver's threads (default: one per logical CPU) ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).
-
-Scripted edits to any file, code included, go through `tools/doc_edit.py` (`edit`, `replace_line`): each match must be unique, else nothing is written.
 
 `tests/README.md` maps tests and lists browser tests (`*.cjs`, Playwright from `.scratch/browser-qa/node_modules`, `STATIC_SITE_URL`).

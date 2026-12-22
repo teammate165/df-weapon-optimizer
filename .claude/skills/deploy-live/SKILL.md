@@ -21,13 +21,14 @@ Finish the deploy once asked. Unrelated dirty files are not a reason to stop: co
    git worktree add --detach .scratch/src-$sha source
    git worktree add --detach .scratch/pages-release-$sha origin/main
    python tools/worker_workspace.py setup .scratch/src-$sha   # copies the gitignored SQLite and runtime in
+   cargo build --release --manifest-path .scratch/src-$sha/solver/Cargo.toml   # the solver and browser tests need it
    ```
-3. **Build the export** from the source worktree (the build preserves the Pages checkout's `.git`):
+3. **Build the export** from the source worktree (it first deletes the Pages checkout's tracked files, so files the build no longer writes leave the site):
    ```powershell
    python .scratch/src-$sha/tools/build_github_pages.py --release --output .scratch/pages-release-$sha
    ```
    Done when `release.json` shows `"source"` = the full `source` SHA and `"dirty": false`.
-4. **Review the diff for drift.** `python tools/diff_release.py .scratch/pages-release-$sha` lists the changes beyond `?v=` version tokens, catalog names, and pack parts and socket options added or removed. Expected: files touched by the source commits since the last deploy, plus site-wide asset-version token changes. Any *removed or reverted* live behaviour (a deleted feature, an option disappearing) means `main` holds work that never reached `source`: port it to `source` first, then rebuild. Done when every changed file maps to a source change.
+4. **Review the diff for drift.** `python tools/diff_release.py .scratch/pages-release-$sha` lists the changes beyond `?v=` version tokens, catalog names, and pack parts and socket options added or removed. Expected: files touched by the source commits since the last deploy, plus site-wide asset-version token changes. Show the user any `deleted:` files before pushing. Any *removed or reverted* live behaviour (a deleted feature, an option disappearing) means `main` holds work that never reached `source`: port it to `source` first, then rebuild. Done when every changed file maps to a source change.
 5. **Preview and test the export** on a free port (the preview server fixes the `.mjs` MIME type that breaks `python -m http.server` on Windows):
    ```powershell
    python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # background
