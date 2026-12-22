@@ -157,6 +157,8 @@ async function run() {
     // time limit mid-search: QJB 201 limited runs over 20 s; a 3 s limit ends it on WebAssembly
     {
       const {page, errors} = await open();
+      // Load the module and data first: the limit covers the search, and on the live site a first download takes seconds.
+      await solve(page, {...stuck(), time_limit_seconds: 1});
       const t = Date.now();
       const out = await solve(page, {...stuck(), time_limit_seconds: 3});
       const wall = (Date.now() - t) / 1e3;
