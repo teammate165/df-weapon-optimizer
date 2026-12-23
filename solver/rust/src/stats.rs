@@ -93,24 +93,29 @@ pub fn value(p: &Prepared, state: &State, e: &StatExpr) -> Result<Js, String> {
                 .iter()
                 .fold(1.0, |product, o| product * (1.0 + o.base_stat_modifiers.get(field).copied().unwrap_or(0.0))),
         ),
-        StatExpr::RecoilSpan { axis, stock_single_only, .. } => recoil_span(p, state, axis == "x", *stock_single_only, arg(0)?.num())?,
+        StatExpr::RecoilSpan { axis, stock_single_only, .. } => recoil_span(p, state, axis == "x", *stock_single_only, [arg(0)?.num(), arg(1)?.num()])?,
     })
 }
 
-/// `tools/recoil_span.mjs` `recoilSpan`: the span on one axis of the build's 20-shot ADS chart, `scale` being that
-/// axis' recoil value. A stock Single-only weapon made automatic is replotted (`convertedRecoilPlan`).
-fn recoil_span(p: &Prepared, state: &State, horizontal: bool, stock_single_only: bool, scale: f64) -> Result<Js, String> {
+/// `tools/recoil_span.mjs` `recoilSpan`: the span on one axis of the build's 20-shot ADS chart; `scales` are that
+/// axis' recoil values for full auto and for single shots or bursts. A stock Single-only weapon made automatic is replotted (`convertedRecoilPlan`).
+fn recoil_span(p: &Prepared, state: &State, horizontal: bool, stock_single_only: bool, scales: [f64; 2]) -> Result<Js, String> {
     const SHOTS: usize = 20;
     let m = &p.model;
     let Some(profile) = state.references.get("adsRecoilProfileId").and_then(|id| m.recoil_profiles.get(id)) else {
         return Ok(Js::Undef);
     };
     let modes = crate::fire::fire_control(m, &state.applied, 1.0, None)?.supported_modes;
-    let single = modes.len() == 1 && modes[0] == "Single";
+    let trigger = crate::fire::trigger_only(&modes);
+    let scale = scales[usize::from(trigger)];
     let (use_single_opening, split_loop) = converted_plan(profile);
     let converted = stock_single_only && modes.iter().any(|mode| mode == "Auto") && (use_single_opening || split_loop);
     let (h, v) = if horizontal { (scale, 1.0) } else { (1.0, scale) };
-    let mut points = crate::chart::trajectory(profile, h, v, if converted { use_single_opening } else { single }, SHOTS);
+    let mut points = if trigger {
+        crate::chart::trigger_trajectory(profile, h, v, SHOTS)
+    } else {
+        crate::chart::trajectory(profile, h, v, converted && use_single_opening, SHOTS)
+    };
     if converted && split_loop {
         let xs = crate::chart::trajectory(&split_horizontal_profile(profile), h, v, use_single_opening, SHOTS);
         for (point, x) in points.iter_mut().zip(xs) {

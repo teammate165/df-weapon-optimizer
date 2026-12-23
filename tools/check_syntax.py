@@ -52,7 +52,7 @@ KNOWN_WEAPON_CASES = {
     ('tools/scip_mount_model.mjs', "(pack.baseWeaponId??pack.weaponId)==='18020000046'"),
 }
 # Python tools name weapon ids in data tables and fixtures; only branching on one (== / !=) is a special case.
-# Overlay rules keyed by a weapon belong in a data table (sync_dfttk_database.py COMPATIBILITY_ADDITIONS).
+# Overlay rules keyed by a weapon belong in a data table (data/pack_extras.json).
 WEAPON_BRANCH = re.compile(r'''[!=]=\s*['"]18\d{9}['"]|['"]18\d{9}['"]\s*[!=]=''')
 PY_WEAPON_EXEMPT = {'tools/sync_weapon_layers.py', 'tools/generate_stat_curves.py', 'tools/check_syntax.py'}  # art folders, sample plot, this list
 
@@ -166,6 +166,7 @@ UNLISTED_TESTS = {
     'oracle_stat_fixtures.mjs': 'fixture data shared by native_oracle and detailed_stat_registry',
     'native_oracle.mjs': 'run by tools/verify_rust.mjs (sharded) and tools/run_sweep.py',
     'rust_bounds.mjs': 'run by tools/verify_rust.mjs',
+    'rust_impossible_limits.mjs': 'run by tools/verify_rust.mjs',
     'special_effects.mjs': 'run by test_special_effects.py',
     'timed_recoil.mjs': 'run by test_recoil_generator.py',
 }

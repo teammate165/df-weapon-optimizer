@@ -57,7 +57,7 @@ Earlier recommendation: option 2, with only its mean part first (it changes only
 
 ## Built (2026-12-20)
 
-- **Mean drift:** `tools/sync_dfttk_database.py` `fold_random_drift` adds each section's mean to its pattern values when packs are assembled. So the chart, the 20-shot span limits, Custom pattern objectives, the bounds and the builder's chart all include the drift. The section scale applies to the drift as it does to the pattern (inferred).
+- **Mean drift:** `tools/client_packs.py` `fold_random_drift` adds each section's mean to its pattern values when packs are assembled. So the chart, the 20-shot span limits, Custom pattern objectives, the bounds and the builder's chart all include the drift. The section scale applies to the drift as it does to the pattern (inferred).
 - **Multiplier:** `tools/timed_recoil.mjs` `randomMultipliers(profile, shots, single)` gives [m_h, m_v] per ADS recoil profile. σ² is the width² / 12 of the shot's section range times the section scale. The chart pattern (20 shots) and the trigger pattern (its shots) multiply their horizontal and vertical terms by m. Rust reads the numbers from the model (`random`, schema 8).
   - Examples: ASh-12 m_h 1.39 (Tomahawk barrel 1.17) and m_v 1.003.
   - The span limits and the legacy multiplier pattern take no multiplier.

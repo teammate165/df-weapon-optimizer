@@ -92,7 +92,7 @@ python tools/document_calibration.py
 python tools/verify_calibration_reference.py
 ```
 
-The first command validates cached source hashes and regenerates the complete inventory and its SQLite tables. The second downloads the identified deployed source assets, records SHA-256 hashes, removes the unrelated React UI prefix from the resolver, and executes its unchanged calculation functions under Node.js. No game or browser is involved.
+The first command validates cached source hashes and regenerates the complete inventory and its SQLite tables. The second reads the saved source assets (`tools/vendor/dfttk_calculator`), checks their SHA-256 hashes, removes the unrelated React UI prefix from the resolver, and executes its unchanged calculation functions under Node.js. No game or browser is involved.
 
 Checks passed: **38,864 assertions**, covering every declared context's default/endpoints and finite curve outputs; default neutrality; analytic modifier stacking; clamping, continuous off-step behavior and discrete tie rounding; linear/cubic interpolation; same-build default-versus-omitted tuning; 12 recorded barrel endpoint comparisons across three modes; multiple sliders/parts together; ordinary shared buckets; separate velocity calibration; unchanged mounted parts.
 

@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import client_packs
 from builder_server import ROOT, Handler, Server, execute, pack, stop_run
 
 
@@ -67,6 +68,17 @@ class BuilderTests(unittest.TestCase):
         # Row 60's yaw range is about half the AKM's own; the combo's intensity change alone is a few percent.
         self.assertLess(row['max'] - row['min'], 0.6 * (own['max'] - own['min']))
         self.assertLess(combo['randomKickHorizontal'], 0.6 * stock['randomKickHorizontal'])
+
+    def test_kick_limits_apply_when_only_a_part_brings_a_kick_row(self):
+        weapons = [w for w in client_packs.weapons() if not pack(w).get('firingKickProfile') and pack(w).get('firingKickRows')]
+        self.assertTrue(weapons)
+        for weapon_id in weapons:
+            result = execute('optimize', dict(weapon_id=weapon_id, mode='bd', preset='recoil', search_method='coordinate_passes',
+                passes=1, stat_limits=dict(randomKickVertical=0, springKickVertical=0)))
+            self.assertFalse(result.get('ignored_stat_limits'), weapon_id)
+            for row in result['results']:
+                if row['status'] != 'unavailable':
+                    self.assertEqual(row['detailedValues'], dict(randomKickVertical=0, springKickVertical=0), weapon_id)
 
     def test_kick_limits_work_in_both_builder_search_methods(self):
         baseline = execute('evaluate', dict(weapon_id='18010000001', mode='bd'))['stats']['current']['recoil']

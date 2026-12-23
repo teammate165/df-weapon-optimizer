@@ -7,6 +7,8 @@
   python tools/client_table.py find <text> [--in <table-substring>] [--limit 40]   table, row key and field of each hit
   python tools/client_table.py refs <weaponId|partItemId> [--mode sol|mp|bd]   client rows behind its pack profiles
   python tools/client_table.py name <itemId> [...]                 English names from the client localization
+  python tools/client_table.py part <partItemId> [...] [--mode sol|mp|bd]   a part's name, effects (those of a switched-on laser or
+                                                                   deployed bipod marked ON) and the weapons that take it
   python tools/client_table.py lua <regex> [--in <path-substring>]  readable strings around each hit in the UI scripts
 
 In scripts: `from client_table import table; rows = table('VoidPartsTable', merged=True)` (one call, no path setup).
@@ -176,9 +178,30 @@ def short(value, width=160):
     return text if len(text) <= width else text[:width] + '…'
 
 
+def part_lines(items, mode):
+    """What the packs give each part: display-only rows and zero additions or multipliers dropped, equal weapons grouped."""
+    import client_packs
+    from import_client_names import client_names
+    name, found = client_names(export_root()), {item: {} for item in items}
+    for weapon in client_packs.weapons():
+        pack = client_packs.build_pack(weapon)
+        for item in items:
+            if item not in pack['parts']:
+                continue
+            effects = [f"{op['target'].replace('WeaponMainAttribute.MainAttrValues.', 'main ')} {op['modifier']} {op['value']}"
+                       + (' ON' if op.get('scope') == 'TacticalEffective' else '')
+                       for op in pack['effectsByItemId'].get(item, {}).get(mode, [])
+                       if not op['target'].startswith('DisplayAttrValues') and (op['modifier'] == 'Initial' or op['value'])]
+            found[item].setdefault(' | '.join(effects) or 'no effect', []).append(name(weapon) or weapon)
+    for item, groups in found.items():
+        yield f'{item} {name(item)} ({mode})' + ('' if groups else ': in no weapon pack')
+        for effects, takers in groups.items():
+            yield f'  {effects}\n    {len(takers)} weapons: ' + ', '.join(takers)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=['tables', 'fields', 'schema', 'rows', 'find', 'refs', 'name', 'lua'])
+    parser.add_argument('command', choices=['tables', 'fields', 'schema', 'rows', 'find', 'refs', 'name', 'part', 'lua'])
     parser.add_argument('target', nargs='+')
     parser.add_argument('--where', action='append', default=[])
     parser.add_argument('--fields')
@@ -194,6 +217,11 @@ def main():
         name = client_names(export_root())
         for item in args.target:
             print(item, name(item))
+        return
+    if args.command == 'part':
+        sys.stdout.reconfigure(encoding='utf-8')
+        for line in part_lines(args.target, args.mode):
+            print(line)
         return
     args.target = args.target[0]
     if args.command == 'lua':

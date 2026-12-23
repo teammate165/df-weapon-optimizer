@@ -1,12 +1,15 @@
 # Commands
 
-Scripted edits to any file, code included, go through `tools/doc_edit.py` (`edit`, `replace_line`): each match must be unique, else nothing is written.
+Scripted edits: `sys.path.insert(0, 'tools'); from doc_edit import edit, replace_line`; `edit(path, [(old, new), ...])` writes nothing unless every `old` occurs exactly once.
+
+Suites and `verify_rust` take one machine-wide lock (`tools/checks_lock.py`, `.mjs`): a second one prints who holds it and waits. A run with a name filter does not wait, unless it is a browser run.
 
 Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit, weapon-id literals in `tools/`, stylesheet colours and breakpoints, TODO.md may not grow while over 15 KB) runs as the pre-commit hook and in CI on `source`; CI also runs `run_tests.py --portable`.
 
 ```powershell
 python tools/builder_server.py [--dev]               # http://127.0.0.1:8766: the live site (fresh export, WebAssembly Exact) + Rust (local); --dev serves builder/ raw, searches on the server
-python tools/verify_calibration_reference.py         # (re)create the calibration runtime in .scratch/calibration-check
+python tools/verify_calibration_reference.py         # (re)create the calibration runtime in .scratch/calibration-check from tools/vendor/dfttk_calculator
+python tools/check_calculator.py                     # has dfttk changed its stat formulas since our saved copy?
 python tools/build_github_pages.py --output .scratch/<dir>   # static site export (seconds)
 python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # serve an export (correct .mjs MIME)
 
@@ -20,12 +23,15 @@ python tools/run_tests.py <substring>                # filter by test name
 python tools/run_tests.py --portable                 # the tests that need no gitignored input (what CI runs)
 python tools/run_tests.py --browser                  # browser tests (*.cjs) on a fresh export, served for you
 python tools/run_tests.py --all                      # --data and --browser together on one fresh export (~4 min): before a release
+# Reproducing a UI bug: script `openWorkshop` (tests/site_check.cjs) against `builder_server.py --dev`
 node tools/ui_shots.cjs [name filter]                # screenshots and layout checks of a served export (STATIC_SITE_URL)
 node tests/<name>.mjs [args]                         # one Node test (args per tests/README.md)
 python -m unittest discover -s tests -p test_<name>.py   # one Python test
 
 python tools/run_sweep.py new|run|status|skip ...    # certified all-weapon sweeps (see arsenal-sweep skill)
 python tools/shot_times.py <video> [--sheet <dir>]   # shot times and ammo-counter changes in an in-game recording (in-game-check skill)
+python tools/recoil_climb.py <video> --pull START:END [--shots a,b,c]   # camera climb of a trigger pull in a recording, share after each shot
+python tools/client_table.py part <id> [...]         # a part's effects (switched-on ones marked ON) and the weapons that take it
 python tools/stat_relationships.py collect|analyze   # minor-stat relationship study (docs/mechanics/minor_stat_relationships.md), ~2 min
 ```
 
@@ -44,15 +50,16 @@ node tests/rust_scoring.mjs [--weapons a,b] [--count 3000]   # JS vs Rust scores
 node tools/rust_solve.mjs --weapon <id> [--weights <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--out <json>] [--progress]   # solve + native JS replay; Ctrl+C stops with Best found; exit 0 = all certified
 node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <dir>] [--request <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--progress <file>] [--out <json>]   # one whole proof; compare_proofs.mjs reads --out
 node tools/bench_rust.mjs [--only <name,...>] [--runs N] [--baseline <json>] [--out <json>]   # benchmark cases (data/rust_benchmarks.json) with replay; --runs adds a min/max/SD spread line; waits for other proofs
-node tools/verify_rust.mjs [--data <dir>] [--accept]   # build + every Rust check in parallel, printing each as it finishes and flagging slow ones; certificates vs the standing baseline; --accept takes deliberate certificate changes
+node tools/verify_rust.mjs [--data <dir>] [--accept]   # build + every Rust check in parallel, printing each as it finishes and flagging slow ones; certificates vs the standing baseline; --accept takes deliberate certificate changes, at once when the last run already checked the same code and data
 node tools/diff_rust.mjs --control <old exe> [--weapons bench|all|ids] [--modes bd,sol,mp] [--weights default,pattern,camera,kick | --objectives grid] [--limits adsTime:-4%,adsTime:-10%]   # two builds over a request grid (Custom lists with --objectives): identical/tie/different/new/lost
 ACCEL_WHY=1 ACCEL_PROFILE=1   # solver env: why nodes are kept and fail to pin; time split (stderr)
 ACCEL_TEST_NODE_DELAY_US=1000   # solver env for tests: sleep per node, so a stop lands mid-search on any weapon
 python tools/run_sweep.py new <name> [--threads N] ...           # sweep on the Rust solver (binary frozen into the snapshot)
 node tests/rust_workshop_browser.cjs          # local Workshop: Rust (local) MP5 certified, stopped CI-19 (starts its own server)
 node tests/rust_interface.mjs [--data <dir>]   # stdin protocol, progress lines, stop, pause/resume in every phase, refusals
-node tests/native_oracle.mjs <export>/data [--shard=i/n]   # Rust vs brute-force fixtures + known failures (verify_rust runs it sharded)
-solver/target/release/solver solve --model <json> --check-bound 3000   # bound soundness: random layouts, prefixes, pinned loss and tie sets; slow; verify_rust runs 400 on AKM and M4A1 (tests/rust_bounds.mjs)
+node tests/native_oracle.mjs <export>/data [--claims=<empty folder>]   # Rust vs brute-force fixtures + known failures (verify_rust runs 8 processes on one queue)
+solver/target/release/solver solve --model <json> --check-bound 3000   # bound soundness: random layouts, prefixes, pinned loss and tie sets; slow; verify_rust runs 400 on each `bounds` entry of data/rust_benchmarks.json (tests/rust_bounds.mjs)
+node tests/rust_impossible_limits.mjs [--weapons a,b]   # every weapon proves an unreachable recoil limit within 10 s (~25 s; verify_rust runs it)
 node tools/custom_objective_sweep.mjs --objective '[{"stat":"<id>","direction":"lower"}]' --out .scratch/<dir> [--modes bd,sol]   # lowest/highest of any stat per weapon (Max only; resumable)
 ```
 

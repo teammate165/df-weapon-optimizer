@@ -19,12 +19,13 @@ export function parseBuildCode(text){
 export function buildFromApiConfig(root,map){
  const weapon_id=map.items[root?.itemId];
  if(!weapon_id)throw Error('This code is for a weapon the Workshop does not have.');
- const internal=new Set(map.internal),config=[],tunes={},missing=[];
+ const config=[],tunes={},missing=[];
  const walk=(node,host,path)=>{
   for(const guest of node.guests??[]){
    const socket=map.sockets[host]?.[guest.socketId]??map.socketsAny[guest.socketId];
    const itemId=map.items[guest.itemId];
-   if(socket===undefined||!itemId&&!internal.has(guest.itemId)){missing.push(itemId?`slot of ${itemId}`:'an attachment');continue;}
+   const builtIn=guest.itemId in map.internal||map.builtInSockets[host]?.includes(socket);
+   if(socket===undefined||!itemId&&!builtIn){missing.push(`attachment ${itemId??guest.itemId} in slot ${path?path+'/':''}${socket??guest.socketId}`);continue;}
    const slotPath=path?`${path}/${socket}`:String(socket);
    if(itemId){
     config.push({slotPath,itemId});

@@ -35,7 +35,7 @@ Other differences are the patch items (RM277 accuracy with every part, PSG-1 tri
 
 Certificates: Rust Lowest Recoil (default request) on AS Val, SVCH, S12K and SR-25, in bd, sol and mp, computed with the same code on an old-data and a new-data export, are identical in all 12 cases (`tools/compare_proofs.mjs`). The current objective therefore does not change for these weapons, and no recorded certificate needs re-proving. The changed spans show in the Workshop's recoil chart and in limits on ADS span.
 
-Firing-kick profiles are now in every weapon pack (`handling.firingKickProfiles`). The 60 continuous profiles we ship in `data/dfttk_firing_kick_profiles.json` are identical to the release. Of the nine weapons without one, five (M870, SV98, R93, M700, AWM) now have `single`-mode profiles with only `endFireSpring` and intensities, which the kick model cannot use. The three pistols and the Compound Bow are `noFiringAnim`.
+Firing-kick profiles are now in every weapon pack (`handling.firingKickProfiles`). The 60 continuous profiles we shipped in `data/dfttk_firing_kick_profiles.json` were identical to the release (since 2026-12-22 they come from the client: `data/client_firing_anim.json`). Of the nine weapons without one, five (M870, SV98, R93, M700, AWM) now have `single`-mode profiles with only `endFireSpring` and intensities, which the kick model cannot use. The three pistols and the Compound Bow are `noFiringAnim`.
 
 - **69 weapons × 3 modes = 207 weapon/mode rows** (`sol` Operations, `mp` Warfare, `bd` Detonation). Always validate the mode key; never silently fall back to `sol`.
 - **1,745 library attachment/mode rows:** `581 sol`, `583 mp`, `581 bd` (mode availability differences preserved).
@@ -44,7 +44,7 @@ Firing-kick profiles are now in every weapon pack (`handling.firingKickProfiles`
 
 ### 2026-12-15 legacy attachments (local overlay)
 
-Seasonal parts gone from the game (user-checked in game 2026-12-15) that DFTTK still lists: the six HVK kits (`13020000595`, `13020000590`, `13020000603`, `13120000381`, `13120000380`, `13050000427`) and the SVCH seasonal magazine `13120000379`. `sync_dfttk_database.py` `LEGACY_ITEMS` lists them in each pack's `legacyItemIds`; requests leave them out (`without_legacy`, mirrored in `builder/static-worker.js`) unless `allow_legacy` is set, which the builder's **Legacy** toggle sets. Affected weapons: ASh-12, MP7, M249, QJB 201, SVCH, 93R, Compound Bow. Certificates for those weapons can change with the toggle off and were not re-proven.
+Seasonal parts gone from the game (user-checked in game 2026-12-15) that DFTTK still lists: the six HVK kits (`13020000595`, `13020000590`, `13020000603`, `13120000381`, `13120000380`, `13050000427`) and the SVCH seasonal magazine `13120000379`. `client_packs.py` `LEGACY_ITEMS` lists them in each pack's `legacyItemIds`; requests leave them out (`without_legacy`, mirrored in `builder/static-worker.js`) unless `allow_legacy` is set, which the builder's **Legacy** toggle sets. Affected weapons: ASh-12, MP7, M249, QJB 201, SVCH, 93R, Compound Bow. Certificates for those weapons can change with the toggle off and were not re-proven.
 
 ### SQLite tables and views
 
@@ -61,6 +61,8 @@ Seasonal parts gone from the game (user-checked in game 2026-12-15) that DFTTK s
 Logs (local, gitignored): [`data/dfttk_sync_logs/20261211T173154641769Z.summary.json`](../../data/dfttk_sync_logs/20261211T173154641769Z.summary.json); earlier `20261112T100726099520Z`.
 
 ### Sync reproduction and validation
+
+Historical: since 2026-12-22 packs come from the game client ([packs](game_client_weapon_mechanics.md)); do not fetch or sync dfttk releases.
 
 ```powershell
 python tools/fetch_dfttk.py

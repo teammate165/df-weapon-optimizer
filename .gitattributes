@@ -1,6 +1,9 @@
 # LF in the index and in every working tree, whatever core.autocrlf says (Git for Windows sets it to true).
 * text=auto eol=lf
 
+# Hash-checked copies: byte for byte.
+tools/vendor/dfttk_calculator/*.js -text
+
 # Windows command scripts need CRLF.
 *.bat text eol=crlf
 *.cmd text eol=crlf

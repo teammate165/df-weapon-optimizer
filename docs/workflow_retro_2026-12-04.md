@@ -23,14 +23,14 @@ Environment fixes found in the solver-speed and release session, most severe fir
    **Done 2026-12-05.** `.gitattributes` is now `* text=auto eol=lf`, with binary exceptions, `.bat`/`.cmd` kept as CRLF, and vendored SCIP files byte-identical. `git add --renormalize .` staged nothing: every text file in the index was already LF (the old file had per-extension `eol=lf` rules). The CRLF came from working copies only. Git for Windows' system `core.autocrlf=true` checked `text=auto` files (csv, ndjson, rs, toml) out as CRLF, and tools wrote `.md` files with CRLF (`solver_performance.md` is `i/lf w/crlf` in the primary checkout), which git converts on add. With `eol=lf`, checkouts write LF. Subagents now merge through git, which compares normalized content, so a CRLF working copy no longer causes conflicts. The only "keep CRLF" rule was in the `.scratch/parallel-base*` specs, and it has been removed.
 4. **Old-code copies.** Extracting a past commit for old/new runs failed three times in a row: missing `builder/`, then `docs/optimization/`, then the runtime.
 
-   **Fix:** `snapshot_code.mjs --from <commit>`, which runs `git archive` over the module roots `tools/check_imports.mjs` knows and copies the runtime with no links.
-5. **Timing from concurrent pairs misleads.** Concurrent old/new proofs share the 8 efficiency cores; Balanced looked slower twice, and sequential probes showed it faster both times.
+   **Done:** `snapshot_code.mjs --ref <commit>`. **Planned fix:** `--from <commit>`, which runs `git archive` over the module roots `tools/check_imports.mjs` knows and copies the runtime with no links.
+5. **Timing from concurrent pairs misleads** (done 2026-12-23: rule in working-agreements.md). Concurrent old/new proofs share the 8 efficiency cores; Balanced looked slower twice, and sequential probes showed it faster both times.
 
    **Fix:** in `.claude/reference/working-agreements.md` and the [solver_performance.md](optimization/solver_performance.md) workflow, take certificates from pairs, and timing from sequential runs or sequential single-partition probes.
-6. **Wrong certificate file.** A sweep's `<id>-bd-1.json` is a GPU starts file; passing it as `--certificate` crashes with `.map of undefined`.
+6. **Wrong certificate file** (closed 2026-12-23: the GPU starts files and the Node partition solver are retired). A sweep's `<id>-bd-1.json` is a GPU starts file; passing it as `--certificate` crashes with `.map of undefined`.
 
    **Fix:** let `profile_exact_partition --certificate` and `compare_proofs` take a sweep dir plus weapon id, or fail with "this is a starts file".
-7. **Stale background loops.** A subagent's `until … sleep 10` loop ran nine hours after its proof finished, and stopped subagents left preview servers and Edge behind.
+7. **Stale background loops** (done: `worker_workspace.py teardown`, item 2). A subagent's `until … sleep 10` loop ran nine hours after its proof finished, and stopped subagents left preview servers and Edge behind.
 
    **Fix:** before reporting, a subagent stops every background command and server it started (covered by the teardown script in 2).
 8. **TODO.md over budget** (about 22 KB against 15 KB).

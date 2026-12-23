@@ -20,7 +20,7 @@ function prepareRequest(input, {build, locks, forbiddenParts, costs, name}) {
   }
   const forbiddenLock = fixed.find(row => !row.keepDefault && forbiddenParts.has(row.itemId));
   if (forbiddenLock) {
-    throw Error(`${name(forbiddenLock.itemId)} is both locked and excluded. Unlock it or allow it in the optimizer.`);
+    throw Error(`${name(forbiddenLock.itemId)} is both locked and excluded. Unlock it or remove the exclusion.`);
   }
   if (input.mode === 'bd' || input.mode === 'sol') {
     const unpriced = fixed.find(({itemId, keepDefault}) =>

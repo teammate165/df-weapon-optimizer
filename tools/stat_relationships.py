@@ -52,7 +52,7 @@ def collect(args):
         return (result.stdout or result.stderr).strip().splitlines()[-1]
 
     with ThreadPoolExecutor(args.jobs) as pool:
-        for line in pool.map(run, sorted(server.MANIFEST['weaponPacks'])):
+        for line in pool.map(run, sorted(server.client_packs.weapons())):
             print(line, flush=True)
     payloads.rmdir()
 

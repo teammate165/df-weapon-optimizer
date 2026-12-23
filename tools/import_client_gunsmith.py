@@ -1,4 +1,4 @@
-"""Import attachment compatibility and the Detonation shop from the game client, and compare with the packs and dfttk.
+"""Import attachment compatibility and the Detonation shop from the game client, and compare with the last export's packs.
 
     python tools/import_client_gunsmith.py [<export>/data] [--content <client Content>] --version <client version> [--audit-only]
 
@@ -14,17 +14,17 @@
 - Detonation shop: `CompetitiveArmoryTable` (tier `ArmGroup`, `GunsmithLimit`), the weapon's own
   `PartsDataTable.BlastingGunsmithCost` (its price), each part's `BlastingGunsmithCost` and
   `IsHiddenInGunsmith_BombDefusal`. (`BombDefusalItemTable.ItemPrice` is a different, higher number.)
-Writes data/client_gunsmith.json; `tools/sync_dfttk_database.py` `apply_client_assembly` and
-`tools/builder_server.py` `catalog` read it. Parts the client lacks keep dfttk's Detonation cost.
+Writes data/client_gunsmith.json; `tools/client_packs.py` `assembly` and
+`tools/builder_server.py` `catalog` read it.
 """
 import argparse
 import collections
 import json
-import sqlite3
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from client_packs import extras  # noqa: E402
 from client_table import export_root, load_rows, merged, resolve, table_paths, variants  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -100,21 +100,10 @@ def main():
     for line in different:
         print(*line)
 
-    # dfttk's Detonation shop (the cached release).
-    with sqlite3.connect(f'{(ROOT / "delta_force_weapons.sqlite").as_uri()}?mode=ro', uri=True) as db:
-        dfttk = json.loads(db.execute("SELECT record_json FROM dfttk_raw_files WHERE path='catalog/bd-shop.json' "
-                                      'ORDER BY rowid DESC LIMIT 1').fetchone()[0])
-    weapons = [w for w in dfttk['weapons'] if dfttk['weapons'][w] != shop['weapons'].get(w)]
-    costs = [(i, c, shop['partCosts'].get(i)) for i, c in dfttk['partCosts'].items() if shop['partCosts'].get(i) != c]
-    print(f"shop: weapons {len(dfttk['weapons']) - len(weapons)}/{len(dfttk['weapons'])} identical {weapons}; "
-          f"part costs {len(dfttk['partCosts']) - len(costs)}/{len(dfttk['partCosts'])} identical {costs}; "
-          f"hidden identical: {sorted(dfttk['hiddenItemIds']) == shop['hiddenItemIds']}")
-    # Parts the client's PartsDataTable lacks (none player-selectable) keep dfttk's cost, so every cost lookup resolves.
-    gaps = sorted(i for i in dfttk['partCosts'] if i not in shop['partCosts'])
-    shop['partCosts'].update({i: dfttk['partCosts'][i] for i in gaps})
+    # Parts the client's PartsDataTable lacks (none player-selectable) keep a listed cost, so every cost lookup resolves.
+    shop['partCosts'].update({i: c for i, c in extras()['partCosts'].items() if i not in shop['partCosts']})
     if not args.audit_only:
-        source = {'client': args.version, 'tables': ['PartsDataTable', 'PartsRuleTable', 'VoidPartsTable', 'CompetitiveArmoryTable'],
-                  'dfttkPartCosts': gaps}
+        source = {'client': args.version, 'tables': ['PartsDataTable', 'PartsRuleTable', 'VoidPartsTable', 'CompetitiveArmoryTable']}
         OUT.write_text(json.dumps({'source': source, 'sockets': sockets, 'extraOccupancy': occupancy, 'coupling': coupling, 'shop': shop},
                                   separators=(',', ':')), 'utf-8')
 

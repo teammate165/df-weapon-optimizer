@@ -63,6 +63,8 @@ pub struct Split {
 
 /// Halvings of y1's range per `split_loss` call (two bounds each).
 const SPLITS: usize = 6;
+/// Halvings for a box about to be searched (`Evaluator::loss_deep`).
+const DEEP_SPLITS: usize = 64;
 
 /// Enclosures of one target's fold fields: the possible `initial` writes (and whether one always happens),
 /// the addend sum, the Mult_A sum and the Mult_C product.
@@ -251,6 +253,8 @@ enum BExpr {
     Const(JIv),
     /// read(reference, values) with more than one reachable profile: each profile's value, and their hull.
     Read { reference: String, values: Vec<(String, JIv)>, hull: JIv },
+    /// row_read: the slot of the row id, the own row's id and value, and each part row's.
+    Row { slot: usize, own: f64, own_value: JIv, values: Vec<(f64, JIv)> },
     /// value(target, fallback): numeric slot, optional velocity-layer slot, the kernel default's range.
     Value { slot: usize, layer: Option<usize>, fallback: Box<BExpr>, default: Iv },
     Or(Box<BExpr>, Box<BExpr>),
@@ -263,7 +267,7 @@ enum BExpr {
     Ratio(Box<BExpr>, Option<f64>),
     /// The 20-shot span on one axis (`StatExpr::RecoilSpan`): its scale, and per reachable ADS profile
     /// (`Evaluator::profiles` order) the axis coefficients of each chart variant a build may plot (None: missing).
-    Span { scale: Box<BExpr>, horizontal: bool, variants: Vec<Option<Vec<Vec<f64>>>> },
+    Span { scales: [Box<BExpr>; 2], horizontal: bool, variants: Vec<Option<Vec<(bool, Vec<f64>)>>> },
 }
 
 /// Interval division: corners when the divisor excludes zero.
@@ -293,11 +297,11 @@ impl BExpr {
     fn reads_refs(&self) -> bool {
         match self {
             BExpr::Read { .. } => true,
-            BExpr::Const(_) => false,
+            BExpr::Const(_) | BExpr::Row { .. } => false,
             BExpr::Value { fallback, .. } => fallback.reads_refs(),
             BExpr::Or(a, b) | BExpr::Add(a, b) | BExpr::Mul(a, b) | BExpr::Div(a, b) => a.reads_refs() || b.reads_refs(),
             BExpr::Fround(a) | BExpr::Floor(a) | BExpr::Abs(a) | BExpr::Ratio(a, _) => a.reads_refs(),
-            BExpr::Span { scale, .. } => scale.reads_refs(),
+            BExpr::Span { scales, .. } => scales.iter().any(|scale| scale.reads_refs()),
         }
     }
 
@@ -309,6 +313,17 @@ impl BExpr {
                 .and_then(|r| r.get(reference))
                 .and_then(|id| values.iter().find(|(k, _)| k == id))
                 .map_or(*hull, |(_, v)| *v),
+            // The rows the box can select; any other id reads the own row (`StatExpr::RowRead`).
+            BExpr::Row { slot, own, own_value, values } => {
+                let id = fold_box(&tb[*slot], Iv::point(*own));
+                if id.lo == id.hi && id.lo != *own {
+                    if let Some((_, v)) = values.iter().find(|(row, _)| *row == id.lo) {
+                        return *v;
+                    }
+                }
+                // A NaN end excludes nothing.
+                values.iter().filter(|(row, _)| !(*row < id.lo || *row > id.hi)).fold(*own_value, |a, (_, v)| a.hull(*v))
+            }
             BExpr::Value { slot, layer, fallback, default } => {
                 // `A(bucket, target, Number(fallback) || 0)`, an undefined fallback being the kernel default.
                 let f = fallback.eval(tb, profile, refs);
@@ -349,23 +364,23 @@ impl BExpr {
                 Some(d) if jsmath::truthy(*d) => JIv::arith(a.eval(tb, profile, refs), JIv::point(Some(*d)), div_iv),
                 _ => JIv::point(Some(1.0)),
             },
-            BExpr::Span { scale, horizontal, variants } => {
-                let s = scale.eval(tb, profile, refs);
-                let Some(range) = s.iv else { return JIv { iv: None, nan: true, undef: false } };
+            BExpr::Span { scales, horizontal, variants } => {
+                let s = [scales[0].eval(tb, profile, refs), scales[1].eval(tb, profile, refs)];
+                let [Some(auto), Some(trigger)] = [s[0].iv, s[1].iv] else { return JIv::full() };
                 let candidates = match profile {
                     Some(i) => &variants[i..=i],
                     None => &variants[..],
                 };
                 let mut iv: Option<Iv> = None;
                 // A build whose scale is NaN or undefined, or whose profile is missing, has an undefined span.
-                let mut undef = s.nan || s.undef;
+                let mut undef = s.iter().any(|s| s.nan || s.undef);
                 for candidate in candidates {
                     let Some(charts) = candidate else {
                         undef = true;
                         continue;
                     };
-                    for coefficients in charts {
-                        let Some(r) = span_range(coefficients, *horizontal, range) else { return JIv::full() };
+                    for (single_or_burst, coefficients) in charts {
+                        let Some(r) = span_range(coefficients, *horizontal, if *single_or_burst { trigger } else { auto }) else { return JIv::full() };
                         iv = Some(iv.map_or(r, |a| a.hull(r)));
                     }
                 }
@@ -602,35 +617,40 @@ impl Evaluator {
                         .all(|o| o.base_stat_modifiers.get(field).copied().unwrap_or(0.0) == 0.0);
                     BExpr::Const(if neutral { JIv::point(Some(1.0)) } else { JIv::full() })
                 }
-                StatExpr::RowRead { own_value, values, .. } => {
-                    // Hull over every row a build can select (the own row and each part row).
-                    BExpr::Const(values.values().map(|v| JIv::point(*v)).fold(JIv::point(*own_value), JIv::hull))
+                StatExpr::RowRead { target, own, own_value, values } => {
+                    let own_value = JIv::point(*own_value);
+                    // A row id that is not a number, or no slot for the target: every row (none should happen).
+                    let rows: Option<Vec<(f64, JIv)>> = values.iter().map(|(k, v)| Some((k.parse().ok()?, JIv::point(*v)))).collect();
+                    match (slot_of(*target), rows) {
+                        (Some(slot), Some(values)) => BExpr::Row { slot, own: *own, own_value, values },
+                        _ => BExpr::Const(values.values().map(|v| JIv::point(*v)).fold(own_value, JIv::hull)),
+                    }
                 }
                 StatExpr::RecoilSpan { axis, stock_single_only, args } => {
                     let horizontal = axis == "x";
                     let pick = |points: Vec<(f64, f64)>| points.into_iter().map(|(ch, cv)| if horizontal { ch } else { cv }).collect();
-                    // Every chart `stats::recoil_span` may plot for a reachable mode set: the Single-only opening, the
+                    // Every chart `stats::recoil_span` may plot for a reachable mode set: the single/burst one, the
                     // automatic one, and the replot of a stock Single-only weapon made automatic.
-                    let sets = crate::fire::reachable_mode_sets(&p.model);
-                    let single_only = |m: &Vec<String>| m.len() == 1 && m[0] == "Single";
+                    let trigger = |m: &Vec<String>| crate::fire::trigger_only(m);
                     let auto = |m: &Vec<String>| m.iter().any(|x| x == "Auto");
                     let variants = profiles.iter().map(|id| p.model.recoil_profiles.get(id).map(|profile| {
+                        let sets = crate::fire::reachable_mode_sets(&p.model, id);
                         let (use_single_opening, split_loop) = crate::stats::converted_plan(profile);
                         let converts = |m: &Vec<String>| *stock_single_only && auto(m) && (use_single_opening || split_loop);
-                        let mut charts: Vec<Vec<f64>> = Vec::new();
-                        if sets.iter().any(single_only) {
-                            charts.push(pick(chart::shot_coefficients(profile, true, SPAN_SHOTS)));
+                        let mut charts: Vec<(bool, Vec<f64>)> = Vec::new();
+                        if sets.iter().any(trigger) {
+                            charts.push((true, pick(chart::trigger_coefficients(profile, SPAN_SHOTS))));
                         }
-                        if sets.iter().any(|m| !single_only(m) && !converts(m)) {
-                            charts.push(pick(chart::shot_coefficients(profile, false, SPAN_SHOTS)));
+                        if sets.iter().any(|m| !trigger(m) && !converts(m)) {
+                            charts.push((false, pick(chart::shot_coefficients(profile, false, SPAN_SHOTS))));
                         }
                         if sets.iter().any(converts) {
                             let source = if horizontal && split_loop { crate::stats::split_horizontal_profile(profile) } else { profile.clone() };
-                            charts.push(pick(chart::shot_coefficients(&source, use_single_opening, SPAN_SHOTS)));
+                            charts.push((false, pick(chart::shot_coefficients(&source, use_single_opening, SPAN_SHOTS))));
                         }
                         charts
                     })).collect();
-                    BExpr::Span { scale: c(&args[0]), horizontal, variants }
+                    BExpr::Span { scales: [c(&args[0]), c(&args[1])], horizontal, variants }
                 }
             }
         }
@@ -814,9 +834,13 @@ impl Evaluator {
 
     /// Which relevant mains feed a loss target through a curve mapping, or are floored.
     pub fn loss_mains(&self) -> Vec<bool> {
-        let targets = self.loss_targets();
+        self.mains_feeding(&self.loss_targets()).iter().enumerate().map(|(k, &m)| m || self.floor_mains.iter().any(|f| f.0 == k)).collect()
+    }
+
+    /// The mains that a curve maps onto one of `targets`, or that a Custom entry reads.
+    pub fn mains_feeding(&self, targets: &[usize]) -> Vec<bool> {
         (0..self.mains.len())
-            .map(|k| self.mappings.iter().any(|m| m.main == k && targets.contains(&m.target)) || self.floor_mains.iter().any(|f| f.0 == k)
+            .map(|k| self.mappings.iter().any(|m| m.main == k && targets.contains(&m.target))
                 || self.obj_terms.iter().any(|(t, _)| matches!(t, ObjBound::Main(i, _) if *i == k)))
             .collect()
     }
@@ -866,12 +890,30 @@ impl Evaluator {
     }
 
     pub fn bound(&self, p: &Prepared, b: &BoxIn) -> Option<Bound> {
-        self.bound_with(p, b, true)
+        self.bound_until(p, b, f64::INFINITY)
+    }
+
+    /// `bound`, not refined further once its loss exceeds `target`.
+    pub fn bound_until(&self, p: &Prepared, b: &BoxIn, target: f64) -> Option<Bound> {
+        self.bound_with(p, b, true, (target, SPLITS))
+    }
+
+    /// Does `loss_deep` have a split trade to refine?
+    pub fn splits(&self) -> bool {
+        self.links.split.is_some() && self.limits.any()
+    }
+
+    /// `bound`'s loss with finer split trades, refined until it exceeds `target`, for a box about to be searched
+    /// (infinity: no build in it). None when there is no split to refine. With several sliders trading recoil against a tight limit, `SPLITS` slices left each tuning thousands
+    /// of positions to try (M4A1 at 300 ms ADS time, 2026-12-23).
+    pub fn loss_deep(&self, p: &Prepared, b: &BoxIn, target: f64) -> Option<f64> {
+        self.splits()
+            .then(|| self.bound_with(p, b, true, (target, DEEP_SPLITS)).map_or(f64::INFINITY, |x| x.loss))
     }
 
     /// The bound without the stat-limit test (static measures such as slot influence).
     pub fn bound_unlimited(&self, p: &Prepared, b: &BoxIn) -> Option<Bound> {
-        self.bound_with(p, b, false)
+        self.bound_with(p, b, false, (f64::INFINITY, SPLITS))
     }
 
     /// Can some build in the box meet the stat limits? `bound(..).is_some()` without the loss, which costs most of it.
@@ -923,7 +965,8 @@ impl Evaluator {
     /// `docs/optimization/pruning_proofs.md`, "Split trades"): cut y1's range into slices, give each slice the least y2
     /// the carried sum allows, and return the least loss bound over the slices, halving the least one each time.
     /// None: no slice holds a limit-meeting build.
-    fn split_loss(&self, p: &Prepared, tb: &[TargetBox; SCORED], b: &BoxIn, whole: f64) -> Option<f64> {
+    /// `(target, halvings)`: stop at the first least bound above `target`, or after `halvings`.
+    fn split_loss(&self, p: &Prepared, tb: &[TargetBox; SCORED], b: &BoxIn, whole: f64, (target, halvings): (f64, usize)) -> Option<f64> {
         let Some(s) = &self.links.split else { return Some(whole) };
         let d = b.diffs[NPAIRS - 1].lo;
         // Least c1·y1 + c2·y2 of a build whose x lies in `tb`.
@@ -953,13 +996,13 @@ impl Evaluator {
             }
             self.box_bound(p, &t, b, true).map_or(f64::INFINITY, |r| r.loss)
         };
-        let mut parts = [(f64::INFINITY, 0.0, 0.0); SPLITS + 1];
+        let mut parts = [(f64::INFINITY, 0.0, 0.0); DEEP_SPLITS + 1];
         parts[0] = (whole, y1.lo, y1.hi);
-        for n in 1..=SPLITS {
+        for n in 1..=halvings {
             let i = (0..n).min_by(|&i, &j| parts[i].0.total_cmp(&parts[j].0)).unwrap();
             let (loss, lo, hi) = parts[i];
             let mid = 0.5 * (lo + hi);
-            if loss == f64::INFINITY || !(lo < mid && mid < hi) {
+            if loss > target || loss == f64::INFINITY || !(lo < mid && mid < hi) {
                 break;
             }
             // A slice's bound may round below its parent's; the parent's still holds.
@@ -970,7 +1013,7 @@ impl Evaluator {
         (least < f64::INFINITY).then_some(least)
     }
 
-    fn bound_with(&self, p: &Prepared, b: &BoxIn, check_limits: bool) -> Option<Bound> {
+    fn bound_with(&self, p: &Prepared, b: &BoxIn, check_limits: bool, split_to: (f64, usize)) -> Option<Bound> {
         if let Timing::Infeasible = b.timing {
             return None;
         }
@@ -988,7 +1031,7 @@ impl Evaluator {
             return None;
         }
         let mut bound = self.box_bound(p, &tb, b, true)?;
-        bound.loss = self.split_loss(p, &split, b, bound.loss)?;
+        bound.loss = self.split_loss(p, &split, b, bound.loss, split_to)?;
         Some(bound)
     }
 
@@ -1268,7 +1311,7 @@ impl Evaluator {
     /// Lower bound of the trigger pattern (`scorer::components`, "trigger" with a chart): the least over the box's
     /// possible ADS profiles of `trigger_pattern_lower`.
     fn trigger_lower(&self, p: &Prepared, h: Iv, v: Iv, profile: Option<usize>) -> f64 {
-        let (Some(shots), single) = (p.model.pattern.shots, p.model.pattern.single == Some(true)) else {
+        let Some(shots) = p.model.pattern.shots else {
             return f64::NEG_INFINITY;
         };
         let ids = match profile {
@@ -1278,7 +1321,7 @@ impl Evaluator {
         let mut best = f64::INFINITY;
         for id in ids {
             let Some(profile) = p.model.recoil_profiles.get(id) else { return f64::NEG_INFINITY };
-            best = best.min(trigger_pattern_lower(profile, h, v, single, shots as usize));
+            best = best.min(trigger_pattern_lower(profile, h, v, shots as usize));
         }
         if best == f64::INFINITY { f64::NEG_INFINITY } else { best }
     }
@@ -1661,13 +1704,13 @@ fn span_range(coefficients: &[f64], horizontal: bool, s: Iv) -> Option<Iv> {
 /// terms fl(fl(c·H)/10) (resp. -fl(fl(c·V)/10)) rounded to 5 decimals: monotone in H (resp. V) term by term, so the sums
 /// at the interval ends, in the trajectory's own order, enclose every point. Float `+`/`-` are monotone, so the
 /// formula on the enclosures' near ends, in the scorer's order, is at most the exact value.
-fn trigger_pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bool, shots: usize) -> f64 {
+fn trigger_pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, shots: usize) -> f64 {
     if !(h.lo.is_finite() && h.hi.is_finite() && v.lo.is_finite() && v.hi.is_finite()) {
         return f64::NEG_INFINITY;
     }
     let (mut p_lo, mut p_hi, mut m_lo, mut m_hi) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     let (mut mx, mut my, mut ny) = (f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY);
-    for (ch, cv) in chart::shot_coefficients(profile, single, shots) {
+    for (ch, cv) in chart::trigger_coefficients(profile, shots) {
         let (a, b) = (ch * h.lo / 10.0, ch * h.hi / 10.0);
         p_lo += a.min(b);
         p_hi += a.max(b);

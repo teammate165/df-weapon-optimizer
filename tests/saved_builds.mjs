@@ -72,9 +72,9 @@ assert.throws(()=>optimizerStore.save({...passBuild,passes:0},'Bad passes'),/Inv
 assert.throws(()=>optimizerStore.save({...exactBuild,search_method:'unknown'},'Bad method'),/Invalid search method/);
 // Lowest Recoil saves carry the scoring they were made under (perceived recoil, 2026-12-21); an older save (none, or
 // the 2026-12-07 kick score) loads with a one-time note. Highest Agility saves below.
-assert.equal(RECOIL_SCORING,'perceived-v2');
+assert.equal(RECOIL_SCORING,'perceived-v3');
 const stamped=optimizerStore.read(optimizerStore.save(exactBuild,'Stamped').id).build;
-assert.equal(stamped.recoil_scoring,'perceived-v2');
+assert.equal(stamped.recoil_scoring,'perceived-v3');
 assert.equal(savedScoringNote(stamped),'');
 const {recoil_scoring:_,...older}=stamped;
 // Its saved weights load as saved (often kick only), so the note must not claim the new mix applies.

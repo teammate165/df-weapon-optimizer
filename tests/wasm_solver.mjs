@@ -6,7 +6,7 @@
 //   node tests/wasm_solver.mjs --data <export>/data [--binary <exe>] [--wasm <file>]
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readdirSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {Worker} from 'node:worker_threads';
 import {exportModel} from '../tools/export_rust_model.mjs';
@@ -46,6 +46,21 @@ for (const [weapon, mode, weights] of cases) {
   const out = runWasm(module, {model, solverRequest, hookMs: 100, onLine: line => hooks.push(line)});
   assert.equal(shape(out), shape(expected), `${weapon} ${mode}: WebAssembly differs from native`);
   console.log(`${weapon} ${mode}: identical (${((performance.now() - t) / 1e3).toFixed(2)} s, ${hooks.length} hook lines)`);
+}
+
+// Kick stats of a weapon that gets its kick row from a part alone (found from the packs): a limit and a Custom list.
+{
+  const kickRow = readdirSync(join(flags.data, 'weapons')).map(f => JSON.parse(readFileSync(join(flags.data, 'weapons', f), 'utf8')))
+    .find(pack => !pack.firingKickProfile && pack.firingKickRows).weaponId;
+  const objective = [{stat: 'randomKickVertical', direction: 'higher'}];
+  for (const request of [{weights: {pattern: 0.6, camera: 0.25, kick: 0.15}, stat_limits: {randomKickVertical: 0.1}, minimum_stats: []},
+    {weights: kick, preset: 'custom', objective, stat_limits: {}, minimum_stats: [], max_only: true}]) {
+    const {model} = await exportModel({weapon: kickRow, mode: 'bd', data: flags.data, request});
+    const expected = native(model, request);
+    assert(expected.results[0]?.status === 'certified', `${kickRow}: native did not certify ${JSON.stringify(request)}`);
+    assert.equal(shape(runWasm(module, {model, solverRequest: request})), shape(expected), `${kickRow} part kick row: WebAssembly differs from native`);
+  }
+  console.log(`${kickRow} part kick row: identical`);
 }
 
 // Operations: Max and its alternates, all three proven together, equal native's.

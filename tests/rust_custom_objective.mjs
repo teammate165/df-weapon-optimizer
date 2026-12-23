@@ -11,7 +11,7 @@ import {join} from 'node:path';
 import {solveRust} from '../tools/rust_solve.mjs';
 import {DEFAULT_DATA, parseFlags, loadRuntime} from '../tools/proof_cli.mjs';
 import {objectiveValues} from '../tools/custom_objective.mjs';
-import {familyConflict} from '../builder/detailed-stats.mjs';
+import {familyConflict, unavailableDetailedStats} from '../builder/detailed-stats.mjs';
 
 const {flags} = parseFlags(process.argv.slice(2), {usage: 'node tests/rust_custom_objective.mjs [--data <dir>]',
   defaults: {data: undefined}});
@@ -40,7 +40,7 @@ for (const [objective, message] of refusals) {
   await assert.rejects(solve(M4A1, 'bd', custom(objective)), message, JSON.stringify(objective));
 }
 const kickless = readdirSync(join(data, 'weapons')).map(f => f.replace('.json', ''))
-  .find(id => !JSON.parse(readFileSync(join(data, 'weapons', id + '.json'), 'utf8')).firingKickProfile);
+  .find(id => unavailableDetailedStats(JSON.parse(readFileSync(join(data, 'weapons', id + '.json'), 'utf8'))).includes('randomKickHorizontal'));
 if (kickless) {
   await assert.rejects(solve(kickless, 'bd', custom([{stat: 'randomKickHorizontal', direction: 'lower'}])),
     /randomKickHorizontal/);

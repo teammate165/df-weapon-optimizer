@@ -3,7 +3,8 @@ import json
 import sqlite3
 import subprocess
 from pathlib import Path
-from sync_dfttk_database import ROOT, apply_local_overlays, assemble, load
+from client_packs import ROOT, build_pack, version, weapons
+from sync_dfttk_database import load
 
 
 def main():
@@ -15,8 +16,8 @@ def main():
                  for wid, name, category in db.execute('SELECT weapon_id,name,category FROM weapons WHERE is_variant=0')}
     translations = json.loads((ROOT / 'translation/translations.json').read_text('utf-8'))
     inputs = []
-    for wid, entry in manifest['weaponPacks'].items():
-        pack = apply_local_overlays(wid, assemble(entry))
+    for wid in weapons():
+        pack = build_pack(wid)
         name, category = names[wid]
         name = translations.get('weapon:' + wid + ':base', {}).get('english') or name
         inputs.append(dict(pack=pack, name=name, category=category))
@@ -51,7 +52,7 @@ console.log(JSON.stringify({rows,profiles}));
 '''
     result = subprocess.run(['node', '--input-type=module', '-e', script, str(source), str(ROOT/'.scratch/calibration-check')],
                             check=True, capture_output=True, text=True, encoding='utf-8')
-    report = dict(data_version=manifest['dataVersion'], runtime_version=manifest['version'],
+    report = dict(data_version=version(), runtime_version=manifest['version'],
                   global_verified=False, **json.loads(result.stdout))
     output = ROOT/'data/spread_ratio_audit.json'
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n', 'utf-8')

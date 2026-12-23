@@ -9,7 +9,8 @@ import json
 import subprocess
 from pathlib import Path
 
-from sync_dfttk_database import ROOT, apply_local_overlays, assemble, load
+from client_packs import ROOT, build_pack, version, weapons
+from sync_dfttk_database import load
 
 
 def main():
@@ -28,12 +29,12 @@ def main():
     translations = json.loads((ROOT / 'translation' / 'translations.json').read_text('utf-8'))
     names = load('locales/zh-CN/items.json')['items']
     weapons = []
-    for wid, spec in manifest['weaponPacks'].items():
-        (packs / (wid + '.json')).write_text(json.dumps(apply_local_overlays(wid, assemble(spec))), encoding='utf-8')
+    for wid in weapons():
+        (packs / (wid + '.json')).write_text(json.dumps(build_pack(wid)), encoding='utf-8')
         weapons.append(dict(id=wid, name=names.get(wid, wid),
             english=translations.get('weapon:' + wid + ':base', {}).get('english') or wid))
     (work / 'inputs.json').write_text(json.dumps(dict(weapons=weapons,
-        data_version=manifest['dataVersion'], runtime_version=manifest['version'],
+        data_version=version(), runtime_version=manifest['version'],
         source_snapshot=manifest['resourceBaseUrl'])), encoding='utf-8')
     subprocess.run(['node', str(ROOT / 'tools' / 'build_stat_curves.mjs'), str(work), str(reference)], check=True)
     data = json.loads((work / 'responses.json').read_text('utf-8'))

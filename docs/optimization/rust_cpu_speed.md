@@ -163,6 +163,14 @@ A slot *gates* another when an item's activation reads the slot's decision and t
 
 Certificates: 16/16 benchmark cases identical to the standing baseline; `diff_rust` 40/40 identical (wall ×0.83 geometric mean; QJB 201 kick only 15.3 → 1.1 s). Note: `.scratch/solver-rebuild/research/16-gating-decision-order.md` (local).
 
+## Price tables skip repeated splits (2026-12-23)
+
+`Table::compose` (`bound.rs`) tried every pair of price levels, 256 × 256 per socket under Operations' quantized prices, though cells change only where a part becomes affordable. It now skips a split whose two cells equal the previous split's; a hull (min and max) is unchanged by a repeated member, so tables are identical (unit test `compose_equals_every_split`).
+
+- Operations preparation: MP5 1.34 → 0.56 s, CI-19 1.31 → 0.54 s, M4A1 Custom 2.44 → 0.94 s. Preparation was most of the wait in easy Operations solves.
+- `diff_rust` on every weapon, Operations and Detonation, default weights: 135 of 136 identical, 1 open in both builds (.357 Revolver Operations, certified in 10 s alone); wall time ×0.70.
+- `verify_rust`: 484 → 116 s, together with one shared fixture queue (`--claims`) and two instead of three tuning positions in the CI-19 patch fixture, half of the oracle's time. CI-19 itself is an easy weapon (0.1 s of search).
+
 ## Commands
 
 ```sh

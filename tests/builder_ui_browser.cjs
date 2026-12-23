@@ -49,6 +49,22 @@ const tileLayout = () => {
     }
     checks.push('desktop/laptop/tablet socket rails reachable without overlap');
 
+    // Selecting a part keeps the list where it was.
+    const scrolled = await browser.newPage({viewport: {width: 1440, height: 900}});
+    await scrolled.goto(url, {waitUntil: 'domcontentloaded'}); await ready(scrolled);
+    await scrolled.click('[data-slot="3"]');
+    await scrolled.waitForFunction(() => !document.querySelector('#parts-list').textContent.includes('Comparing stats'));
+    const scrollBefore = await scrolled.$eval('#parts-list', list => list.scrollTop = Math.round((list.scrollHeight - list.clientHeight) / 2));
+    const midPart = await scrolled.$eval('#parts-list', list => [...list.querySelectorAll('[data-part]')]
+      .find(card => card.getBoundingClientRect().top > list.getBoundingClientRect().top + 100).dataset.part);
+    await scrolled.click(`[data-part="${midPart}"]`);
+    await scrolled.waitForSelector(`[data-part="${midPart}"].selected`);
+    await scrolled.waitForTimeout(300);
+    const scrollAfter = await scrolled.$eval('#parts-list', list => list.scrollTop);
+    assert(Math.abs(scrollAfter - scrollBefore) <= 1, `selecting a part scrolled the list from ${scrollBefore} to ${scrollAfter}`);
+    await scrolled.close();
+    checks.push('selecting a part keeps the list position');
+
     const mobile = await browser.newPage({viewport: {width: 390, height: 844}});
     mobile.on('pageerror', e => errors.push(e.message));
     await mobile.goto(url, {waitUntil: 'domcontentloaded'}); await ready(mobile);

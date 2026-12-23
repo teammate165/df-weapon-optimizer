@@ -103,6 +103,8 @@ const fs=require('node:fs/promises');
    })));
    await page.selectOption('#optimizer-passes','6');
    await page.locator('#minimum-handling').fill('25');
+   await page.check('#exclude-fire-timing');
+   assert.match(await page.locator('#fire-timing-help').innerText(),/Silent Suppressor/);
    await page.click('#generate');
    await page.locator('[data-apply]').waitFor({timeout:180000});
    await idle();
@@ -120,6 +122,7 @@ const fs=require('node:fs/promises');
    const run=exported.optimization,row=run.results.find(row=>row.status==='best_found');
    const weights=preset==='recoil'?run.weights:run.weights.objectives;
    assert.equal(exported.request.preset,preset);
+   assert(run.request.forbidden_item_ids.includes('13130000169'));  // Silent Suppressor
    assert.equal(run.search_method,'coordinate_passes');
    assert.equal(exported.request.search_method,run.search_method);
    assert.equal(exported.request.passes,6);

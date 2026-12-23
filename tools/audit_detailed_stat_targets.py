@@ -2,7 +2,8 @@
 import json
 import sqlite3
 from collections import defaultdict
-from sync_dfttk_database import ROOT, apply_local_overlays, assemble, load
+from client_packs import ROOT, build_pack, version, weapons
+from sync_dfttk_database import load
 
 TARGETS = {
     'control': ['GRecoil_H', 'GRecoil_V', 'GRecoil_H_singleorburst', 'GRecoil_V_singleorburst',
@@ -28,8 +29,8 @@ def main():
     translations = json.loads((ROOT/'translation/translations.json').read_text('utf-8'))
     direct, tuning, replacements = {}, {}, {}
     interesting = {t for ts in TARGETS.values() for t in ts}
-    for wid, entry in manifest['weaponPacks'].items():
-        pack = apply_local_overlays(wid, assemble(entry))
+    for wid in weapons():
+        pack = build_pack(wid)
         for item, modes in pack['effectsByItemId'].items():
             if item == wid:
                 continue
@@ -53,7 +54,7 @@ def main():
                     key = (item, tid, json.dumps(f, sort_keys=True))
                     tuning.setdefault(key, dict(**meta, tune_id=tid, labels=tune.get('labels'), range=tune.get('range'),
                         function=f, curve=pack['curves'].get(f.get('curveId')), sibling_functions=functions, weapon_ids=[]))['weapon_ids'].append(wid)
-    result = dict(data_version=manifest['dataVersion'], runtime_version=manifest['version'],
+    result = dict(data_version=version(), runtime_version=manifest['version'],
                   global_verified=False, families=TARGETS, direct=list(direct.values()),
                   calibration=list(tuning.values()), profile_replacements=list(replacements.values()))
     output = ROOT/'data/detailed_stat_target_audit.json'

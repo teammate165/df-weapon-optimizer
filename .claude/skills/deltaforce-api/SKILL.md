@@ -44,35 +44,19 @@ API socket ids are global slot types (one "Barrel" id for every weapon), so matc
 
 The map is 100 KB: load it in Python and print only the entries you need. It goes stale after a game update.
 
-**Simulation data (2026-12-17 check, Operations samples):** the API now carries everything needed to compute a build:
-- `GetItemWeapon` `detailedStats`: ADS/hip recoil patterns (zeros kept), spring gun kick, camera shake, spread, firing schedule, handling, plus `damageProfile` (damage, hitbox rates, falloff bands, penetration, pellets), `randomGunKick`, `firingAnimKick` and `swayProfile`. `stats` carries both display (`control`) and main (`mainControl`) values.
-- `mainAttributeCurves`: 18 per weapon (target substat, `mainAttrId` 2–6 = Range/Control/Accuracy/Handling/Stability, FloatCurve keys with tangents, `mappingType`, `scale`).
-- `GetItemWeaponPart` `detailedStats` is no longer neutral (FFC ×0.84 kick and shake). `attributeRules` is the full effect list (target, operation, value, scope `ALWAYS`/active-only, `swappedDamageProfile`/`swappedRecoilProfile`) and equals dfttk's operations. Tunes carry `functions` (target, curve keys, operation).
-- `simulationRules`: fold order Addend → Mult_A → Mult_C → Initial → Final; identical active effects deduplicate.
-- Still missing: `ammo`/`boundAmmo` are empty, `variableFireRateCurves` is null (M250 Monolith ramp), and there is no data-version stamp.
-
-**Full sweep vs our catalog (2026-12-17, 69 weapons + 584 parts × 3 modes, `.scratch/dfapi-sweep/`):**
-- **The API predates the 12-10 mid-season balance:** RM277 accuracy 44 (now 50), Detonation damage for KC-17/CAR-15/AKS-74 (pre-patch), SVCH Extended Mag 20 (now 25), PSG-1 Precision Trigger −8 (now −4). Check a field against the latest patch notes before letting the API override dfttk on it.
-- **Matches:** tune functions everywhere; main stats, fire rate, velocity and capacity except the patch items, burst-rate definitions (M16A4, 93R, MK4 barrel) and SVCH bd velocity (680 vs 600); part rules once swaps are compared by target (we store our own profile refs, the API raw ids); curves on 60 of 69 weapons.
-- **Detonation curve differences on 9 weapons** (M4A1, QCQ171, QJB 201, MK47: Control curves; ASh-12, M7, K437, SR-3M, M14: Handling curves offset by 4 to 7). These are not in the patch notes, so the right side is unknown: check in game.
-- **Bolt-action Detonation damage:** SV-98/R93/M700 API 60–61 vs ours 100.
-- **Unresolved swaps:** bullet (`BulletFlyingId`), hip spread (`WaistShootSpreadId`, `AimingId.SpreadId`), movement, character state and firing animation swaps come as bare ids; only damage and recoil swaps carry profiles. Warfare bullet swaps are `BulletFlyingId` in the API, `BulletFlyingId_Breakthrough` in ours.
-- **Kick:** the API's `randomGunKick` is only our `firstFireKeep` row. It has no `randomKick`/`springKicks` (WeaponFiringAnimTable), which the Lowest Recoil objective reads, so kick can't come from the API. 9 parts swap `WeaponAppearanceTable.FiringAnimId` (e.g. AR Special Ops integrated suppressor, AKM Practical Long Barrel Combo, ASh-12 Tomahawk barrel), which our catalog drops.
-- **API-only rules:** fire-mode changes (`SuppportFireModes`, `DefaultFireMode`, `GFiremode`), `VariableFireRateCurveIndex`, plus animation, view and FX ids, which we don't need.
-
-**Display vs main addends:** a part can add more to `DisplayAttrValues.N` (the panel) than to `WeaponMainAttribute.MainAttrValues.N` (what the curves read), e.g. FFC Control display +6 +4, main +6. The extra points are panel credit for the part's always-on direct modifiers, which are applied separately: Control extras go with `GRecoil_*`/`GGunkick*`/shake multipliers, Handling with `GMovement_ADSSpeed`/`GAiming_ADSTime`, and Range with damage or bullet profile swaps. A penalty gives negative credit. Active-only effects (bipods, scope `TacticalEffective`) get none. Across the catalog, 229 of 237 mismatching effect entries follow this. Never add the display extra to the curve input, or the modifier counts twice. The calculator (`kernel.u`) already keeps the two apart.
+**Comparing API stats or part rules with the client:** read `reference/stats_comparison.md` (what the API carries, its known differences, display vs main addends).
 
 ## Site integration
 
 - `tools/build_camera_shake_profiles.py` writes `data/deltaforceapi_camera_shake.json` (`GetItemWeapon` camera shake, all weapons and modes); packs carry it as `cameraShakeProfile`, the builder's camera-shake rows read it. Rerun after a game update.
 - Panel stats: weapon `stats.control` etc. are display values and `stats.mainControl` etc. are main values (what the stat math uses); our packs carry both, and SQLite `weapon_mode_stats` holds the main values (they differ on SV-98, R93 handling and 725 range).
 
-- `tools/build_deltaforceapi_map.py` builds `data/deltaforceapi_map.json` (API item, slot and tune ids -> catalog) from `item_map.json` and the packs; `tests/test_deltaforceapi_map.py` fails when it no longer matches the catalog.
-- `tools/audit_slot_legality.py` compares catalog slot options with `ListItemCompatibleParts` (cached in `.scratch/slot-legality/`).
+- `tools/build_deltaforceapi_map.py` builds `data/deltaforceapi_map.json` (API item, slot and tune ids -> catalog) from `item_map.json` and the packs; `tests/test_deltaforceapi_map.py` fails when it no longer matches the catalog. It takes about 2 minutes: `ListItems` and `ListItemCompatibleParts` no longer return sockets or tunes (seen 2026-12-22), so it asks for each item. Handguards a barrel combo brings along count as `internal` (matched on the client's Chinese names); an import error "cannot place: attachment <id>" names an item in neither `items` nor `internal` whose slot is not in `builtInSockets` (slots with only built-in parts), or a slot the map lacks.
+- `tools/audit_slot_legality.py` compares catalog slot options with `ListItemCompatibleParts` (cached in `.scratch/slot-legality/`; it needs the `guests.json` the map builder writes there).
 - The site never holds the key: the `dfwo-api` Cloudflare Worker (`cloudflare/dfapi-worker.js`, deployed by `cloudflare/deploy.mjs`) decodes codes at `POST /build` and serves the daily Garena prices at `GET /prices.json`. Check a price run or failed imports with `GET /status.json` (last finished run, failed items with reasons) and `node cloudflare/logs.mjs [--minutes N]`.
 
 ## Data and keys
 
-- **Semi-trust the API** (user decision 2026-12-17; it replaced the 12-16 "API is the source of truth"): when it disagrees with the dfttk catalog that feeds the optimizer, the API value wins, except where the latest patch notes changed the value. There the current-patch value overrides the API (the API predates the 12-10 balance; patch items are listed in `docs/mechanics/catalog_sync_and_prices.md`). Report every conflict you apply (dfttk is synced by the update-game-data skill).
+- **Never a source for stats or rules** (user decision 2026-12-20; replaced the 12-17 "semi-trust" rule): those come from the game client ([client-data](../client-data/SKILL.md)). Use the API for live prices and build codes only; report a stat that disagrees with the client, keep the client value.
 - **Spec changes:** `python .claude/skills/deltaforce-api/scripts/dfapi.py --refresh-spec` rewrites `reference/api.yaml` and `reference/auth.yaml` from the docs site. Run it when a method or field in use is missing from `reference/api.yaml`.
 - **Key management** (`AuthService`: `CreateApiKey`, `ListApiKeys`, `DeleteApiKey`; see `reference/auth.yaml`) needs the account's username and a current TOTP code from the user's secret. Ask the user before creating or revoking a key.

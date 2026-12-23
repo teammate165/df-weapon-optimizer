@@ -355,11 +355,24 @@ impl Levels {
     }
 }
 
+/// Rounds of `dearest` per node bound (one loss bound each).
+const DEAREST_STEPS: usize = 6;
+
 /// A set of cost levels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bits(pub Vec<u64>);
 
 impl Bits {
+    fn clear_above(&mut self, top: usize) {
+        for (w, word) in self.0.iter_mut().enumerate() {
+            if w > top / 64 {
+                *word = 0;
+            } else if w == top / 64 {
+                *word &= u64::MAX >> (63 - top % 64);
+            }
+        }
+    }
+
     pub fn new(n: usize) -> Bits {
         Bits(vec![0; n.div_ceil(64)])
     }
@@ -458,17 +471,30 @@ impl Table {
     }
 
     /// Min-plus composition within one subtree: level b holds the hull over every split b1 + b2 ≤ b.
+    /// Cells change only where a part becomes affordable, so a split whose two cells equal the previous split's is
+    /// skipped: a hull is unchanged by repeating a member (2026-12-23: trying every pair took over 90% of an Operations preparation).
     fn compose(&self, o: &Table) -> Table {
         let n = self.cells.len();
+        // First level after the run of equal cells holding b1; first level of the run holding b2.
+        let mut end = vec![n; n];
+        for b in (0..n - 1).rev() {
+            end[b] = if self.cells[b] == self.cells[b + 1] { end[b + 1] } else { b + 1 };
+        }
+        let mut start = vec![0; n];
+        for b in 1..n {
+            start[b] = if o.cells[b] == o.cells[b - 1] { start[b - 1] } else { b };
+        }
         let mut cells = Vec::with_capacity(n);
         for b in 0..n {
             let mut acc: Option<Contrib> = None;
-            for b1 in 0..=b {
+            let mut b1 = 0;
+            while b1 <= b {
                 let c = self.cells[b1].plus(&o.cells[b - b1]);
                 acc = Some(match acc {
                     None => c,
                     Some(a) => a.hull(&c),
                 });
+                b1 = end[b1].min(b - start[b - b1] + 1);
             }
             cells.push(acc.unwrap());
         }
@@ -565,6 +591,10 @@ pub struct Bounder {
     pub per_slot_only: bool,
     node_loss_free: Vec<bool>,
     table_loss_free: Vec<Vec<bool>>,
+    /// As `node_loss_free` and `table_loss_free`, for the Custom goal alone, limit inputs left out (`goal_core`). Empty
+    /// when no request needs them.
+    node_goal_free: Vec<bool>,
+    table_goal_free: Vec<Vec<bool>>,
     /// Not loss-free, but reaches loss inputs only through curve-mapped mains (integer adds): such a node leaves
     /// the loss unchanged wherever every loss mapping is constant over the main's range (`Bounder::node`).
     node_main_only: Vec<bool>,
@@ -931,6 +961,8 @@ impl Bounder {
             per_slot_only: false,
             node_loss_free: Vec::new(),
             table_loss_free: Vec::new(),
+            node_goal_free: Vec::new(),
+            table_goal_free: Vec::new(),
             node_main_only: Vec::new(),
             table_main_only: Vec::new(),
         };
@@ -1036,22 +1068,27 @@ impl Bounder {
                     .collect()
             })
             .collect();
-        fn subtree_free(b: &Bounder, g: usize, depth: usize) -> bool {
+        fn subtree_free(b: &Bounder, free: &[bool], g: usize, depth: usize) -> bool {
             depth <= 16
                 && b.slots[g].iter().all(|(_, list)| {
-                    list.iter().all(|&n| b.node_loss_free[n] && b.nodes[n].child.is_none_or(|c| subtree_free(b, c, depth + 1)))
+                    list.iter().all(|&n| free[n] && b.nodes[n].child.is_none_or(|c| subtree_free(b, free, c, depth + 1)))
                 })
         }
-        b.table_loss_free = (0..b.slots.len())
-            .map(|g| {
-                (0..b.slots[g].len())
-                    .map(|k| {
-                        let (_, list) = &b.slots[g][k];
-                        list.iter().all(|&n| b.node_loss_free[n] && b.nodes[n].child.is_none_or(|c| subtree_free(&b, c, 1)))
-                    })
-                    .collect()
-            })
-            .collect();
+        let table_free = |b: &Bounder, free: &[bool]| -> Vec<Vec<bool>> {
+            b.slots.iter()
+                .map(|row| row.iter().map(|(_, list)| list.iter().all(|&n| free[n] && b.nodes[n].child.is_none_or(|c| subtree_free(b, free, c, 1)))).collect())
+                .collect()
+        };
+        b.table_loss_free = table_free(&b, &b.node_loss_free);
+        if b.eval.objective.custom && b.eval.limits.any() && !b.eval.objective.has_recoil() {
+            let (gt, gm) = (b.eval.core_loss_targets(), b.eval.mains_feeding(&b.eval.core_loss_targets()));
+            b.node_goal_free = b
+                .nodes
+                .iter()
+                .map(|n| n.contrib.loss_free(&gt, &gm) && (!n.timing_writer || !schedule_read) && !n.timing_tuned && !n.writes_reference)
+                .collect();
+            b.table_goal_free = table_free(&b, &b.node_goal_free);
+        }
         b.tables = slot_tables
             .into_iter()
             .map(|row| row.into_iter().map(|t| t.unwrap_or_else(|| Table::zero(levels.count))).collect())
@@ -1251,12 +1288,19 @@ impl Bounder {
 
     /// The bound of a search node, plus its reachable cost levels (total, including the selected cost).
     pub fn node(&self, p: &Prepared, s: &mut Session, selected_cost: f64) -> NodeBound {
-        self.node_with(p, s, selected_cost, &HashMap::new())
+        self.node_with(p, s, selected_cost, &HashMap::new(), None, None)
     }
 
     /// The node bound with some nodes' contributions replaced (a pinned core's loss controls fixed at one of
-    /// their loss-optimal positions, say).
-    pub fn node_with(&self, p: &Prepared, s: &mut Session, selected_cost: f64, ov: &HashMap<usize, Contrib>) -> NodeBound {
+    /// their loss-optimal positions, say). `target`: a loss bound above it needs no
+    /// more refining (`Evaluator::bound_until`).
+    ///
+    /// `dearest(loss, open_costs)` ties price to score (Balanced): the highest open cost level at which a completion
+    /// with that loss could still win, or None. Levels above it are dropped and the loss is bounded again at the
+    /// lower spend, until neither moves. The result then covers only the completions that could still win.
+    #[allow(clippy::type_complexity)]
+    pub fn node_with(&self, p: &Prepared, s: &mut Session, selected_cost: f64, ov: &HashMap<usize, Contrib>, target: Option<f64>,
+        dearest: Option<&dyn Fn(f64, &Bits) -> Option<usize>>) -> NodeBound {
         let remaining = ((self.budget - selected_cost) / self.levels.step).floor();
         if remaining < 0.0 {
             return NodeBound::infeasible();
@@ -1329,7 +1373,22 @@ impl Bounder {
                 format!("open loss slots {}", slots.join(" "))
             });
         }
-        let bound = self.eval.bound(p, &bx);
+        let bound = self.eval.bound_until(p, &bx, target.unwrap_or(f64::INFINITY));
+        let mut bound = bound;
+        if let (Some(dearest), Some(b), false) = (dearest, bound.as_mut(), pinned) {
+            let mut top = r;
+            for _ in 0..DEAREST_STEPS {
+                let Some(level) = dearest(b.loss, &costs) else { return NodeBound::infeasible() };
+                if level >= top {
+                    break;
+                }
+                top = level;
+                costs.clear_above(top);
+                let acc = open.iter().fold(total, |a, &(g, k)| a.plus(&self.tables[g][k].cells[top]));
+                let Some(x) = self.eval.bound(p, &acc.to_box(&self.weapon, timing.clone(), self.relevant_mains)) else { return NodeBound::infeasible() };
+                b.loss = b.loss.max(x.loss);
+            }
+        }
         match bound {
             None => NodeBound::infeasible(),
             Some(b) => NodeBound {
@@ -1347,6 +1406,50 @@ impl Bounder {
                 }),
             },
         }
+    }
+
+    /// The mounted items that decide the Custom goal's value, when nothing open can change it, stat limits aside: every
+    /// completion then has the goal value of the decided part (at equal loss controls). None when something can, or
+    /// when goal cores are off.
+    pub fn goal_core(&self, s: &mut Session) -> Option<Vec<usize>> {
+        fn walk(b: &Bounder, s: &mut Session, g: usize, depth: usize, core: &mut Vec<usize>) -> bool {
+            if depth > 16 {
+                return false;
+            }
+            for (k, (decision, list)) in b.slots[g].iter().enumerate() {
+                if b.table_goal_free[g][k] {
+                    continue;
+                }
+                if decision.is_some_and(|d| s.assignment[d] == UNDECIDED) {
+                    return false;
+                }
+                let (mut possible, mut definite) = (Vec::new(), false);
+                for &n in list {
+                    let (lo, hi) = s.atom_bounds(b.nodes[n].active);
+                    if hi == 1 {
+                        possible.push(n);
+                        definite |= lo == 1;
+                    }
+                }
+                if possible.is_empty() {
+                    continue;
+                }
+                if possible.len() > 1 || !definite {
+                    return false;
+                }
+                if !b.node_goal_free[possible[0]] {
+                    core.push(possible[0]);
+                }
+                if b.nodes[possible[0]].child.is_some_and(|c| !walk(b, s, c, depth + 1, core)) {
+                    return false;
+                }
+            }
+            true
+        }
+        let mut core = Vec::new();
+        let decided = !self.node_goal_free.is_empty() && walk(self, s, self.root, 0, &mut core);
+        core.sort_unstable();
+        decided.then_some(core)
     }
 
     /// `core` collects the definitely mounted items that touch a loss input; `uncertain` is set when a decided
@@ -1648,7 +1751,31 @@ impl NodeBound {
 
 #[cfg(test)]
 mod tests {
-    use super::Bits;
+    /// `Table::compose` skips repeated splits: same cells as the hull over every split.
+    #[test]
+    fn compose_equals_every_split() {
+        let table = |seed: usize| {
+            let mut t = Table::zero(40);
+            for k in 1..6usize {
+                let mut item = Contrib::zero();
+                item.add[k % SCORED] = Sum::term(-0.1 * (k * seed) as f64, 0.3 * k as f64);
+                item.mains[0] = (-((k * seed % 7) as i64), (k * k) as i64);
+                item.joint[0] = -0.7 * (k * seed % 5) as f64;
+                t.hull(&Table::shifted(&item, &Table::zero(40), k * seed % 37).unwrap());
+            }
+            t
+        };
+        for (a, b) in [(3, 11), (5, 5), (17, 2), (8, 29)] {
+            let (x, y) = (table(a), table(b));
+            let fast = x.compose(&y);
+            for level in 0..40 {
+                let every = (1..=level).fold(x.cells[0].plus(&y.cells[level]), |h, i| h.hull(&x.cells[i].plus(&y.cells[level - i])));
+                assert_eq!(fast.cells[level], every);
+            }
+        }
+    }
+
+    use super::{Bits, Contrib, Sum, Table, SCORED};
 
     fn naive(x: &Bits, o: &Bits, limit: usize) -> Bits {
         let mut r = Bits::new(x.0.len() * 64);

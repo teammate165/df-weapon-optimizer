@@ -47,6 +47,20 @@ The same row also holds:
 
 - **Hip (11010):** an oval `AreaSize` of 2.2464 that grows per shot by `FireSpreadItems` (1.0 plus 0.75 extra), capped at `SpreadMax` 5.6, and recovers at 15 per second. Shot positions use `UniformDistribution` with a central-limit modifier at one sample. Movement multiplies spread: walk or run 1.25, crouch 0.9, prone 0.8, jump 1.3. These state multipliers change spread only. The crouch and prone recoil factors are 0 (off).
 - **ADS (11011):** `AreaSize` 0 and no `FireSpreadItems`. **An aimed M4A1 bullet goes exactly where the sight points, with no bloom;** all aimed inaccuracy comes from recoil and sway.
+- **Laser aim (offset optic key, no side sight; user recordings 2026-12-22, firing range):** no measurable spread. Setup: 30 single shots each from the hip and in laser aim, about 600 ms apart; M4A1 `18010000001`, laser the only attachment (user; the beam is blue, model not recorded), client 1.103.37119.20, mode not recorded. Distances of new impacts from the screen centre just before each shot, in units of the far wall's bolt spacing (corrects for zoom): hip RMS 0.24 (10 clear impacts, a rough figure), laser aim RMS 0.02, max 0.04 (19 clear impacts of 28 shots checked; the laser line hid the rest). 0.02 is about 2 video pixels, the measurement limit. The visible laser-aim group is wider because the aim point itself drifted (RMS 0.07). This fits an ADS-like spread of 0 and rules out a multiplier above about 0.1. An unset `TacticalSpreadId` (0) therefore behaves like the ADS row; the 725 check below confirms it on a gun whose ADS spread is not 0.
+- **Laser aim, 725 and SV-98 (user recordings 2026-12-23, firing range):** laser fitted (725: plus the barrel that holds it); laser model, ammo, mode and client version not recorded.
+  - **725 `18030000005`, unset tactical row:** laser aim matches ADS. Predicted from the client rows: hip 2.0, ADS 0.6. Width of the pellet group from two shots, read by eye off the reload frames (same zoom in all clips, 5 groups each, bolt spacings): hip 0.41, laser aim 0.23, ADS 0.20. The hip-to-ADS ratio (2.0) is below the table's 3.3; aim drift between the two shots, mark size and the laser's Hip Accuracy points all push it down.
+  - **SV-98 `18060000007`, `TacticalSpreadId` 16114:** it uses its own tactical row, not ADS (0). Standing (7 shots), every mark is within about 4 video pixels of the aim point, near the measurement limit. Moving (11 shots in two clips, one of them a silent creep), the marks miss by RMS 36 px, max 54 px. Predicted for 0.2 × 15 (`SpreadScaleByWalkOrRun` of state 16111), scaled from the M4A1 hip clip: RMS about 30 px; for ADS: about 0. Creeping (the client's silent walk, `bSilentWalking`, confirmed by the user; RMS 40 px, 6 shots) is not measurably different from the other moving clip (31 px, 5 shots; taken to be a normal walk). This also rules out `TacticalSpreadId_MP` (spread 0) in the range session used.
+  - **Silent walk and crouch-walk, SV-98 (user recordings 2026-12-23, same range; marks read by eye, shots with no readable mark left out, which biases the two walks low):** pooled with the clips above, silent walk misses by RMS 36 px (16 shots) and a normal walk 35 px (18), so silent walk takes the whole ×15. Crouch-walk misses by RMS 17 px, max 23 px (18 shots): about half, against ×0.4 (`SpreadScaleByCrouch`) in the table.
+- **Workshop display (2026-12-23):** the Accuracy card's *Tactical aim* row (the in-game name for laser aim; user, 2026-12-23) and the Handling card's *Airborne ADS* are display only (`tools/builder_model.mjs` `addDisplayStats`), never limits or objectives. Laser aim is `laserAim` in `data/client_weapons.json` (tactical row × state 16111's scales), or, for a gun without a tactical row, the ADS spread × its own `CharacterStateId` scales. 59 of 69 guns have ADS spread 0, so 0 in every state; the ordinary scales on a nonzero ADS spread (mostly shotguns) are **inferred** (725 check below; the user accepted the prediction untested). Warfare uses `TacticalSpreadId_MP` (0; checked below). Airborne ADS is ADS time × the movement row's `JumpAimTimeFactor`: 1.6 on every weapon, 1.0 on one part's Detonation row (`13020000568`).
+- **In-game checks of the display stats (user recordings 2026-12-23, firing range, 60 FPS; client version and calibration not recorded):**
+  - **Airborne ADS, M4A1:** predicted ×1.6. The view's zoom from 10% to 90% took 9.90 frames standing (6 ADS) and 15.83 airborne (4 ADS): **×1.60**. ADS started after leaving the ground; an ADS held through a landing was not tested.
+  - **Tactical aim in Warfare, SV-98, walking (mode as requested, not visible in the clip):** 7 shots; every hole that could be matched to its shot is within about 6 px of the aim point, against RMS 35 px and up to about 50 px on the same walk with row 16114. Fits spread 0; rules out ×15 of 0.2° in Warfare.
+  - **Tactical aim while walking, M4A1:** 20 shots, every readable hole within about 4 px of the aim point: walking adds no spread to a zero-spread gun, as a pure multiplier predicts.
+  - **Tactical aim while jumping, SV-98 (user recordings 2026-12-23; jumping straight up, not Warfare):** misses from the aim point, hole positions read by eye against older holes. About 75 to 115 ms after takeoff (one shot nearer takeoff): 4, 26, 70, 67, 30 and 46 px, RMS 47 (6 of 7 shots). About 290 to 415 ms after takeoff: 21, 14, 7, 44, 20, 38 and 23 px, RMS 27 (7 shots).
+    - `SpreadScaleByJump` 1.5 alone (0.3°, about 5 px) is ruled out. The early misses reach the row's cap (`SpreadMax` 4°, about 72 px at the 18 px per degree implied by the walking clips).
+    - State 16111's jump entry in `SpreadRecoverByPose` has the curve `AK_Jump`: 0 at takeoff, 39.6 at 0.11 s, 1 at 0.6 s. Read as a plain multiplier of 0.2° it would still be at the cap at 0.33 s, which the later shots do not fit. How the curve is applied is **unknown**, so the Workshop's *Airborne* value is the worst moment of the jump: 0.2° × the curve's peak, held to 4°. Only the five bolt-action snipers have the curve; every other gun shows its ADS spread × `SpreadScaleByJump` (0 for 54 guns), **inferred** from the M4A1 walking check.
+  - **Tactical aim while walking, 725:** pellet-group RMS radius 10.0 px standing (8 shots), 11.6 px walking (10 shots): ×1.15, bootstrap 95% 1.02 to 1.32, impacts read by eye. Fits the hip row's ×1.25 (`SpreadScaleByWalkOrRun`) and does not firmly rule out no penalty.
 
 ### Visual kick and sway
 
@@ -54,7 +68,7 @@ These layers move the gun model and the camera, not the bullet's path.
 
 - **Gun kick (`WeaponGunKickTable`):** rotation curves triggered on `EveryFire` or `FirstFireLoop`, with amplitude, blend-in and blend-out.
 - **Fire shake (`WeaponFireShakeTable`):** per-axis pitch, yaw, roll and X/Y/Z shake.
-- **Firing animation (`WeaponFiringAnimTable`):** the random and spring kick that the repo's kick score models (`data/dfttk_firing_kick_profiles.json`).
+- **Firing animation (`WeaponFiringAnimTable`):** the random and spring kick that the repo's kick score models (`data/client_firing_anim.json`).
 - **Gun sway (`WeaponGunSwayTable`):** idle aiming sway, breathing (hold-breath scale 0.2 on the M4A1), movement, and hit reactions.
 
 ## How attachments change the numbers
@@ -93,9 +107,9 @@ The other 1,090 effects are `StaticAttributeReplace` swaps. Most change capacity
 
 ## M250 HVK Monolith Magazine
 
-dfttk has no pack data for this magazine, so a local overlay (`tools/sync_dfttk_database.py` `add_m250_monolith`) adds it. Since 2026-12-20 the overlay is built from the client:
+The client supplies this magazine like any other part (dfttk had no pack data for it):
 
-- **Item and mount:** `PartsDataTable` item `13120000400`, socket 5 (magazine; `PartsRuleTable`). `ExtraOccupySockets` and `HiddenOccupySockets` are `[2]`, so it takes the barrel's place, and the overlay gives it the stock barrel's muzzle socket. dfttk's Detonation shop already lists it at 200 points.
+- **Item and mount:** `PartsDataTable` item `13120000400`, socket 5 (magazine; `PartsRuleTable`). `ExtraOccupySockets` and `HiddenOccupySockets` are `[2]`, so it takes the barrel's place, and the packs give it the stock barrel's muzzle socket (`socketHosts` in `data/pack_extras.json`). The Detonation shop lists it at 200 points.
 - **Effects** (`PartsFunctionDataTable`), added to both `DisplayAttrValues` and `WeaponMainAttribute.MainAttrValues`:
 
   | Mode | Function | Stats 3 / 4 / 5 / 6 | `GMagCapacity` |
@@ -134,7 +148,7 @@ So these weapons have only gun kick (`GunKickId` 103, 104, 201 or 202). Since 20
 
 Every target row is in the client's `WeaponFiringAnimTable`. Rows 21, 47, 60, 63 and 65 are missing from dfttk. Since 2026-12-20, the kick score follows these swaps:
 - `tools/import_client_firing_anim.py` writes `data/client_firing_anim.json`, covering the always-on rules only.
-- Its converted rows equal dfttk's on the 56 rows both have.
+- It also writes each weapon's own kick (`weapons`) and kick intensities from the client since 2026-12-22; all 60 profiles and 69 intensity sets equal the dfttk values they replaced. A weapon in the CombinationTables reads its row there first (AN-94, RM277, SVCH); AR-57 and Thompson share id 70, and each takes the row named in its client name. Both readings are inferred.
 - Two base rows reuse an id: 65 (ASh-12 high-damage barrel, M4A1 hip-fire barrel) and 71 (`M700全自动`, the SVCH combination row). For 65 the first row is kept. For 71 the base row is used, reading the combination rows as scoped to their own weapon. Both choices are inferred.
 - The detailed random/spring kick stats follow the swaps too. Gun Stability RMS was retired (2026-12-20).
 - Not modeled: the `FireShakerID` swaps. `WeaponFireShakeTable` rows ("ROLL抖动") jitter the gun model by roll and translation; 8003's pitch and yaw values are 0. No stat or score reads them.
@@ -226,7 +240,17 @@ Of 728 weapon and part profiles, 723 were identical:
 
 <a id="fs-12-pump-mode"></a>**FS-12 pump mode (named limitation, checked 2026-12-20).** The FS-12's `TacticalEffective` ops are its `SinglePump` fire mode (the detail screen's `_bSinglePumpFireMode`). In the client only the FS-12 has `TacticalEffective` row swaps. In pump mode it swaps hip and ADS spread, damage, the Warfare bullet, fire shake (8012) and firing animation (66), and sets `ChamberTime` 0.45, `FireInterval`/`FireCD` 0.85. Packs model the `Single` mode consistently: firing animation 67 (FPSS半自动), the non-pump spread rows and 300 rpm. The kernel ignores the scoped timing ops even with `tacticalEffective: true`. Scoring pump mode needs a fire-mode choice, a feature rather than missing data.
 
-**Attachment compatibility and the Detonation shop (adopted 2026-12-20).** `tools/import_client_gunsmith.py` writes `data/client_gunsmith.json`. `apply_client_assembly` (first in `apply_local_overlays`) and `builder_server.catalog` read it.
+**Packs from the client alone (adopted 2026-12-22).** `tools/client_packs.py` builds all 69 packs from `data/client_*.json` and `data/pack_extras.json`; the dfttk snapshot frames nothing any more.
+- **Check:** with list order matched, 197 of 207 solver models equal the old packs'. The other 10: the M250 gains zero ops on the Monolith, the Compound Bow's retired magazine `13120000381` gains a damage swap dfttk left out, the M870 loses two unreachable parts (`13110000027`, `13120000228`) and an empty socket, and the MDR `18010000051` lists its two fire modes in another order. Evaluated stats of these builds are identical.
+- **Parts:** every option reachable through `PartsRuleTable` sockets and `VoidPartsTable` mounts. `playerSelectable` = not `GameItem.IsModelOnly` and not `PartsDataTable.IsHiddenInGunsmith`; three exceptions are in the extras.
+- **Tunings:** `PartsDataTable.TuneIds` → `TunePartFunctionTable`. **Main-stat rules:** `WeaponMainAttributeTable`, where a weapon's own row replaces the `RecId` 0 default.
+- **Playable weapons:** `CompetitiveArmoryTable` lists exactly our 69. `bRelease` does not tell them apart (40 unreleased weapons carry it).
+- **Rail positions** (`tools/import_client_rails.py`): each notch is a mesh socket, e.g. `StoCase_point_18` on the M4A1's buffer tube (`WeaponExtraModelTable`) or `For_point_25` on a handguard. Only meshes in the tuning's `FindSocketsItemIds` count, else the host part. The fine-tuning script uses only the number of notches; the slider steps floor(100 / (n − 1)) around 50 (inferred). All 2,742 mounts match the positions kept before.
+- **Firing schedules:** `VariableFireRateCurves` scale the interval into shot n + 1 at n shots fired; `bEnableVariableFireRate` and `VariableFireRateCurveIndex` ops switch them on and choose one. `SuppportFireModes` and `GFiremode` ops switch fire modes (`GFiremode` removals read as bits, inferred). All ten special weapons match.
+- **Bound ammo:** `BoundAmmoDataId` → `AmmoDataTable` multipliers. The burn and detonation effects on hit are not carried: nothing reads them.
+- **Kept by hand** (`data/pack_extras.json`): hidden parts left out, three selectable overrides, and a few category, image and price exceptions.
+
+**Attachment compatibility and the Detonation shop (adopted 2026-12-20).** `tools/import_client_gunsmith.py` writes `data/client_gunsmith.json`. `tools/client_packs.py` `assembly` and `builder_server.catalog` read it.
 - **Socket options:** an item's `PartsDataTable.RuleId` selects its `PartsRuleTable` rows, one per (socket, option item). `PartsRuleGroupTable` groups arrive already expanded, and no mode has its own table.
   - **Totals:** 2,932 of 2,946 sockets were identical; after the import 2,942 are.
   - **Changes:**
@@ -234,13 +258,13 @@ Of 728 weapon and part profiles, 723 were identical:
     - The AN-94 default handguard's foregrip socket takes the client's 14 grips, not dfttk's 22. In every mode that equals the published Detonation list plus the Phase Combat Foregrip and a hidden grip. The `MODE_RESTRICTIONS` overlay still narrows Detonation to the published list.
     - The AN-94's default barrel `13020000619` and magazine `13120000390` now provide their client sockets: 29 muzzles, and the Badger Small Mag Assist in socket 44. Its certified "limited" benchmark changed.
     - The White Phosphor scope on the AN-94 is in the client's list, so it left `COMPATIBILITY_ADDITIONS`.
-  - **Left out:** five client options no pack carries, so they have no stats: `13600000001`, `13020000626` (M250 Focus Barrel Void), `13020000627` (HVK Variable Pressure Barrel Kit), `13050000435`, `13120000401`.
-  - **Kept:** the Monolith overlay's muzzle socket.
+  - **Left out:** five hidden client options (`excluded` in `data/pack_extras.json`): `13600000001`, `13020000626` (M250 Focus Barrel Void), `13020000627` (HVK Variable Pressure Barrel Kit), `13050000435`, `13120000401`.
+  - **Kept:** the Monolith's muzzle socket.
   - `IsHiddenInGunsmith` does not remove an option: dfttk lists those items too.
 - **Extra occupancy:** `PartsDataTable.ExtraOccupySockets`, 269 of 269 identical.
 - **Detonation shop:** identical to dfttk except for 5 parts no player can mount.
   - Tier `ArmGroup` and `GunsmithLimit` come from `CompetitiveArmoryTable`. The weapon price is the weapon's own `PartsDataTable.BlastingGunsmithCost`; `BombDefusalItemTable.ItemPrice` is a different, higher number.
-  - 69 of 69 weapons and 2,537 of 2,542 part costs match. Four parts the client lacks keep dfttk's cost (none is player-selectable); Dragon's Breath `13550000001` is 0 in the client, 200 in dfttk.
+  - 69 of 69 weapons and 2,537 of 2,542 part costs match. Four parts the client lacks keep a listed cost (`partCosts` in the extras; none is player-selectable); Dragon's Breath `13550000001` is 0 in the client, 200 in dfttk.
   - `IsHiddenInGunsmith_BombDefusal` matches dfttk's 3 hidden items.
 - **Default and forced mounts (`assembly.coupling`):** from `VoidPartsTable` (every variant, including `WeaponDataSet/RecDataSet/AN94`). Each row is (weapon `RecId`, socket, filler item): the void part shown in the socket when nothing else is there.
   - A row without a condition is a stock part (`always`, `default`).
@@ -253,7 +277,7 @@ Of 728 weapon and part profiles, 723 were identical:
     - The HAMR mini sight default applies as on other weapons.
     - Certificates did not change.
   - **Left out:** three rules whose parts no pack carries:
-    - The Monolith forces the void barrel `13020000626` into socket 72. That void barrel has no stats and the stock barrel's 24 muzzles, which the Monolith overlay already reproduces.
+    - The Monolith forces the void barrel `13020000626` into socket 72. That void barrel has no stats and the stock barrel's 24 muzzles, which the Monolith's own muzzle socket already reproduces.
     - The hidden PSG-1 HVK barrel kit `13020000627` forces two parts.
   - **Portraits:** a filler mount the portrait catalog has no layer for (the AN-94 void muzzle) shows its host's picture (`builder/weapon-layers.js`).
 
@@ -303,6 +327,21 @@ The last three were missed before because dfttk also reads 0. On the PSG-1, 0 dr
 | Modded | 38 px | 35 px | 36.5 px |
 
 The ratio is 16% (15–17% across pairs). The model gives 18%; a −0.6 clamp on the total gives 40% (about 93 px), one on part and slider bonuses alone 26% (about 60 px). So the AKM row does not clamp in-match recoil. The other 13 rows and the −0.7 default are taken to behave the same; they were not fired.
+
+<a id="m16a4-burst-check-2026-12-22"></a>**M16A4 burst recoil (user recording, 2026-12-22; firing range, iron sights, client version not recorded, stock build as asked).** Four 3-round bursts and two single shots. Vertical camera climb, mean of two wall areas either side of the sight (this cancels camera roll), as a share of the burst's total:
+
+| | After shot 1 | After shot 2 | Total |
+|---|---|---|---|
+| Measured, 4 bursts | 0.35, 0.38, 0.23, 0.30 (mean 0.32) | 0.63, 0.71, 0.58, 0.61 (mean 0.63) | 35.8, 38.4, 35.7, 35.3 px |
+| Continuous pattern (our score until 2026-12-22) | 0.13 | 0.41 | 1 |
+| Single value, then the loop section (dfttk's current calculator) | 0.49 | 0.75 | 1 |
+| Single value repeated for every shot | 0.33 | 0.67 | 1 |
+
+So a burst reads `SingleOrBurstShootRecoil`, and a one-entry pattern repeats: neither our old score nor dfttk was right; dfttk was closer. One single shot climbed about 12 px, a third of a burst; the other fits less well (mouse movement). Shot spacing fits the client's 67 ms `BurstFireInterval`. Inferred: a list with several entries (MK4 `18020000012`) is read shot by shot. Not tested: what follows when a longer list runs out.
+
+**93R (second recording, same day; red dot mounted, other parts not recorded).** The rival rules differ in kind here: the client's single value is 2.0 and its continuous and loop sections are 0. Climb after shots 1 and 2 as a share of the total, from the trough before the next shot: 0.29/0.57, 0.32/0.65, 0.35/0.61, 0.35/0.61 (mean 0.33/0.61; total about 16 px). Repeating the single value gives 0.33/0.67, dfttk 1/1, the continuous pattern no climb at all. This confirms the rule.
+
+**In the score** (2026-12-22): `createTriggerPattern` (`tools/timed_recoil.mjs`) and Rust's `trigger_trajectory` read the single/burst section alone, last value repeated, and multiply by the recoil multipliers with the `GRecoil_H/V_singleorburst` bonuses added, as `PartsFunctionGroupDataTable` maps them. The builder's recoil charts, the 20-shot recoil numbers and their limits follow the same rule for every build without full auto (`tools/recoil_span.mjs`).
 
 **Camera-shake units.** `WeaponRecoilTable` names `RecoilShakePitch`/`Yaw` amplitudes without a unit. Degrees is only the engine's rotation convention, so this is still unconfirmed.
 

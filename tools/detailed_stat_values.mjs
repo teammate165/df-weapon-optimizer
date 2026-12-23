@@ -1,9 +1,9 @@
 ﻿import {detailedStats,detailedValue,evaluateDetailedStat,unavailableDetailedStats} from '../builder/detailed-stats.mjs';
 import {recoilSpan} from './recoil_span.mjs';
 
-// Detailed stat ids every engine ignores as limits on this weapon: the pack lacks data the stat requires
-// (weapon kick needs firing-kick data). Without it the limit cannot be measured on any build of the weapon, so
-// it is ignored (and reported) rather than making every build fail. The registry declares `requires`.
+// Detailed stat ids every engine ignores as limits on this weapon: no row its builds select, its own or a part's, holds
+// the data the stat reads (weapon kick needs firing-kick data). The limit cannot be measured on any build, so it is
+// ignored (and reported) rather than making every build fail.
 export function ignoredStatIds(pack){
   return unavailableDetailedStats(pack);
 }
@@ -23,11 +23,11 @@ function statContext(pack,mode,build,tunes,state,{kernel,curves,calculate},share
   return {
     get state(){return nativeState();},
     baseState,
-    recoilSpan:(spanState,axis,scale)=>{
+    recoilSpan:(spanState,axis)=>{
       const trajectory=calculate?.screeningChartContract?.trajectory;
       if(typeof trajectory!=='function')throw Error('The 20-shot recoil span needs the calculator chart contract');
       shared.stockModes??=kernel.n(pack,baseState().appliedParts,1).supportedModes;
-      return recoilSpan(pack,spanState,axis,scale,shared.stockModes,{kernel,trajectory});
+      return recoilSpan(pack,spanState,axis,shared.stockModes,{kernel,trajectory});
     },
     overrides:()=>overrides??=kernel.s(pack,nativeState().appliedParts),
   };

@@ -1,19 +1,21 @@
-"""Import part firing-animation swaps and the kick rows they select from a game-client table export.
+"""Import every weapon's firing kick and the firing-animation rows parts swap in from a game-client table export.
 
-dfttk drops `WeaponAppearanceTable.FiringAnimId` part rules and ships only each weapon's own WeaponFiringAnimTable
-row, so the kick score could not follow a swap ([client mechanics](../docs/mechanics/game_client_weapon_mechanics.md)).
-This reads the client's PartsDataTable, PartsFunctionDataTable and WeaponFiringAnimTable and writes
-data/client_firing_anim.json: per part, the row it selects by mode (always-on rules only), and each selected row's
-random and spring kick in dfttk's `firingKickProfile` layout. Every converted row that dfttk also ships must equal
-dfttk's, or the import stops.
+Writes data/client_firing_anim.json:
+- `weapons`: each weapon's own random and spring kick (`profile`, absent for weapons without a continuous firing
+  animation) and its kick intensities (`kickScales`), from its WeaponAppearanceTable and WeaponFiringAnimTable rows.
+- `swaps`, `rows`: per part, the row it selects by mode (always-on rules only), and each selected row's kick
+  ([client mechanics](../docs/mechanics/game_client_weapon_mechanics.md)).
 
-    python tools/import_client_firing_anim.py <export>/DeltaForce/Content --version 1.103.37119.20
+    python tools/import_client_firing_anim.py [--content <export>/DeltaForce/Content] --version 1.103.37119.20
 """
 import argparse
 import json
 import sys
 from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from client_table import export_root, load_rows, table_paths, variants  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'data' / 'client_firing_anim.json'
@@ -47,16 +49,45 @@ def convert(row):
     }
 
 
-def comparable(profile):
-    """The fields `convert` writes, from a dfttk profile."""
-    random = profile['randomKick']
-    return {
-        'firingAnimId': profile['firingAnimId'],
-        'randomKick': {key: random[key] for key in ('yaw', 'pitch', 'stepYaw', 'stepPitch')},
-        'springKicks': {name: {'kicksPerFire': kick['kicksPerFire'], 'absRange': kick['absRange']}
-                        for name, kick in profile['springKicks'].items()},
-        'axisScales': {name: profile['axisScales'][name] for name in AXIS},
-    }
+def own_row(weapon_id, name, appearance, tables):
+    """The WeaponFiringAnimTable row a weapon fires with, None when it has no continuous firing animation.
+
+    A weapon in the operator CombinationTables reads its row there first. When several rows share the id (AR-57 and
+    Thompson, 70), the row named in the weapon's client name is its own. Both readings are inferred; the lookup is native."""
+    row_id = appearance['FiringAnimId']
+    if not row_id or not appearance['FiringAnimMode'].endswith('::Continue'):
+        return None
+    for table in tables:
+        found = {key: row for key, row in table.items() if row['FiringAnimId'] == row_id}
+        if len(found) > 1:
+            found = {key: row for key, row in found.items() if key in name}
+        if len(found) == 1:
+            return next(iter(found.values()))
+        if found:
+            break
+    raise SystemExit(f'No single WeaponFiringAnimTable row {row_id} for {weapon_id} {name}')
+
+
+def own_kicks(content):
+    """Each modeled weapon's own kick profile and intensities."""
+    paths = table_paths(content)
+    appearances, anims = ([(path, load_rows(paths[path])) for path in variants(paths, name)]
+                          for name in ('WeaponAppearanceTable', 'WeaponFiringAnimTable'))
+    names = {row['ItemID']: row['Name']['SourceString'] for row in rows(content, 'R13N/Common/Base/DataTables/GameItem.json').values()
+             if row['Name'].get('SourceString')}
+    weapons = {}
+    for weapon_id in json.loads((ROOT / 'data' / 'client_weapons.json').read_text(encoding='utf-8'))['weapons']:
+        path, appearance = next(((path, table[weapon_id]) for path, table in appearances if weapon_id in table), (None, None))
+        if appearance is None:
+            raise SystemExit(f'WeaponAppearanceTable has no row {weapon_id}')
+        combination = 'CombinationTable' in path
+        tables = [table for _, table in sorted(anims, key=lambda item: ('CombinationTable' in item[0]) != combination)]
+        row = own_row(weapon_id, names.get(weapon_id, ''), appearance, tables if combination else tables[:1])
+        weapons[weapon_id] = {'kickScales': {'randomKickScale': appearance['RandomKickIntensity'],
+                                             'springKickScale': appearance['SpringKickIntensity'],
+                                             'gunKickScale': appearance['GunKickIntensity']},
+                              **({'profile': convert(row)} if row else {})}
+    return weapons
 
 
 def build(content, version):
@@ -93,31 +124,21 @@ def build(content, version):
         raise SystemExit(f'WeaponFiringAnimTable has no row {missing}')
     converted = {str(row): convert(anim[row]) for row in selected}
 
-    dfttk = json.loads((ROOT / 'data' / 'dfttk_firing_kick_profiles.json').read_text(encoding='utf-8'))['profiles']
-    checked = 0
-    for weapon_id, profile in dfttk.items():
-        row = table.get(profile.get('source', {}).get('rowName'))
-        if row is None or profile.get('firingAnimMode') != 'continuous' or anim[row['FiringAnimId']] is not row:
-            continue
-        if convert(row) != comparable(profile):
-            raise SystemExit(f'Converted row {profile["firingAnimId"]} differs from dfttk ({weapon_id})')
-        checked += 1
-    return {'source': {'client': version, 'tables': ['PartsDataTable', 'PartsFunctionDataTable', 'WeaponFiringAnimTable'],
-                       'checkedAgainstDfttk': checked,
+    return {'source': {'client': version, 'tables': ['PartsDataTable', 'PartsFunctionDataTable', 'WeaponFiringAnimTable',
+                                                         'WeaponAppearanceTable', 'GameItem'],
                        'duplicateIdsKeptFirst': {str(row): names for row, names in sorted(duplicates.items()) if row in selected}},
-            'swaps': dict(sorted(swaps.items())), 'rows': converted}
+            'weapons': own_kicks(content), 'swaps': dict(sorted(swaps.items())), 'rows': converted}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('content', type=Path, help='the export\'s DeltaForce/Content folder')
+    parser.add_argument('--content', type=Path, default=None, help='the export\'s DeltaForce/Content folder')
     parser.add_argument('--version', required=True, help='client version of the export')
     args = parser.parse_args()
-    data = build(args.content, args.version)
-    if data['source']['checkedAgainstDfttk'] < 50:
-        raise SystemExit('Too few rows checked against dfttk')
+    data = build(args.content or export_root(), args.version)
     OUT.write_text(json.dumps(data, indent=1, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
-    print(f'{len(data["swaps"])} parts, {len(data["rows"])} rows, {data["source"]["checkedAgainstDfttk"]} rows equal dfttk')
+    print(f'{len(data["weapons"])} weapons, {sum("profile" in w for w in data["weapons"].values())} with a kick profile, '
+          f'{len(data["swaps"])} parts, {len(data["rows"])} rows')
 
 
 if __name__ == '__main__':

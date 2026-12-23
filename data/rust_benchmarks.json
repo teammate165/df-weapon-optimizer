@@ -1,7 +1,8 @@
 {
   "about": "Rust solver benchmark cases (spec §9), run by tools/bench_rust.mjs. Requests use the spec's 50/50 weights, camera 0, except the coverage cases added 2026-12-07 after bugs the 50/50 cases missed: a trigger-pattern weapon, a Warfare weapon-level main Set, and each objective term alone (a zero weight once stalled or slowed the search). Added 2026-12-21 after the perceived recoil and Custom stall fixes: SR9 at the default weights (trigger pattern with random multipliers), M4A1 ADS time then perceived recoil under a shake limit, AKM hip spread, M4A1 vertical camera shake, and QJB 201 Operations kick only (a plateau pin whose representative sat off its plateau certified a worse Max before review). Added 2026-12-22: CAR-15 at the default weights (slow Balanced proof). interface marks the weapons tools/verify_rust.mjs runs tests/rust_interface.mjs on.",
   "bounds_about": "tests/rust_bounds.mjs cases: Operations, ads = an ADS time limit in ms that enough random builds meet (a tighter one takes minutes to sample).",
-  "bounds": [{"weapon": "18010000006"}, {"weapon": "18010000006", "ads": 350}, {"weapon": "18010000001"}, {"weapon": "18010000001", "ads": 400}],
+  "bounds": [{"weapon": "18010000006"}, {"weapon": "18010000006", "limit": "adsTime=350"}, {"weapon": "18010000001"}, {"weapon": "18010000001", "limit": "adsTime=400"},
+    {"weapon": "18010000014", "limit": "vertical=6"}, {"weapon": "18070000006", "limit": "vertical=3"}],
   "cases": [
     {"name": "MP5", "interface": true, "weapon": "18020000001", "mode": "bd", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
     {"name": "CI-19", "interface": true, "weapon": "18010000038", "mode": "bd", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
@@ -25,6 +26,8 @@
     {"name": "AKM Operations Custom hip spread", "weapon": "18010000006", "mode": "sol", "request": {"preset": "custom", "objective": [{"stat": "hipMaxSpread", "direction": "lower"}], "max_only": true}},
     {"name": "QJB 201 Operations kick only", "weapon": "18040000004", "mode": "sol", "request": {"weights": {"pattern": 0, "camera": 0, "kick": 1}}},
     {"name": "M4A1 Operations Custom vertical camera shake", "weapon": "18010000001", "mode": "sol", "request": {"preset": "custom", "objective": [{"stat": "adsCameraShakeVertical", "direction": "lower"}], "max_only": true}},
-    {"name": "AKM Operations ADS limited", "weapon": "18010000006", "mode": "sol", "request": {"weights": {"pattern": 0.6, "camera": 0.25, "kick": 0.15}, "stat_limits": {"adsTime": 300}}}
+    {"name": "AKM Operations ADS limited", "weapon": "18010000006", "mode": "sol", "request": {"weights": {"pattern": 0.6, "camera": 0.25, "kick": 0.15}, "stat_limits": {"adsTime": 300}}},
+    {"name": "M4A1 Operations ADS 320", "weapon": "18010000001", "mode": "sol", "request": {"weights": {"pattern": 0.6, "camera": 0.25, "kick": 0.15}, "stat_limits": {"adsTime": 320}}},
+    {"name": "AKM Operations gun kick, ADS 340", "weapon": "18010000006", "mode": "sol", "request": {"preset": "custom", "objective": [{"stat": "gunKickHorizontal", "direction": "lower"}], "stat_limits": {"adsTime": 340}, "max_only": true}}
   ]
 }

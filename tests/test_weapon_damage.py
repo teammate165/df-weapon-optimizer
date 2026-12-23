@@ -1,4 +1,4 @@
-"""Base damage per mode (dfttk catalog combatSummaryByMode) as a pack overlay, `damageByMode`."""
+"""Base damage per mode (client damage rows) in the packs, `damageByMode`."""
 import sys
 import unittest
 from pathlib import Path
@@ -22,8 +22,7 @@ class WeaponDamage(unittest.TestCase):
 
     def test_every_weapon(self):
         import builder_server
-        from sync_dfttk_database import load
-        for wid in load('manifest.json')['weaponPacks']:
+        for wid in builder_server.client_packs.weapons():
             damage = builder_server.pack(wid)['damageByMode']
             self.assertEqual(set(damage), {'sol', 'mp', 'bd'}, wid)
             self.assertTrue(all(d['flesh'] > 0 and d['pellets'] >= 1 for d in damage.values()), wid)

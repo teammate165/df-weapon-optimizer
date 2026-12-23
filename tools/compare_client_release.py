@@ -1,11 +1,12 @@
-"""Find model changes between the committed dfttk cache (old) and the working-tree cache (new).
+"""Find model changes between the committed client data (old) and the working-tree client data (new).
 
-python tools/compare_dfttk_release.py [--ref HEAD] [--out .scratch/dfttk-release] [--stock-only] [--old-export DIR]
+python tools/compare_client_release.py [--ref HEAD] [--out .scratch/client-release] [--stock-only] [--old-export DIR]
 
 Scores every stock weapon, and every root-socket option mounted alone, in bd/sol/mp through the
-Workshop's evaluate path on both caches, then prints each group of changed fields with the
+Workshop's evaluate path on both, then prints each group of changed fields with the
 weapon:part pairs it hits. A full run is ~14k evaluations per side (about 30 min); --stock-only takes
-seconds. --old-export also builds a Pages export from the old cache, for old-vs-new certificates.
+seconds. --old-export also builds a Pages export from the old data, for old-vs-new certificates.
+The ref must hold data/client_frame.json (added 2026-12-22).
 """
 import argparse
 import concurrent.futures
@@ -19,21 +20,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODES = ('bd', 'sol', 'mp')
+FILES = [f'data/{name}.json' for name in ('client_frame', 'client_gunsmith', 'client_part_effects', 'client_rows', 'client_weapons',
+                                         'client_firing_anim', 'pack_extras')]
 
 
-def use_cache(cache):
+def use_data(data):
     sys.path.insert(0, str(ROOT / 'tools'))
-    import sync_dfttk_database
-    sync_dfttk_database.CACHE = Path(cache)  # builder_server and the Pages build read packs through it
+    import client_packs
+    client_packs.DATA = Path(data)  # builder_server and the Pages build read packs through it
 
 
 def evaluate(cache, out, stock_only):
-    use_cache(cache)
+    use_data(cache)
     import builder_server as server
-    jobs = [(wid, mode, None) for wid in server.MANIFEST['weaponPacks'] for mode in MODES]
+    jobs = [(wid, mode, None) for wid in server.client_packs.weapons() for mode in MODES]
     if not stock_only:
-        for wid, spec in server.MANIFEST['weaponPacks'].items():
-            root = server.assemble(spec)['assembly']['socketProviders'].get(wid, {}).get('sockets', [])
+        for wid in server.client_packs.weapons():
+            root = server.pack(wid)['assembly']['socketProviders'].get(wid, {}).get('sockets', [])
             jobs += [(wid, mode, [{'slotPath': str(s['socketId']), 'itemId': item}])
                      for s in root for item in s.get('optionItemIds', []) for mode in MODES]
 
@@ -48,7 +51,7 @@ def evaluate(cache, out, stock_only):
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
         results = dict(pool.map(one, jobs))
-    Path(out).write_text(json.dumps(dict(data_version=server.MANIFEST['dataVersion'], results=results)), 'utf-8')
+    Path(out).write_text(json.dumps(dict(data_version=server.client_packs.version(), results=results)), 'utf-8')
 
 
 def changed_paths(a, b, path=''):
@@ -61,28 +64,28 @@ def changed_paths(a, b, path=''):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--ref', default='HEAD', help='git ref holding the old data/dfttk')
-    parser.add_argument('--out', type=Path, default=ROOT / '.scratch/dfttk-release')
+    parser.add_argument('--ref', default='HEAD', help='git ref holding the old client data')
+    parser.add_argument('--out', type=Path, default=ROOT / '.scratch/client-release')
     parser.add_argument('--stock-only', action='store_true')
-    parser.add_argument('--old-export', type=Path, help='also build a Pages export from the old cache here')
+    parser.add_argument('--old-export', type=Path, help='also build a Pages export from the old data here')
     parser.add_argument('--evaluate', nargs=2, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.evaluate:
         return evaluate(*args.evaluate, args.stock_only)
 
     old = args.out / 'old'
-    archive = subprocess.run(['git', '-C', str(ROOT), 'archive', args.ref, 'data/dfttk'], capture_output=True, check=True).stdout
+    archive = subprocess.run(['git', '-C', str(ROOT), 'archive', args.ref, *FILES], capture_output=True, check=True).stdout
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(old, filter='data')
-    caches = {'old': old / 'data/dfttk', 'new': ROOT / 'data/dfttk'}
+    caches = {'old': old / 'data', 'new': ROOT / 'data'}
     if args.old_export:
-        code = ('import runpy,sys; sys.path.insert(0,"tools"); import sync_dfttk_database as s; from pathlib import Path; '
-                f's.CACHE=Path({str(caches["old"])!r}); '
+        code = ('import runpy,sys; sys.path.insert(0,"tools"); import client_packs as s; from pathlib import Path; '
+                f's.DATA=Path({str(caches["old"])!r}); '
                 f'sys.argv=["build_github_pages.py","--output",{str(args.old_export)!r}]; '
                 'runpy.run_path("tools/build_github_pages.py",run_name="__main__")')
         subprocess.run([sys.executable, '-c', code], cwd=ROOT, check=True)
     flags = ['--stock-only'] if args.stock_only else []
-    # One process per cache: builder_server reads the manifest when it is imported.
+    # One process per cache: packs are cached once read.
     runs = [subprocess.Popen([sys.executable, __file__, '--evaluate', str(cache), str(args.out / f'{side}.json'), *flags])
             for side, cache in caches.items()]
     if any(run.wait() for run in runs):

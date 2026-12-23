@@ -595,6 +595,20 @@ impl View {
         Some(self.merit(n.score_ub(), c))
     }
 
+    /// The highest open cost level at which a completion with this loss could still be Balanced (`balanced_alive`), or
+    /// None. Proof in `pruning_proofs.md`, "Balanced price shaving".
+    fn dearest(&self, selected_cost: f64, loss: f64, open: &Bits) -> Option<usize> {
+        let (min_score, min_cost, _, max_cost) = self.line?;
+        let score = 100.0 - loss;
+        if !(score > min_score) {
+            return None;
+        }
+        Bits::iter_words(&open.0).filter(|&c| {
+            let price = selected_cost + c as f64 * self.step;
+            price < max_cost && !(self.exact_levels && price <= min_cost) && self.merit(score, price.max(min_cost)) >= self.balanced_merit
+        }).last()
+    }
+
     fn balanced_alive(&self, n: &Node) -> bool {
         self.balanced_bound(n).is_some_and(|m| m >= self.balanced_merit)
     }
@@ -630,6 +644,10 @@ impl View {
 
     fn keys(&self, n: &Node) -> (f64, f64) {
         match self.stage {
+            // A Custom list's first tail entry is its loss again: order by the second, or by price when there is none
+            // (whole plateaus tie on a lone entry, and the cheapest build wins).
+            Stage::Max | Stage::Top if self.custom => (n.loss, n.tail.values().get(1).copied()
+                .unwrap_or_else(|| self.cost_lb(n, None, None).unwrap_or(f64::INFINITY))),
             Stage::Max | Stage::Top => (n.loss, n.tail.values().first().copied().unwrap_or(0.0)),
             Stage::Min => (self.cost_lb(n, None, None).unwrap_or(f64::INFINITY), n.loss),
             _ => (-self.balanced_bound(n).unwrap_or(f64::NEG_INFINITY), n.loss),
@@ -920,6 +938,7 @@ impl Shared {
 
 /// One worker's own state: its legality session, tuning state, counters and buffers.
 struct Worker<'a> {
+    goal_floors: HashMap<Vec<usize>, Option<(f64, f64)>>,
     id: usize,
     p: &'a Prepared,
     b: &'a Bounder,
@@ -997,7 +1016,11 @@ impl<'a> Worker<'a> {
             return None;
         }
         let t_node = std::time::Instant::now();
-        let nb: NodeBound = self.b.node(self.p, &mut self.s, selected_cost);
+        let target = if self.b.eval.splits() { self.view.loss_cutoff(assign, selected_cost).filter(|k| k.is_finite()) } else { None };
+        let view = &self.view;
+        let dearest = |loss: f64, open: &Bits| view.dearest(selected_cost, loss, open);
+        let nb: NodeBound = self.b.node_with(self.p, &mut self.s, selected_cost, &HashMap::new(), target,
+            if view.stage == Stage::Balanced && view.line.is_some() { Some(&dearest) } else { None });
         self.prof[0] += t_node.elapsed().as_secs_f64();
         if !nb.feasible {
             return None;
@@ -1011,10 +1034,20 @@ impl<'a> Worker<'a> {
         let mut pin_note = String::new();
         // A node its own bound already kills in this phase needs no exact loss: the tuning could only confirm it.
         // These were most tunings of a Balanced proof (CAR-15: 71k tunings, 13k needed).
-        let dead = nb.core.is_some() && {
+        let mut dead = nb.core.is_some() && {
             self.refresh_view();
             self.view.loss_cutoff(assign, selected_cost).is_some_and(|k| nb.loss > k)
         };
+        // Under stat limits: the goal's exact least value, limits aside. The widened bound sits just below it, so builds
+        // that only tie the best row stayed alive at any price (gun kick under an ADS limit: 2026-12-23).
+        if let Some((v, first)) = self.goal_floor(assign) {
+            loss = loss.max(v);
+            tail = tail.lift_first(first);
+            self.refresh_view();
+            let node = Node { assign: assign.into(), depth, selected_cost, pinned, ties: None, loss, tail,
+                open_costs: nb.costs.0.clone().into_boxed_slice(), deferred };
+            dead |= !self.view.alive(&node);
+        }
         if dead && crate::why::on() {
             crate::why::DEAD_PINS.fetch_add(1, AtomicOrdering::Relaxed);
         }
@@ -1053,6 +1086,16 @@ impl<'a> Worker<'a> {
                         deferred = true;
                         self.deferrals += 1;
                         crate::why::DEFERRALS.fetch_add(1, AtomicOrdering::Relaxed);
+                        // Its finer root bound still holds, and so does the best tuning it reached: a real build there
+                        // is an early incumbent (M4A1 at 300 ms ADS time deferred nearly every pin and had none).
+                        loss = loss.max(self.tune.root_loss.min(nb.plateau.as_ref().map_or(f64::INFINITY, |x| x.1)));
+                        if let Pin::Exact(found, Some(ties), _) = v {
+                            let node = Node { assign: assign.into(), depth, selected_cost, pinned: false, ties: Some(std::sync::Arc::new(vec![ties[0].clone()])),
+                                loss: found, tail, open_costs: nb.costs.0.clone().into_boxed_slice(), deferred };
+                            if self.opts.propose && self.view.alive(&node) {
+                                self.propose(&node);
+                            }
+                        }
                         Pin::Failed
                     } else if self.tune.stopped {
                         // Cut short by a stop: its result is not exact. Keep the plain bound, cache nothing.
@@ -1095,7 +1138,7 @@ impl<'a> Worker<'a> {
                 Pin::Failed | Pin::Deferred(_) => {}
                 Pin::Above(c) => loss = loss.max(next_up(c)),
                 Pin::Exact(v, t, first) => {
-                    loss = v;
+                    loss = v; // at least the goal floor: the limits only remove tunings
                     pinned = true;
                     // The node bound's widened tail sits just below the exact key, so exact ties stayed alive
                     // whatever their price (AKM lowest gun kick: 3.3M nodes in 5 s).
@@ -1118,7 +1161,7 @@ impl<'a> Worker<'a> {
                                 ov.insert(n, self.b.with_controls(n, &fixed));
                             }
                             let t_tie = std::time::Instant::now();
-                            let tb = self.b.node_with(self.p, &mut self.s, selected_cost, &ov);
+                            let tb = self.b.node_with(self.p, &mut self.s, selected_cost, &ov, None, None);
                             self.prof[2] += t_tie.elapsed().as_secs_f64();
                             if tb.feasible {
                                 h = Some(h.map_or(tb.tail, |x| x.min_lex(tb.tail)));
@@ -1314,6 +1357,19 @@ impl<'a> Worker<'a> {
         config_from(self.legality, assign)
     }
 
+    /// `tune::goal_floor` of the session's current assignment (`assign`), cached by goal core.
+    fn goal_floor(&mut self, assign: &[u16]) -> Option<(f64, f64)> {
+        let core = self.b.goal_core(&mut self.s)?;
+        if let Some(known) = self.goal_floors.get(&core) {
+            return *known;
+        }
+        let config = self.config_of(assign);
+        let floor = self.p.graph.mount(&self.p.model.mounts, &config).ok()
+            .and_then(|(mounted, _)| crate::tune::goal_floor(self.p, self.b, &mounted).ok().flatten());
+        self.goal_floors.insert(core, floor);
+        floor
+    }
+
     fn pinned_loss(&mut self, assign: &[u16]) -> Pin {
         let config = self.config_of(assign);
         let Ok((mounted, cost)) = self.p.graph.mount(&self.p.model.mounts, &config) else { return Pin::Failed };
@@ -1340,9 +1396,14 @@ impl<'a> Worker<'a> {
                 // with loss-free controls only has no loss controls: one empty combination, as `loss_ties` gives.
                 let mut ties: Vec<Vec<(usize, usize, usize)>> = Vec::new();
                 let mut ok = !self.tune.ties_overflow && !self.tune.stopped;
-                for (loss, combo) in self.tune.ties.drain(..) {
-                    if loss == r.loss && !ties.contains(&combo) {
-                        ties.push(combo);
+                // Neighbouring keys can round to one loss, so the row's own key may not be the least.
+                let mut least = r.tail.values()[0];
+                for (loss, key, combo) in self.tune.ties.drain(..) {
+                    if loss == r.loss {
+                        least = least.min(key);
+                        if !ties.contains(&combo) {
+                            ties.push(combo);
+                        }
                     }
                 }
                 if ties.len() > TIE_CAP {
@@ -1357,7 +1418,7 @@ impl<'a> Worker<'a> {
                     }
                 }
                 let first = (self.b.eval.objective.custom && !self.tune.ties_overflow && !self.tune.stopped)
-                    .then(|| r.tail.values()[0]);
+                    .then_some(least);
                 Pin::Exact(r.loss, ties.map(std::sync::Arc::new), first)
             }
         }
@@ -2012,6 +2073,7 @@ impl<'a> Search<'a> {
                 opts: &self.opts,
                 shared: &shared,
                 pool: &pool,
+                goal_floors: HashMap::new(),
                 pinned: &pinned,
                 s: self.legality.session(),
                 tune: TuneStats {

@@ -3268,5 +3268,10 @@
     "english": "PKM General Machine Gun Bullpup Kit Rear Grip Void",
     "status": "verified",
     "notes": "DeltaForceAPI item name, 2026-12-15 Client en locres 1.103.37119.20."
+  },
+  "part:13120000400": {
+    "english": "HVK Monolith Magazine",
+    "status": "verified",
+    "notes": "Client en locres 1.103.37119.20."
   }
 }

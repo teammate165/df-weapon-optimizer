@@ -801,7 +801,7 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
                                 per.entry(n).or_default().push((c, k));
                             }
                             let ov: HashMap<usize, Contrib> = per.into_iter().map(|(n, f)| (n, b.with_controls(n, &f))).collect();
-                            let tb = b.node_with(p, &mut s, pc, &ov);
+                            let tb = b.node_with(p, &mut s, pc, &ov, None, None);
                             if tb.feasible {
                                 h = h.min_lex(tb.tail);
                             }

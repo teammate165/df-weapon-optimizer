@@ -2,7 +2,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 11;
+pub const SCHEMA: u32 = 13;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -238,7 +238,6 @@ pub struct Pattern {
     pub kind: String,
     pub chart: Option<bool>,
     pub shots: Option<f64>,
-    pub single: Option<bool>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -478,8 +477,8 @@ pub enum StatExpr {
     RatioToBase { args: Vec<StatExpr>, base: Option<f64> },
     /// Product of (1 + modifier) over the applied special-fire overrides, in kernel order.
     OverrideProduct { field: String },
-    /// The 20-shot ADS chart's span on axis "x" or "y" (`tools/recoil_span.mjs`); `args[0]` is that axis' recoil
-    /// value. `stock_single_only`: the stock build fires Single only (a converted weapon is replotted).
+    /// The 20-shot ADS chart's span on axis "x" or "y" (`tools/recoil_span.mjs`); `args` are that axis'
+    /// recoil values for full auto and for a build with single shots or bursts only. `stock_single_only`: the stock build fires Single only (a converted weapon is replotted).
     RecoilSpan { axis: String, stock_single_only: bool, args: Vec<StatExpr> },
 }
 

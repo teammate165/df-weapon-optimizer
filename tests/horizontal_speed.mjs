@@ -7,7 +7,7 @@ import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
-import {timedRecoil} from '../tools/timed_recoil.mjs';
+import {fireTimingParts,timedRecoil} from '../tools/timed_recoil.mjs';
 const near=(a,b,why='')=>assert.ok(Math.abs(a-b)<1e-9,`${a} != ${b}${why}`);
 for(const [speed,m] of [[0,1],[3,1],[3+1e-9,4],[4,4],[4+1e-9,6],[5,6],[5+1e-9,10]])assert.equal(horizontalSpeedMultiplier(speed),m);
 for(const s of [-1,NaN,Infinity])assert.throws(()=>horizontalSpeedMultiplier(s));
@@ -81,19 +81,45 @@ for(const {pack} of input.weapons)for(const mode of ['bd','sol','mp']) {
     const path=timedRecoil(pack,resolve([]),{},{mode},{curves,kernel,calculate},{abstractProfile:true});
     const single=path.fire_control.selectedFireMode==='Single';
     assert.equal(c.pattern_shots,single?1:path.fire_control.burstCount);
-    if(c.pattern_model.endsWith('-chart-v1')){
+    if(c.pattern_model.endsWith('-chart-v2')){
       const state=kernel.u(pack,resolve([]),{mode,tacticalEffective:true,tunes:{}});
       const profile=pack.handling.recoilProfiles[state.references.adsRecoilProfileId];
-      const points=calculate.screeningChartContract.trajectory(profile,state.value('GRecoil_H',1),
-        state.value('GRecoil_V',1),single,c.pattern_shots);
+      const points=calculate.screeningChartContract.trajectory({...profile,loop:undefined},state.value('GRecoil_H',1),
+        state.value('GRecoil_V',1),true,c.pattern_shots);
       const ys=[0,...points.map(({y})=>y)],[mh,mv]=preset.randomMultiplier(state.references.adsRecoilProfileId);
       near(c.pattern,Math.max(...points.map(({x})=>Math.abs(x)))*mh+(Math.max(...ys)-Math.min(...ys))*mv);
     }
   } else legacy++;
 }
+// A burst repeats the single-shot value (recorded on the M16A4 and 93R, 2026-12-22), and single/burst recoil bonuses count.
+if(data){
+  const setup=(weapon,config=[])=>{
+    const {pack}=input.weapons.find(r=>r.pack.weaponId===weapon),mode='sol',resolve=c=>curves.o(pack,c,mode);
+    const preset=presets.recoil.create({pack,mode,resolve,kernel,curves,calculate,request:{}});
+    return {pack,preset,raw:preset.raw(resolve(config),{})};
+  };
+  for(const weapon of ['18010000014','18070000006']){
+    const {pack,preset}=setup(weapon),state=kernel.u(pack,curves.o(pack,[],'sol'),{mode:'sol',tacticalEffective:true,tunes:{}});
+    const id=state.references.adsRecoilProfileId,{singleShot}=pack.handling.recoilProfiles[id];
+    assert.equal(singleShot.verticalValues.length,1);
+    const [mh,mv]=preset.randomMultiplier(id),shot=axis=>Math.abs(singleShot[axis+'Values'][0]*singleShot[axis+'Scale'])/10;
+    near(preset.baseline.pattern,3*shot('horizontal')*mh+3*shot('vertical')*mv);
+  }
+  const {pack,preset,raw}=setup('18050000004',[{slotPath:'1',itemId:'13030000124'}]);
+  const ordinary=kernel.u(pack,curves.o(pack,[{slotPath:'1',itemId:'13030000124'}],'sol'),{mode:'sol',tacticalEffective:true,tunes:{}});
+  near(ordinary.value('GRecoil_V',1),1);
+  near(raw.pattern,preset.baseline.pattern*0.84);
+}
 assert(chart>108);
 assert(burst>0);
 assert.equal(chart+legacy+burst,207);
+// Parts the optimizer's fire-rate box excludes: rate, fire-mode and schedule changes, not a part whose rate effect is 0.
+const timing=weapon=>fireTimingParts(input.weapons.find(r=>r.pack.weaponId===weapon).pack,'sol');
+assert(timing('18010000014').includes('13130000169'));  // Silent Suppressor
+assert(timing('18010000037').includes('13020000561'));  // AS Val burst barrel
+assert(timing('18040000003').includes('13120000400'));  // firing schedule
+assert(!timing('18010000014').includes('13030000109'));
+assert(!input.weapons.some(r=>fireTimingParts(r.pack,'sol').includes('13020000572')));  // MCX LT barrel, rate +0%
 const asVal=input.weapons.find(r=>r.pack.weaponId==='18010000037').pack;
 for(const mode of ['bd','sol','mp']){
   const resolve=config=>curves.o(asVal,config,mode),stock=resolve([]);

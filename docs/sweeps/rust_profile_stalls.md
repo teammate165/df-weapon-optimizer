@@ -241,7 +241,7 @@ Where both found a build, the new one is at least as good: pattern V lower 5.178
 - **Report:** CAR-15 at the default weights ended Best found after 30 s on WebAssembly, with a Balanced score of 57 (certified best: 74.65).
 - **Cause 1, wasted tunings (fixed):** a pinned tuning ran even when the node's own bound already killed it. CAR-15 ran 71k tunings; 13k were needed.
 - **Cause 2, late incumbent (fixed):** best-first order reached a good Balanced row only after 44 s on WebAssembly. `climb_balanced` now hill-climbs from the best row when the phase starts.
-- **Cause 3, loose merit bound (open):** the Balanced bound pairs the score of filling the optional rail slots with the price of leaving them empty. Bounding each price band separately cut CAR-15's Balanced nodes from 645k to 203k (34 s to 27 s), but M4A1's gap at 60 s grew from 0.98 to 1.57, so it is not in the solver.
+- **Cause 3, loose merit bound (open):** the Balanced bound pairs the score of filling the optional rail slots with the price of leaving them empty. Bounding each price band separately cut CAR-15's Balanced nodes from 645k to 203k (34 s to 27 s), but M4A1's gap at 60 s grew from 0.98 to 1.57, so it is not in the solver. Closed 2026-12-23 by [price shaving](#2026-12-23-tight-ads-limits-and-slow-balanced-proofs-fixed).
 
 | Case, one native thread | Before | After |
 |---|---|---|
@@ -277,4 +277,37 @@ Regression checks: `tests/rust_session.mjs` (early Balanced score) and the bench
 - **Also faster:** M4A1 Operations without a limit, about 0.8 to 0.36 s (position blocks).
 - **A bug caught on the way:** the first version of the position blocks certified wrong M4A1 builds. The blocks were built before the joint kick sums were set. Comparing a request without limits against the control build showed it; the limited cases did not.
 - **`--check-bound` false alarms:** it reported 110 `PIN` violations in 600 M4A1 samples, before this change too. It ignored that a plateau pin holds only on its plateau; it now applies the search's condition and reports 0.
-- **Still open:** M4A1 Operations at 300 to 340 ms, far below its best build's ADS time (tunings with three trading sliders are deferred by the thousand; Max is not proven in 10 s), and Custom horizontal gun kick under an ADS limit (open before and after).
+- **Still open:** M4A1 Operations at 300 to 340 ms, far below its best build's ADS time (tunings with three trading sliders are deferred by the thousand; Max is not proven in 10 s), and Custom horizontal gun kick under an ADS limit (open before and after). [Fixed 2026-12-23](#2026-12-23-tight-ads-limits-and-slow-balanced-proofs-fixed).
+
+## 2026-12-23: tight ADS limits and slow Balanced proofs (fixed)
+
+Proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#rust-solver-tight-limits-and-price-shaving-2026-12-23).
+
+**Custom horizontal gun kick under an ADS limit.** Every build ties at the lowest kick, so only price ranks them. Three causes: leaves walked 101^4 tied slider positions; the widened node bound sat just below the exact value, so ties stayed alive at any price; and the frontier took ties in arrival order. Now the leaf stops at the first valid tie, nodes carry the exact goal floor, and equal losses are searched cheapest first.
+
+**M4A1 Operations.** Three to five sliders trade recoil or gun kick for ADS time. Six slices left the bound loose, 6,392 of 6,454 pins ran out of budget, and the real builds those tunings had found were thrown away, so the search had no good incumbent.
+
+| Case (all threads, 10 s) | Before | After |
+|---|---|---|
+| Gun kick, AKM 300 and 340 ms, M4A1 320 ms | open | 0.01 s |
+| M4A1 Operations 300 / 320 / 340 ms | open | 4.3 / 2.8 / 2.6 s |
+| M4A1 Operations 280 ms | alternates open | Max certified, last alternate open (gap 0.5) |
+| M4A1 Operations 260 ms | open | Max certified, alternates open (gaps 0.3, 0.9) |
+
+- **Tried and dropped:** 64 slices on every node still alive. It removed about 10 % of the nodes and doubled the time.
+- **Lost and recovered:** the first guard against two values rounding to one loss kept exact ties alive at any price, and the gate lost five Custom certificates (lowest fire rate). The least value is now taken exactly.
+- **Gate:** 546 cases against the previous build: 469 identical, 28 newly certified, none different or lost.
+- **Still open at 6 s:** gun kick followed by ADS time or perceived recoil, and muzzle velocity, under an ADS limit (M4A1, MP5; open before too).
+
+**Balanced.** The bound paired the score of a full budget with the price of an empty one. Price shaving drops the prices that can no longer win and bounds the score again at the price left.
+
+| Detonation, one thread, all phases | Before | After |
+|---|---:|---:|
+| AUG | 48.1 s | 0.75 s |
+| M4A1 | 55.1 s | 44.3 s |
+| CAR-15 | 20.7 s | 16.5 s |
+| SCAR-H | 18.2 s | 14.0 s |
+| MCX LT | 15.9 s | 15.1 s |
+| K416 | 13.2 s | 10.2 s |
+
+All certificates are identical.

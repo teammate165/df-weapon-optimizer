@@ -12,7 +12,7 @@ import {addDetailedValues, createDetailedStatEvaluator, detailedStatValues, igno
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
-import {convertedRecoilPlan, convertedRecoilPoints, pointSpan} from '../tools/recoil_span.mjs';
+import {pointSpan, recoilPoints} from '../tools/recoil_span.mjs';
 import {removeBestSockets, selections, statWeapon} from './oracle_stat_fixtures.mjs';
 
 assert(Object.values(detailedStats).every(stat => stat.hidden === undefined || stat.hidden === true));
@@ -31,7 +31,7 @@ for (const [id, stat] of Object.entries(detailedStats)) {
   for (const key of ['label', 'unit']) assert.equal(typeof stat[key], 'string', `${id}.${key}`);
   assert(['max', 'min'].includes(stat.direction), `${id}.direction`);
   assert(Array.isArray(stat.path) && stat.path.length === 2, `${id}.path`);
-  assert(Array.isArray(stat.requires) && Array.isArray(stat.solver), `${id}.requires/solver`);
+  assert(Array.isArray(stat.solver), `${id}.solver`);
   const walk = e => {
     assert(Array.isArray(e) && kinds.has(e[0]), `${id}: bad expression ${JSON.stringify(e)}`);
     if (e[0] === 'read') assert(detailedStatSources[e[1]], `${id}: unknown source ${e[1]}`);
@@ -64,14 +64,53 @@ function mulberry32(s) {
   };
 }
 
+// Kick rows a part selects (every weapon that mounts one): the build reads that row, as if it were the weapon's own.
+const kickIds = Object.keys(detailedStats).filter(id => /^(random|spring)Kick/.test(id));
+const animTarget = detailedStatSources.firingKick.rows.target;
+let swappedBuilds = 0;
+function checkKickRows(pack, mode) {
+  const unavailable = new Set(ignoredStatIds(pack));
+  const rows = pack.firingKickRows ?? {};
+  for (const id of ids) {
+    const measurable = !kickIds.includes(id) || Boolean(pack.firingKickProfile) || Object.keys(rows).length > 0;
+    assert.equal(!unavailable.has(id), measurable, `${pack.weaponId} ${id}: availability`);
+  }
+  const stock = detailedStatValues(pack, mode, curves.o(pack, [], mode), {}, modules);
+  for (const id of ids) assert(unavailable.has(id) ? stock[id] === undefined : Number.isFinite(stock[id]), `${pack.weaponId} ${mode} stock ${id}: ${stock[id]}`);
+  if (!Object.keys(rows).length) return;
+  if (!pack.firingKickProfile) for (const id of kickIds) assert.equal(stock[id], 0, `${pack.weaponId} ${id} without a row`);
+  // Each option once, on the stock build and on the build of its host.
+  const seen = new Set(), queue = [[]];
+  while (queue.length) {
+    const config = queue.shift();
+    for (const slot of curves.o(pack, config, mode).slots) for (const itemId of slot.options) {
+      const key = `${slot.slotPath}=${itemId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const next = [...config.filter(row => row.slotPath !== slot.slotPath && !row.slotPath.startsWith(slot.slotPath + '/')), {slotPath: slot.slotPath, itemId}];
+      const build = curves.o(pack, next, mode);
+      if (config.length < 2 && build.slots.some(s => s.slotPath.startsWith(slot.slotPath + '/'))) queue.push(next);
+      const row = String(kernel.u(pack, build, {mode, tacticalEffective: true, tunes: {}}).value(animTarget, 0));
+      if (!rows[row] || row === String(pack.firingKickProfile?.firingAnimId)) continue;
+      swappedBuilds++;
+      const owned = {...pack, firingKickProfile: rows[row], firingKickRows: undefined};
+      const [values, expected] = [pack, owned].map(p => detailedStatValues(p, mode, build, {}, modules, undefined, kickIds));
+      assert.deepEqual(values, expected, `${pack.weaponId} ${mode} ${key}: row ${row}`);
+      assert(kickIds.some(id => values[id] > 0), `${pack.weaponId} ${mode} ${key}: row ${row} gives no kick`);
+    }
+  }
+}
+
 const ids = Object.keys(detailedStats);
 const plain = ids;
 const huge = Object.fromEntries(ids.map(id => [id, detailedStats[id].direction === 'min' ? 0 : 1e300]));
+let triggerCharts = 0;
 let builds = 0, values = 0, weapons = 0, differing = new Map(ids.map(id => [id, 0]));
 for (const file of readdirSync(join(data, 'weapons')).filter(f => f.endsWith('.json')).sort()) {
   const pack = JSON.parse(readFileSync(join(data, 'weapons', file), 'utf8'));
   weapons++;
   for (const mode of ['bd', 'sol', 'mp']) {
+    checkKickRows(pack, mode);
     const random = mulberry32(seed * 7919 + Number(pack.weaponId.slice(-5)) + mode.length);
     const pick = list => list[Math.floor(random() * list.length)];
     const resolve = config => curves.o(pack, config, mode);
@@ -117,6 +156,7 @@ for (const file of readdirSync(join(data, 'weapons')).filter(f => f.endsWith('.j
           assert.equal(withState[id], undefined, `${pack.weaponId} ${mode} ${id}: unavailable stat evaluated`);
           continue;
         }
+        assert(Number.isFinite(all[id]), `${pack.weaponId} ${mode} ${id}: ${all[id]}`);
         assert(Object.is(withState[id], withoutState[id]), `${pack.weaponId} ${mode} ${id}: state ${withState[id]} vs none ${withoutState[id]}`);
         assert(Object.is(withState[id], all[id]), `${pack.weaponId} ${mode} ${id}: evaluator ${withState[id]} vs values ${all[id]}`);
       }
@@ -125,9 +165,15 @@ for (const file of readdirSync(join(data, 'weapons')).filter(f => f.endsWith('.j
         if (detailedStats[id].value[0] === 'recoilSpan') {
           // The builder's 20-shot span from the calculator's own ADS chart (replotted as the builder does).
           const axis = detailedStats[id].value[1], profile = pack.handling.recoilProfiles[current.references.adsRecoilProfileId];
-          const plan = convertedRecoilPlan(profile, stockModes, current.weaponStats.supportedFireModes);
-          const points = plan ? convertedRecoilPoints(calculate.screeningChartContract.trajectory, profile, plan,
-            current.raw.aimContinueHorizontalRecoilScale, current.raw.aimContinueVerticalRecoilScale, 20) : current.recoil.adsTrajectory;
+          const modes = current.weaponStats.supportedFireModes, pull = modes.includes('Auto') ? 'Continue' : 'Single';
+          const points = recoilPoints(calculate.screeningChartContract.trajectory, profile, stockModes, modes,
+            current.raw[`aim${pull}HorizontalRecoilScale`], current.raw[`aim${pull}VerticalRecoilScale`], 20);
+          if (pull === 'Single' && axis === 'x') {
+            // Every shot repeats the single/burst value; only a loop section would make later steps differ.
+            const last = profile.singleShot?.horizontalValues?.length ?? 1, step = i => points[i].x - points[i - 1].x;
+            for (let i = last + 1; i < 20; i++) assert(Math.abs(step(i) - step(last)) < 3e-5, `${pack.weaponId} shot ${i + 1} step`);
+            triggerCharts++;
+          }
           assert(Object.is(pointSpan(points, axis), withState[id]),
             `${pack.weaponId} ${mode} ${id}: chart span ${pointSpan(points, axis)} registry ${withState[id]}`);
           values++;
@@ -184,5 +230,7 @@ assert(builds > 0 && values > 0);
     assert(!ignoredStatIds(an94).includes(id), `AN-94 has ${id} (client shake, 2026-12-20)`);
   }
 }
-console.log(`detailed-stat registry: ${ids.length} stats, ${weapons} weapons x 3 modes, ${builds} builds, ` +
+assert(triggerCharts > 0, 'no build without full auto checked');
+assert(swappedBuilds > 0, 'no part selects a kick row');
+console.log(`detailed-stat registry: ${ids.length} stats, ${weapons} weapons x 3 modes, ${builds} builds, ${swappedBuilds} builds on a part's kick row, ` +
   `${values} calculator values bit-identical`);

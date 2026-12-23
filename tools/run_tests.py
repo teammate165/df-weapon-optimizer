@@ -17,6 +17,8 @@ The gitignored inputs are checked first (tools/local_inputs.py).
 depends on solver/), and prints the gates that no test here covers (verify/diff, browser suite).
 A green run stamps the tree (all files, staged or not), so the same run on an unchanged tree reports
 "already green" at once; --force reruns.
+Whole suites and browser runs wait for any other long check on this machine (tools/checks_lock.py); a name filter without
+--browser does not.
 """
 import hashlib
 import json
@@ -30,6 +32,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+import checks_lock
 import local_inputs
 from local_inputs import EXPORT
 
@@ -39,7 +42,7 @@ RUNTIME = '.scratch/calibration-check'
 NODE = [
     'build_code', 'dfapi_worker', 'choice_groups',
     'deterministic-recoil-norm', 'generate_run',
-    'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'saved_builds', 'stat_card_layout', 'stat_families',
+    'display_stats', 'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'saved_builds', 'slow_gate', 'stat_card_layout', 'stat_families',
     'weapon_damage',
 ]
 NODE_WITH_ARGS = {'calibration_reference': [RUNTIME]}
@@ -57,17 +60,17 @@ RUST_SESSION = 'rust_session'
 WASM_SOLVER = 'wasm_solver'
 WASM_SOLVER_FILE = ROOT / 'solver/target/wasm32-wasip1/release/solver.wasm'
 # These run the built solver: without it they are listed in the final line, and the tree is not stamped green.
-NEEDS_SOLVER = [RUST, RUST_INTERFACE, RUST_SESSION, 'operations_alternates', 'rust_custom_objective', WASM_SOLVER]
+NEEDS_SOLVER = [RUST, RUST_INTERFACE, RUST_SESSION, 'operations_alternates', 'rust_custom_objective', 'part_kick_rows', WASM_SOLVER]
 RUST_BINARY = ROOT / 'solver/target/release' / ('solver.exe' if sys.platform == 'win32' else 'solver')
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_rust_ctrl_c', 'test_run_sweep',
-          'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_doc_edit', 'test_build_github_pages', 'test_shot_times']
+          'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_client_firing_kick', 'test_client_packs', 'test_saved_calculator', 'test_doc_edit', 'test_build_github_pages', 'test_shot_times', 'test_checks_lock', 'test_recoil_climb']
 # Tests that pass in a bare clone, without the gitignored inputs, on Linux too: CI runs them (.github/workflows/check.yml).
 # Left out for Linux: v8-norm-floor (this machine's Node build) and test_worker_workspace (Windows process lookup).
 PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'optimizer_selection', 'part_comparisons', 'proof_digest',
-            'saved_builds', 'stat_card_layout', 'stat_families', 'weapon_damage', 'test_operation_prices', 'test_remove_worktree', 'test_run_sweep',
-            'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_client_table', 'test_doc_edit'}
+            'display_stats', 'saved_builds', 'slow_gate', 'stat_card_layout', 'stat_families', 'weapon_damage', 'test_operation_prices', 'test_remove_worktree', 'test_run_sweep',
+            'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_client_table', 'test_client_firing_kick', 'test_saved_calculator', 'test_doc_edit', 'test_checks_lock'}
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
@@ -125,7 +128,13 @@ def main():
         return
     if not args.portable and not local_inputs.report():
         sys.exit('Set up the missing inputs first: python tools/local_inputs.py')
+    if args.filter and not (args.browser or args.all):
+        return run(args, default_data)
+    with checks_lock.hold('run_tests ' + ' '.join(sys.argv[1:])):
+        run(args, default_data)
 
+
+def run(args, default_data):
     if args.changed and not args.data:
         args.data = default_data
     if args.data == default_data:
@@ -282,6 +291,13 @@ def kill_tree(process):
     process.wait()
 
 
+def discard(path):
+    try:
+        path.unlink()
+    except PermissionError:
+        pass  # Windows: another process still holds the log; the next run overwrites it.
+
+
 def run_one(name, command, timeout, env):
     """Runs one test, its output streamed to .scratch/test-logs/<name>.log (kept on failure or timeout)."""
     start, log = time.time(), ROOT / '.scratch/test-logs' / f'{name}.log'
@@ -296,10 +312,10 @@ def run_one(name, command, timeout, env):
             kill_tree(process)
             ok, detail = False, ['timeout']
     stderr = log.with_suffix('.stderr').read_text('utf-8', errors='replace')
-    log.with_suffix('.stderr').unlink()
+    discard(log.with_suffix('.stderr'))
     stdout = log.read_text('utf-8', errors='replace')
     if ok:
-        log.unlink()
+        discard(log)
         return name, ok, detail, '', time.time() - start
     if not detail:
         lines = (stderr or stdout).strip().splitlines()

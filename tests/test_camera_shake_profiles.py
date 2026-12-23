@@ -40,8 +40,7 @@ class CameraShakeProfiles(unittest.TestCase):
 
     def test_monolith_capacity(self):
         import builder_server
-        from sync_dfttk_database import M250_ID, MONOLITH_ID
-        effects = builder_server.pack(M250_ID)['effectsByItemId'][MONOLITH_ID]
+        effects = builder_server.pack('18040000003')['effectsByItemId']['13120000400']  # M250, HVK Monolith Magazine
         capacity = {mode: [op['value'] for op in ops if op['target'] == 'GMagCapacity'] for mode, ops in effects.items()}
         self.assertEqual(capacity, {'sol': [75], 'mp': [150], 'bd': []})
 

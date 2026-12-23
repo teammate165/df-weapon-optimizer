@@ -20,35 +20,44 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from sync_dfttk_database import LEGACY_ITEMS, MONOLITH_ID, MONOLITH_NAME, ROOT, apply_local_overlays, assemble, client_gunsmith, load, without_legacy
+import client_packs
+from client_packs import LEGACY_ITEMS, ROOT, build_pack, extras, without_legacy
 from prepare_project_runtime import prepare
 
 REFERENCE = ROOT / '.scratch/calibration-check'
 prepare(REFERENCE)
-MANIFEST = load('manifest.json')
+RUNTIME_VERSION = json.loads((ROOT / 'data/dfttk/manifest.json').read_text('utf-8'))['version']  # the pinned calculator's release
 
 
 @lru_cache(maxsize=69)
 def pack(weapon_id):
-    return apply_local_overlays(weapon_id, assemble(MANIFEST['weaponPacks'][weapon_id]))
+    return build_pack(weapon_id)
 
 
 def catalog():
     translations = json.loads((ROOT / 'translation/translations.json').read_text('utf-8'))
-    shop = client_gunsmith()['shop']  # Detonation tiers, limits, prices and part costs (tools/import_client_gunsmith.py)
+    shop = client_packs._json('client_gunsmith.json')['shop']  # Detonation tiers, limits, prices and part costs (tools/import_client_gunsmith.py)
     with sqlite3.connect(f'{(ROOT / "delta_force_weapons.sqlite").as_uri()}?mode=ro', uri=True) as db:
         weapon_prices = dict(db.execute("SELECT item_id,price_daily FROM prices WHERE item_type='weapon'"))
         prices = dict(db.execute("SELECT item_id,price_daily FROM prices WHERE item_type='part'"))
         sources = [dict(zip(('type', 'currency', 'updated_at', 'source'), r)) for r in db.execute('SELECT item_type,currency,updated_at,source FROM price_sources')]
-        weapons = [dict(id=i, name=translations.get('weapon:' + key, {}).get('english') or name, original=name, category=category, price=weapon_prices.get(i), tier=shop['weapons'].get(i)) for key, i, name, category in db.execute('SELECT profile_key,weapon_id,name,category FROM weapons WHERE is_variant=0') if i in MANIFEST['weaponPacks']]
+        weapons = [dict(id=i, name=translations.get('weapon:' + key, {}).get('english') or name, original=name, category=category, price=weapon_prices.get(i), tier=shop['weapons'].get(i)) for key, i, name, category in db.execute('SELECT profile_key,weapon_id,name,category FROM weapons WHERE is_variant=0') if i in client_packs.weapons()]
         names = {i: translations.get('part:' + i, {}).get('english') or name for i, name in db.execute('SELECT item_id,name FROM parts')}
         slots = dict(db.execute('SELECT item_id,slot FROM parts'))
-    names[MONOLITH_ID] = MONOLITH_NAME
-    slots[MONOLITH_ID] = 'magazine'
-    # The parts table has no Monolith row: its name, slot and user-observed Operations price (the client shop has its
-    # 200-point Detonation cost).
-    prices[MONOLITH_ID] = 34_600
-    return dict(weapons=weapons, names=names, slots=slots, shop=shop, prices=prices, legacy=sorted(LEGACY_ITEMS), provenance=dict(data_version=MANIFEST['dataVersion'], runtime_version=MANIFEST['version'], price_sources=sources, model_policies={'laser_bonus_stacking': 'strongest_per_stat_v1'}, global_verified=False))
+    prices.update(extras()['prices'])
+    # Weapons and parts newer than the database, from the client.
+    items = client_packs._json('client_frame.json')['items']
+    categories = {w['id'][:4]: w['category'] for w in weapons}
+    for i in sorted(set(client_packs.weapons()) - {w['id'] for w in weapons}):
+        name = items[i]['name']
+        weapons.append(dict(id=i, name=translations.get(f'weapon:{i}:base', {}).get('english') or name, original=name,
+                            category=categories.get(i[:4], ''), price=weapon_prices.get(i), tier=shop['weapons'].get(i)))
+    for i, entry in items.items():
+        shown = client_packs.display(i, entry)
+        if i not in names and shown['objectType'] == 'part' and shown['playerSelectable']:
+            names[i] = translations.get('part:' + i, {}).get('english') or entry['name']
+            slots[i] = shown['categoryId']
+    return dict(weapons=weapons, names=names, slots=slots, shop=shop, prices=prices, legacy=sorted(LEGACY_ITEMS), provenance=dict(data_version=client_packs.version(), runtime_version=RUNTIME_VERSION, price_sources=sources, model_policies={'laser_bonus_stacking': 'strongest_per_stat_v1'}, global_verified=False))
 
 
 # Streamed Rust (local) runs by the page's run id, so POST /api/stop can reach the bridge's stdin.
@@ -74,7 +83,7 @@ def stop_run(run_id):
 def execute(action, request, on_progress=None):
     if action not in ('evaluate', 'optimize'):
         raise ValueError('Unknown action')
-    if request.get('weapon_id') not in MANIFEST['weaponPacks']:
+    if request.get('weapon_id') not in client_packs.weapons():
         raise ValueError('Unknown weapon')
     if request.get('mode') not in ('bd', 'mp', 'sol'):
         raise ValueError('Unknown mode')

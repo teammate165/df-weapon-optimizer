@@ -54,7 +54,7 @@ A user must be able to tell from the look alone whether something can be clicked
 
 ## Optimizer panel
 
-- **Three groups, in decision order:** `#goal-group` (objective, weights), `#requirements-group` (budget, minimum stats, sub stat limits, kept slots and excluded parts) and `#search-group` (method, time or pass budget). Each is a `<details class="opt-group">`. Its `<summary>` holds a number, a title, an `.opt-hint` shown while open, and an `.opt-summary` shown while folded. `updateOptimizerSummaries()` keeps the summaries current. A new setting goes into the group it belongs to and should appear in that group's summary.
+- **Three groups, in decision order:** `#goal-group` (objective, weights), `#requirements-group` (budget, minimum stats, sub stat limits, fire-rate exclusion, kept slots and excluded parts) and `#search-group` (method, time or pass budget). Each is a `<details class="opt-group">`. Its `<summary>` holds a number, a title, an `.opt-hint` shown while open, and an `.opt-summary` shown while folded. `updateOptimizerSummaries()` keeps the summaries current. A new setting goes into the group it belongs to and should appear in that group's summary.
 - **Folding:** `foldSettings(false)` runs when results arrive, so the builds sit right under three one-line summaries. `clearResults()` reopens the groups, which covers a new run and a change of objective, weapon or mode; loading a saved build also reopens them.
 - **Generate and Cancel** live in `.opt-footer`, which is fixed to the bottom of the panel.
 - **Progress** renders as `.search-progress`: a headline, a `<progress>` bar and the detailed counters. Exact ordinary fills the bar against its time budget. Coordinate passes can stop early, so their bar is indeterminate.

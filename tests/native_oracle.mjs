@@ -1,6 +1,6 @@
 // Native oracle: brute-force fixtures (every layout × a three-position tune grid, scored natively) against the
 // Rust solver's certificates, plus the sweep engine (--full-budget-catalog, tools/run_sweep.py).
-//   node tests/native_oracle.mjs <export>/data [--shard=i/n] [--fixture-filter=<text>] [--skip-fixtures] [--catalog]
+//   node tests/native_oracle.mjs <export>/data [--claims=<empty folder>] [--fixture-filter=<text>] [--skip-fixtures] [--catalog]
 //        [--full-budget-catalog --weapon=<id> --mode=<bd|sol|mp> --seconds=<s> --threads=<n> --cross-check ...]
 import { attachmentBudget } from '../builder/generate-run.mjs';
 import { createDifference, MIN_DIFFERENCE } from '../tools/build_difference.mjs';
@@ -135,8 +135,11 @@ function native(pack, request, portableLegacyNorm) {
   return { resolve, score, reference, cap };
 }
 
+// Set per fixture (`tuningEnds`): a fixture about mounts skips the default position, which multiplies its builds.
+let tuningEnds = false;
 function positions(control) {
   const all = curves.n(control);
+  if (tuningEnds) return [...new Set([all[0], all.at(-1)])].filter(Number.isFinite);
   return [...new Set([all[0], all.find(value => value === control.range.defaultValue), all.at(-1)])]
     .filter(Number.isFinite);
 }
@@ -182,6 +185,15 @@ const fixtures = [
     id: '18010000037', mode: 'bd', budget: 800,
     sockets: [['2', '13020000561']], portableLegacyNorm: true,
     fixed: [{slotPath: '2', itemId:'13020000561'}],
+  },
+  // Chart limits without full auto: single/burst bonuses (SVD), and a barrel that takes full auto away (AS Val).
+  {
+    id: '18050000004', mode: 'bd', budget: 180, sockets: [['1', '13030000124', '13030000184']],
+    stat_limits: {vertical: 0}, deriveLimit: 'vertical', feasible: true,
+  },
+  {
+    id: '18010000037', mode: 'bd', budget: 800, sockets: [['2', '13020000561']],
+    stat_limits: {horizontal: 0}, deriveLimit: 'horizontal', feasible: true,
   },
   {
     id: '18010000001', mode: 'bd', budget: 800,
@@ -309,6 +321,8 @@ const fixtures = [
         '13320000010', '13320000015', '13320000020'])],
     restrictSockets: true,
     verifyPatchPackages: true,
+    // 1,736 layouts: with three positions per control 544,600 builds, half of the whole oracle's time (2026-12-23).
+    tuningEnds: true,
     // Without kick: the squared kick score's mount bound prunes these layouts before their patch block is decided,
     // so with kick weighted (even at 40/20/40) layer 1 and the forecast never fire (2026-12-07).
     weights: { pattern: 0.5, camera: 0.5, kick: 0 },
@@ -449,10 +463,9 @@ function verifyRust(fixture, pack, request, sockets) {
   const directory = process.env.ACCEL_SCRATCH ? join(process.env.ACCEL_SCRATCH, 'fixtures')
     : fileURLToPath(new URL('../.scratch/rust/fixtures/', import.meta.url));
   mkdirSync(directory, { recursive: true });
-  // The process id keeps parallel oracle processes (--shard) off each other's model files.
+  // The process id keeps parallel oracle processes (--claims) off each other's model files.
   const file = join(directory, `${id}-${process.pid}-${rustCase++}.json`);
   writeFileSync(file, JSON.stringify(rustModel));
-  if (fixture.customPart) return verifyCustomObjectives(fixture, pack, request, sockets, file, fixture.customPart.map(i => customObjectives[i]));
   const checked = [];
   const certificates = [];
   // Known failure: a pattern weight of exactly 0 stalled the Rust pinned tunings forever (2026-12-07).
@@ -580,8 +593,7 @@ const customObjectives = [
   // 2026-12-22: a binding ADS-time limit under perceived recoil, the trade the coupled pairs and split bound charge.
   { objective: [{ stat: 'perceivedRecoil', direction: 'lower' }], limitMedian: 'adsTime' },
 ];
-// `picked` limits the check to some of the objectives (a part of a split fixture).
-function verifyCustomObjectives(fixture, pack, request, sockets, file, picked = customObjectives) {
+function verifyCustomObjectives(fixture, pack, request, sockets, file, objectives = customObjectives) {
   const { id, mode } = fixture;
   const mainIds = { control: '3', handling: '5', stability: '6', accuracy: '4' };
   const resolve = config => curves.o(pack, config, mode);
@@ -590,7 +602,7 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, picked = 
   const minimums = Object.entries(request.minimum_stats ?? {});
   const bounded = minimums.length > 0 || Number.isFinite(scorer.cap);
   const limitIds = Object.keys(request.stat_limits ?? {});
-  const stats = [...new Set([...picked.flatMap(({ objective }) => objective.map(term => term.stat)), ...limitIds])];
+  const stats = [...new Set([...objectives.flatMap(({ objective }) => objective.map(term => term.stat)), ...limitIds])];
   const mains = stats.filter(stat => mainIds[stat]);
   const detailed = stats.filter(stat => !mainIds[stat] && stat !== 'perceivedRecoil');
   // Every needed stat of one build, once for all objectives (each native state costs about 50 us).
@@ -627,7 +639,7 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, picked = 
   }
   const stockStats = measure(resolve([]), {});
   const checked = [];
-  for (const { objective, limitMedian } of picked) {
+  for (const { objective, limitMedian } of objectives) {
     const stock = stockStats[objective[0].stat];
     const valid = Number.isFinite(stock) && stock > 0;
     const key = (term, v) => term.direction === 'higher' ? -v : v;
@@ -705,10 +717,9 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, picked = 
 async function verifyFixture(fixture) {
   const { id, mode, budget, sockets, fixed = [], stat_limits, feasible } = fixture;
   let { cap, minimum_stats } = fixture;
+  tuningEnds = Boolean(fixture.tuningEnds);
   const pack = loadPack(id);
   if (fixture.twin) cloneAttachment(pack, ...fixture.twin, fixture.twinSurcharge);
-  const firingKickProfiles = JSON.parse(readFileSync('data/dfttk_firing_kick_profiles.json', 'utf8')).profiles;
-  if (firingKickProfiles[id]) pack.firingKickProfile = firingKickProfiles[id];
   const allowed = new Set(sockets.flatMap(([, ...choices]) => choices));
   for (const [item, display] of Object.entries(pack.display.objects)) {
     if (!allowed.has(item)) display.playerSelectable = false;
@@ -820,7 +831,6 @@ async function verifyFixture(fixture) {
     // tuning position: its limit is checked as non-binding.
     constantLimit = Boolean(metric) && seen.size === 1;
   }
-  if (fixture.customPart) return { id, mode, customPart: fixture.customPart, solver: verifyRust(fixture, pack, request, sockets) };
   const rows = [];
   let layouts = 0;
   let evaluations = 0;
@@ -861,40 +871,33 @@ const fixtureFilter = options.find(option => option.startsWith('--fixture-filter
 // --skip-fixtures: no brute-force fixtures (about 3 min). Sweeps verify them once per sweep (tools/run_sweep.py)
 // and pass this to every case.
 const skipFixtures = options.includes('--skip-fixtures');
-// --shard=i/n: only fixtures whose index is i modulo n, so n processes cover them all in parallel
-// (tools/verify_rust.mjs). Shard 0 also runs the checks after the fixtures; the camera check below then
-// reports its count for the runner to sum.
-const shardText = optionValue('shard');
-const shard = shardText && (([index, count]) => ({ index: +index, count: +count }))(shardText.split('/'));
-if (shard) assert(Number.isInteger(shard.index) && Number.isInteger(shard.count) && shard.index >= 0 && shard.index < shard.count,
-  '--shard=i/n needs 0 <= i < n');
-// Largest first to the least-loaded shard, sized by the fixture's layout count (each socket: its choices or empty);
-// Every process computes the same assignment. The CI-19 patch fixture (544,600 builds) dwarfs the rest, so its
-// recoil weights and its Custom objectives run as separate parts, grouped by the native states they need.
-const shardOf = new Map();
-if (shard) {
-  const index = fixtures.findIndex(fixture => fixture.verifyPatchPackages === true);
-  const parts = [[0, 2, 4, 7], [1, 3], [5, 6, 8]];
-  assert.deepEqual(parts.flat().sort((a, b) => a - b), customObjectives.map((_, i) => i), 'Every Custom objective needs exactly one part');
-  fixtures.splice(index, 1, { ...fixtures[index], weightsOnly: true }, ...parts.map(customPart => ({ ...fixtures[index], customPart })));
-  const size = fixture => fixture.sockets.reduce((product, [, ...choices]) => product * (choices.length + 1), 1);
-  const load = Array(shard.count).fill(0);
-  for (const index of fixtures.map((_, i) => i).sort((a, b) => size(fixtures[b]) - size(fixtures[a]) || a - b)) {
-    const target = load.indexOf(Math.min(...load));
-    shardOf.set(index, target);
-    load[target] += size(fixtures[index]);
+// --claims=<folder>: any number of processes given the same empty folder cover the fixtures together, each taking the
+// next free one, largest first (tools/verify_rust.mjs, tools/run_sweep.py). A fixed split by estimated size once left one
+// process with 333 s of work and another with 107 s. The camera check below then reports its count for the runner to sum.
+const claims = optionValue('claims');
+const size = fixture => fixture.sockets.reduce((product, [, ...choices]) => product * (choices.length + 1), 1);
+const claim = index => {
+  try {
+    mkdirSync(join(claims, String(index)));
+    return true;
+  } catch (error) {
+    if (error.code === 'EEXIST') return false;
+    throw error;
   }
-}
-for (const [index, fixture] of (skipFixtures ? [] : fixtures).entries()) {
-  if (shard && shardOf.get(index) !== shard.index) continue;
+};
+const order = fixtures.map((_, i) => i);
+if (claims) order.sort((a, b) => size(fixtures[b]) - size(fixtures[a]) || a - b);
+for (const index of skipFixtures ? [] : order) {
+  const fixture = fixtures[index];
   if (fixtureFilter && !JSON.stringify(fixture).includes(fixtureFilter)) continue;
+  if (claims && !claim(index)) continue;
   const started = performance.now();
   const row = await verifyFixture(fixture);
   report.push({ ...row, fixture_ms: Math.round(performance.now() - started) });
 }
 if (!fixtureFilter && !skipFixtures) {
   // Known failure: camera at weight 0 vs weighted. Dropping the camera term must change some certificate.
-  if (!shard) assert(rustCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');
+  if (!claims) assert(rustCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');
   report.push({ rust_camera_changes: rustCameraDiffers, rust_alternates: rustAlternates });
 }
 

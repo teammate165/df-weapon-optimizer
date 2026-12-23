@@ -159,8 +159,7 @@ class GeneratorTests(unittest.TestCase):
         pack = json.loads((ROOT/'.scratch/generator/input.json').read_text('utf-8'))['pack']
         foregrips = pack['assembly']['socketProviders']['13050000424']['sockets']
         self.assertIn(['bd'], [socket.get('modes') for socket in foregrips if socket['socketId'] == 8])
-        profiles = json.loads((ROOT/'data/dfttk_firing_kick_profiles.json').read_text('utf-8'))['profiles']
-        self.assertEqual('18010000052' in profiles, 'firingKickProfile' in pack)
+        self.assertIn('firingKickProfile', pack)
         checks = subprocess.run(['node', str(ROOT/'tests/timed_recoil.mjs'), str(ROOT/'.scratch/generator')], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(checks.returncode, 0, checks.stderr)
 

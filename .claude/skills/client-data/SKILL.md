@@ -8,7 +8,7 @@ description: Look up or import Delta Force game-client data (the first source of
 ## Source order
 
 1. **Game client** (this export): every value it holds wins.
-2. **dfttk, then the AVA delta-gun-tierlist repo** (`~/df-gamedata/delta-gun-tierlist`): only for what the client lacks, chiefly native-code arithmetic (stacking, curve evaluation, recoil charts). Say which one a value came from.
+2. **dfttk, then the AVA delta-gun-tierlist repo** (`~/df-gamedata/delta-gun-tierlist`): consult for game mechanics only, i.e. native-code arithmetic (stacking, curve evaluation, recoil charts). Never pull game data from them (user decision 2026-12-22); `data/dfttk/` is a frozen snapshot. Say which one a mechanic came from.
 3. **DeltaForceAPI**: live server only: market prices, build-code decode and import. Never for stats or rules.
 
 A rule is **inferred** only after all three sources come back empty; name each one searched in the write-up:
@@ -39,6 +39,7 @@ python tools/client_table.py rows VoidPartsTable --merged --count SocketId
 python tools/client_table.py find 13540000003 --in WeaponPart    # table, row key and field of every hit
 python tools/client_table.py refs 18010000001 --mode bd          # row ids behind a weapon's (or part's) profiles
 python tools/client_table.py name 18010000001 13540000003        # English names (client localization)
+python tools/client_table.py part 13140000042 [--mode bd]        # a part's effects (switched-on ones marked ON) and its weapons
 python tools/client_table.py lua BreathRange --in ItemDetailModule  # strings around each hit in the UI scripts
 ```
 
@@ -85,13 +86,17 @@ Mode keys in our data: `sol` Operations, `mp` Warfare, `bd` Detonation.
 
 ## Importing into the repo
 
-- One importer per data family: `tools/import_client_<family>.py <Content> --version <client version>` writes `data/client_<family>.json` with the version, and `tools/sync_dfttk_database.py` `apply_local_overlays` applies it over the dfttk pack. Model: `tools/import_client_firing_anim.py` (rows checked against dfttk where both have them; stops if too few overlap).
-- Where client and dfttk overlap, the importer compares them and prints the count that match. A mismatch is a finding: report it, keep the client value.
-- Importers so far, applied in this order by `apply_local_overlays`:
-  - `import_client_part_effects.py`: numeric part and weapon ops; `audit_client_part_effects.py` compares every op.
-  - `import_client_rows.py`: recoil, spread, aiming and bullet profiles. `--audit-only` compares them without writing; add a family to its `FAMILIES` table.
-  - `import_client_firing_anim.py`: firing-animation rows.
-  - `import_client_gunsmith.py`: socket options, default and forced mounts, extra occupancy and the Detonation shop. `--audit-only` compares them with the export and dfttk.
+- One importer per data family: `tools/import_client_<family>.py --version <client version>` (`--content` for an export other than the newest) writes `data/client_<family>.json`. `tools/client_packs.py` `build_pack` makes every weapon pack from those files; nothing comes from `data/dfttk/`.
+- Run them in this order (later ones read earlier output):
+  1. `import_client_gunsmith.py`: socket options, default and forced mounts, extra occupancy, the Detonation shop.
+  2. `import_client_weapons.py`: weapon base fields. `import_client_part_effects.py`: numeric part ops; `audit_client_part_effects.py` compares every op.
+  3. `import_client_rows.py`: recoil, spread, aiming, bullet, damage and movement profiles, and which part swaps in which.
+  4. `import_client_frame.py`: parts, names, tunings, main-stat rules, breath. It prints every part that is new or gone since the last import: check that a new selectable one is really in the game, else add it to `excluded` or set it `false` in `selectable` (`data/pack_extras.json`).
+  5. `import_client_rails.py`: rail notches of `Discrete` tunings, firing schedules, bound ammo. It needs the weapon meshes in the export ([step 2](../update-game-data/SKILL.md)) and warns when a selectable host's mesh is missing.
+  6. `import_client_firing_anim.py`: each weapon's own firing kick and intensities, and the rows parts swap in.
+- Importers that compare with an export print how many values match the last one. A mismatch is a patch change or a finding: report it.
+- New weapons and parts arrive on their own: the playable weapons are those in the Detonation armory (`CompetitiveArmoryTable`).
+- `data/pack_extras.json` holds the few exceptions kept by hand: hidden parts left out (`excluded`), three `selectable` overrides, `categories` of unusual parts, `images` the portrait host lacks, `disabled` reasons, `prices`.
 - After an import: rebuild the export (`python tools/build_github_pages.py --output .scratch/github-pages-site`), run `python tools/run_tests.py --changed`, and `node tools/verify_rust.mjs --data .scratch/github-pages-site/data` when solver inputs moved. Record the finding in `docs/mechanics/game_client_weapon_mechanics.md`.
 
 Done when every value used names its source (client table and row, or the fallback and why), and inferred rules are marked and listed in TODO.md's in-game checks item.

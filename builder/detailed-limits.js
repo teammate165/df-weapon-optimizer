@@ -1,4 +1,4 @@
-import {detailedStats,detailedStatRequirements,detailedValue,limitChoiceIds,statFamilies} from './detailed-stats.mjs';
+import {detailedStatData,detailedStats,detailedValue,limitChoiceIds,statFamilies} from './detailed-stats.mjs';
 
 export function createDetailedLimits(root,onChange){
   const add=root.querySelector('#add-limit');
@@ -7,10 +7,9 @@ export function createDetailedLimits(root,onChange){
   const rows=root.querySelector('#limit-rows');
   const fields=new Map();
   let current;
-  // Limits the solver ignores on this weapon: the pack lacks data the stat requires (registry `requires`).
+  // Limits the solver ignores on this weapon: none of its builds has the data the stat reads.
   let ignored=new Set();
-  const missing=id=>detailedStats[id].requires.map(key=>detailedStatRequirements[key]??key).join(' and ');
-  const ignoredReason=id=>'Not available: this weapon has no '+missing(id);
+  const ignoredReason=id=>'Not available: this weapon has no '+detailedStatData(id);
 
   function closePicker(){
     menu.hidden=true;
@@ -25,7 +24,7 @@ export function createDetailedLimits(root,onChange){
       group.label=family[0].toUpperCase()+family.slice(1);
       for(const id of offered.filter(id=>ids.includes(id))){
         const stat=detailedStats[id];
-        const option=new Option(ignored.has(id)?stat.label+' (no '+missing(id)+')':stat.label,id);
+        const option=new Option(ignored.has(id)?stat.label+' (no '+detailedStatData(id)+')':stat.label,id);
         option.disabled=ignored.has(id);
         if(option.disabled)option.title=ignoredReason(id);
         group.append(option);

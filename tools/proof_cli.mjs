@@ -10,6 +10,13 @@ export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // `tools/worker_workspace.py setup` builds it in each worktree.
 export const DEFAULT_DATA = join(REPO, '.scratch/github-pages-site/data');
 
+/** What got much slower than bench row `before`, judged on the fastest of `runs`: preparation over twice or search over
+ * three times as long, and over a second more. Identical searches race: AKM gun kick took 2.2-8.2 s (2026-12-23). */
+export const slowdowns = (before, runs) => Object.entries({prepare_ms: 2, search_ms: 3})
+  .map(([key, factor]) => ({key, factor, was: before[key], now: Math.min(...runs.map(run => run[key]))}))
+  .filter(({factor, was, now}) => now > factor * was && now - was > 1000)
+  .map(({key, was, now}) => `${key.replace('_ms', '')} ${was} -> ${now} ms`);
+
 // Timed runs warn when other work holds the CPU: unrelated load (a training job, a build) skews wall times.
 // Sampled from os.cpus() over 1 s, since os.loadavg() is always 0 on Windows.
 export async function warnIfCpuBusy(label, threshold = 0.25) {

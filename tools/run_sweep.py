@@ -224,18 +224,19 @@ def cmd_run(args):
         print('Verifying oracle fixtures once for the sweep...', flush=True)
         save('verifying fixtures')
         started = time.time()
-        # Shards side by side, as in tools/verify_rust.mjs; fixtures.log joins their logs.
-        shards, children = 8, []
-        for i in range(shards):
+        # Processes sharing one queue of fixtures, as in tools/verify_rust.mjs; fixtures.log joins their logs.
+        children, claims = [], sweep / 'fixture-claims' / time.strftime('%Y%m%d-%H%M%S')
+        claims.mkdir(parents=True)
+        for i in range(8):
             scratch = sweep / 'fixture-shards' / str(i)
             scratch.mkdir(parents=True, exist_ok=True)
             with (scratch / 'out.json').open('wb') as out, (scratch / 'err.log').open('wb') as err:
                 children.append((scratch, subprocess.Popen(
-                    [node, 'tests/native_oracle.mjs', config['data'], f'--shard={i}/{shards}'],
+                    [node, 'tests/native_oracle.mjs', config['data'], f'--claims={claims}'],
                     cwd=source, stdout=out, stderr=err, env=dict(env, ACCEL_SCRATCH=str(scratch)), **flags)))
         code = max(abs(child.wait()) for _, child in children)
         (sweep / 'fixtures.log').write_bytes(b''.join((d / name).read_bytes() for d, _ in children for name in ('out.json', 'err.log')))
-        # A shard only counts the fixtures whose certificate changes with camera weighted; the whole run needs one.
+        # A process only counts the fixtures whose certificate changes with camera weighted; the whole run needs one.
         if not code and not sum(row.get('rust_camera_changes', 0) for d, _ in children for row in read_json(d / 'out.json')):
             code = 1
         write_json(fixtures, dict(passed=code == 0, exit_code=code, seconds=round(time.time() - started, 1)))

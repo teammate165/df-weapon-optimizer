@@ -105,7 +105,7 @@ export const presets = {
       const objectives=c=>[score(c),handlingLoss(c,baseline)];
       return {raw,score,baseline,weights,norm,normVersion,triggerPattern,randomMultiplier,otherComponents,kickCoefficients:kickParams,branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline,perceived,normalizer},objectives,
         objectiveNames:['ads_recoil','handling'],allowTargets:true,
-        limitations:triggerPattern?[triggerPattern.kind.endsWith('-chart-v1')
+        limitations:triggerPattern?[triggerPattern.kind.endsWith('-chart-v2')
           ?'The pattern uses native post-shot displacements for one trigger pull, with no horizontal-speed tier or between-trigger recovery.'
           :'The source profile has no usable trigger trace. Pattern scoring uses the native horizontal and vertical recoil multipliers.']:
           chartPattern?['Pattern uses 20 post-shot source-chart points; angular motion is unverified. When the stock or candidate magazine holds fewer than 20 rounds, the trace is an abstract profile.']:

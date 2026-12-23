@@ -57,6 +57,15 @@ fn coefficient(opening: &View, repeat: &View, horizontal: bool, index: usize, op
 
 /// Per-shot axis coefficients `(hv·hs, vv·vs)` of the calculator's trajectory `f` for a profile.
 pub fn shot_coefficients(profile: &RecoilProfile, single: bool, count: usize) -> Vec<(f64, f64)> {
+    coefficients(profile, single, profile.r#loop.as_ref(), count)
+}
+
+/// The same for a single or burst trigger pull: the single/burst section alone, its last value repeated, no loop.
+pub fn trigger_coefficients(profile: &RecoilProfile, count: usize) -> Vec<(f64, f64)> {
+    coefficients(profile, true, None, count)
+}
+
+fn coefficients(profile: &RecoilProfile, single: bool, repeat: Option<&Phase>, count: usize) -> Vec<(f64, f64)> {
     let continuous = view(profile.continuous.as_ref());
     let active = !continuous.horizontal.is_empty() || !continuous.vertical.is_empty();
     let single_view = view(profile.single.as_ref());
@@ -72,7 +81,7 @@ pub fn shot_coefficients(profile: &RecoilProfile, single: bool, count: usize) ->
             vertical_scale: single_view.vertical_scale,
         }
     };
-    let repeat = view(profile.r#loop.as_ref());
+    let repeat = view(repeat);
     let opening_count = opening.horizontal.len().max(opening.vertical.len());
     let loop_count = if !repeat.vertical.is_empty() {
         repeat.vertical.len()
@@ -92,9 +101,18 @@ pub fn shot_coefficients(profile: &RecoilProfile, single: bool, count: usize) ->
 
 /// Calculator `f(profile, H, V, single, count)`: cumulative post-shot chart points, rounded to 5 decimals.
 pub fn trajectory(profile: &RecoilProfile, h: f64, v: f64, single: bool, count: usize) -> Vec<(f64, f64)> {
+    accumulate(shot_coefficients(profile, single, count), h, v)
+}
+
+/// The trace of one single or burst trigger pull (`createTriggerPattern`), rounded the same way.
+pub fn trigger_trajectory(profile: &RecoilProfile, h: f64, v: f64, count: usize) -> Vec<(f64, f64)> {
+    accumulate(trigger_coefficients(profile, count), h, v)
+}
+
+fn accumulate(coefficients: Vec<(f64, f64)>, h: f64, v: f64) -> Vec<(f64, f64)> {
     let mut p = 0.0;
     let mut m = 0.0;
-    shot_coefficients(profile, single, count)
+    coefficients
         .into_iter()
         .map(|(ch, cv)| {
             p += ch * h / 10.0;

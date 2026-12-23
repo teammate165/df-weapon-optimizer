@@ -9,7 +9,7 @@
 // runs[] keeps every run, spread gives min/max/SD wall time and the node range (flagged above ×1.15 and 0.5 s), and every run must give the same certificate (else the case is an error). --binary times
 // another solver build (e.g. a frozen copy of an earlier milestone). --baseline compares each case's certificate with
 // the same-named case of an earlier bench summary (label, proof, cost, loss, handling, build, tunes) and reports the
-// first differences and the median wall-time ratio; a different certificate makes the run exit 1. Summaries carry the
+// first differences and the median wall-time ratio; a different certificate, or a case much slower (`slowdowns`), makes the run exit 1. Summaries carry the
 // Lowest Recoil scoring version (RECOIL_SCORING), so a deliberate scoring change is named. --solver-args passes extra solver flags
 // (space-separated, e.g. "--no-propose --frontier-cap 65536") for A/B measurements.
 //
@@ -23,7 +23,7 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {RECOIL_SCORING} from '../builder/saved-builds.js';
 import {solveRust, exactOrdinaryResult} from './rust_solve.mjs';
-import {fail, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
+import {fail, parseFlags, readJson, REPO, slowdowns, warnIfCpuBusy} from './proof_cli.mjs';
 
 const usage = `node tools/bench_rust.mjs [--cases <json>] [--only <name,...>] [--data <dir>] [--runtime <dir>]
   [--threads N] [--seconds 0] [--out <summary.json>] [--no-wait] [--runs N] [--binary <exe>]
@@ -80,7 +80,10 @@ function otherProofs() {
   }
 }
 
+let warned = false;
 async function waitForQuiet() {
+  if (warned) return;  // --no-wait only warns: once, since each look takes about 2 s
+  warned = Boolean(flags['no-wait']);
   for (let waited = 0; ; waited += 10) {
     const busy = otherProofs();
     if (!busy.length) return void await warnIfCpuBusy('the benchmark');
@@ -125,7 +128,9 @@ for (const bench of cases) {
   const row = {name: bench.name, weapon: bench.weapon, mode: bench.mode, request: bench.request};
   const timings = [];
   try {
-   for (let attempt = 0; attempt < runs; attempt++) {
+   const before = baseline?.cases?.find(other => other.name === bench.name);
+   // A case that looks slower than the baseline is solved up to twice more: only one that stays slow counts.
+   for (let attempt = 0; attempt < runs || attempt < 3 && before?.results && slowdowns(before, timings).length; attempt++) {
     await waitForQuiet();
     const started = performance.now();
     const out = await solveRust({weapon: bench.weapon, mode: bench.mode, weights, request, seconds: Number(flags.seconds),
@@ -135,7 +140,7 @@ for (const bench of cases) {
     const wall = (performance.now() - started) / 1000;
     const results = result.results.map(({label, proof, cost, loss, handling, config, tunes, replay}) =>
       ({label, proof, cost, loss, handling, config, tunes, replay}));
-    timings.push({wall_s: wall, search_ms: out.stats.elapsed_ms, nodes: out.stats.nodes, exit: out.exit,
+    timings.push({wall_s: wall, search_ms: out.stats.elapsed_ms, prepare_ms: Math.round(out.stats.prepare_ms), nodes: out.stats.nodes, exit: out.exit,
       frontier_peak: out.frontier.peak, certificate: certificate(results)});
     if (attempt > 0) {
       if (timings[attempt].certificate !== timings[0].certificate) throw new Error(`run ${attempt + 1} certificate differs from run 1`);
@@ -156,14 +161,14 @@ for (const bench of cases) {
         spread: spreadOf(timings), runs: timings.map(({certificate: _, ...run}) => run)});
     }
     if (baseline) {
-      const before = baseline.cases?.find(other => other.name === bench.name);
       if (!before?.results) row.baseline = {status: 'missing'};
       else {
         const same = certificate(before.results) === certificate(row.results);
         row.baseline = {status: same ? 'identical' : 'different', wall_s: before.wall_s, search_ms: before.search_ms,
           wall_ratio: row.wall_s / before.wall_s, search_ratio: row.search_ms / before.search_ms,
+          slower: slowdowns(before, timings),
           ...(same ? {} : {differences: certificateDifferences(before.results, row.results)})};
-        if (!same) worst = 1;
+        if (!same || row.baseline.slower.length) worst = 1;
       }
     }
   } catch (error) {
@@ -173,6 +178,7 @@ for (const bench of cases) {
   summary.cases.push(row);
   console.error(`${bench.name}: ${row.error ? 'error' : row.certified ? 'certified' : 'Best found'} in ${row.wall_s.toFixed(1)} s` +
     (runs > 1 ? ` (median of ${runs}` + (row.spread ? `; ${spreadText(row.spread)}` : '') + ')' : '') + (row.baseline ? `, baseline ${row.baseline.status}` + (row.baseline.search_ratio ? ` (search ×${row.baseline.search_ratio.toFixed(2)})` : '') : '') +
+    (row.baseline?.slower?.length ? `, TOO SLOW: ${row.baseline.slower.join(', ')}` : '') +
     (row.baseline?.differences ? `: ${row.baseline.differences.join('; ')}` : ''));
 }
 summary.exit = worst;

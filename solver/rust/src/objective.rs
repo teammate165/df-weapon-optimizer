@@ -311,6 +311,20 @@ impl Objective {
         })
     }
 
+    /// The least first key with the loss of first key `key`: scaling to a loss can round neighbouring keys together, so
+    /// a least loss alone does not fix the key. Negative infinity when more than a few share it.
+    pub fn least_key(&self, key: f64) -> f64 {
+        let loss = |k: f64| self.primary_loss(self.key(k, self.primary.higher()));
+        let mut least = key;
+        for _ in 0..8 {
+            if loss(least.next_down()) < loss(key) {
+                return least;
+            }
+            least = least.next_down();
+        }
+        f64::NEG_INFINITY
+    }
+
     /// A build's (loss key, tail) from its state and its recoil (loss, handling); None when a custom term is not
     /// finite (the build cannot be ranked).
     pub fn exact(&self, p: &Prepared, state: &State, recoil: (f64, f64)) -> Result<Option<(f64, Tail)>, String> {
@@ -348,6 +362,23 @@ mod tests {
                 assert_eq!(Tail::one(x).cmp_lex(&Tail::one(y)), x.partial_cmp(&y).unwrap());
             }
         }
+    }
+
+    #[test]
+    fn least_key_shares_the_loss() {
+        let mut shared = 0;
+        for higher in [false, true] {
+            let o = Objective::custom_for_test(77.3, higher);
+            let loss = |k: f64| o.primary_loss(o.key(k, higher));
+            for i in 1..2000 {
+                let key = if higher { -0.137 } else { 0.137 } * i as f64;
+                let least = o.least_key(key);
+                shared += (least < key) as u32;
+                assert!(least <= key);
+                assert!(least == f64::NEG_INFINITY || loss(least) == loss(key) && loss(least.next_down()) < loss(key));
+            }
+        }
+        assert!(shared > 0, "no key shared a loss: the case this guards never arose");
     }
 
     #[test]

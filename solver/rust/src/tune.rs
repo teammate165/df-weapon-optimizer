@@ -134,6 +134,8 @@ pub struct TuneStats {
     /// When set, tunings with loss above it are not explored (`cut` records that one was skipped): a None result
     /// with `cut` then means "every tuning's loss exceeds the cutoff", not "cannot be scored".
     pub cutoff: Option<f64>,
+    /// A pin's finer root bound (`Evaluator::loss_deep`): no tuning of the layout has a lower loss.
+    pub root_loss: f64,
     pub cut: bool,
     /// When set, a tuning that reaches this many `bounds` (the running total) gives up and sets `over_budget`:
     /// its result is then not exact and must not be used (deferred pinned tunings, search.rs).
@@ -142,7 +144,7 @@ pub struct TuneStats {
     /// Test hook (`--stop-after tune:<n>`): set the stop flag once `bounds` reaches n, so a stop lands inside a
     /// tuning at a reproducible point.
     pub stop_at_bounds: Option<u64>,
-    pub ties: Vec<(f64, Vec<(usize, usize, usize)>)>,
+    pub ties: Vec<(f64, f64, Vec<(usize, usize, usize)>)>,
     pub ties_overflow: bool,
 }
 
@@ -265,6 +267,67 @@ pub fn loss_ties(p: &Prepared, b: &Bounder, mounted: &[MountedNode], target: f64
     Ok(complete.then_some(out))
 }
 
+/// The least (loss, first tail entry) of a layout over its loss controls, stat limits ignored: a lower bound for every
+/// build that shares the layout's goal core (`Bounder::goal_core`). None when it cannot be scored, or takes more than
+/// `GOAL_BUDGET` bounds.
+pub fn goal_floor(p: &Prepared, b: &Bounder, mounted: &[MountedNode]) -> Result<Option<(f64, f64)>, String> {
+    const GOAL_BUDGET: u32 = 20_000;
+    let Some((timing, fixed, slots, loss_controls, _)) = layout_slots(p, b, mounted) else { return Ok(None) };
+    // Boxes hold the loss controls alone: the others do not reach the loss.
+    let mut suffix = vec![Contrib::zero(); loss_controls + 1];
+    for i in (0..loss_controls).rev() {
+        suffix[i] = suffix[i + 1].plus(&slots[i].hull);
+    }
+    let mut best: Option<(f64, f64)> = None;
+    let mut open = vec![(f64::NEG_INFINITY, Vec::<usize>::new(), fixed)];
+    let mut bounds = 0;
+    // Another key may round to the best loss (`Objective::least_key`): then every tie is walked for the least one.
+    let mut shared = false;
+    let mut all = false;
+    loop {
+        let Some((bound, chosen, acc)) = open.pop() else {
+            if shared && !all {
+                (all, open) = (true, vec![(f64::NEG_INFINITY, Vec::new(), fixed)]);
+                continue;
+            }
+            break;
+        };
+        if best.is_some_and(|x| if all { bound > x.0 } else { bound >= x.0 }) {
+            continue;
+        }
+        let d = chosen.len();
+        if d == loss_controls {
+            let mut tunes: Tunes = HashMap::new();
+            for (i, s) in slots.iter().enumerate() {
+                let k = chosen.get(i).copied().unwrap_or(s.positions[0]);
+                tunes.entry(s.path.to_string()).or_default().insert(s.tune_id.to_string(), s.grid[k]);
+            }
+            let Some((loss, tail)) = b.exact_unlimited(p, mounted, &tunes)? else { return Ok(None) };
+            let key = tail.values()[0];
+            if best.is_none_or(|x| loss < x.0 || loss == x.0 && key < x.1) {
+                best = Some((loss, key));
+                shared = b.eval.objective.least_key(key) != key;
+            }
+            continue;
+        }
+        let from = open.len();
+        for &k in &slots[d].positions {
+            bounds += 1;
+            let next = acc.plus(&slots[d].points[k]);
+            // No bound: unscorable at some position, so nothing is claimed.
+            let Some(x) = b.eval.bound_unlimited(p, &next.plus(&suffix[d + 1]).to_box(&b.weapon, timing.clone(), b.relevant_mains)) else { return Ok(None) };
+            let mut chosen = chosen.clone();
+            chosen.push(k);
+            open.push((x.loss, chosen, next));
+        }
+        if bounds > GOAL_BUDGET {
+            return Ok(None);
+        }
+        open[from..].sort_by(|x, y| y.0.total_cmp(&x.0)); // depth first, least bound first
+    }
+    Ok(best)
+}
+
 /// Limit-restricted hulls (stat limits only; proof in `docs/optimization/pruning_proofs.md`, "Limit-restricted
 /// hulls"). For each control after `depth` and before `end`, keep only the positions whose box (the prefix `acc`,
 /// control `depth` and every other open control at their current hulls) can still meet the limits; a completion
@@ -328,7 +391,8 @@ fn restrict(
     Some((h, suffix))
 }
 
-/// Custom: the tiebreak-only controls `slots[start..]` under a fixed loss. Later entries are often integer valued
+/// Custom: the controls `slots[start..]` under a fixed loss, tiebreak-only or limit inputs (`bound` drops a box that
+/// cannot meet the limits, `exact` a tuning that does not). Later entries are often integer valued
 /// (ADS time in ms), so many tunings tie on the whole tail and `tunes_key` decides: a best-first walk then visits
 /// every tied tuning (AKM lowest gun kick, then ADS time: 3 s per layout). Pass 1 finds the best tail with `>=`
 /// pruning; pass 2 walks the controls in `tunes_key` order (sorted path, then tune id; each position's key text
@@ -539,7 +603,7 @@ pub fn best_tuning(
             stats.loss_leaves += 1;
             match (ctx.exact_loss_fn)(&tunes)? {
                 None => return Ok(()),
-                Some((loss, _)) => {
+                Some((loss, tail)) => {
                     if let Some(bst) = best.as_ref() {
                         if loss > bst.loss {
                             return Ok(());
@@ -551,7 +615,7 @@ pub fn best_tuning(
                     }
                     if stats.record_ties {
                         if stats.ties.len() < TIE_RECORD_CAP {
-                            stats.ties.push((loss, (0..loss_controls).map(|i| (slots[i].node, slots[i].control, chosen[i])).collect()));
+                            stats.ties.push((loss, tail.values()[0], (0..loss_controls).map(|i| (slots[i].node, slots[i].control, chosen[i])).collect()));
                         } else {
                             stats.ties_overflow = true;
                         }
@@ -560,7 +624,10 @@ pub fn best_tuning(
                 }
             }
         }
-        if b.eval.objective.custom && depth == ctx.limit_end && depth < slots.len() && depth >= loss_controls && ctx.exact_loss.is_some() {
+        // Loss-only tunings still set the limit controls first; the others hand them to `tail_tuning` too: they often
+        // tie on the whole tail (a lone gun kick entry under an ADS limit walked 101^4 of them, 2026-12-23).
+        let tail_start = if stats.loss_only { ctx.limit_end } else { loss_controls };
+        if b.eval.objective.custom && depth == tail_start && depth < slots.len() && depth >= loss_controls && ctx.exact_loss.is_some() {
             if stats.loss_only {
                 // Tiebreak-only controls write no loss or limit input: every completion meets the limits or none does.
                 let tunes = tunes_of(chosen, depth);
@@ -645,11 +712,11 @@ pub fn best_tuning(
         // block needs no bound per position. `Err(j)`: block j; `Ok(k)`: position k. Last is best.
         type Child = (f64, Tail, Result<usize, usize>, Contrib);
         let mut children: Vec<Child> = Vec::with_capacity(s.positions.len());
-        let expand = |of: Option<usize>, children: &mut Vec<Child>, stats: &mut TuneStats| {
+        let expand = |of: Option<usize>, target: f64, children: &mut Vec<Child>, stats: &mut TuneStats| {
             let mut push = |child: Result<usize, usize>, part: &Contrib| {
                 let next = acc.plus(part);
                 stats.bounds += 1;
-                if let Some(bound) = b.eval.bound(p, &next.plus(&suffix[depth + 1]).to_box(&b.weapon, timing.clone(), mains)) {
+                if let Some(bound) = b.eval.bound_until(p, &next.plus(&suffix[depth + 1]).to_box(&b.weapon, timing.clone(), mains), target) {
                     children.push((bound.loss, bound.tail, child, next));
                 }
             };
@@ -660,7 +727,9 @@ pub fn best_tuning(
             }
             children.sort_by(|a, c| c.0.total_cmp(&a.0).then(c.1.total_cmp(&a.1)));
         };
-        expand(None, &mut children, stats);
+        // The loss above which a tuning is of no use.
+        let target = |best: &Option<Row>, stats: &TuneStats| best.as_ref().map_or(f64::INFINITY, |x| x.loss).min(stats.cutoff.unwrap_or(f64::INFINITY));
+        expand(None, target(best, stats), &mut children, stats);
         while let Some((loss_lb, tail_lb, child, next)) = children.pop() {
             if stats.cutoff.is_some_and(|c| loss_lb > c) {
                 stats.cut = true;
@@ -678,8 +747,9 @@ pub fn best_tuning(
                 if let Some(exact_loss) = ctx.exact_loss {
                     // Pins (`pinned_loss`: loss-only, recording ties) read only the loss and the primary key it
                     // fixes: once a row meets the limits at this loss, the other completions only change later
-                    // entries. Proposals keep the full tail: their row's tail prunes.
-                    if depth >= loss_controls && exact_loss == bst.loss && ((stats.loss_only && stats.record_ties) || bst.tail.cmp_lex(&tail_lb) == Ordering::Less) {
+                    // entries. Proposals keep the full tail, whose value prunes, unless the loss fixes all of it (one
+                    // Custom entry): then any tuning that meets the limits is as good.
+                    if depth >= loss_controls && exact_loss == bst.loss && ((stats.loss_only && (stats.record_ties || b.eval.objective.custom && bst.tail.len() == 1)) || bst.tail.cmp_lex(&tail_lb) == Ordering::Less) {
                         continue;
                     }
                 }
@@ -687,10 +757,19 @@ pub fn best_tuning(
             let k = match child {
                 Ok(k) => k,
                 Err(j) => {
-                    expand(Some(j), &mut children, stats);
+                    expand(Some(j), target(best, stats), &mut children, stats);
                     continue;
                 }
             };
+            // Finer split trades before searching below this position (`Evaluator::loss_deep`).
+            if depth < loss_controls {
+                let target = target(best, stats);
+                stats.bounds += 1;
+                if target < f64::INFINITY && b.eval.loss_deep(p, &next.plus(&suffix[depth + 1]).to_box(&b.weapon, timing.clone(), mains), target).is_some_and(|l| l > target) {
+                    stats.cut |= stats.cutoff.is_some_and(|c| c <= target);
+                    continue;
+                }
+            }
             chosen[depth] = k;
             let saved = ctx.exact_loss;
             recurse(depth + 1, next, ctx, slots, hulls, suffix, loss_controls, chosen, best, stats, p, b, timing, mains, tunes_of, exact, config, config_key, cost)?;
@@ -723,6 +802,17 @@ pub fn best_tuning(
         }
         trace(&best, stats, "tied");
         return Ok(best);
+    }
+    stats.root_loss = f64::NEG_INFINITY;
+    if stats.record_ties {
+        let target = stats.cutoff.unwrap_or(f64::INFINITY);
+        if let Some(l) = b.eval.loss_deep(p, &fixed.plus(&suffix[0]).to_box(&b.weapon, timing.clone(), mains), target) {
+            stats.root_loss = l;
+            if l > target {
+                stats.cut = true;
+                return Ok(None);
+            }
+        }
     }
     recurse(0, fixed, &mut ctx, &slots, &hulls, &suffix, loss_controls, &mut chosen, &mut best, stats, p, b, &timing, mains, &tunes_of, &exact, config, &config_key, cost)?;
     trace(&best, stats, if stats.loss_only { "pinned" } else { "full" });

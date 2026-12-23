@@ -183,13 +183,24 @@ pub fn overrides<'a>(model: &'a Model, applied: &[String]) -> Vec<&'a Override> 
     out
 }
 
-/// Every supported-mode set a build may have: `fire_control` starts from the stock set and each applied override
+/// Does a build with these fire modes shoot only single shots or bursts?
+pub fn trigger_only(modes: &[String]) -> bool {
+    !modes.is_empty() && modes.iter().all(|mode| mode != "Auto")
+}
+
+/// Every supported-mode set a build with ADS recoil profile `profile` may have: `fire_control` starts from the stock set and each applied override
 /// with modes replaces it, so the result is one of these (a superset: overrides that cannot apply are included).
-pub fn reachable_mode_sets(model: &Model) -> Vec<Vec<String>> {
+/// A part that writes the profile reference itself leaves no build on a profile no part writes (the weapon's own), so
+/// its modes do not count there (93R: its Weasel kit brings full auto and a profile).
+pub fn reachable_mode_sets(model: &Model, profile: &str) -> Vec<Vec<String>> {
+    let writes = |item: &crate::model::Item| item.ops.iter().any(|op| {
+        op.laser.is_none() && op.reference.as_ref().is_some_and(|r| r.key == "adsRecoilProfileId")
+    });
+    let own = !model.items.values().any(|item| item.ops.iter().any(|op| op.reference.as_ref().is_some_and(|r| r.value == profile)));
     let fc = &model.fire_control;
     let stock = fc.profile.as_ref().and_then(|p| p.supported_modes.clone()).unwrap_or_else(|| fc.supported_modes.clone());
     let mut sets = vec![stock];
-    for o in model.items.values().filter_map(|item| item.r#override.as_ref()) {
+    for o in model.items.values().filter(|item| !(own && writes(item))).filter_map(|item| item.r#override.as_ref()) {
         if let Some(m) = &o.supported_modes {
             if !sets.contains(m) {
                 sets.push(m.clone());

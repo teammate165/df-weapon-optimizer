@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -24,11 +25,11 @@ REFERENCE = Path(__file__).resolve().parent.parent / "reference"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
 
-def fetch(url, body=None, headers=None):
+def fetch(url, body=None, headers=None, timeout=60):
     req = urllib.request.Request(url, data=body, headers={"User-Agent": UA, **(headers or {})},
                                  method="POST" if body is not None else "GET")
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read().decode("utf-8")
     except urllib.error.HTTPError as e:
         sys.exit(f"HTTP {e.code}: {e.read().decode('utf-8', 'replace')}")
@@ -71,9 +72,15 @@ def call(method, body):
     key = os.environ.get("DF_API_KEY") or user_env("DF_API_KEY")
     if not key:
         sys.exit("DF_API_KEY is not set: ask the user to set it (user environment variable), then open a new terminal.")
-    return json.loads(fetch(API + method, json.dumps(body).encode(), {
-        "Content-Type": "application/json", "Connect-Protocol-Version": "1",
-        "Deltaforceapi-Gateway-Key": key}))
+    for attempt in range(3):  # a run of hundreds of calls sees the odd timeout
+        try:
+            return json.loads(fetch(API + method, json.dumps(body).encode(), {
+                "Content-Type": "application/json", "Connect-Protocol-Version": "1",
+                "Deltaforceapi-Gateway-Key": key}, timeout=20))
+        except OSError:  # timeouts, dropped connections; HTTP errors exit in fetch
+            if attempt == 2:
+                raise
+            time.sleep(1 + attempt)
 
 
 def call_all(method, body):

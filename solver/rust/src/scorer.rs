@@ -77,9 +77,11 @@ impl Prepared {
         let id = |name: &str| -> Result<u32, String> {
             model.targets.iter().position(|t| t == name).map(|i| i as u32).ok_or_else(|| format!("model lacks target {name}"))
         };
+        let trigger = model.pattern.kind == "trigger";
         let t = Targets {
-            recoil_h: id("GRecoil_H")?,
-            recoil_v: id("GRecoil_V")?,
+            // The pattern's multipliers: a trigger pattern with single/burst bonuses has targets of its own.
+            recoil_h: if trigger { id("TriggerRecoil_H").or_else(|_| id("GRecoil_H"))? } else { id("GRecoil_H")? },
+            recoil_v: if trigger { id("TriggerRecoil_V").or_else(|_| id("GRecoil_V"))? } else { id("GRecoil_V")? },
             h_shake: id("GRecoil_HShake")?,
             v_shake: id("GRecoil_VShake")?,
             kick_random: id("GGunkickRandom")?,
@@ -243,7 +245,7 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
                 let id = state.references.get("adsRecoilProfileId").ok_or("no recoil profile reference")?;
                 let profile = m.recoil_profiles.get(id).ok_or("Missing trigger recoil profile")?;
                 let shots = m.pattern.shots.ok_or("trigger pattern without shots")? as usize;
-                let trace = chart::trajectory(profile, h, v, m.pattern.single == Some(true), shots);
+                let trace = chart::trigger_trajectory(profile, h, v, shots);
                 let mx = jsmath::max(0.0, jsmath::max_of(trace.iter().map(|q| q.0.abs())));
                 let my = jsmath::max(0.0, jsmath::max_of(trace.iter().map(|q| q.1)));
                 let ny = jsmath::min(0.0, jsmath::min_of(trace.iter().map(|q| q.1)));

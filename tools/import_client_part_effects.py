@@ -3,9 +3,9 @@
   python tools/import_client_part_effects.py [--content <client Content>] --version <client version>
 
 Writes data/client_part_effects.json: {source, items: {itemId: {mode: [[operation, target, modifier, value, scope]]}}}
-with numeric StaticAttributeModify/Replace ops only. `tools/sync_dfttk_database.py` `apply_client_part_effects` puts
-them in place of the dfttk pack's numeric ops on the targets the pack models (client-data source order). Row swaps
-(profile references) and firing-animation swaps are other families and stay as they are.
+with numeric StaticAttributeModify/Replace ops only. `tools/client_packs.py` `build_pack`
+keeps the ones on `MODELED_TARGETS`. Row swaps (`import_client_rows.py`) and firing-animation swaps
+(`import_client_firing_anim.py`) are other families.
 """
 import argparse
 import json

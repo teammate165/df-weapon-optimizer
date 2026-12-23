@@ -1,13 +1,12 @@
-"""Import the row contents (profiles) that weapons and parts point at from the game client, and compare with dfttk.
+"""Import the row contents (profiles) that weapons and parts point at from the game client, and compare with the last export.
 
   python tools/import_client_rows.py [<export>/data] [--content <client Content>] --version <client version> [--audit-only]
 
-Each pack profile is named by dfttk (`authoring:weapon:<id>:hipRecoil`, `authoring:part:<item>:<mode>:adsRecoil`).
-Its client row comes from the weapon's attribute row (WeaponAttributeTable, mode redirects BP = Detonation,
-MP = Warfare) or from the part's row-swap op (data/client_part_effects.json has only numeric ops, so this reads the
-swap values here). Ammo profiles (`authoring:ammo:<itemId>:<kind>`) read the ammo's AmmoDataTable row. Families: recoil, spread,
-aiming, bullet, damage, movement. Writes data/client_rows.json {source, profiles: {family: {profileId: row}}} in
-pack form; `tools/sync_dfttk_database.py` `apply_client_rows` puts them in place of dfttk's.
+Run it after `import_client_gunsmith.py`. Profiles are named `authoring:weapon:<id>:hipRecoil` and
+`authoring:part:<item>:<mode>:adsRecoil`. A weapon's come from its attribute row (WeaponAttributeTable, mode redirects
+BP = Detonation, MP = Warfare), a part's from its row-swap ops. Families: recoil, spread, aiming, bullet, damage,
+movement. Writes data/client_rows.json {source, profiles: {family: {profileId: row}}, swaps: {item: {mode: [[target,
+profileId]]}}} in pack form for tools/client_packs.py, and prints what differs from the last export.
 """
 import argparse
 import collections
@@ -18,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_client_part_effects import client_effects  # noqa: E402
+from client_packs import fold_random_drift, reachable, weapons  # noqa: E402
 from client_table import CONFLICTS, MODE_PREFIX, export_root, merged, table_paths  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,13 +48,13 @@ def values(text):
     return [number(x) for x in text.split(',') if x.strip()] if text.strip() else []
 
 
-def recoil_section(section, empty_values):
+def recoil_section(section):
     out = {'horizontalValues': values(section['HorizontalRecoils']), 'verticalValues': values(section['VerticalRecoils']),
            'horizontalScale': section['HorizontalScale'], 'verticalScale': section['VerticalScale']}
-    if not out['horizontalValues'] and not out['verticalValues'] and not empty_values:
+    if not out['horizontalValues'] and not out['verticalValues']:
         del out['horizontalValues'], out['verticalValues']
     # Per-shot random recoil on top of the pattern (dfttk drops it). Packs fold its mean into the values
-    # (sync_dfttk_database.py fold_random_drift); its width sets the scorer's multiplier (timed_recoil.mjs).
+    # (client_packs.py fold_random_drift); its width sets the scorer's multiplier (timed_recoil.mjs).
     # Inferred: a per-shot entry replaces the section range for its shot (docs/recoil/random_recoil.md#per-shot-ranges).
     for axis in ('horizontal', 'vertical'):
         span = section[f'{axis.title()}RandomRecoil']
@@ -70,16 +70,6 @@ def recoil_section(section, empty_values):
     return out
 
 
-RANDOM_KEYS = ('horizontalRandom', 'verticalRandom', 'horizontalRandomPerShot', 'verticalRandomPerShot', 'cameraShake')
-
-
-def dfttk_view(profile):
-    """A converted profile without the client-only keys, for the comparison with dfttk."""
-    if not isinstance(profile, dict):
-        return profile
-    return {k: dfttk_view(v) for k, v in profile.items() if k not in RANDOM_KEYS}
-
-
 def camera_shake(axis):
     """One camera-shake axis in DeltaForceAPI's layout, plus `amplitude`, the expected absolute shake per shot:
     wholeAmplitude x sum of percent_i x (|amplitudeMin_i| + |amplitudeMax_i|) / 2; DeltaForceAPI's 66 weapons matched exactly (2026-12-20)."""
@@ -92,31 +82,30 @@ def camera_shake(axis):
     return out
 
 
-def recoil_profile(row, like):
-    """`like` is dfttk's profile: it decides whether an empty loop or empty value lists appear at all."""
-    out = {}
-    for name, field in (('singleShot', 'SingleOrBurstShootRecoil'), ('continuousFire', 'ContinueShootRecoil'),
-                        ('loop', 'ContinueShootRecoilLoop')):
-        if name in like:
-            out[name] = recoil_section(row[field], 'horizontalValues' in like[name])
+def recoil_profile(row, profile_id):
+    """The calculator expects no loop section, and no value lists elsewhere, where the row has no values."""
+    out = {'singleShot': recoil_section(row['SingleOrBurstShootRecoil']), 'continuousFire': recoil_section(row['ContinueShootRecoil'])}
+    loop = recoil_section(row['ContinueShootRecoilLoop'])
+    if 'horizontalValues' in loop:
+        out['loop'] = loop
     # The row's camera shake (dfttk carries none; packs took it from DeltaForceAPI per weapon).
     out['cameraShake'] = {'pitch': camera_shake(row['RecoilShakePitch']), 'yaw': camera_shake(row['RecoilShakeYaw'])}
     return out
 
 
-def spread_profile(row, like):
+def spread_profile(row, profile_id):
     return {'baseSpreadDegrees': {'horizontal': row['AreaSize'][0], 'vertical': row['AreaSize'][1]},
             'maximumSpreadDegrees': {'horizontal': row['SpreadMax']['X'], 'vertical': row['SpreadMax']['Y']},
             'runtimeScaleFactor': row['LuaDisplaySpreadFactor'], 'runtimeUiScaleFactor': row['LuaDisplaySpreadUIFactor']}
 
 
-def aiming_profile(row, like):
-    # The two profile references are dfttk names; only the numbers come from the client.
-    return {**like, 'adsOnTimeSeconds': row['AimingOnAnimTime'], 'adsOffTimeSeconds': row['AimingOffAnimTime'],
+def aiming_profile(row, profile_id):
+    weapon = profile_id.rsplit(':', 1)[0]
+    return {'adsSpreadProfileId': f'{weapon}:adsSpread', 'adsRecoilProfileId': f'{weapon}:adsRecoil', 'adsOnTimeSeconds': row['AimingOnAnimTime'], 'adsOffTimeSeconds': row['AimingOffAnimTime'],
             'zoomRate': row['ZoomRate']}
 
 
-def bullet_profile(row, like):
+def bullet_profile(row, profile_id):
     return {'initialSpeedCmPerSecond': row['InitSpeedFor1P'], 'maxDistanceCm': row['MaxDistance'],
             'validDistanceCm': row['ValidDistance'], 'attenuationDistancesCm': row['AttenDistances'],
             # Inferred: a distance with no rate does not attenuate (dfttk reads it as 1 too).
@@ -129,15 +118,15 @@ HITBOXES = {'head': 'HeadDamageRate', 'upperChest': 'ThoraxUpperDamageRate', 'lo
             'lowerLeg': 'LegDamageRate'}
 
 
-def damage_profile(row, like):
+def damage_profile(row, profile_id):
     return {'baseDamage': row['Damage'], 'baseArmorDamage': row['ArmorDamage'], 'basePenetrationLevel': row['PenetrateLevel'],
             'hitboxMultipliers': {k: row[f] for k, f in HITBOXES.items()}}
 
 
-def movement_profile(row, like):
+def movement_profile(row, profile_id):
     return {'walkSpeedCmPerSecond': row['StandRunSpeed'], 'sprintSpeedCmPerSecond': row['StandSprintSpeed'],
             'silentMoveSpeedCmPerSecond': row['StandSilentWalkSpeed'], 'adsMovementModifier': row['StandAimSpeedFactor'],
-            'firingMovementModifier': row['StandFireSpeedFactor']}
+            'firingMovementModifier': row['StandFireSpeedFactor'], 'airborneAdsTimeFactor': row['JumpAimTimeFactor']}
 
 
 # family: (pack section, pack table, client table, its key, converter)
@@ -224,6 +213,16 @@ class Client:
         row = swaps.get('AttackerValueId')
         return self.attackers[row][field] if row in self.attackers else row
 
+    def part_profiles(self, item, mode):
+        """(pack target, profile id) for each row a part swaps in, in one mode. Warfare's bullet swap has its own target name."""
+        targets = {kind: swap for kind, (_, swap) in KINDS.items() if kind != 'aiming'}
+        targets |= {'movement': MODE_MOVEMENT[mode][1], 'damage': f'AttackerValueId.{MODE_DAMAGE[mode]}',
+                    'bullet': 'BulletFlyingId_Breakthrough' if mode == 'mp' else 'BulletFlyingId'}
+        for kind, target in targets.items():
+            pid = f'authoring:part:{item}:{mode}:{kind}'
+            if self.row_id(pid) in self.tables[family_of(kind)]:
+                yield target, pid
+
     def refs(self, item, mode):
         """(kind, row id, table) for each profile kind of a weapon, or the row swaps of a part, in one mode."""
         attr = self.attributes[mode].get(int(item))
@@ -247,6 +246,18 @@ FAMILY_OF = {'recoil': ('hipRecoil', 'adsRecoil'), 'spread': ('hipSpread', 'adsS
              'bullet': ('bullet',)}
 
 
+def family_of(kind):
+    return next((f for f, kinds in FAMILY_OF.items() if kind in kinds), kind)  # damage and movement name their own family
+
+
+def weapon_profiles(weapon):
+    for kind in ('hipRecoil', 'adsRecoil', 'hipSpread', 'adsSpread', 'aiming'):
+        yield f'authoring:weapon:{weapon}:{kind}'
+    for mode in MODE_PREFIX:
+        for kind in ('bullet', 'movement', 'damage'):
+            yield f'authoring:weapon:{weapon}:{mode}:{kind}'
+
+
 def close(a, b):
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(close(a[k], b[k]) for k in a)
@@ -267,28 +278,41 @@ def main():
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding='utf-8')
     client = Client(Path(args.content) if args.content else export_root())
-    profiles = {family: {} for family in FAMILIES}
-    outcomes, shown = collections.Counter(), []
-    for file in sorted(Path(args.data, 'weapons').glob('*.json')):
+    profiles, swaps = {family: {} for family in FAMILIES}, {}
+    items = sorted(set().union(*map(reachable, weapons())))
+    for item in items:
+        by_mode = {mode: list(client.part_profiles(item, mode)) for mode in MODE_PREFIX}
+        if any(by_mode.values()):
+            swaps[item] = by_mode
+    wanted = [pid for weapon in weapons() for pid in weapon_profiles(weapon)]
+    wanted += [pid for by_mode in swaps.values() for pairs in by_mode.values() for _, pid in pairs]
+    missing = []
+    for pid in wanted:
+        family = family_of(pid.split(':')[-1])
+        row = client.tables[family].get(client.row_id(pid))
+        if row is None:
+            missing.append(pid)
+        else:
+            profiles[family][pid] = FAMILIES[family][4](row, pid)
+    if missing:
+        raise SystemExit(f'No client row for {missing}')
+    outcomes, shown, seen = collections.Counter(), [], set()
+    for file in sorted(Path(args.data, 'weapons').glob('*.json')):  # against the last export: what this client changed
         pack = json.loads(file.read_text('utf-8'))
-        for family, (section, table, _, _, convert) in FAMILIES.items():
+        for family, (section, table, *_) in FAMILIES.items():
             for pid, ours in pack[section].get(table, {}).items():
-                if pid in profiles[family] or (family, pid) in {(f, p) for f, p, *_ in shown}:
+                if pid in seen or pid not in profiles[family]:
                     continue
-                row_id = client.row_id(pid)
-                row = client.tables[family].get(row_id)
-                if row is None:
-                    outcomes[(family, 'no client row')] += 1
-                    shown.append((family, pid, row_id, 'no client row'))
-                    continue
-                theirs = convert(row, ours)
-                profiles[family][pid] = theirs
-                if close(dfttk_view(ours), dfttk_view(theirs)):
+                seen.add(pid)
+                theirs = json.loads(json.dumps(profiles[family][pid]))
+                if family == 'recoil':
+                    fold_random_drift(theirs)
+                if close(ours, theirs):
                     outcomes[(family, 'identical')] += 1
                 else:
                     outcomes[(family, 'different')] += 1
-                    diff = {k: (ours.get(k), theirs.get(k)) for k in ours if not close(dfttk_view(ours.get(k)), dfttk_view(theirs.get(k)))}
-                    shown.append((family, pid, row_id, json.dumps(diff)[:300]))
+                    diff = {k: (ours.get(k), theirs.get(k)) for k in ours if not close(ours.get(k), theirs.get(k))}
+                    shown.append((family, pid, client.row_id(pid), json.dumps(diff)[:300]))
     for key, n in sorted(outcomes.items()):
         print(n, *key)
     print('conflicting duplicate rows (first kept):', CONFLICTS[:10], len(CONFLICTS))
@@ -297,7 +321,7 @@ def main():
         print(*line)
     if not args.audit_only:
         out = {'source': {'client': args.version, 'tables': ['WeaponAttributeTable', 'AmmoDataTable', *(f[2] for f in FAMILIES.values())]},
-               'profiles': profiles}
+               'profiles': profiles, 'swaps': swaps}
         (ROOT / 'data/client_rows.json').write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')), 'utf-8')
 
 

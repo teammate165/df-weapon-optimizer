@@ -1,11 +1,11 @@
 ---
 name: add-attachment-overlay
-description: Add or change a locally cataloged attachment (one missing from the DFTTK snapshot) and its stats or prices. Use when the user says "add a magazine/attachment named X for <weapon>", gives a part's in-game stats, or gives its Detonation/Operations price.
+description: Add or change a locally cataloged attachment (one the game client's tables lack or hide) and its stats or prices. Use when the user says "add a magazine/attachment named X for <weapon>", gives a part's in-game stats, or gives its Detonation/Operations price.
 ---
 
 # Add an attachment overlay
 
-Look the part up in the client first ([client-data](../client-data/SKILL.md)): if the client has it, its ID, effects per mode and rules come from there, and the user's numbers only check them (the M250 Monolith overlay was moved to client data on 2026-12-20). Parts missing from the pinned DFTTK data are added as overlays: pack changes in `tools/sync_dfttk_database.py` `apply_local_overlays` (used by `builder_server.py` `pack(weapon_id)` and the report scripts), names and prices in `tools/builder_server.py` `catalog()`. The reference implementation is the M250 HVK Monolith Magazine (`add_m250_monolith`, commits `79e0c63`, `e5fc08a`, `fa00331`).
+Look the part up in the client first ([client-data](../client-data/SKILL.md)). If the client has it, rerun the importers there: the part then enters the packs by itself, and the user's numbers only check it (the M250 HVK Monolith Magazine works this way). A price goes in `prices` in `data/pack_extras.json`, an English name in `translation/translations.json`. Only a part the client lacks needs an overlay: pack changes in `tools/client_packs.py` `build_pack`, name and slot in `tools/builder_server.py` `catalog()`.
 
 ## Checklist
 

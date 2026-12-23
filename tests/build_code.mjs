@@ -36,12 +36,24 @@ assert.equal(build.weapon_id,'18010000052');
 assert.deepEqual(build.config.map(c=>c.slotPath),['2','2/6','1','3','11']);
 assert.equal(build.tunes['3']['authoring:part:13040000185:tune:cheekRestPosition:0'],100,'tunes pair by range, not by API order');
 assert.equal(build.tunes['1']['authoring:part:13030000169:tune:weight:1'],0,'an omitted value is 0');
-assert.throws(()=>buildFromApiConfig({...decoded,guests:[{itemId:'00000000-0000-0000-0000-000000000000',socketId:decoded.guests[0].socketId}]},map),/cannot place/);
+assert.throws(()=>buildFromApiConfig({...decoded,guests:[{itemId:'00000000-0000-0000-0000-000000000000',socketId:decoded.guests[0].socketId}]},map),/cannot place: attachment 00000000-0000-0000-0000-000000000000 in slot 2\./);
 assert.throws(()=>buildFromApiConfig({itemId:'00000000-0000-0000-0000-000000000000'},map),/weapon/);
 
-const pack=JSON.parse(execFileSync('python',['-c','import sys,json;sys.path.insert(0,"tools");import builder_server as b;print(json.dumps(b.pack("18010000052")))'],{maxBuffer:1<<28}));
-const model=await executeModel({pack,shop:{hiddenItemIds:[],partCosts:{},weapons:{}},prices:{},action:'evaluate',
- request:{mode:'sol',config:build.config,tunes:build.tunes}},{curves,kernel,calculate});
-for(const c of build.config)assert.ok(model.build.mounted.some(m=>m.slotPath===c.slotPath&&m.itemId===c.itemId),`mounted ${c.slotPath}`);
-for(const [slot,values] of Object.entries(build.tunes))for(const [key,value] of Object.entries(values))assert.ok(Math.abs(model.tunes[slot][key]-value)<1e-6,key);
+// 6M8JADS07I1HI476H0VSV: the barrel combo bundles "K437 Long Barrel Handguard" (no "Void" in its name), which carries four attachments.
+const k437=buildFromApiConfig(JSON.parse(fs.readFileSync('tests/fixtures/k437_build_code.json')).weaponBuildConfig,map);
+assert.equal(k437.weapon_id,'18010000040');
+assert.deepEqual(k437.config.map(c=>c.slotPath),['2','2/6','17','3','5/44','1','11','4/8','4/35','4/34','4/20']);
+// An unknown part in a slot that holds only built-in parts (K437 handguard, slot 4) is one: import passes through it.
+const withUnknown=slot=>{const root=JSON.parse(fs.readFileSync('tests/fixtures/k437_build_code.json')).weaponBuildConfig;
+ root.guests.find(g=>map.sockets['18010000040'][g.socketId]===slot).itemId='00000000-0000-0000-0000-000000000000';return root;};
+assert.deepEqual(buildFromApiConfig(withUnknown(4),map),k437);
+assert.throws(()=>buildFromApiConfig(withUnknown(3),map),/in slot 3\./,'a slot with a choice of attachments still fails');
+
+for(const {weapon_id,config,tunes} of [build,k437]){
+ const pack=JSON.parse(execFileSync('python',['-c',`import sys,json;sys.path.insert(0,"tools");import builder_server as b;print(json.dumps(b.pack("${weapon_id}")))`],{maxBuffer:1<<28}));
+ const model=await executeModel({pack,shop:{hiddenItemIds:[],partCosts:{},weapons:{}},prices:{},action:'evaluate',
+  request:{mode:'sol',config,tunes}},{curves,kernel,calculate});
+ for(const c of config)assert.ok(model.build.mounted.some(m=>m.slotPath===c.slotPath&&m.itemId===c.itemId),`mounted ${c.slotPath}`);
+ for(const [slot,values] of Object.entries(tunes))for(const [key,value] of Object.entries(values))assert.ok(Math.abs(model.tunes[slot][key]-value)<1e-6,key);
+}
 console.log('build_code: ok');
