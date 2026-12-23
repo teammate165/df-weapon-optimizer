@@ -69,16 +69,15 @@ class BuilderTests(unittest.TestCase):
         self.assertLess(row['max'] - row['min'], 0.6 * (own['max'] - own['min']))
         self.assertLess(combo['randomKickHorizontal'], 0.6 * stock['randomKickHorizontal'])
 
-    def test_kick_limits_apply_when_only_a_part_brings_a_kick_row(self):
-        weapons = [w for w in client_packs.weapons() if not pack(w).get('firingKickProfile') and pack(w).get('firingKickRows')]
+    def test_kick_is_unmeasured_when_only_a_part_brings_a_kick_row(self):
+        weapons = [w for w in client_packs.weapons() if not pack(w).get('firingKickProfile')
+                   and 'WeaponAppearanceTable.FiringAnimId' in json.dumps(pack(w))]
         self.assertTrue(weapons)
         for weapon_id in weapons:
             result = execute('optimize', dict(weapon_id=weapon_id, mode='bd', preset='recoil', search_method='coordinate_passes',
                 passes=1, stat_limits=dict(randomKickVertical=0, springKickVertical=0)))
-            self.assertFalse(result.get('ignored_stat_limits'), weapon_id)
-            for row in result['results']:
-                if row['status'] != 'unavailable':
-                    self.assertEqual(row['detailedValues'], dict(randomKickVertical=0, springKickVertical=0), weapon_id)
+            self.assertNotIn('firingKickRows', pack(weapon_id))
+            self.assertEqual(result.get('ignored_stat_limits'), ['randomKickVertical', 'springKickVertical'], weapon_id)
 
     def test_kick_limits_work_in_both_builder_search_methods(self):
         baseline = execute('evaluate', dict(weapon_id='18010000001', mode='bd'))['stats']['current']['recoil']

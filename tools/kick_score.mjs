@@ -10,7 +10,8 @@
 // kick, so R and S count for nothing and each axis is its gun kick over the stock value (constant 1/stock gH): stock
 // scores 2 (docs/mechanics/game_client_weapon_mechanics.md#todo-checks-2026-12-20).
 // Parts can select another firing-animation row (`FIRING_ANIM_TARGET`, data/client_firing_anim.json): `row` holds
-// the coefficients per row, and the build's resolved row picks them. A gun-kick weapon keeps its constant on a row.
+// the coefficients per row, and the build's resolved row picks them. Only weapons with
+// a kick of their own carry rows (tools/client_packs.py), so a part's kick never counts on a gun-kick weapon.
 // The operation order above is part of the contract: the Rust solver (scorer.rs) repeats it bit for bit.
 // Dual-host: no Node-only APIs.
 

@@ -189,7 +189,8 @@ const cardLayout = {
 };
 
 /** One card's sections, {title, unit, axes, items}. Each item: {path, label, title (full label), unit, value, baseline,
- *  change: 'better' | 'worse' | null}; an `axes` section keeps null for a hidden axis, so the other keeps its column. */
+ *  change: 'better' | 'worse' | null}; an `axes` section keeps null for a hidden axis, so the other keeps its column.
+ *  A section with a `note` has no items: the weapon lacks the data. */
 export function cardSections(group, current, base) {
   const plan = statRowPlan(base, current), placed = new Set();
   const item = (path, label) => {
@@ -207,5 +208,8 @@ export function cardSections(group, current, base) {
   const other = detailRows(group, current, base).filter(row => !placed.has(row.path))
     .map(row => item(row.path, row.label)).filter(Boolean);
   if (other.length) sections.push(line('Other', null, other));
+  if (group.detail === 'recoil' && !unitKickMetrics.some(key => Number.isFinite(current.recoil?.[key]))) {
+    sections.push({...line('Random and spring kick', null, []), note: 'Not measured'});
+  }
   return sections;
 }

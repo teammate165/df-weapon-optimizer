@@ -31,6 +31,12 @@ const accuracy = paths(cardSections(group('waist'), waist(0), waist(0)));
 assert.deepEqual(accuracy, ['waist.hipSpreadDeg', 'waist.maxSpreadDeg']);
 assert(paths(cardSections(group('waist'), waist(0.5), waist(0))).includes('waist.adsSpreadDeg'));
 
+// A weapon without kick sizes says so; one with them does not.
+const recoil = extra => ({recoil: {gunKickHorizontal: 1, gunKickVertical: 1, ...extra}});
+const kickNote = stats => cardSections(group('recoil'), stats, stats).find(s => s.note)?.note;
+assert.equal(kickNote(recoil()), 'Not measured');
+assert.equal(kickNote(recoil({randomKickHorizontal: 0.7})), undefined);
+
 // Nothing visible is dropped: on a snapshot where every defined stat is 1, each card places exactly the rows the
 // shared row plan shows (detailRows).
 const ones = {};

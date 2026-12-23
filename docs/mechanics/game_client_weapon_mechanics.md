@@ -150,7 +150,7 @@ Every target row is in the client's `WeaponFiringAnimTable`. Rows 21, 47, 60, 63
 - `tools/import_client_firing_anim.py` writes `data/client_firing_anim.json`, covering the always-on rules only.
 - It also writes each weapon's own kick (`weapons`) and kick intensities from the client since 2026-12-22; all 60 profiles and 69 intensity sets equal the dfttk values they replaced. A weapon in the CombinationTables reads its row there first (AN-94, RM277, SVCH); AR-57 and Thompson share id 70, and each takes the row named in its client name. Both readings are inferred.
 - Two base rows reuse an id: 65 (ASh-12 high-damage barrel, M4A1 hip-fire barrel) and 71 (`M700全自动`, the SVCH combination row). For 65 the first row is kept. For 71 the base row is used, reading the combination rows as scoped to their own weapon. Both choices are inferred.
-- The detailed random/spring kick stats follow the swaps too. Gun Stability RMS was retired (2026-12-20).
+- The detailed random/spring kick stats follow the swaps too. On a weapon with no kick of its own (M700, .357) the swap is not scored or shown: kick is *Not measured* there (user, 2026-12-23). Gun Stability RMS was retired (2026-12-20).
 - Not modeled: the `FireShakerID` swaps. `WeaponFireShakeTable` rows ("ROLL抖动") jitter the gun model by roll and translation; 8003's pitch and yaw values are 0. No stat or score reads them.
 
 **Detonation curves on 9 weapons.** `WeaponMainAttributeTable` has default rows and 12 per-weapon rows, and each curve entry has two variants, `FloatCurve` and `FloatCurve_MP`. They differ on exactly 9 weapons:

@@ -288,7 +288,10 @@ def build_pack(weapon_id):
         for mode, row in by_mode.items() if item in parts else ():
             effects[item][mode].append(dict(operation='StaticAttributeReplace', target='WeaponAppearanceTable.FiringAnimId',
                                             modifier='Initial', value=row, scope='NONE'))
-            pack.setdefault('firingKickRows', {})[str(row)] = copy.deepcopy(kick['rows'][str(row)])
+            # Without a kick of its own to compare with, the weapon's kick is unmeasured, whatever a part brings
+            # (M700, .357; user, 2026-12-23: revisit the .357 after an in-game check).
+            if 'firingKickProfile' in pack:
+                pack.setdefault('firingKickRows', {})[str(row)] = copy.deepcopy(kick['rows'][str(row)])
     pack['handling']['weaponBehaviorProfiles'] = {ref + 'behavior': {
         'holdBreathProfileId': ref + 'holdBreath', 'kickScales': dict(kick['weapons'][weapon_id]['kickScales']),
         'movementScales': dict(own['movementScales'])}}

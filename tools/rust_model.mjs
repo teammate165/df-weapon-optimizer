@@ -387,9 +387,9 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
       (x[0] !== 'read' && x[0] !== 'num' && x.slice(1).some(dynamic)));
     // Pack data by the build's firing-animation row, `fallback` applied to each value (`??`).
     const rowRead = (x, fallback = v => v) => {
-      const {rows, object, absent} = detailedStatSources[x[1]];
+      const {rows, object} = detailedStatSources[x[1]];
       const dig = keys => keys.reduce((at, key) => at?.[key], pack);
-      const at = row => fallback(row ? x.slice(2).reduce((value, key) => value?.[key], row) : absent);
+      const at = row => fallback(x.slice(2).reduce((value, key) => value?.[key], row));
       return {op: 'row_read', target: intern(rows.target), own: dig(rows.own) ?? 0,
         own_value: numberOrUndefined(at(dig(object)), id), values: Object.fromEntries(Object.entries(rowsOf(x))
         .map(([row, data]) => [row, numberOrUndefined(at(data), id)]))};

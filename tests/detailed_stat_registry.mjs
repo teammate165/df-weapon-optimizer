@@ -72,13 +72,13 @@ function checkKickRows(pack, mode) {
   const unavailable = new Set(ignoredStatIds(pack));
   const rows = pack.firingKickRows ?? {};
   for (const id of ids) {
-    const measurable = !kickIds.includes(id) || Boolean(pack.firingKickProfile) || Object.keys(rows).length > 0;
+    const measurable = !kickIds.includes(id) || Boolean(pack.firingKickProfile);
     assert.equal(!unavailable.has(id), measurable, `${pack.weaponId} ${id}: availability`);
   }
   const stock = detailedStatValues(pack, mode, curves.o(pack, [], mode), {}, modules);
   for (const id of ids) assert(unavailable.has(id) ? stock[id] === undefined : Number.isFinite(stock[id]), `${pack.weaponId} ${mode} stock ${id}: ${stock[id]}`);
   if (!Object.keys(rows).length) return;
-  if (!pack.firingKickProfile) for (const id of kickIds) assert.equal(stock[id], 0, `${pack.weaponId} ${id} without a row`);
+  assert(pack.firingKickProfile, `${pack.weaponId}: kick rows on a weapon without its own kick`);
   // Each option once, on the stock build and on the build of its host.
   const seen = new Set(), queue = [[]];
   while (queue.length) {

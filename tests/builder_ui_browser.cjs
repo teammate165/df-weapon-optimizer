@@ -2,7 +2,7 @@
 // served by tools/serve_github_pages_preview.py; set STATIC_SITE_URL.
 //   node tests/builder_ui_browser.cjs
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
-const {requireSite,workshopReady:ready}=require('./site_check.cjs');
+const {requireSite,selectWeapon,workshopReady:ready}=require('./site_check.cjs');
 const assert = require('node:assert/strict');
 
 const url = process.env.STATIC_SITE_URL || 'http://127.0.0.1:8770/github-pages-site/';
@@ -256,6 +256,35 @@ const tileLayout = () => {
     await page.click('#optimizer-tab');
     assert.equal(await page.$eval('#source-notes-dialog', d => d.textContent.includes('Model notes')), false, 'About has no model notes');
     checks.push('optimizer kept/excluded counts, Clear, summaries; About without model notes');
+
+    // Weapons without a kick of their own, even where a part brings one: kick is Not measured, both menus block it, and
+    // a kick entry already in the Custom list stops Generate until it is removed.
+    const kickOptions = picker => page.$$eval(`${picker} option`, all => all.filter(o => /^(random|spring)Kick/.test(o.value))
+      .map(o => [o.value, o.disabled, o.textContent.includes('(no firing-kick data)')]));
+    const kicks = blocked => ['randomKickHorizontal', 'randomKickVertical', 'springKickHorizontal', 'springKickVertical'].map(id => [id, blocked, blocked]);
+    const weapon = await page.$eval('#weapon', e => e.value);
+    const sorted = async picker => (await kickOptions(picker)).sort((a, b) => a[0].localeCompare(b[0]));
+    assert.deepEqual(await sorted('#stat-picker'), kicks(false));
+    assert.deepEqual(await sorted('#custom-objective-add'), kicks(false));
+    await page.selectOption('#optimizer-preset', 'custom');
+    await page.selectOption('#custom-objective-add', 'randomKickVertical');
+    assert(await page.isEnabled('#generate'));
+    for (const id of ['18060000009', '18070000003']) { // M700, .357 Revolver
+      await selectWeapon(page, id);
+      assert.match(await page.textContent('#stats'), /Random and spring kick\s*Not measured/);
+      assert.deepEqual(await sorted('#stat-picker'), kicks(true));
+      assert.deepEqual(await sorted('#custom-objective-add'), kicks(true).filter(([stat]) => stat !== 'randomKickVertical'));
+      assert(await page.isDisabled('#generate'));
+      assert.match(await page.textContent('#optimizer-weight-error'), /can't be searched by Vertical random kick/);
+    }
+    await page.click('#custom-objective-list .custom-objective-remove');
+    await page.selectOption('#custom-objective-add', 'adsTime');
+    assert(await page.isEnabled('#generate'));
+    await page.click('#custom-objective-list .custom-objective-remove');
+    await page.selectOption('#optimizer-preset', 'recoil');
+    await selectWeapon(page, weapon);
+    await page.click('#optimizer-tab');
+    checks.push('unmeasured kick: stats card, both menus, Custom list');
 
     // Progress bar, folded settings, previewed result on the workbench.
     await page.selectOption('#optimizer-search-method', 'exact_ordinary_staged');

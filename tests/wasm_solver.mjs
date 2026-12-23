@@ -48,10 +48,10 @@ for (const [weapon, mode, weights] of cases) {
   console.log(`${weapon} ${mode}: identical (${((performance.now() - t) / 1e3).toFixed(2)} s, ${hooks.length} hook lines)`);
 }
 
-// Kick stats of a weapon that gets its kick row from a part alone (found from the packs): a limit and a Custom list.
+// Kick stats of a weapon with a part that swaps its kick row (found from the packs): a limit and a Custom list.
 {
   const kickRow = readdirSync(join(flags.data, 'weapons')).map(f => JSON.parse(readFileSync(join(flags.data, 'weapons', f), 'utf8')))
-    .find(pack => !pack.firingKickProfile && pack.firingKickRows).weaponId;
+    .find(pack => pack.firingKickRows).weaponId;
   const objective = [{stat: 'randomKickVertical', direction: 'higher'}];
   for (const request of [{weights: {pattern: 0.6, camera: 0.25, kick: 0.15}, stat_limits: {randomKickVertical: 0.1}, minimum_stats: []},
     {weights: kick, preset: 'custom', objective, stat_limits: {}, minimum_stats: [], max_only: true}]) {

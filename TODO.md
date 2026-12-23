@@ -19,6 +19,8 @@ Known gaps left by finished items:
 
 - [ ] **Validate perceived recoil metrics and weights in the client.** First ranking (2026-12-21, isolation builds): pattern ≫ camera shake > kick ([result](docs/research/2026-12-20-recoil-isolation-builds.md#in-game-result-2026-12-21)). Repeatable ADS comparisons for horizontal and vertical recoil, camera shake and sight kick, recording stance, FOV, distance and cadence. Test sustained Auto and repeated trigger pulls, validate component scales and the 40/20/40 default weights, and publish stock rankings with component scores. Keep source timing distinct from measured client behavior. [Draft score](docs/recoil/perceived_recoil_score.md) · [Timed paths](docs/recoil/timed_recoil_paths.md) · [Burst capture](docs/optimization/problem_definition.md#burst-cadence-and-recoil-recovery-capture)
 
+- [ ] **Kick of the .357 Revolver and M700** (user, 2026-12-23: later). Both show kick as *Not measured*, and their parts' kick does not count. Compare the .357 in game with and without the Zephyr Stock, other parts equal: clearly less kick without it means its stock 0 is real and the part's row can count again. The M700 needs its fixed firing animation (`WeaponFiringAnimSingleTable`) imported and scaled. [Kick sizes](docs/recoil/absolute_kick_and_sway_sources.md#kick-sizes-2026-12-06)
+
 ## Done
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).

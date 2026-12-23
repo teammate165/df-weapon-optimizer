@@ -72,8 +72,8 @@ for (const id of ['18060000011', '18070000004']) {
   assert.equal(kickScore(coefficients, scaled), kickScore(coefficients, value(state)), `${id} ignores random/spring kick`);
 }
 
-// A part's firing-animation row picks the coefficients: AKM Practical Long Barrel Combo (row 60), and the .357's
-// Sniper Rear Grip, which gives a weapon with no firing animation one (row 47) on top of its gun kick.
+// A part's firing-animation row picks the coefficients: AKM Practical Long Barrel Combo (row 60). The .357 has no
+// kick of its own, so its Sniper Rear Grip's row (47) is unmeasured and leaves the score alone.
 {
   const stock = stateOf(akm);
   const coefficients = kickCoefficients(akm, stock.state);
@@ -94,7 +94,9 @@ for (const id of ['18060000011', '18070000004']) {
   assert.equal(c.form, 'gunkick');
   near(kickScore(c, value(own.state)), 2, 1e-12, '.357 stock');
   const grip = stateOf(revolver, [{slotPath: '1', itemId: '13030000060'}]);
-  assert(kickScore(c, value(grip.state)) > 2, 'the grip adds firing-animation kick');
+  assert.equal(grip.state.value(FIRING_ANIM_TARGET, 0), 47, 'the grip mounts');
+  assert.equal(kickScore(c, value(grip.state)), kickScore(c, (target, fallback) => target === FIRING_ANIM_TARGET ? 0
+    : grip.state.value(target, fallback)), "the grip's row does not count");
 }
 
 // An axis-only part (GGunkickH Mult_C 0.88) moves H and leaves V.

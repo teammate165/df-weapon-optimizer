@@ -26,8 +26,6 @@ const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
 const updateWeaponImage=createWeaponImage({canvas:$('gun-assembly'),fallback:$('gun-image'),caption:$('gun-image-caption')});
 const state={catalog:null,model:null,config:[],tunes:{},locks:new Set(),slot:null,preview:null,previewSerial:0,previewLoading:false,busy:false,tab:'builder',results:null,resultIndex:0,solutionPreview:null,solutionPreviewLoading:false};
 const forbiddenParts=new Set();
-// Parts the optimizer may not use: the hand-picked ones, plus every fire-rate part when that box is ticked.
-const excludedParts=()=>new Set([...forbiddenParts,...($('exclude-fire-timing').checked?state.model.fire_timing_parts:[])]);
 const labels={rearGrip:'Pistol grip',barrel:'Barrel',stock:'Stock',magazine:'Magazine',scope:'Optic',muzzle:'Muzzle',foregrip:'Foregrip',functional:'Rail accessory',unique:'Component'};
 const sockets={1:'Pistol grip',2:'Barrel',3:'Stock',4:'Handguard',5:'Magazine',6:'Muzzle',7:'Front sight',8:'Foregrip',9:'Rear sight',10:'Rail bipod',11:'Optic',12:'Magazine',13:'Rear optic',14:'Tactical',15:'Front rail',16:'Rear rail',17:'Top rail',18:'Bottom rail',19:'Left rail',20:'Right rail',21:'Optic mount',22:'Unique',23:'Upgrade kit',24:'Aux optic',25:'Aux optic',26:'Aux optic',27:'Handguard',28:'Stock pad',29:'Cheek rest',30:'Grip patch',31:'Side sight',32:'Top patch',33:'Bottom patch',34:'Left patch',35:'Right patch',36:'Barrel bipod',37:'Handguard kit',38:'Stock kit',39:'Barrel kit',40:'Top sight',41:'Raised sight',43:'Grip mount',44:'Magwell',45:'Lens hood',46:'Upper guard',47:'Gas system',48:'Hammer',49:'Trigger',50:'Raised sight',51:'Heat shield',52:'Bolt',53:'Pistol grip',54:'Charging handle',55:'Bowstring',56:'Grip panel',57:'Bow limbs',58:'Bow sight',59:'Arrow rest',60:'Stabilizer',61:'Release',62:'Lever',63:'Guard sight',64:'Guard sight',65:'Handguard',66:'Magazine',67:'Stock',68:'Pistol grip',69:'Raised sight',70:'Left rail',71:'Right rail',72:'Barrel',73:'Ammo',74:'Bowstring',75:'Stock',76:'Bolt kit',77:'Muzzle',78:'Line',79:'Reel',100:'Conflict',150:'Charm'};
 const name=id=>state.catalog?.weapons.find(w=>w.id===id)?.name??state.catalog?.names[id]??id;
@@ -97,6 +95,7 @@ function adopt(model){
 }
 function render(){
  detailedLimits.update(state.model.stats.current,state.model.ignored_stat_ids??[]);
+ customObjective.setUnavailable(state.model.ignored_stat_ids??[]);
  const mode=$('mode').value,w=state.catalog.weapons.find(w=>w.id===$('weapon').value);
  $('weapon-name').textContent=w.name;$('price-note').hidden=mode!=='sol';
  $('operations-budgets').hidden=mode!=='sol';
@@ -260,7 +259,7 @@ function updateActions(){
  $('selection-info').textContent=state.preview?(state.preview.id?name(state.preview.id):'Restore default')+' · '+costText(state.preview.id):part?.source==='equipped'?name(part.itemId):'Default / empty slot. Select a part to compare.';
  $('kept-count').textContent=`${plural(state.locks.size,'slot')} kept`;
  const timing=state.model?.fire_timing_parts??[];
- $('fire-timing-help').textContent=timing.length?`Also covers fire modes and firing schedules. On this weapon: ${timing.map(name).join(', ')}.`:'No part changes the fire rate of this weapon.';
+ $('fire-timing-help').textContent=timing.length?`Also covers fire modes and firing schedules. Parts in kept slots stay. On this weapon: ${timing.map(name).join(', ')}.`:'No part changes the fire rate of this weapon.';
  $('excluded-count').textContent=`${plural(forbiddenParts.size,'part')} excluded`;
  $('excluded-count').title=[...forbiddenParts].map(name).join(', ');
  $('clear-optimizer-constraints').hidden=!state.locks.size&&!forbiddenParts.size;
@@ -379,7 +378,7 @@ function statSection(section,columns){
   const start=i%columns+1,column=i===section.items.length-1?`${start}/-1`:start;
   const own=section.unit?'':unitSuffix(item.unit);
   return `<div${item.change?` class="${item.change}"`:''} style="grid-column:${column}" title="${esc(`${item.title}: ${fmt(item.value,3)} (default ${fmt(item.baseline,3)})`)}"><dt>${esc(item.label)}</dt><dd>${fmt(item.value,3)}${own?`<small>${esc(own)}</small>`:''}</dd></div>`;
- }).join('');
+ }).join('')||`<div style="grid-column:1/-1"><dt>${esc(section.note)}</dt></div>`;
  return `<section class="stat-row"><h4>${esc(section.title)}${unit?` <small>${esc(unit)}</small>`:''}</h4><dl>${cells}</dl></section>`;
 }
 function renderStats(){
@@ -425,7 +424,7 @@ const weightSelections=Object.fromEntries(Object.entries(presetTemplates).map(([
 const selectedPreset=()=>$('optimizer-preset').value;
 const hasInvalidWeightInput=()=>Boolean($('optimizer-weight-sliders').querySelector('input[type="number"]:invalid'));
 const weightLimit=$('optimizer-weight-limit');
-const validWeightSelection=()=>selectedPreset()==='custom'?customObjective.value().length>0&&!familyConflict(customObjective.value())
+const validWeightSelection=()=>selectedPreset()==='custom'?customObjective.value().length>0&&!familyConflict(customObjective.value())&&!customObjective.unavailable()
  :!hasInvalidWeightInput()&&Object.values(weightSelections[selectedPreset()]).some(value=>value>0);
 function objectiveRequest(r){
  const preset=r.preset??'recoil',template=presetTemplates[preset];
@@ -485,7 +484,7 @@ function updateWeightControls(editedInput){
   ?'Weights share 100 points. Zero excludes a metric.'
   :'Weights are independent and scored as shares of their total. Zero excludes a metric.';
  const error=$('optimizer-weight-error');
- error.textContent=key==='custom'?(customObjective.value().length?`${familyConflict(customObjective.value())}.`:'Add at least one stat to the priority list.'):hasInvalidWeightInput()
+ error.textContent=key==='custom'?customObjective.unavailable()?`This weapon can't be searched by ${customObjective.unavailable()}. Remove it from the list.`:(customObjective.value().length?`${familyConflict(customObjective.value())}.`:'Add at least one stat to the priority list.'):hasInvalidWeightInput()
   ?'Enter a whole number from 0 to 100 for each weight.'
   :'Set at least one weight above zero.';
  error.hidden=validWeightSelection();
@@ -603,7 +602,7 @@ $('generate').onclick=async()=>{
   if(detailedLimits.active())input.stat_limits=detailedLimits.values();
   if(input.mode==='sol')input.budget=attachmentBudget(Number($('budget-0').value),state.catalog.weapons.find(w=>w.id===input.weapon_id));
   const costs=input.mode==='bd'?state.catalog.shop.partCosts:state.catalog.prices;
-  const {result,request:r}=await run.execute(input,{build:state.model.build,locks:state.locks,forbiddenParts:excludedParts(),costs,name},{
+  const {result,request:r}=await run.execute(input,{build:state.model.build,locks:state.locks,forbiddenParts,fireTimingParts:$('exclude-fire-timing').checked?state.model.fire_timing_parts:[],costs,name},{
    onSearch(){
     started=Date.now();
     status(coordinate?'Searching attachment and calibration passes...':'Searching attachment combinations, then calibrating...');

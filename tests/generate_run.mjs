@@ -27,6 +27,11 @@ await assert.rejects(cancelled.execute(input,context),{name:'AbortError'});
 const invalid = createGenerateRun(() => assert.fail('Invalid requests must not reach the adapter'));
 await assert.rejects(invalid.execute(input,{...context,costs:{}}),/locked and has no Detonation mod cost/);
 await assert.rejects(invalid.execute(input,{...context,forbiddenParts:new Set(['part'])}),/both locked and excluded/);
+// The fire-rate checkbox skips locked parts; it still excludes the rest, and a hand-picked exclusion still conflicts.
+const timing = await createGenerateRun(async () => ({results:[seed]}))
+  .execute(input,{...context,forbiddenParts:new Set(['other']),fireTimingParts:['part','rate']});
+assert.deepEqual(timing.request.forbidden_item_ids,['other','rate']);
+await assert.rejects(invalid.execute(input,{...context,forbiddenParts:new Set(['part']),fireTimingParts:['part']}),/both locked and excluded/);
 // Operations: the budget includes the weapon.
 assert.equal(attachmentBudget(500000, {name:'M4A1', price:129953}), 370047);
 assert.equal(attachmentBudget(129953, {name:'M4A1', price:129953}), 0);

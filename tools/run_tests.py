@@ -60,7 +60,7 @@ RUST_SESSION = 'rust_session'
 WASM_SOLVER = 'wasm_solver'
 WASM_SOLVER_FILE = ROOT / 'solver/target/wasm32-wasip1/release/solver.wasm'
 # These run the built solver: without it they are listed in the final line, and the tree is not stamped green.
-NEEDS_SOLVER = [RUST, RUST_INTERFACE, RUST_SESSION, 'operations_alternates', 'rust_custom_objective', 'part_kick_rows', WASM_SOLVER]
+NEEDS_SOLVER = [RUST, RUST_INTERFACE, RUST_SESSION, 'operations_alternates', 'rust_custom_objective', WASM_SOLVER]
 RUST_BINARY = ROOT / 'solver/target/release' / ('solver.exe' if sys.platform == 'win32' else 'solver')
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
