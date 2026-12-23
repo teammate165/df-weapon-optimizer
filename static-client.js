@@ -16,7 +16,7 @@ export function createStaticClient(){
   worker.terminate();workers.delete(worker);if(primary===worker)primary=null;
  };
  const spawn=()=>{
-  const worker=new Worker(new URL('./static-worker.js?v=bc15550af9472673',import.meta.url),{type:'module'});workers.add(worker);
+  const worker=new Worker(new URL('./static-worker.js?v=f446d7bd4ce8abcc',import.meta.url),{type:'module'});workers.add(worker);
   worker.onmessage=({data})=>{
    const task=pending.get(data.id);if(!task||task.worker!==worker)return;
    if(data.progress){task.onProgress?.(data.progress);return;}

@@ -1,10 +1,11 @@
-import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=bc15550af9472673';
-import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=bc15550af9472673';
+import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=f446d7bd4ce8abcc';
+import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=f446d7bd4ce8abcc';
 const PREFIX='dfw_saved_v1_';
 const CHUNK_SIZE=3300,MAX_CHUNKS=4,MAX_STORAGE=32000;
 const YEAR=365*24*60*60;
-// The Lowest Recoil scoring a save was made under: perceived recoil, pattern, camera shake and kick (2026-12-21).
-export const RECOIL_SCORING='perceived-v2';
+// The Lowest Recoil scoring a save was made under: perceived recoil, pattern, camera shake and kick (2026-12-21);
+// v3: single/burst recoil (2026-12-22).
+export const RECOIL_SCORING='perceived-v3';
 // A one-time note for a Lowest Recoil save made before the current scoring (its weights load as saved), or for a
 // Highest Agility save (removed 2026-12-21: its build loads, its objective does not).
 export function savedScoringNote(build){

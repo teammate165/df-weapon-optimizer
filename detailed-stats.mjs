@@ -5,12 +5,12 @@
 // Each entry:
 //   label, unit       display.
 //   direction         'max': the limit is an upper bound (value <= limit); 'min': a lower bound.
-//   path              where the calculator's attribute result (`attributes.mjs?v=bc15550af9472673` `current`) shows the value; the
+//   path              where the calculator's attribute result (`attributes.mjs?v=f446d7bd4ce8abcc` `current`) shows the value; the
 //                     builder's stat display reads it there.
 //   value             how the value is computed from a build's native kernel state, as an expression (below).
 //                     tests/detailed_stat_registry.mjs checks it bit for bit against `path` on every weapon.
-//   requires          pack fields the value needs; a limit on a pack without them is ignored and reported
-//                     (`ignored_stat_limits`), never failed.
+//                     Whether a weapon has the stat follows from the pack data it reads (`unavailableDetailedStats`): a
+//                     limit on a weapon without it is ignored and reported (`ignored_stat_limits`), never failed.
 //   feeds             main stats that move the value, and whether raising one helps the limit
 //                     (tools/stat_directions.mjs; tests/stat_directions.mjs checks the declarations).
 //   lossAligned       the value only grows with Lowest Recoil's loss inputs, so a position that is better or equal
@@ -26,13 +26,14 @@
 //                                 (an undefined fallback takes the kernel default, `baseTargets[target] || 0`).
 //   ['read', source, ...keys]     pack data through the build's references (`detailedStatSources`); undefined
 //                                 when missing (optional chaining). A source with `rows` reads the row the build's
-//                                 `rows.target` value selects (a part's firing-animation swap) instead of its object.
+//                                 `rows.target` value selects (a part's firing-animation swap) instead of its object;
+//                                 a build that selects no row reads the source's `absent` value.
 //   ['num', c]  ['or', a, b] (a || b)  ['coalesce', a, b] (a ?? b)  ['add', a, b]  ['mul', a, b]  ['div', a, b]  ['fround', a]  ['floor', a]  ['abs', a]
 //   ['ratioToBase', a]            a / (a on the stock build without tactical effects), or 1 when that is 0
 //                                 (the calculator's normalization of `current` by `base`).
 //   ['overrideProduct', field]    the product of (1 + baseStatModifiers[field]) over the applied special-fire
 //                                 overrides, in the kernel's order.
-//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=bc15550af9472673`), `scale`
+//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=f446d7bd4ce8abcc`), `scale`
 //                                 being that axis' recoil value; the chart's profile and fire modes come from the
 //                                 build state. The builder's "20-shot ... recoil" rows show this value.
 //
@@ -76,9 +77,9 @@ const cameraShake = (phase, axis, label) => ({label, unit: 'units', direction: '
   path: ['stability', phase + 'CameraShake' + (axis === 'pitch' ? 'Vertical' : 'Horizontal')],
   value: ['mul', read(phase === 'ads' ? 'adsRecoil' : 'hipRecoil', 'cameraShake', axis, 'amplitude'),
     value(axis === 'pitch' ? 'GRecoil_VShake' : 'GRecoil_HShake', num(1))],
-  requires: ['cameraShakeProfile'], feeds: {stability: 'higher'}});
+  feeds: {stability: 'higher'}});
 const kickStat = (label, path, kick) => ({label, unit: 'units', direction: 'max', path: ['recoil', path], value: kick,
-  requires: ['firingKickProfile'], feeds: {control: 'higher'}});
+  feeds: {control: 'higher'}});
 
 export const detailedStats = {
   adsTime: {label: 'ADS time', unit: 'ms', direction: 'max', path: ['handling', 'adsTimeMs'],
@@ -189,16 +190,14 @@ export function familyConflict(objective) {
 }
 
 for (const stat of Object.values(detailedStats)) {
-  stat.requires ??= [];
   stat.lossAligned ??= false;
   stat.solver ??= ['exact', 'rust'];
 }
 
-// What each `requires` key means to a user (the builder names the missing data).
-export const detailedStatRequirements = {firingKickProfile: 'firing-kick data', cameraShakeProfile: 'camera-shake data'};
-
 // Pack data an expression reads (`read`): a profile table chosen by one of the build's resolved references, or a
-// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=bc15550af9472673` P).
+// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=f446d7bd4ce8abcc` P).
+// `rows`: rows that parts swap in by an attribute's value; `absent`: what every read gives on a build that selects none, when
+// a part could. `data`: what the source holds, for the user.
 export const detailedStatSources = {
   aiming: {reference: 'aimingProfileId', table: ['handling', 'aimingProfiles'], referenceTargets: {}},
   movement: {reference: 'movementProfileId', table: ['handling', 'movementProfiles'],
@@ -213,14 +212,15 @@ export const detailedStatSources = {
   weapon: {object: ['weapon']},
   // The build's firing-kick row: the weapon's own profile, or the client row a part swaps in
   // (`firingKickRows`, tools/import_client_firing_anim.py), by the build's firing-animation id.
-  firingKick: {object: ['firingKickProfile'],
+  // Without a row the client gives the gun no random or spring kick.
+  firingKick: {data: 'firing-kick data', absent: 0, object: ['firingKickProfile'],
     rows: {target: 'WeaponAppearanceTable.FiringAnimId', own: ['firingKickProfile', 'firingAnimId'], table: ['firingKickRows']}},
   cameraShake: {object: ['cameraShakeProfile']},
   // The ADS recoil profile (`recoilSpan` reads it from the state; mount bounds follow its replacements).
-  adsRecoil: {reference: 'adsRecoilProfileId', table: ['handling', 'recoilProfiles'],
+  adsRecoil: {data: 'camera-shake data', reference: 'adsRecoilProfileId', table: ['handling', 'recoilProfiles'],
     referenceTargets: {bd: 'AimingId.RecoilId', sol: 'AimingId.RecoilId', mp: 'AimingId.RecoilId'}},
   // The hip-fire recoil profile (its camera shake).
-  hipRecoil: {reference: 'waistRecoilProfileId', table: ['handling', 'recoilProfiles'],
+  hipRecoil: {data: 'camera-shake data', reference: 'waistRecoilProfileId', table: ['handling', 'recoilProfiles'],
     referenceTargets: {bd: 'WaistShootRecoilId', sol: 'WaistShootRecoilId', mp: 'WaistShootRecoilId'}},
 };
 
@@ -238,6 +238,13 @@ export function detailedStatSourceObject(pack, source, references, rowId) {
   const table = dig(pack, s.table);
   const id = s.reference ? references?.[s.reference] : pack.weapon?.references?.[s.weaponReference];
   return table?.[id];
+}
+
+/** What a `read` gives: the data at `keys` of the object it resolves to, or the source's `absent` value. */
+export function readDetailedSource(pack, source, keys, references, rowId) {
+  const object = detailedStatSourceObject(pack, source, references, rowId);
+  const {rows, absent} = detailedStatSources[source];
+  return !object && rows && dig(pack, rows.table) ? absent : dig(object, keys);
 }
 
 /** Every target an expression reads (with `value`, or as a source's row target), and whether it has a 20-shot span term. */
@@ -268,7 +275,7 @@ export function evaluateDetailedStat(pack, expression, context) {
       case 'read': {
         const rows = detailedStatSources[e[1]]?.rows;
         const rowId = rows ? state.value(rows.target, dig(pack, rows.own) ?? 0) : undefined;
-        return dig(detailedStatSourceObject(pack, e[1], state.references, rowId), e.slice(2));
+        return readDetailedSource(pack, e[1], e.slice(2), state.references, rowId);
       }
       case 'num': return e[1];
       case 'or': return run(e[1], state) || run(e[2], state);
@@ -286,16 +293,42 @@ export function evaluateDetailedStat(pack, expression, context) {
       case 'overrideProduct':
         return context.overrides().reduce((product, {override}) =>
           product * (1 + (Number(override.baseStatModifiers?.[e[1]]) || 0)), 1);
-      case 'recoilSpan': return context.recoilSpan(state, e[1], run(e[2], state));
+      case 'recoilSpan': return context.recoilSpan(state, e[1]);
       default: throw Error('Unknown detailed-stat expression ' + e[0]);
     }
   };
   return run(expression, context.state);
 }
 
-/** The ids whose required pack data this pack lacks: limits on them are ignored (and reported). */
+/** The pack data an expression cannot do without: source -> key paths. A fallback stands in for its data, except 0, which
+ * only says a row has none of it. */
+function neededReads(expression, needed = {}) {
+  const [op, ...args] = expression;
+  if (op === 'read') (needed[args[0]] ??= []).push(args.slice(1));
+  else if (op === 'value') { if (args[1]) neededReads(args[1], needed); }
+  else if (op === 'coalesce' || op === 'or') neededReads(args[1][0] === 'num' && args[1][1] === 0 ? args[0] : args[1], needed);
+  else if (op === 'recoilSpan') neededReads(args[1], needed);
+  else if (op !== 'num' && op !== 'overrideProduct') args.forEach(e => neededReads(e, needed));
+  return needed;
+}
+
+/** The sources a stat needs that hold its data in none of the rows this pack's builds select from, own or a part's. */
+function missingSources(pack, id) {
+  return Object.entries(neededReads(detailedStats[id].value)).filter(([source, paths]) => {
+    const {object, rows, table} = detailedStatSources[source];
+    const candidates = [...object ? [dig(pack, object)] : [], ...Object.values(dig(pack, rows?.table ?? table ?? []) ?? {})];
+    return !candidates.some(row => paths.every(keys => Number.isFinite(dig(row, keys))));
+  }).map(([source]) => source);
+}
+
+/** The ids no build of this pack has a value for: limits on them are ignored (and reported). */
 export function unavailableDetailedStats(pack) {
-  return Object.entries(detailedStats).filter(([, stat]) => stat.requires.some(key => !pack?.[key])).map(([id]) => id);
+  return Object.keys(detailedStats).filter(id => missingSources(pack, id).length);
+}
+
+/** The named data a stat reads, for telling the user what an unavailable one lacks. */
+export function detailedStatData(id) {
+  return [...new Set(Object.keys(neededReads(detailedStats[id].value)).map(source => detailedStatSources[source].data ?? 'data for it'))].join(' and ');
 }
 
 export function detailedValue(current, id) {

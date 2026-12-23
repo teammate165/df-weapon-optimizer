@@ -1,8 +1,8 @@
 // The Custom preset's priority list: main and detailed stats in priority order, each lower or
 // higher is better. Reorder by dragging an entry or with Alt+ArrowUp / Alt+ArrowDown on a focused entry.
-import {customChoiceIds,detailedStats,familyDirection,statFamilies} from './detailed-stats.mjs?v=bc15550af9472673';
-import {majorStatGroups} from './stat-definitions.js?v=bc15550af9472673';
-import {esc} from './ui/dom.js?v=bc15550af9472673';
+import {customChoiceIds,detailedStats,familyDirection,statFamilies} from './detailed-stats.mjs?v=f446d7bd4ce8abcc';
+import {majorStatGroups} from './stat-definitions.js?v=f446d7bd4ce8abcc';
+import {esc} from './ui/dom.js?v=f446d7bd4ce8abcc';
 
 export const MAX_CUSTOM_ENTRIES=8;
 const unsuffixed=new Set(['units','pts']);

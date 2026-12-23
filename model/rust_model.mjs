@@ -8,28 +8,31 @@
 //   buildRustModel({pack, shop, prices, mode, modules, request, stamp}) -> model (JSON-safe object)
 //
 // Contract with the Rust side (solver/src/model.rs). Rust refuses any other schema.
-import {createDifference} from './build_difference.mjs?v=bc15550af9472673';
-import {compileMounts} from './scip_mount_model.mjs?v=bc15550af9472673';
-import {presets} from './optimizer_presets.mjs?v=bc15550af9472673';
-import {KICK_TO_UNITS2, PERCEIVED_REFERENCE} from './perceived_recoil.mjs?v=bc15550af9472673';
-import {defaultRecoilWeights} from '../optimizer_weights.mjs?v=bc15550af9472673';
-import {createChoiceGroups} from './choice_groups.mjs?v=bc15550af9472673';
+import {createDifference} from './build_difference.mjs?v=f446d7bd4ce8abcc';
+import {compileMounts} from './scip_mount_model.mjs?v=f446d7bd4ce8abcc';
+import {presets} from './optimizer_presets.mjs?v=f446d7bd4ce8abcc';
+import {KICK_TO_UNITS2, PERCEIVED_REFERENCE} from './perceived_recoil.mjs?v=f446d7bd4ce8abcc';
+import {defaultRecoilWeights} from '../optimizer_weights.mjs?v=f446d7bd4ce8abcc';
+import {createChoiceGroups} from './choice_groups.mjs?v=f446d7bd4ce8abcc';
+import {triggerOnly} from './recoil_span.mjs?v=f446d7bd4ce8abcc';
 import {detailedStatDirections, floorStatDirections, mainStatIds, mainStatKeys, patternStatDirections, presetObjectiveReaders,
-  statRuleMatches} from './stat_directions.mjs?v=bc15550af9472673';
-import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDetailedStats} from '../detailed-stats.mjs?v=bc15550af9472673';
+  statRuleMatches} from './stat_directions.mjs?v=f446d7bd4ce8abcc';
+import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDetailedStats} from '../detailed-stats.mjs?v=f446d7bd4ce8abcc';
 
 // Schema 2 (milestone 2): mounts.constraints carry Exact ordinary's automatic-search policy, which Rust applies.
-// Schema 3 (milestone 3): the firing-kick profile and its scale fallbacks (Gun Stability RMS, `tools/gun_stability.mjs?v=bc15550af9472673`).
+// Schema 3 (milestone 3): the firing-kick profile and its scale fallbacks (Gun Stability RMS, `tools/gun_stability.mjs?v=f446d7bd4ce8abcc`).
 // Schema 4: every registered detailed stat's computation (`detailed_stats`, from builder/detailed-stats.mjs), the
 // main-attribute bases (stat floors) and the overrides' base-stat modifiers.
-// Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs?v=bc15550af9472673`).
-// Schema 6: `kick_score`, the Lowest Recoil kick coefficients (`tools/kick_score.mjs?v=bc15550af9472673`); kick is absolute in the loss.
+// Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs?v=f446d7bd4ce8abcc`).
+// Schema 6: `kick_score`, the Lowest Recoil kick coefficients (`tools/kick_score.mjs?v=f446d7bd4ce8abcc`); kick is absolute in the loss.
 // Schema 7: Gun Stability RMS retired (no firing-kick profile); `row_read`, pack data by firing-animation row.
-// Schema 9: perceived recoil (`tools/perceived_recoil.mjs?v=bc15550af9472673`): `perceived` scale, each recoil row's camera `shake`.
+// Schema 9: perceived recoil (`tools/perceived_recoil.mjs?v=f446d7bd4ce8abcc`): `perceived` scale, each recoil row's camera `shake`.
 // Schema 8: each recoil profile's `random`, random recoil's pattern multiplier [H, V] (the scorer's `randomMultiplier`);
 // fields the game client supplies carry its names (WeaponRecoilTable sections, WeaponAttributeTable timing fields,
 // AimingOnAnimTime), mapped here from the pack's dfttk layout. Fields with no client source keep their names.
-export const RUST_MODEL_SCHEMA = 11;
+// Schema 12: `TriggerRecoil_H`/`_V` targets (single/burst bonuses); the trigger pattern has no `single`.
+// Schema 13: `recoil_span` takes the full-auto and the single/burst recoil value.
+export const RUST_MODEL_SCHEMA = 13;
 
 export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
@@ -40,9 +43,9 @@ const REFERENCE_KEYS = ['waistSpreadProfileId', 'waistRecoilProfileId', 'adsSpre
 const SCORED_TARGETS = ['GRecoil_H', 'GRecoil_V', 'GRecoil_HShake', 'GRecoil_VShake', 'GGunkickRandom', 'GGunkickSpring',
   'GAiming_ADSTime', 'GSprintToFireTime', 'FireInterval', 'GRateOfFire', 'FireRateMode', 'FireCD', 'FireDelayTime',
   'ChamberTime',
-  // Gun-kick axis scales (`tools/kick_score.mjs?v=bc15550af9472673`).
+  // Gun-kick axis scales (`tools/kick_score.mjs?v=f446d7bd4ce8abcc`).
   'GGunKickH', 'GGunkickH', 'GGunKickV', 'GGunkickV',
-  // The firing-animation row that picks the kick score's coefficients (`tools/kick_score.mjs?v=bc15550af9472673` FIRING_ANIM_TARGET).
+  // The firing-animation row that picks the kick score's coefficients (`tools/kick_score.mjs?v=f446d7bd4ce8abcc` FIRING_ANIM_TARGET).
   'WeaponAppearanceTable.FiringAnimId'];
 
 // 64-bit FNV-1a over UTF-16 code units, as two 32-bit lanes; a cache and checkpoint key, not a security hash.
@@ -74,6 +77,27 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
     if (!targetIndex.has(name)) { targetIndex.set(name, targets.length); targets.push(name); }
     return targetIndex.get(name);
   };
+  // Scoring protocol, fixed per weapon and request (the preset decides it once from the stock build).
+  const resolve = config => curves.o(pack, config, mode);
+  const scorer = presets.recoil.create({pack, request: {...request, mode}, kernel, curves, calculate, mode, resolve});
+  const trigger = scorer.triggerPattern;
+  const pattern = trigger ? {kind: 'trigger', chart: trigger.kind.endsWith('-chart-v2'), shots: trigger.shots} : {kind: scorer.solverPlan.chartPattern ? 'chart' : 'legacy'};
+  // The trigger pattern's own recoil multipliers: everything written to GRecoil_*, plus the single/burst bonuses. The
+  // calculator reads only the Mult_A of those (`j`), so one bucket holds the sum. Ordinary recoil keeps its own targets.
+  const fired = new Map();
+  const bonuses = [...Object.values(pack.effectsByItemId ?? {}).flatMap(byMode => byMode[mode] ?? []),
+    ...Object.values(pack.tunes ?? {}).flatMap(tune => tune.functions ?? [])].filter(op => op.target?.endsWith('_singleorburst'));
+  // Fire modes a build can have: the stock set, or one an override brings. Those without full auto use these targets.
+  const stockModes = kernel.n(pack, kernel.u(pack, curves.o(pack, []), {mode, tacticalEffective: false, tunes: {}, includeAmmo: false,
+    ammoItemId: null}).appliedParts, 1).supportedModes;
+  const special = pack.combat?.specialFire ?? {};
+  const modeSets = [stockModes, special.weaponProfile?.supportedModes,
+    ...Object.values(special.itemOverrides ?? {}).map(override => override.supportedModes)].filter(Boolean);
+  if ((trigger || modeSets.some(triggerOnly)) && bonuses.length) {
+    if (bonuses.some(op => op.modifier !== 'Mult_A')) throw Error('Unsupported single/burst recoil operation');
+    for (const axis of ['H', 'V']) for (const suffix of ['', '_singleorburst']) fired.set(`GRecoil_${axis}${suffix}`, `TriggerRecoil_${axis}`);
+  }
+
   // Every bucket one operation writes, learned from the calculator's own fold: its target, the fold's aliases and
   // the main-attribute direct rule targets, with multiplicity (a probe Addend of 1 counts the writes per bucket).
   const routes = new Map();
@@ -84,7 +108,7 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
       const writes = [];
       for (const [name, bucket] of buckets) {
         if (!Number.isInteger(bucket.addend) || bucket.addend < 1) throw Error('Unexpected fold route for ' + key);
-        for (let i = 0; i < bucket.addend; i++) writes.push(intern(name));
+        for (let i = 0; i < bucket.addend; i++) writes.push(intern(name), ...fired.has(name) ? [intern(fired.get(name))] : []);
       }
       routes.set(key, writes);
     }
@@ -198,8 +222,9 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
       const type = {AbsoluteMapping: 'absolute', AbsoluteMappingThenScale: 'absolute_then_scale',
         DeltaMapping: 'delta', DeltaMappingThenScale: 'delta_then_scale'}[mapping.mappingType];
       if (!type) continue;
-      mappings.push({main: intern(`WeaponMainAttribute.MainAttrValues.${key}`), main_base: Number(mainBase[key]) || 0,
-        type, target: intern(mapping.target), curve: curveRef(curveId),
+      for (const target of [mapping.target, ...fired.has(mapping.target) ? [fired.get(mapping.target)] : []]) mappings.push({
+        main: intern(`WeaponMainAttribute.MainAttrValues.${key}`), main_base: Number(mainBase[key]) || 0,
+        type, target: intern(target), curve: curveRef(curveId),
         anchor: type === 'delta' ? anchor(0) : type === 'delta_then_scale' ? anchor(1) : 0});
     }
   }
@@ -217,7 +242,10 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
     waistSpreadProfileId: [handling.spreadProfiles ?? {}, p => ({GSpread_Hip: p?.baseSpreadDegrees?.horizontal || 0, GSpread_Hip_Continuous: p?.maximumSpreadDegrees?.horizontal || 0})],
   };
   const baseTargets = {fixed: {}, by_reference: {}};
-  for (const [name, value] of Object.entries(fixedTargets)) baseTargets.fixed[intern(name)] = value;
+  for (const [name, value] of Object.entries(fixedTargets)) {
+    baseTargets.fixed[intern(name)] = value;
+    if (fired.has(name)) baseTargets.fixed[intern(fired.get(name))] = value;
+  }
   for (const [key, [table, read]] of Object.entries(profileTargets)) {
     const missing = Object.fromEntries(Object.entries(read(undefined)).map(([name, value]) => [intern(name), value]));
     const profiles = {};
@@ -246,14 +274,7 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
       ContinueShootRecoilLoop: phase(profile.loop)};
   };
 
-  // Scoring protocol, fixed per weapon and request (the preset decides it once from the stock build).
-  const resolve = config => curves.o(pack, config, mode);
-  const scorer = presets.recoil.create({pack, request: {...request, mode}, kernel, curves, calculate, mode, resolve});
-  const trigger = scorer.triggerPattern;
-  const pattern = trigger ? {kind: 'trigger', chart: trigger.kind.endsWith('-chart-v1'), shots: trigger.shots,
-    single: trigger.kind.startsWith('single')} : {kind: scorer.solverPlan.chartPattern ? 'chart' : 'legacy'};
-
-  const special = pack.combat?.specialFire ?? {}, profile = special.weaponProfile;
+  const profile = special.weaponProfile;
   const sdk = weapon.fireControl.sdkTiming;
   const fireControl = {
     SuppportFireModes: [...weapon.fireControl.supportedModes ?? []],
@@ -335,9 +356,9 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
     fallbacks: {kick_random: behavior?.kickScales?.randomKickScale ?? 1, kick_spring: behavior?.kickScales?.springKickScale ?? 1,
       SprintToFireSpeed: weapon.timings.sprintToFireSeconds},
     fire_control: fireControl, pattern, baseline: scorer.baseline, mounts,
-    // Lowest Recoil kick (`tools/kick_score.mjs?v=bc15550af9472673` `kickScore`): Rust repeats its operation order bit for bit.
+    // Lowest Recoil kick (`tools/kick_score.mjs?v=f446d7bd4ce8abcc` `kickScore`): Rust repeats its operation order bit for bit.
     kick_score: scorer.kickCoefficients,
-    // Perceived recoil (`tools/perceived_recoil.mjs?v=bc15550af9472673` `perceivedSum`): the scale and the reference kick.
+    // Perceived recoil (`tools/perceived_recoil.mjs?v=f446d7bd4ce8abcc` `perceivedSum`): the scale and the reference kick.
     perceived: {pattern_scale: scorer.solverPlan.perceived.patternScale, shake_form: scorer.solverPlan.perceived.shakeForm,
       shake_scale: scorer.solverPlan.perceived.shakeScale, kick2_ref: PERCEIVED_REFERENCE.kick2, kick_to_units2: KICK_TO_UNITS2,
       default_weights: {...defaultRecoilWeights}},
@@ -353,6 +374,12 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
     if (value === undefined || typeof value === 'number') return value ?? null;
     throw Error(`Detailed stat ${where}: non-numeric pack value ${JSON.stringify(value)}`);
   };
+  // [full-auto, single/burst] recoil value; one no build can use repeats the other, so the solver bounds one target.
+  const spanScales = (axis, auto) => {
+    const target = `TriggerRecoil_${axis === 'x' ? 'H' : 'V'}`;
+    const burst = fired.size && modeSets.some(triggerOnly) ? {...auto, target: intern(target)} : auto;
+    return [modeSets.every(triggerOnly) ? burst : auto, burst];
+  };
   const compileStat = (id, e) => {
     const rowsOf = x => x[0] === 'read' && detailedStatSources[x[1]].rows?.table.reduce((at, key) => at?.[key], pack);
     const dynamic = x => Array.isArray(x) && (['value', 'overrideProduct', 'ratioToBase', 'recoilSpan'].includes(x[0]) ||
@@ -360,9 +387,9 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
       (x[0] !== 'read' && x[0] !== 'num' && x.slice(1).some(dynamic)));
     // Pack data by the build's firing-animation row, `fallback` applied to each value (`??`).
     const rowRead = (x, fallback = v => v) => {
-      const {rows, object} = detailedStatSources[x[1]];
+      const {rows, object, absent} = detailedStatSources[x[1]];
       const dig = keys => keys.reduce((at, key) => at?.[key], pack);
-      const at = row => fallback(row ? x.slice(2).reduce((value, key) => value?.[key], row) : undefined);
+      const at = row => fallback(row ? x.slice(2).reduce((value, key) => value?.[key], row) : absent);
       return {op: 'row_read', target: intern(rows.target), own: dig(rows.own) ?? 0,
         own_value: numberOrUndefined(at(dig(object)), id), values: Object.fromEntries(Object.entries(rowsOf(x))
         .map(([row, data]) => [row, numberOrUndefined(at(data), id)]))};
@@ -391,9 +418,8 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
         return rowRead(e[1], v => v ?? fallback);
       }
       case 'recoilSpan': {
-        const stockModes = kernel.n(pack, baseState.appliedParts, 1).supportedModes;
         return {op: 'recoil_span', axis: e[1], stock_single_only: stockModes.length === 1 && stockModes[0] === 'Single',
-          args: [compileStat(id, e[2])]};
+          args: spanScales(e[1], compileStat(id, e[2]))};
       }
       default: throw Error(`Detailed stat ${id}: unknown expression ${e[0]}`);
     }
@@ -416,6 +442,6 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
   const dataHash = modelHash(JSON.stringify(body));
   return {schema: RUST_MODEL_SCHEMA,
     stamp: {schema: RUST_MODEL_SCHEMA, runtime_hash: stamp.runtimeHash ?? null, data_version: stamp.dataVersion ?? null,
-      data_hash: dataHash, exporter: 'tools/rust_model.mjs?v=bc15550af9472673'},
+      data_hash: dataHash, exporter: 'tools/rust_model.mjs?v=f446d7bd4ce8abcc'},
     ...body};
 }

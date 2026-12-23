@@ -1,10 +1,11 @@
-import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=bc15550af9472673';
-import {generate} from './optimizer_engine.mjs?v=bc15550af9472673';
-import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=bc15550af9472673';
-import {statIds} from './optimizer_policy.mjs?v=bc15550af9472673';
-import {presets} from './optimizer_presets.mjs?v=bc15550af9472673';
-import {objectiveValues,validateObjective} from './custom_objective.mjs?v=bc15550af9472673';
-import {convertedRecoilPlan,convertedRecoilPoints,pointSpan,recoilSpanShots} from './recoil_span.mjs?v=bc15550af9472673';
+import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=f446d7bd4ce8abcc';
+import {generate} from './optimizer_engine.mjs?v=f446d7bd4ce8abcc';
+import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=f446d7bd4ce8abcc';
+import {statIds} from './optimizer_policy.mjs?v=f446d7bd4ce8abcc';
+import {presets} from './optimizer_presets.mjs?v=f446d7bd4ce8abcc';
+import {objectiveValues,validateObjective} from './custom_objective.mjs?v=f446d7bd4ce8abcc';
+import {pointSpan,recoilMultiplier,recoilPoints,recoilSpanShots} from './recoil_span.mjs?v=f446d7bd4ce8abcc';
+import {fireTimingParts} from './timed_recoil.mjs?v=f446d7bd4ce8abcc';
 
 // Damage per shot (per pellet) and pellets, which the calculator does not report: the mode's base damage (or a
 // part's replacement damage profile) times the
@@ -24,7 +25,24 @@ export function addWeaponDamage(pack, current, build, mode) {
   Object.assign(current.weaponStats, {damage, armorDamage, pellets: base.pellets});
 }
 
-// The displayed 20-shot span and the replot of a converted Single-only weapon share tools/recoil_span.mjs with
+// Display-only stats, not in the detailed-stat registry, so they are never limits or objectives: ADS time while airborne,
+// and tactical aim (the offset-optic pose without a side sight). Tactical aim uses the ADS spread, unless the weapon has its
+// own tactical spread row (bolt-action snipers); moving, crouching and jumping multiply it, up to the row's maximum.
+export function addDisplayStats(pack, snapshot, mode) {
+  const {handling, waist, references} = snapshot;
+  const factor = pack.handling?.movementProfiles?.[references?.movementProfileId]?.airborneAdsTimeFactor;
+  if (Number.isFinite(factor)) handling.airborneAdsTimeMs = Math.round(handling.adsTimeMs * factor);
+  const aim = pack.weapon?.laserAim?.[mode];
+  if (!aim) return;
+  const spread = aim.spreadDegrees ?? waist.adsSpreadDeg;
+  const scaled = scale => Math.min(spread * scale, aim.maximumDegrees ?? waist.aimMaxSpreadDeg ?? Infinity);
+  waist.laserAimSpreadDeg = spread;
+  waist.laserAimMovingSpreadDeg = scaled(aim.movingScale);
+  waist.laserAimCrouchWalkSpreadDeg = scaled(aim.movingScale * aim.crouchScale);
+  waist.laserAimAirborneSpreadDeg = scaled(aim.airborneScale);
+}
+
+// The displayed 20-shot span and the chart's points share tools/recoil_span.mjs with
 // the Horizontal/Vertical recoil limits, so the shown value is the limited value.
 function addRecoilSpans(recoil) {
   const points = recoil.adsTrajectory;
@@ -34,20 +52,15 @@ function addRecoilSpans(recoil) {
   recoil.adsVerticalSpan = y;
 }
 
-function plotConvertedRecoil(pack, stats, chart, getValue) {
-  const {base, current} = stats;
-  const {recoil, references} = current;
-  let value;
-  for (const [key, profileId] of [
-    ['trajectory', references.waistRecoilProfileId],
-    ['adsTrajectory', references.adsRecoilProfileId],
-  ]) {
-    const profile = pack.handling.recoilProfiles[profileId];
-    const plan = convertedRecoilPlan(profile, base.weaponStats.supportedFireModes, current.weaponStats.supportedFireModes);
-    if (!chart || !plan) continue;
-    value ??= getValue();
-    recoil[key] = convertedRecoilPoints(chart.trajectory, profile, plan, value('GRecoil_H', 1), value('GRecoil_V', 1),
-      recoil[key].length);
+// Redraws one snapshot's hip-fire and ADS charts under the fire modes its build has.
+function plotRecoil(pack, snapshot, stockModes, state, {kernel, calculate}) {
+  const trajectory = calculate.screeningChartContract?.trajectory;
+  if (!trajectory) return;
+  const {recoil, references} = snapshot, modes = snapshot.weaponStats.supportedFireModes;
+  const [horizontal, vertical] = ['H', 'V'].map(axis => recoilMultiplier(state, modes, axis, kernel));
+  for (const [key, id] of [['trajectory', references.waistRecoilProfileId], ['adsTrajectory', references.adsRecoilProfileId]]) {
+    const profile = pack.handling.recoilProfiles[id];
+    if (profile) recoil[key] = recoilPoints(trajectory, profile, stockModes, modes, horizontal, vertical, recoil[key].length);
   }
 }
 
@@ -72,13 +85,17 @@ export async function executeModel(input,modules) {
   const shotCount=r.shot_count??recoilSpanShots;
   const stats=calculate(pack,{tacticalEffective:true,mode:r.mode,resolvedLoadout:build,tunes,preservePrecision:true,trajectoryShotCount:Math.max(shotCount,recoilSpanShots)});
   const equippedState=kernel.u(pack,build,{tacticalEffective:true,mode:r.mode,tunes});
-  const {numeric,value}=equippedState;
+  const {numeric}=equippedState;
   addDetailedValues(stats.current,pack,build,{mode:r.mode,tacticalEffective:true,tunes},{kernel,curves,calculate});
   addWeaponDamage(pack,stats.current,build,r.mode);
   addWeaponDamage(pack,stats.base,curves.o(pack,[],r.mode),r.mode);
   // The stock column of registry-only rows (weapon kick sizes).
   addDetailedValues(stats.base,pack,curves.o(pack,[],r.mode),{mode:r.mode,tunes:{}},{kernel,curves,calculate});
-  plotConvertedRecoil(pack, stats, calculate.screeningChartContract, ()=>value);
+  for(const snapshot of [stats.base,stats.current])addDisplayStats(pack,snapshot,r.mode);
+  const stockModes=stats.base.weaponStats.supportedFireModes;
+  const stockState=kernel.u(pack,curves.o(pack,[],r.mode),{tacticalEffective:true,mode:r.mode,tunes:{}});
+  plotRecoil(pack,stats.base,stockModes,stockState,modules);
+  plotRecoil(pack,stats.current,stockModes,equippedState,modules);
   for(const {recoil} of [stats.base,stats.current]){
     addRecoilSpans(recoil);
     for(const key of ['trajectory','adsTrajectory']){
@@ -127,9 +144,7 @@ export async function executeModel(input,modules) {
       try {
         const options={tacticalEffective:true,mode:r.mode,tunes:candidateTunes};
         const current=calculate(pack,{...options,resolvedLoadout:candidate,preservePrecision:true,trajectoryShotCount:recoilSpanShots}).current;
-        let candidateState;
-        const resolveState=()=>candidateState??=kernel.u(pack,candidate,options);
-        plotConvertedRecoil(pack,{base:stats.base,current},calculate.screeningChartContract,()=>resolveState().value);
+        plotRecoil(pack,current,stockModes,kernel.u(pack,candidate,options),modules);
         // Unit kick sizes, or the tooltip falls back to the legacy kick ratio (stat-definitions.js statRowPlan).
         addDetailedValues(current,pack,candidate,options,modules);
         addRecoilSpans(current.recoil);
@@ -147,5 +162,5 @@ export async function executeModel(input,modules) {
   for(const m of build.mounted.filter(m=>m.source==='equipped')) {
     if(!Number.isFinite(costs[m.itemId])) missing.push(m.itemId);else total+=costs[m.itemId];
   }
-  return {build,stats,effective_stats,ignored_stat_ids:ignoredStatIds(pack),controls,tunes,comparisons,response_curve,optimization,display:pack.display.objects,cost:r.mode==='mp'||missing.length?null:total,missing,tier:shop.weapons[pack.weaponId],provenance:input.provenance};
+  return {build,stats,effective_stats,ignored_stat_ids:ignoredStatIds(pack),fire_timing_parts:fireTimingParts(pack,r.mode),controls,tunes,comparisons,response_curve,optimization,display:pack.display.objects,cost:r.mode==='mp'||missing.length?null:total,missing,tier:shop.weapons[pack.weaponId],provenance:input.provenance};
 }

@@ -35,6 +35,8 @@ export const statDefinitions = [
   define('recoil.springKickHorizontal', 'Horizontal spring kick', 'units', -1),
   define('recoil.springKickVertical', 'Vertical spring kick', 'units', -1),
   define('handling.adsTimeMs', 'ADS time', 'ms', -1),
+  // Display only (tools/builder_model.mjs addDisplayStats), like tactical aim below.
+  define('handling.airborneAdsTimeMs', 'ADS time while airborne', 'ms', -1),
   define('handling.sprintToFireMs', 'Sprint to fire', 'ms', -1),
   define('handling.adsMoveSpeed', 'ADS move speed', 'm/s', 1),
   define('handling.walkSpeed', 'Walk speed', 'm/s', 1),
@@ -68,6 +70,10 @@ export const statDefinitions = [
   // ADS spread with GSpread_ADS applied (builder/detailed-stats.mjs adsSpread); the calculator's aimSpreadDeg omits it.
   define('waist.adsSpreadDeg', 'ADS spread', '°', -1),
   define('waist.aimMaxSpreadDeg', 'Maximum ADS spread', '°', -1),
+  define('waist.laserAimSpreadDeg', 'Tactical aim spread', '°', -1),
+  define('waist.laserAimMovingSpreadDeg', 'Tactical aim spread, moving (silent walk too)', '°', -1),
+  define('waist.laserAimCrouchWalkSpreadDeg', 'Tactical aim spread, crouch-walking', '°', -1),
+  define('waist.laserAimAirborneSpreadDeg', 'Tactical aim spread, airborne (worst moment of the jump)', '°', -1),
   define('waist.legend.idle', 'Idle spread', '°', -1),
   define('waist.legend.max', 'Maximum spread', '°', -1),
   // Per shot, or per pellet on shotguns (tools/builder_model.mjs addWeaponDamage).
@@ -160,6 +166,7 @@ const cardLayout = {
   ],
   handling: [
     line('Timing', 'ms', [['handling.adsTimeMs', 'ADS'], ['handling.sprintToFireMs', 'Sprint to fire']]),
+    line('Airborne', 'ms', [['handling.airborneAdsTimeMs', 'ADS']]),
     line('Speed', 'm/s', [['handling.adsMoveSpeed', 'ADS'], ['handling.walkSpeed', 'Walk'], ['handling.sprintSpeed', 'Sprint']]),
     line('Reload', 's', [['handling.reloadTime', 'Tactical'], ['handling.emptyReloadTime', 'Empty']]),
     line('Swap', 's', [['handling.holsterTime', 'Equip'], ['handling.drawTime', 'Unequip']]),
@@ -176,6 +183,8 @@ const cardLayout = {
     line('Hip spread', '°', [['waist.hipSpreadDeg', 'Idle'], ['waist.maxSpreadDeg', 'Max'],
       ['waist.legend.idle', 'Legend idle'], ['waist.legend.max', 'Legend max']]),
     line('ADS spread', '°', [['waist.adsSpreadDeg', 'Base'], ['waist.aimMaxSpreadDeg', 'Max']]),
+    line('Tactical aim', '°', [['waist.laserAimSpreadDeg', 'Standing'], ['waist.laserAimMovingSpreadDeg', 'Moving'],
+      ['waist.laserAimCrouchWalkSpreadDeg', 'Crouch-walk'], ['waist.laserAimAirborneSpreadDeg', 'Airborne']]),
   ],
 };
 

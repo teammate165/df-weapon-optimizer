@@ -1,1 +1,1 @@
-export {createStaticClient as createClient} from './static-client.js?v=bc15550af9472673';
+export {createStaticClient as createClient} from './static-client.js?v=f446d7bd4ce8abcc';

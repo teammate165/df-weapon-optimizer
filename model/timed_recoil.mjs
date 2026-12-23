@@ -1,4 +1,4 @@
-export {nativeTimingTargets} from './stat_targets.mjs?v=bc15550af9472673';
+export {nativeTimingTargets} from './stat_targets.mjs?v=f446d7bd4ce8abcc';
 
 export function firingTimingChoices(pack, mode, choices) {
   const overrides = pack.combat?.specialFire?.itemOverrides ?? {};
@@ -15,8 +15,9 @@ export function firingTimingChoices(pack, mode, choices) {
   for (const {path, item} of choices) {
     if (!classified.has(item)) {
       const part = pack.parts[item];
-      const operations = pack.effectsByItemId?.[item]?.[mode] ??
-        pack.effectSets?.[part?.effectSetIds?.[mode]]?.operations ?? [];
+      const operations = (pack.effectsByItemId?.[item]?.[mode] ??
+        pack.effectSets?.[part?.effectSetIds?.[mode]]?.operations ?? [])
+        .filter(({modifier, value}) => ['Initial', 'final'].includes(modifier) || Number(value) !== 0);
       // Trigger delay shifts the trace without changing its inter-shot gaps.
       const changesSchedule = scheduleItems.has(item) ||
         operations.some(({target}) => ['FireRateMode', 'FireCD', 'ChamberTime'].includes(target));
@@ -31,6 +32,12 @@ export function firingTimingChoices(pack, mode, choices) {
     }
   }
   return [schedules,rates];
+}
+
+/** Every part that changes the weapon's fire rate, fire modes or firing schedule in this mode. */
+export function fireTimingParts(pack, mode) {
+  return firingTimingChoices(pack, mode, Object.keys(pack.parts).map(item => ({path: '', item})))
+    .flatMap(group => [...group.get('') ?? []]);
 }
 
 export function firingTimingSlotOrder(pack, mode, choices) {
@@ -138,20 +145,25 @@ export function randomMultipliers(profile, count, single = false) {
   });
 }
 
-// Score the native post-shot trace for one trigger pull, starting at settled aim.
+// Score the post-shot trace for one trigger pull, starting at settled aim. Every shot reads the client's
+// SingleOrBurstShootRecoil: its values in order, the last one repeated, never the loop section
+// (docs/mechanics/game_client_weapon_mechanics.md#m16a4-burst-check-2026-12-22), times the recoil multipliers with the
+// `GRecoil_*_singleorburst` bonuses added.
 export function createTriggerPattern(pack, stockState, fireControl, calculate, kernel, norm) {
   const chart = calculate?.screeningChartContract;
-  const profiles = pack.handling.recoilProfiles;
+  const profiles = Object.fromEntries(Object.entries(pack.handling.recoilProfiles)
+    .map(([id, profile]) => [id, {...profile, loop: undefined}]));
+  const multiplier = (state, axis) => kernel.j(state.numeric.buckets, `GRecoil_${axis}`, `GRecoil_${axis}_singleorburst`, 1);
   const single = fireControl.selectedFireMode === 'Single';
   const shots = single ? 1 : fireControl.burstCount;
   const stockProfile = profiles[stockState.references.adsRecoilProfileId];
   const trajectory = (profile, horizontal, vertical) => {
     if (!profile) throw Error('Missing trigger recoil profile');
-    return chart.trajectory(profile, horizontal, vertical, single, shots);
+    return chart.trajectory(profile, horizontal, vertical, true, shots);
   };
   const usesChart = Number.isInteger(shots) && shots >= 1 && shots <= 200 &&
     chart?.version === 1 && chart.calculate === calculate && chart.kernel?.u === kernel.u && stockProfile &&
-    trajectory(stockProfile, stockState.value('GRecoil_H', 1), stockState.value('GRecoil_V', 1))
+    trajectory(stockProfile, multiplier(stockState, 'H'), multiplier(stockState, 'V'))
       .some(({x, y}) => x !== 0 || y !== 0);
   const coefficients = new Map();
   const round = value => Math.round((value + 2 ** -52) * 1e5) / 1e5;
@@ -170,15 +182,15 @@ export function createTriggerPattern(pack, stockState, fireControl, calculate, k
   const multipliers = new Map();
   const randomMultiplier = id => {
     if (!usesChart || !profiles[id]) return [1, 1];
-    if (!multipliers.has(id)) multipliers.set(id, randomMultipliers(profiles[id], shots, single));
+    if (!multipliers.has(id)) multipliers.set(id, randomMultipliers(profiles[id], shots, true));
     return multipliers.get(id);
   };
   return {
-    kind: (single ? 'single' : 'burst') + (usesChart ? '-trigger-chart-v1' : '-trigger-multiplier-v1'),
+    kind: (single ? 'single' : 'burst') + (usesChart ? '-trigger-chart-v2' : '-trigger-multiplier-v2'),
     shots: Number.isInteger(shots) && shots > 0 ? shots : null,
     randomMultiplier,
     score(state) {
-      const horizontal = state.value('GRecoil_H', 1), vertical = state.value('GRecoil_V', 1);
+      const horizontal = multiplier(state, 'H'), vertical = multiplier(state, 'V');
       if (!usesChart) return norm(horizontal, vertical);
       const id = state.references.adsRecoilProfileId, [mh, mv] = randomMultiplier(id);
       const points = trajectory(profiles[id], horizontal, vertical);
@@ -194,7 +206,7 @@ export function createTriggerPattern(pack, stockState, fireControl, calculate, k
       if (!profiles[profileId]) return 0;
       if (!coefficients.has(profileId)) {
         coefficients.set(profileId, ['horizontal', 'vertical']
-          .map(axis => sourceChartCoefficients(profiles[profileId], shots, axis, single)));
+          .map(axis => sourceChartCoefficients(profiles[profileId], shots, axis, true)));
       }
       const [x, y] = coefficients.get(profileId);
       const lower = displacementFloor(x, horizontal, 1) + displacementFloor(y, vertical, -1);

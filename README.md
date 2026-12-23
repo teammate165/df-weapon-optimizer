@@ -9,7 +9,10 @@ its Tencent playerhub image URLs). Socket icons load directly from dfttk.com.
 External assets may change or become unavailable. These assets belong to their
 respective owners. This is an independent, unofficial project.
 
-Source model: dfttk snapshot `20261210-midseason-balance.1`. Global/Garena validation,
+Credit: the stat calculator in `runtime/` is by [dfttk](https://dfttk.com/), with small
+project changes; it belongs to its authors, who do not endorse this project.
+
+Source model: game client tables, `client 1.103.37119.20`. Global/Garena validation,
 prices and translations remain provisional.
 
 Generate offers two search methods. **WASM** (default; Lowest Recoil

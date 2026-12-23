@@ -1,23 +1,23 @@
-import {attachmentBudget, createGenerateRun, slotState} from './generate-run.mjs?v=bc15550af9472673';
-import {createClient} from './deployment.js?v=bc15550af9472673';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=bc15550af9472673';
-import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=bc15550af9472673';
-import {decodeBuildCode,parseBuildCode} from './build-code.js?v=bc15550af9472673';
-import {slotIcons} from './assets/slot-icons.js?v=bc15550af9472673';
-import {portraits} from './assets/portraits.js?v=bc15550af9472673';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=bc15550af9472673';
-import {majorStatGroups,cardSections,statDefinition} from './stat-definitions.js?v=bc15550af9472673';
-import {createStatResponseView} from './stat-response-view.js?v=bc15550af9472673';
-import {createRecoilChart} from './recoil-chart.js?v=bc15550af9472673';
-import {createWeaponImage} from './weapon-layers.js?v=bc15550af9472673';
-import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=bc15550af9472673';
-import {detailedStats,familyConflict} from './detailed-stats.mjs?v=bc15550af9472673';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=bc15550af9472673';
-import {createCustomObjective,customStatLabel} from './custom-objective.js?v=bc15550af9472673';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=bc15550af9472673';
-import {fmt,plural} from './ui/format.js?v=bc15550af9472673';
-import {initDialogs,openDialog} from './ui/dialog.js?v=bc15550af9472673';
-import {createPopover} from './ui/popover.js?v=bc15550af9472673';
+import {attachmentBudget, createGenerateRun, slotState} from './generate-run.mjs?v=f446d7bd4ce8abcc';
+import {createClient} from './deployment.js?v=f446d7bd4ce8abcc';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=f446d7bd4ce8abcc';
+import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=f446d7bd4ce8abcc';
+import {decodeBuildCode,parseBuildCode} from './build-code.js?v=f446d7bd4ce8abcc';
+import {slotIcons} from './assets/slot-icons.js?v=f446d7bd4ce8abcc';
+import {portraits} from './assets/portraits.js?v=f446d7bd4ce8abcc';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=f446d7bd4ce8abcc';
+import {majorStatGroups,cardSections,statDefinition} from './stat-definitions.js?v=f446d7bd4ce8abcc';
+import {createStatResponseView} from './stat-response-view.js?v=f446d7bd4ce8abcc';
+import {createRecoilChart} from './recoil-chart.js?v=f446d7bd4ce8abcc';
+import {createWeaponImage} from './weapon-layers.js?v=f446d7bd4ce8abcc';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=f446d7bd4ce8abcc';
+import {detailedStats,familyConflict} from './detailed-stats.mjs?v=f446d7bd4ce8abcc';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=f446d7bd4ce8abcc';
+import {createCustomObjective,customStatLabel} from './custom-objective.js?v=f446d7bd4ce8abcc';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=f446d7bd4ce8abcc';
+import {fmt,plural} from './ui/format.js?v=f446d7bd4ce8abcc';
+import {initDialogs,openDialog} from './ui/dialog.js?v=f446d7bd4ce8abcc';
+import {createPopover} from './ui/popover.js?v=f446d7bd4ce8abcc';
 initDialogs();
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
@@ -26,6 +26,8 @@ const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
 const updateWeaponImage=createWeaponImage({canvas:$('gun-assembly'),fallback:$('gun-image'),caption:$('gun-image-caption')});
 const state={catalog:null,model:null,config:[],tunes:{},locks:new Set(),slot:null,preview:null,previewSerial:0,previewLoading:false,busy:false,tab:'builder',results:null,resultIndex:0,solutionPreview:null,solutionPreviewLoading:false};
 const forbiddenParts=new Set();
+// Parts the optimizer may not use: the hand-picked ones, plus every fire-rate part when that box is ticked.
+const excludedParts=()=>new Set([...forbiddenParts,...($('exclude-fire-timing').checked?state.model.fire_timing_parts:[])]);
 const labels={rearGrip:'Pistol grip',barrel:'Barrel',stock:'Stock',magazine:'Magazine',scope:'Optic',muzzle:'Muzzle',foregrip:'Foregrip',functional:'Rail accessory',unique:'Component'};
 const sockets={1:'Pistol grip',2:'Barrel',3:'Stock',4:'Handguard',5:'Magazine',6:'Muzzle',7:'Front sight',8:'Foregrip',9:'Rear sight',10:'Rail bipod',11:'Optic',12:'Magazine',13:'Rear optic',14:'Tactical',15:'Front rail',16:'Rear rail',17:'Top rail',18:'Bottom rail',19:'Left rail',20:'Right rail',21:'Optic mount',22:'Unique',23:'Upgrade kit',24:'Aux optic',25:'Aux optic',26:'Aux optic',27:'Handguard',28:'Stock pad',29:'Cheek rest',30:'Grip patch',31:'Side sight',32:'Top patch',33:'Bottom patch',34:'Left patch',35:'Right patch',36:'Barrel bipod',37:'Handguard kit',38:'Stock kit',39:'Barrel kit',40:'Top sight',41:'Raised sight',43:'Grip mount',44:'Magwell',45:'Lens hood',46:'Upper guard',47:'Gas system',48:'Hammer',49:'Trigger',50:'Raised sight',51:'Heat shield',52:'Bolt',53:'Pistol grip',54:'Charging handle',55:'Bowstring',56:'Grip panel',57:'Bow limbs',58:'Bow sight',59:'Arrow rest',60:'Stabilizer',61:'Release',62:'Lever',63:'Guard sight',64:'Guard sight',65:'Handguard',66:'Magazine',67:'Stock',68:'Pistol grip',69:'Raised sight',70:'Left rail',71:'Right rail',72:'Barrel',73:'Ammo',74:'Bowstring',75:'Stock',76:'Bolt kit',77:'Muzzle',78:'Line',79:'Reel',100:'Conflict',150:'Charm'};
 const name=id=>state.catalog?.weapons.find(w=>w.id===id)?.name??state.catalog?.names[id]??id;
@@ -171,9 +173,10 @@ function renderParts(){
  $('part-count').textContent=`${filtered.length} / ${ids.length}`;
  const previousScroll=$('parts-list').scrollTop;
  $('parts-list').innerHTML=filtered.map(id=>`<button class="part-card ${id===equippedId()?'equipped':''} ${forbiddenParts.has(id)?'excluded':''} ${id===(state.preview?.id??equippedId())?'selected':''}" data-part="${esc(id)}" aria-pressed="${id===(state.preview?.id??equippedId())}" title="${esc(id?name(id)+' · '+id:'Restore default / remove selection')}">${portrait(id,slotName(slot),slot.socketId)}<span class="part-copy"><span class="part-name">${id?esc(name(id)):slot.defaultItemId?'Default (bundled)':'No attachment'}</span><span class="part-changes" data-part-changes="${esc(id)}">Comparing stats...</span><small><span>${esc(costText(id))}</span>${id===equippedId()?'<b>EQUIPPED</b>':''}</small></span></button>`).join('')||'<p class="helper">No matching attachments.</p>';
- hidePartTooltip();$('parts-list').scrollTop=previousScroll;
+ hidePartTooltip();
  document.querySelectorAll('[data-part]').forEach(card=>{card.onclick=e=>{if(e.detail<2)previewPart(card.dataset.part);};card.ondblclick=()=>previewPart(card.dataset.part,true);card.onmouseenter=()=>showPartTooltip(card);card.onmouseleave=event=>{if(!partTooltip.contains(event.relatedTarget))partTooltip.scheduleHide();};card.onfocus=()=>requestAnimationFrame(()=>{if(card.isConnected&&document.activeElement===card)showPartTooltip(card);});card.onblur=()=>partTooltip.scheduleHide();});
  updateActions();refreshPartComparisons();
+ $('parts-list').scrollTop=previousScroll;  // After the stat lines are painted: they change the card heights.
 }
 const comparisonCache=new Map();
 const partTooltip=createPopover({id:'part-tooltip',className:'part-tooltip',width:400,placement:'side'});
@@ -256,12 +259,15 @@ function updateActions(){
  $('equip').hidden=!state.preview&&!state.previewLoading;$('equip').disabled=state.busy||state.previewLoading||!state.preview;$('equip').textContent=state.previewLoading?'Comparing…':'Equip attachment';$('cancel-preview').hidden=!state.preview&&!state.previewLoading;
  $('selection-info').textContent=state.preview?(state.preview.id?name(state.preview.id):'Restore default')+' · '+costText(state.preview.id):part?.source==='equipped'?name(part.itemId):'Default / empty slot. Select a part to compare.';
  $('kept-count').textContent=`${plural(state.locks.size,'slot')} kept`;
+ const timing=state.model?.fire_timing_parts??[];
+ $('fire-timing-help').textContent=timing.length?`Also covers fire modes and firing schedules. On this weapon: ${timing.map(name).join(', ')}.`:'No part changes the fire rate of this weapon.';
  $('excluded-count').textContent=`${plural(forbiddenParts.size,'part')} excluded`;
  $('excluded-count').title=[...forbiddenParts].map(name).join(', ');
  $('clear-optimizer-constraints').hidden=!state.locks.size&&!forbiddenParts.size;
  $('clear-optimizer-constraints').disabled=state.busy;
  updateOptimizerSummaries();
 }
+$('exclude-fire-timing').onchange=updateOptimizerSummaries;
 $('forbid-part').onclick=()=>{
  const itemId=state.preview?.id??equippedId();
  if(!itemId||state.busy||state.previewLoading)return;
@@ -346,8 +352,9 @@ async function renderTuningEffects(){
   return renderTuningEffects();
  }
  if(!tuningReference.current)return;
- // Held and unstable breath sway are fixed multiples of breath sway.
- const changes=statChanges(tuningReference.current,state.model.stats.current).filter(({path})=>!path.startsWith('stability.breathLegend.'));
+ // Held and unstable breath sway, airborne ADS and laser aim are fixed multiples of (or equal to) a stat already listed.
+ const derived=/^(stability\.breathLegend\.|handling\.airborneAdsTimeMs|waist\.laserAim)/;
+ const changes=statChanges(tuningReference.current,state.model.stats.current).filter(({path})=>!derived.test(path));
  box.innerHTML='<b>Vs default tuning</b> '+(changes.map(({label,unit,delta,tone})=>`<span class="${tone}">${esc(label)} ${signedPartNumber(delta)}${unitSuffix(unit)?' '+esc(unit):''}</span>`).join(' ')||'No stat change');
 }
 async function pumpCalibration(){
@@ -522,7 +529,7 @@ function updateOptimizerSummaries(){
  $('goal-summary').textContent=[optionText($('optimizer-preset')),...list].join(' · ');
  const minimums=['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').length,limits=$('limit-rows').children.length;
  const budget=$('mode').value==='sol'?[`Budget ${fmt(Number($('budget-0').value),0)}`]:[];
- $('requirements-summary').textContent=[...budget,minimums&&plural(minimums,'minimum'),limits&&plural(limits,'limit'),state.locks.size&&`${state.locks.size} kept`,forbiddenParts.size&&`${forbiddenParts.size} excluded`].filter(Boolean).join(' · ')||'None';
+ $('requirements-summary').textContent=[...budget,minimums&&plural(minimums,'minimum'),limits&&plural(limits,'limit'),state.locks.size&&`${state.locks.size} kept`,forbiddenParts.size&&`${forbiddenParts.size} excluded`,$('exclude-fire-timing').checked&&'Fire rate kept'].filter(Boolean).join(' · ')||'None';
  const effort=coordinatePasses()?`${$('optimizer-passes').value} passes`:optionText($('solver-time-limit')).replace(/ · .*/,'');
  $('search-summary').textContent=`${optionText($('optimizer-search-method'))} · ${effort}`;
 }
@@ -596,7 +603,7 @@ $('generate').onclick=async()=>{
   if(detailedLimits.active())input.stat_limits=detailedLimits.values();
   if(input.mode==='sol')input.budget=attachmentBudget(Number($('budget-0').value),state.catalog.weapons.find(w=>w.id===input.weapon_id));
   const costs=input.mode==='bd'?state.catalog.shop.partCosts:state.catalog.prices;
-  const {result,request:r}=await run.execute(input,{build:state.model.build,locks:state.locks,forbiddenParts,costs,name},{
+  const {result,request:r}=await run.execute(input,{build:state.model.build,locks:state.locks,forbiddenParts:excludedParts(),costs,name},{
    onSearch(){
     started=Date.now();
     status(coordinate?'Searching attachment and calibration passes...':'Searching attachment combinations, then calibrating...');
@@ -794,7 +801,7 @@ $('import-code-form').onsubmit=async event=>{
  event.preventDefault();setBusy(true);$('import-code-status').textContent='Decoding build code...';
  try{
   const {code,label,mode}=parseBuildCode($('import-code').value);
-  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=bc15550af9472673',location.href)});
+  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=f446d7bd4ce8abcc',location.href)});
   await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},'The Workshop could not mount every part of this build.');
   const modeName=$('mode').selectedOptions[0].textContent;
   $('import-code-dialog').close();$('import-code').value='';
