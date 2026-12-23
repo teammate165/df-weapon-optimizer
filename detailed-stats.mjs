@@ -5,7 +5,7 @@
 // Each entry:
 //   label, unit       display.
 //   direction         'max': the limit is an upper bound (value <= limit); 'min': a lower bound.
-//   path              where the calculator's attribute result (`attributes.mjs?v=f446d7bd4ce8abcc` `current`) shows the value; the
+//   path              where the calculator's attribute result (`attributes.mjs?v=f45be45fbfd859a8` `current`) shows the value; the
 //                     builder's stat display reads it there.
 //   value             how the value is computed from a build's native kernel state, as an expression (below).
 //                     tests/detailed_stat_registry.mjs checks it bit for bit against `path` on every weapon.
@@ -26,14 +26,13 @@
 //                                 (an undefined fallback takes the kernel default, `baseTargets[target] || 0`).
 //   ['read', source, ...keys]     pack data through the build's references (`detailedStatSources`); undefined
 //                                 when missing (optional chaining). A source with `rows` reads the row the build's
-//                                 `rows.target` value selects (a part's firing-animation swap) instead of its object;
-//                                 a build that selects no row reads the source's `absent` value.
+//                                 `rows.target` value selects (a part's firing-animation swap) instead of its object.
 //   ['num', c]  ['or', a, b] (a || b)  ['coalesce', a, b] (a ?? b)  ['add', a, b]  ['mul', a, b]  ['div', a, b]  ['fround', a]  ['floor', a]  ['abs', a]
 //   ['ratioToBase', a]            a / (a on the stock build without tactical effects), or 1 when that is 0
 //                                 (the calculator's normalization of `current` by `base`).
 //   ['overrideProduct', field]    the product of (1 + baseStatModifiers[field]) over the applied special-fire
 //                                 overrides, in the kernel's order.
-//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=f446d7bd4ce8abcc`), `scale`
+//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=f45be45fbfd859a8`), `scale`
 //                                 being that axis' recoil value; the chart's profile and fire modes come from the
 //                                 build state. The builder's "20-shot ... recoil" rows show this value.
 //
@@ -195,9 +194,8 @@ for (const stat of Object.values(detailedStats)) {
 }
 
 // Pack data an expression reads (`read`): a profile table chosen by one of the build's resolved references, or a
-// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=f446d7bd4ce8abcc` P).
-// `rows`: rows that parts swap in by an attribute's value; `absent`: what every read gives on a build that selects none, when
-// a part could. `data`: what the source holds, for the user.
+// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=f45be45fbfd859a8` P).
+// `rows`: rows that parts swap in by an attribute's value. `data`: what the source holds, for the user.
 export const detailedStatSources = {
   aiming: {reference: 'aimingProfileId', table: ['handling', 'aimingProfiles'], referenceTargets: {}},
   movement: {reference: 'movementProfileId', table: ['handling', 'movementProfiles'],
@@ -212,8 +210,8 @@ export const detailedStatSources = {
   weapon: {object: ['weapon']},
   // The build's firing-kick row: the weapon's own profile, or the client row a part swaps in
   // (`firingKickRows`, tools/import_client_firing_anim.py), by the build's firing-animation id.
-  // Without a row the client gives the gun no random or spring kick.
-  firingKick: {data: 'firing-kick data', absent: 0, object: ['firingKickProfile'],
+  // A weapon with no profile of its own has no kick stats, even with a part that swaps one in (tools/client_packs.py).
+  firingKick: {data: 'firing-kick data', object: ['firingKickProfile'],
     rows: {target: 'WeaponAppearanceTable.FiringAnimId', own: ['firingKickProfile', 'firingAnimId'], table: ['firingKickRows']}},
   cameraShake: {object: ['cameraShakeProfile']},
   // The ADS recoil profile (`recoilSpan` reads it from the state; mount bounds follow its replacements).
@@ -240,11 +238,9 @@ export function detailedStatSourceObject(pack, source, references, rowId) {
   return table?.[id];
 }
 
-/** What a `read` gives: the data at `keys` of the object it resolves to, or the source's `absent` value. */
+/** What a `read` gives: the data at `keys` of the object it resolves to. */
 export function readDetailedSource(pack, source, keys, references, rowId) {
-  const object = detailedStatSourceObject(pack, source, references, rowId);
-  const {rows, absent} = detailedStatSources[source];
-  return !object && rows && dig(pack, rows.table) ? absent : dig(object, keys);
+  return dig(detailedStatSourceObject(pack, source, references, rowId), keys);
 }
 
 /** Every target an expression reads (with `value`, or as a source's row target), and whether it has a 20-shot span term. */

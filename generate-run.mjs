@@ -11,7 +11,7 @@ export function attachmentBudget(total, weapon) {
   return total - weapon.price;
 }
 
-function prepareRequest(input, {build, locks, forbiddenParts, costs, name}) {
+function prepareRequest(input, {build, locks, forbiddenParts, fireTimingParts = [], costs, name}) {
   const locked_slots = [...locks];
   const fixed = input.config.filter(row => locked_slots.some(path =>
     path === row.slotPath || row.slotPath.startsWith(path + '/')));
@@ -22,6 +22,9 @@ function prepareRequest(input, {build, locks, forbiddenParts, costs, name}) {
   if (forbiddenLock) {
     throw Error(`${name(forbiddenLock.itemId)} is both locked and excluded. Unlock it or remove the exclusion.`);
   }
+  // The fire-rate checkbox limits what the optimizer may pick, so a part the user locked stays.
+  const lockedParts = new Set(fixed.filter(row => !row.keepDefault).map(row => row.itemId));
+  const forbidden = new Set([...forbiddenParts, ...fireTimingParts.filter(id => !lockedParts.has(id))]);
   if (input.mode === 'bd' || input.mode === 'sol') {
     const unpriced = fixed.find(({itemId, keepDefault}) =>
       itemId && !keepDefault && (!Number.isFinite(costs[itemId]) || costs[itemId] < 0));
@@ -31,7 +34,7 @@ function prepareRequest(input, {build, locks, forbiddenParts, costs, name}) {
     }
   }
   return structuredClone({...input, fixed, locked_slots,
-    ...(forbiddenParts.size ? {forbidden_item_ids:[...forbiddenParts]} : {}),
+    ...(forbidden.size ? {forbidden_item_ids:[...forbidden]} : {}),
   });
 }
 

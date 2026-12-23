@@ -1,8 +1,8 @@
-import {createTriggerPattern,randomMultipliers,timedRecoil} from './timed_recoil.mjs?v=f446d7bd4ce8abcc';
-import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=f446d7bd4ce8abcc';
-import {defaultRecoilWeights,validateWeights} from '../optimizer_weights.mjs?v=f446d7bd4ce8abcc';
-import {kickCoefficients,kickScore} from './kick_score.mjs?v=f446d7bd4ce8abcc';
-import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs?v=f446d7bd4ce8abcc';
+import {createTriggerPattern,randomMultipliers,timedRecoil} from './timed_recoil.mjs?v=f45be45fbfd859a8';
+import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=f45be45fbfd859a8';
+import {defaultRecoilWeights,validateWeights} from '../optimizer_weights.mjs?v=f45be45fbfd859a8';
+import {kickCoefficients,kickScore} from './kick_score.mjs?v=f45be45fbfd859a8';
+import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs?v=f45be45fbfd859a8';
 // Each preset supplies lower-is-better normalized loss plus diagnostic components.
 // The engine is independent of the particular game metrics being optimized.
 export const horizontalPatternLoss=(vertical,horizontal,speed)=>vertical+horizontalSpeedMultiplier(speed)*horizontal;

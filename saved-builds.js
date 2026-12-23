@@ -1,5 +1,5 @@
-import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=f446d7bd4ce8abcc';
-import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=f446d7bd4ce8abcc';
+import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=f45be45fbfd859a8';
+import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=f45be45fbfd859a8';
 const PREFIX='dfw_saved_v1_';
 const CHUNK_SIZE=3300,MAX_CHUNKS=4,MAX_STORAGE=32000;
 const YEAR=365*24*60*60;
