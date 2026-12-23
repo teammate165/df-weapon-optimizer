@@ -15,7 +15,7 @@ Shipped as phase 1 of the [live WebAssembly solver design](../superpowers/specs/
 - **Native:** the same commit, release build, `--threads 1`.
 - **Node:** `tools/prove_weapon.mjs`, 3 workers, 32 jobs, GPU off.
 
-Runs were back to back on an idle machine (24 logical CPUs). Scripts: [run.mjs](wasm-spike/run.mjs) (native vs WebAssembly) and [browser-model.cjs](wasm-spike/browser-model.cjs) (the model built in Chrome).
+Runs were back to back on an idle machine (24 logical CPUs). Scripts: [run.mjs](../optimization/wasm-spike/run.mjs) (native vs WebAssembly) and [browser-model.cjs](../optimization/wasm-spike/browser-model.cjs) (the model built in Chrome).
 
 ## Results
 
@@ -45,7 +45,7 @@ Runs were back to back on an idle machine (24 logical CPUs). Scripts: [run.mjs](
 
 ## Shipped (phase 1, 2026-12-08)
 
-Lowest Recoil Exact in Chrome on a local `--public` export, Detonation, kick only, one run at a time, through `createStaticClient` with 4 workers ([live-timings.cjs](wasm-spike/live-timings.cjs)). WebAssembly runs one thread; Node Exact ordinary was capped at 300 s.
+Lowest Recoil Exact in Chrome on a local `--public` export, Detonation, kick only, one run at a time, through `createStaticClient` with 4 workers ([live-timings.cjs](../optimization/wasm-spike/live-timings.cjs)). WebAssembly runs one thread; Node Exact ordinary was capped at 300 s.
 
 | Weapon | WebAssembly | Node (`engine=node`) | WebAssembly certificate |
 |---|---:|---:|---|

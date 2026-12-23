@@ -1,6 +1,6 @@
 // Named stat-target sets shared by the scorers.
 //
-// Step 1 of refactor #4 (docs/optimization/solver_modularity_review.md §4). The Node Exact ordinary and branch-bound
+// Step 1 of refactor #4 (docs/archive/solver_modularity_review.md §4). The Node Exact ordinary and branch-bound
 // sets were removed with those solvers (2026-12-21).
 //
 // Browser-safe: no Node APIs. Shipped to the static site's model/ directory

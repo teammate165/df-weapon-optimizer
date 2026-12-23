@@ -1,6 +1,6 @@
 # Mission — Diagnose slow exhaustive searches
 
-Hands-on lessons for reading Exact ordinary solver evidence. Start with [lesson 1: diagnose an exhaustive search](0001-diagnose-an-exhaustive-search.html) and keep the [solver-log checklist](solver-log-checklist.html) open as a reference.
+Hands-on lessons for reading solver evidence. The worked example is a log from the Node solver, Exact ordinary, retired on 2026-12-21; for the Rust solver use the `diagnose-rust-stall` skill. Start with [lesson 1: diagnose an exhaustive search](0001-diagnose-an-exhaustive-search.html) and keep the [solver-log checklist](solver-log-checklist.html) open as a reference.
 
 ## Why
 
@@ -26,7 +26,7 @@ Changing the optimizer or restarting a sweep during the lesson.
 
 - [M250 completed report](../../.scratch/detonation-arsenal-webgpu-20261130-021217/18040000003-bd-2.json) provides phase totals, partitions, and replayed witnesses.
 - [M250 progress log](../../.scratch/detonation-arsenal-webgpu-20261130-021217/18040000003-bd-2.log) gives timestamped counters for diagnosing progress inside a phase.
-- [Worker aggregation](../../tools/exact_ordinary_node_pool.mjs) defines how unknown partition bounds, scored candidates, and completed shards contribute to progress.
+- Worker aggregation (`tools/exact_ordinary_node_pool.mjs`, retired; in git history) defined how unknown partition bounds, scored candidates, and completed shards contribute to progress.
 
 ### Gaps
 

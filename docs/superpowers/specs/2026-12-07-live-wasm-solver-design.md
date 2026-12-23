@@ -2,7 +2,7 @@
 
 ## Intent
 
-The live site's Lowest Recoil search (Node Exact ordinary in browser workers) is 5–90× slower than the Rust solver run as WebAssembly on one thread, with identical certificates ([spike](../../optimization/wasm_solver_spike.md)). Ship the Rust solver to the site so visitors get certified Lowest Recoil builds in seconds. Once it matches the Node solver's coverage on the site, retire Node Exact ordinary, so each bound is written once, in Rust ([ADR 0002](../../adr/0002-rust-solver-rust-native-and-wasm.md)).
+The live site's Lowest Recoil search (Node Exact ordinary in browser workers) is 5–90× slower than the Rust solver run as WebAssembly on one thread, with identical certificates ([spike](../../archive/wasm_solver_spike.md)). Ship the Rust solver to the site so visitors get certified Lowest Recoil builds in seconds. Once it matches the Node solver's coverage on the site, retire Node Exact ordinary, so each bound is written once, in Rust ([ADR 0002](../../adr/0002-rust-solver-rust-native-and-wasm.md)).
 
 ## Goals
 

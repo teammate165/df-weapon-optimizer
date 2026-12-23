@@ -1,4 +1,4 @@
-﻿# Pruning and certificates
+# Pruning and certificates
 
 For each partial state n let C(n) be its legal complete descendants. Include every legal mount and slider outcome, or use a proven covering overapproximation. For each descendant, require K ≥ L(n) and P ≤ H(n). Bounds may be weak. Use an unrestrictive bound for unsupported operations. The following rules concern the [three-output contract](problem_definition.md).
 
@@ -110,7 +110,7 @@ The kick subproblem uses the same ordered native bucket fold and deterministic n
 
 Let H be a certified upper bound on the fixture maximum and m a feasible evaluated build with gain at least H/2. The true maximum is at most H, so m qualifies for Minimum Acceptable even before the true threshold is known. A branch whose cost lower bound exceeds the cost of m cannot win Minimum Acceptable. At equal cost it cannot win if its gain upper bound is at most the gain of m, under the higher-gain tie rule. A branch can be dropped only if its independent Maximum and Balanced checks also exclude improvement. Use this rule only with a valid fixture-wide upper bound, an already evaluated feasible incumbent, and valid branch cost and gain bounds.
 
-Prioritizing mount paths changes traversal only. Every decision still branches over the same compiled choices and keeps the same compatibility constraints, including unresolved parent choices. The regression compares reordered and default traversals without gain cuts and checks that a cheaper feasible build below the conservative half-max threshold can still win once the true maximum is known. It also checks that a more expensive branch is skipped once a qualifying cheap incumbent is available. [Regression](../../tests/full-ordinary-search-pruning.mjs).
+Prioritizing mount paths changes traversal only. Every decision still branches over the same compiled choices and keeps the same compatibility constraints, including unresolved parent choices. The regression compares reordered and default traversals without gain cuts and checks that a cheaper feasible build below the conservative half-max threshold can still win once the true maximum is known. It also checks that a more expensive branch is skipped once a qualifying cheap incumbent is available. Regression (no longer kept).
 
 ## Balanced with certified price endpoints
 
@@ -118,7 +118,7 @@ Let m be the certified Minimum Acceptable cost and M the certified Maximum Perfo
 
 For integer nonnegative costs, an unresolved branch with cost lower bound L, cost upper bound U and gain upper bound H has eligible costs in [max(L, m + 1), min(U, M - 1)]. The branch is infeasible when that interval is empty. For H at least zero, divide H by the lower end. For negative H, divide by the upper end. These choices yield an upper bound on gain per point by monotonicity of division for positive denominators. Resolved layouts use their exact cost for both ends. Unresolved mounts can leave U unbounded. A branch can be cut if its ratio bound is below the incumbent ratio, or if it ties and its gain bound cannot beat the incumbent gain.
 
-The regression filters a finite set independently and checks the winning value, including a cheaper out-of-window ratio winner and an in-window winner whose gain is matched by a cheaper excluded build. It also checks strict endpoint exclusion, a window with no legal integer cost, negative gains and a stopped search with an unresolved bound. Apply the integer-adjusted bound only to integer pricing. [Regression](../../tests/full-ordinary-search-pruning.mjs).
+The regression filters a finite set independently and checks the winning value, including a cheaper out-of-window ratio winner and an in-window winner whose gain is matched by a cheaper excluded build. It also checks strict endpoint exclusion, a window with no legal integer cost, negative gains and a stopped search with an unresolved bound. Apply the integer-adjusted bound only to integer pricing. Regression (no longer kept).
 
 
 With a strict performance floor F from the certified Minimum Acceptable row, a branch is also ineligible when H is at most F. A gain exactly equal to F fails eligibility. This holds independently of the ratio bound. The regression verifies that a cheaper ratio winner at exactly F is excluded, and that a price window containing only gains at or below F certifies no Balanced build.
@@ -127,7 +127,7 @@ For incremental gain per point, subtract F from H and divide by the smallest pos
 
 ### Relative Minimum Acceptable threshold
 
-For a fixed share s in (0, 1], the true threshold is s times the attainable maximum gain. Multiplying the available lower and upper maximum bounds by s preserves their order. The archive lookup at the scaled upper bound gives a certainly qualifying incumbent. The scaled lower bound gives the optimistic threshold used to preserve unresolved cheaper contenders. A pre-certified fixture-wide upper bound H still supports the guaranteed-incumbent cut when a feasible row reaches sH. Equality at the threshold qualifies. The 60% fixture checks equality, the cheaper rejected row and the interrupted lower-cost certificate. [Regression](../../tests/full-ordinary-search-pruning.mjs).
+For a fixed share s in (0, 1], the true threshold is s times the attainable maximum gain. Multiplying the available lower and upper maximum bounds by s preserves their order. The archive lookup at the scaled upper bound gives a certainly qualifying incumbent. The scaled lower bound gives the optimistic threshold used to preserve unresolved cheaper contenders. A pre-certified fixture-wide upper bound H still supports the guaranteed-incumbent cut when a feasible row reaches sH. Equality at the threshold qualifies. The 60% fixture checks equality, the cheaper rejected row and the interrupted lower-cost certificate. Regression (no longer kept).
 
 ### Exact search across four partitions
 
@@ -221,7 +221,7 @@ With the same guards, controls whose targets affect only view settings, breath
 scale, aim movement sway, ADS movement speed or bullet velocity use one legal
 representative. These targets do not enter the recoil objective, the handling
 tie-break, the main-stat floors or the fixed chart. Unknown controls keep all
-their positions. [Exhaustive parity suite](../../tests/exact_ordinary_bounds.mjs).
+their positions. Exhaustive parity suite (no longer kept).
 
 ## Witness-backed priced mount cuts
 
@@ -238,7 +238,7 @@ Suffix sets with more than 2,048 entries disable this check at that depth
 and all earlier depths. Non-integer prices, incomplete witness coverage
 and unsupported native loss enclosures also leave the branch searchable.
 The existing pattern-cap bound runs first when applicable.
-[Native mount-cut regression](../../tests/exact_ordinary_mount_bounds.mjs).
+Native mount-cut regression (no longer kept).
 
 Staged searches use the chart floor from the loss enclosure for the pattern
 cap in the same pass. A declined loss enclosure falls back to the separate
@@ -269,7 +269,7 @@ the four presence and absence combinations. Unsupported writers, optional
 sets above the limit, and domains that exceed the work cap keep the existing
 norm floor. Balanced can use the same
 native kick floor when there is no pattern cap.
-[Native enumeration and mount parity](../../tests/exact_ordinary_mount_bounds.mjs).
+Native enumeration and mount parity (no longer kept).
 
 Once all Max partitions close, Min uses the fixed threshold
 `0.6 * maximum.score`. For a lower bound `L` its optimistic score is
@@ -309,7 +309,7 @@ proof. The same-price grouping is limited to ordinary sight and magwell
 leaf choices with the same host availability, the same ordered native
 static operations, and only view calibration. The groups exclude locked
 paths and items with mount, occupancy, special-fire or ammo dependencies.
-The applied result uses a concrete legal attachment. [Grouping regression](../../tests/exact_ordinary_choice_groups.mjs).
+The applied result uses a concrete legal attachment. Grouping regression (no longer kept).
 
 For stock, uncapped CI-19 Detonation, the staged solver replays catalog starts
 to initialize the archive. It verifies each mount selection against the
@@ -318,7 +318,7 @@ before scoring. A start supplies a feasible witness. Proof still requires
 every partition in the corresponding phase to close. The earlier traversal
 of barrel and muzzle choices in CI-19 Max and Balanced and AKS-74 Detonation
 Max changes the order of visits only.
-[Start and partition regression](../../tests/exact_ordinary_workers.mjs).
+Start and partition regression (no longer kept).
 
 For admitted stat mappings, an integer-valued main stat with only integer
 addends can use the finite grid inside its interval. The bound evaluates
@@ -414,7 +414,7 @@ best loss and within 2 of it; the earlier enclosure left the double-riser
 layout 17 points below. The fixture also asserts that product sets were used
 and that staged results with 1 and 4 jobs match the exhaustive certificate.
 [Native oracle](../../tests/native_oracle.mjs). Measured
-effect: [solver performance](solver_performance.md#changes-and-measured-effect).
+effect: [solver performance](../archive/node_solver_performance.md#changes-and-measured-effect).
 
 ## Interchangeable patch slots
 
@@ -640,7 +640,7 @@ canonical tied certificate, identical certificates with packages,
 dominance, forecast and symmetry off, and staged with 1, 4 and 8 jobs. The
 first also records every forecast with mount bounds off and asserts each is
 at most the exhaustive best loss of its rest. Measured effect:
-[solver performance](solver_performance.md#changes-and-measured-effect).
+[solver performance](../archive/node_solver_performance.md#changes-and-measured-effect).
 
 ## Exact ties
 
@@ -716,7 +716,7 @@ frozen list in `tools/exact_ordinary_domain.mjs`, each pointing to its proof
 or request field. A removal the solver cannot attribute is reported as
 `unexplained`. The oracle fails on any reason outside the list and checks that
 a request without exclusions keeps the CI-19 handguard panels in the domain.
-The 2026-11-30 sweep (solver_performance.md) removed patches and lasers with no
+The 2026-11-30 sweep ([record](../archive/node_solver_performance.md)) removed patches and lasers with no
 such reason and still certified its results.
 
 Three shard-level reductions have no section above:
@@ -725,7 +725,7 @@ Three shard-level reductions have no section above:
   `validateExactMountPartitions` checks that the partitions cover every legal
   choice of each split path exactly once, so their union is the full domain.
   A piece split from a running job
-  ([splitting an open partition](problem_definition.md#splitting-an-open-partition))
+  ([splitting an open partition](../archive/exact_search_partitions.md#splitting-an-open-partition))
   is a partition of that job's remaining walk. Owner and pieces walk exactly the
   owner's walk domain, and `validateExactPartitionSplits` checks that each piece
   lies inside its parent and that sibling pieces are disjoint. Splitting removes

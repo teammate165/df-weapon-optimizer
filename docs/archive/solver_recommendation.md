@@ -10,7 +10,7 @@ Start with a scoped beta for grouped ordinary M4A1 Detonation, under the source 
 
 The release-gate table moved to [problem definition](../optimization/problem_definition.md#release-gates).
 
-The Balanced beta candidate maximizes modeled gain above the line between the certified endpoints, within the strict price and gain window. The ordinary M4A1 fixture reached 70.4% of the additional gain for 43.75% of the additional cost. Local production smoke tests passed for the existing optimizer and the research Worker passed a separate cancellation and timeout test. [Comparison and test scope](../optimization/category_rules.md#balanced-efficiency-and-browser-checks).
+The Balanced beta candidate maximizes modeled gain above the line between the certified endpoints, within the strict price and gain window. The ordinary M4A1 fixture reached 70.4% of the additional gain for 43.75% of the additional cost. Local production smoke tests passed for the existing optimizer and the research Worker passed a separate cancellation and timeout test. [Comparison and test scope](category_rule_studies.md#balanced-efficiency-and-browser-checks).
 
 The narrow fixture establishes feasibility of the custom JavaScript worker. Start by integrating it behind an eligibility flag and exercising the actual production request, deadline and result lifecycle. Engine replacement and more workers can wait for profiling that shows a launch bottleneck.
 

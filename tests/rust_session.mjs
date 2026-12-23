@@ -1,4 +1,4 @@
-// Rust progress hook (plan docs/superpowers/plans/2026-12-07-live-wasm-solver.md, Task 1): `solve --threads 1
+// Rust progress hook (plan docs/archive/plans/2026-12-07-live-wasm-solver.md, Task 1): `solve --threads 1
 // --hook-ms N` prints {"hook":<progress line>,"results":[rows]} lines with the current picks, for the browser runner,
 // and must not change the search: results and per-phase node counts equal the run without the hook.
 //

@@ -1,4 +1,4 @@
-// Host-neutral Rust core (plan docs/superpowers/plans/2026-12-07-live-wasm-solver.md, Task 2): the request
+// Host-neutral Rust core (plan docs/archive/plans/2026-12-07-live-wasm-solver.md, Task 2): the request
 // mapping, row replay and result conversion the browser runner shares with the Node CLI. No node:* imports anywhere in
 // its import graph, and the mapping equals what `solveRust` sent before the move (captured 2026-12-07).
 //

@@ -1,12 +1,12 @@
 # Exact ordinary sweep history
 
-Historical record of earlier catalog sweeps, slow-case profiles, and solver iterations prior to the latest [sweep status](README.md). Merges the former `history.md` and `history.md` (2026-12-02).
+Historical record of earlier catalog sweeps, slow-case profiles, and solver iterations prior to the latest [sweep status](../../sweeps/README.md). Merges the former `history.md` and `history.md` (2026-12-02).
 
 ## 1. Five-minute release checks and early 204-case sweep (2026-11-21)
 
-- **Tuned CI-19 Detonation:** Certified Max at 940 points, Min at 560, Balanced at 640 in 159.64 s ([request](../../data/optimizer_validation/catalog_handoff_20261121/ci19-release-gate-request.json), [strict report](../../data/optimizer_validation/catalog_handoff_20261121/ci19-strict-finite-kick.json)).
-- **M4A1 Detonation:** Timed out at 300 s with 4 workers, then certified in 692.57 s (Max/Min/Balanced) with 8 workers and 32 partitions ([gate report](../../data/optimizer_validation/catalog_handoff_20261121/catalog-release-gate-final.json)).
-- **Reduced oracle & smoke:** 207 reduced native oracle pairs and 138 priced short full-budget smoke cases passed ([oracle](../../data/optimizer_validation/catalog_handoff_20261121/catalog-exact-final-new-native.json), [smoke](../../data/optimizer_validation/catalog_handoff_20261121/catalog-exact-full-budget-smoke.json)).
+- **Tuned CI-19 Detonation:** Certified Max at 940 points, Min at 560, Balanced at 640 in 159.64 s ([request](../../../data/optimizer_validation/catalog_handoff_20261121/ci19-release-gate-request.json), [strict report](../../../data/optimizer_validation/catalog_handoff_20261121/ci19-strict-finite-kick.json)).
+- **M4A1 Detonation:** Timed out at 300 s with 4 workers, then certified in 692.57 s (Max/Min/Balanced) with 8 workers and 32 partitions ([gate report](../../../data/optimizer_validation/catalog_handoff_20261121/catalog-release-gate-final.json)).
+- **Reduced oracle & smoke:** 207 reduced native oracle pairs and 138 priced short full-budget smoke cases passed ([oracle](../../../data/optimizer_validation/catalog_handoff_20261121/catalog-exact-final-new-native.json), [smoke](../../../data/optimizer_validation/catalog_handoff_20261121/catalog-exact-full-budget-smoke.json)).
 - **Halted 204-case unlimited sweep:** Certified M4A1 Detonation (692.57 s) and M4A1 Operations (1,921.49 s), then halted during M4A1 Warfare Max with 202 cases remaining.
 
 ## 2. Priced Detonation + Operations GPU sweep and 10-case rerun (2026-11-22)
@@ -69,7 +69,7 @@ Follow-up improvements validated from these profiles:
 ## 4. November 29 fixed-layout sweep & earlier Handling-60 Anytime benchmark
 
 - **Nov 29 fixed-layout sweep:** Certified 65 of 68 weapons (M250 and QJB 201 skipped on request, AS Val errored/retried). Slowest 13 cases and PSG-1 follow-ups are documented in [slow-weapon investigations](history.md) and [PSG-1 proof](psg1_detonation_proof.md).
-- **Nov 30 global Detonation sweep:** Certified 56 weapons, skipped 11 (slow Burst/legacy/DMR cases), 1 AS Val error; led to the M16A4/SVD/PTR-32/AS Val probes and the subsequent 68/68 completion in [Detonation sweep status](README.md).
+- **Nov 30 global Detonation sweep:** Certified 56 weapons, skipped 11 (slow Burst/legacy/DMR cases), 1 AS Val error; led to the M16A4/SVD/PTR-32/AS Val probes and the subsequent 68/68 completion in [Detonation sweep status](../../sweeps/README.md).
 - **AN-94 & CI-19 Detonation Handling >= 60 anytime benchmark:** With one standard Anytime worker (30 s budget, 35/35/30 weights, Handling >= 60, release `9140cb5453153f4a`), AN-94 (`800` cap, Insight 2x locked at `11`) reached Max `800 / 48.03548` (61 Handling), Balanced `620 / 54.86917`, Min `460 / 67.55134` in 29,609 evaluations; CI-19 (`2,000` cap, Prism 2x at `11` + High Flow Gas Block at `2/47`) reached Max `980 / 34.90607` (64 Handling), Balanced `820 / 43.07692`, Min `760 / 48.82587` in 16,383 evaluations (best found).
 
 ## 5. November 29 slow-weapon investigations and worker experiments
@@ -148,5 +148,4 @@ Three bounded worker experiments tested candidate speedups on G3, AKM, AK-12, an
 
 ## Full 2026-12-01 investigation notes
 
-The complete per-case investigation write-ups from the former development handoff are preserved verbatim in [development_handoff_2026-12-01.md](../archive/development_handoff_2026-12-01.md). They cover the Ash-12, M16A4, G3, AK-12, PTR-32, M250 and QJB 201 probes, mount-bound experiments and the ten-case rerun.
-The original per-topic sweep write-ups from the same date are preserved verbatim in [archive/sweep_notes_2026-12-01/](../archive/sweep_notes_2026-12-01/).
+The verbatim write-ups this page condenses were removed from the tree on 2026-12-23. Read them at commit `19110f2`: the [development handoff](https://github.com/teammate165/df-weapon-optimizer/blob/19110f2/docs/archive/development_handoff_2026-12-01.md) (Ash-12, M16A4, G3, AK-12, PTR-32, M250 and QJB 201 probes, mount-bound experiments, the ten-case rerun) and the [per-topic sweep notes](https://github.com/teammate165/df-weapon-optimizer/tree/19110f2/docs/archive/sweep_notes_2026-12-01).

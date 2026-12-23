@@ -1,4 +1,4 @@
-// The Rust solver as WebAssembly through the browser runner (plan docs/superpowers/plans/
+// The Rust solver as WebAssembly through the browser runner (plan docs/archive/plans/
 // 2026-12-07-live-wasm-solver.md, Task 3): builder/wasm-solver.mjs's own WASI shim, not node:wasi. Results and
 // per-phase node counts must equal the native binary at one thread, in every mode; a stop keeps the incumbent rows
 // as Best found.

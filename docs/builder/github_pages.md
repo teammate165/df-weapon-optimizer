@@ -14,13 +14,12 @@ checkouts use repository-local personal commit identity and GitHub CLI
 authentication; global work-account configuration is preserved.
 
 The static export runs the same builder model and the Workshop search methods in
-module Web Workers: Exact ordinary (shown as WASM, the default) and Coordinate passes (see
-[catalog exact search](#catalog-exact-ordinary-preview)). The
-Anytime search was retired on 2026-12-06 ([archived guide](../archive/anytime_optimizer.md)); Coordinate passes runs in one Worker.
-**Lowest Recoil** (since 2026-12-08) and **Custom** (since 2026-12-22) with **Exact ordinary** run the Rust solver compiled to WebAssembly on one
+module Web Workers: WASM (the default; see [catalog exact search](#catalog-exact-search)) and
+Coordinate passes, which runs in one Worker.
+**WASM** is the Rust solver compiled to WebAssembly, for Lowest Recoil and Custom. It runs on one
 thread, with every returned build re-checked by the JavaScript calculator; **Stop search** keeps the best builds found as
-Best found. If `solver.wasm` fails to load or the request is one it does not model, the search reports that error:
-the Node Exact ordinary solver it used to fall back to was retired on 2026-12-21.
+Best found. If `solver.wasm` fails to load or the request is one it does not model, the search reports that error;
+there is no fallback solver.
 The build compiles the module with Cargo: install Rust and run `rustup target add wasm32-wasip1` once
 ([design](../superpowers/specs/2026-12-07-live-wasm-solver-design.md)).
 Python/Node.js and SQLite are needed only to regenerate the export,
@@ -96,10 +95,9 @@ preserved. If CLI accounts change, first run
 
 Build an isolated local export with
 `python tools/build_github_pages.py --output .scratch/pages-catalog-exact`.
-Open the export, select **Lowest Recoil**, then select **Exact ordinary** in
-the search-method menu: the Rust solver runs as WebAssembly, proving
-Max, then Min using Max's exact score, then Balanced inside the certified price
-window. Warfare has one unpriced Max. Every returned build replays through the
+Open the export, select **Lowest Recoil**, then select **WASM** in
+the search-method menu. Detonation proves Max, then Min from Max's exact score, then Balanced
+between their prices; Operations proves Max and its alternates; Warfare has one unpriced Max. Every returned build replays through the
 native builder before Apply Build becomes available. Run
 `node tests/wasm_solver_browser.cjs` with `STATIC_SITE_URL` and
 `RUST_DATA` to check certificates, stop, time limit and load failure.

@@ -37,11 +37,11 @@ An isolated audit paired the mount floor with the layout-root floor on the first
 
 Barrel `13020000512` emits fixed `0.92` random kick and `0.88` spring kick multipliers, triggering the old same-factor guard in `tools/branch_native_ranges.mjs`.
 
-The shared finite kick bound in [`tools/branch_native_ranges.mjs`](../../tools/branch_native_ranges.mjs#L125) now tracks positive fixed random and spring factors separately (enclosing both native fold orders while sharing calibration sum and Stability scale). Matched barrel-`13020000512` Max trials at the certified cutoff:
+The shared finite kick bound in [`tools/branch_native_ranges.mjs`](../../../tools/branch_native_ranges.mjs#L125) now tracks positive fixed random and spring factors separately (enclosing both native fold orders while sharing calibration sum and Stability scale). Matched barrel-`13020000512` Max trials at the certified cutoff:
 
 | Stock partition | Baseline layouts in 12 s (open) | New layouts to close | New elapsed |
 | --- | ---: | ---: | ---: |
 | 14 | 15,213 | 0 | 3.90 s |
 | 23 | 13,113 | 2 | 3.51 s |
 
-Validated in [`tests/branch_native_ranges.mjs`](../../tests/branch_native_ranges.mjs) and [`tests/exact_ordinary_mount_bounds.mjs`](../../tests/exact_ordinary_mount_bounds.mjs). Whole-weapon intact partition timing under the shared fix was subsequently observed in the Nov 30 WebGPU sweep (10m 06s total).
+Validated in [`tests/branch_native_ranges.mjs`](../../../tests/branch_native_ranges.mjs) and [`tests/exact_ordinary_mount_bounds.mjs`](../../../tests/exact_ordinary_mount_bounds.mjs). Whole-weapon intact partition timing under the shared fix was subsequently observed in the Nov 30 WebGPU sweep (10m 06s total).

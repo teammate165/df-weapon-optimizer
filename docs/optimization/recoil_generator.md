@@ -1,6 +1,6 @@
 # Experimental recoil generator
 
-Current interactive search: **Coordinate passes** (described below; also the engine for requests that name no method) and **Exact ordinary** ([problem definition](problem_definition.md), [category rules](category_rules.md)). Production Generate no longer uses the historical top-5% gate or `generateSCIP` ([SCIP reference](../archive/scip_reference.md)). Legacy `passes` requests map to the configured search behavior.
+The Workshop searches with the **Rust solver** (WASM; the default) or **Coordinate passes** (described below; also the engine for requests that name no method): [problem definition](problem_definition.md), [category rules](category_rules.md). Production Generate no longer uses the historical top-5% gate or `generateSCIP` ([SCIP reference](../archive/scip_reference.md)). Legacy `passes` requests map to the configured search behavior.
 
 Run from the repository root with Python 3 and Node.js:
 
@@ -22,7 +22,7 @@ Example with constraints:
 {"weapon_id":"18010000001","mode":"detonation","preset":"recoil","minimum_stats":{"control":40,"handling":60,"stability":50,"accuracy":45},"passes":8}
 ```
 
-**Max** maximizes the displayed recoil improvement score, breaking equivalent-recoil ties by Handling loss, then attachment cost. Public `score` is `100 - loss` (default `0`, higher better); internal `loss` is default `100` (lower better). **Min** minimizes cost while retaining at least **50% of the best-found improvement over default** (note: staged Exact ordinary uses 60% in its category rules where specified; check [category rules](category_rules.md)). **Balanced** selects a knee from the feasible cost/score frontier above the quality floor: normalizing extra cost as `x` and recovered performance as `y`, maximizing `y - x` (ties prefer smaller squared distance to `(0, 1)`, then lower cost). Categories must be physically distinct; missing alternatives are marked `unavailable` rather than duplicated.
+**Max** maximizes the displayed recoil improvement score, breaking equivalent-recoil ties by Handling loss, then attachment cost. Public `score` is `100 - loss` (default `0`, higher better); internal `loss` is default `100` (lower better). **Min** minimizes cost while retaining at least **60% of the best-found improvement over stock** (`cheapestGate`; [category rules](category_rules.md)). **Balanced** selects a knee from the feasible cost/score frontier above the quality floor: normalizing extra cost as `x` and recovered performance as `y`, maximizing `y - x` (ties prefer smaller squared distance to `(0, 1)`, then lower cost). Categories must be physically distinct; missing alternatives are marked `unavailable` rather than duplicated.
 
 `minimum_stats` permits Control, Handling, Stability, and Accuracy with finite nonnegative effective points (plus optional `detailed_limits` in builder/API searches). Results expose `stats`, `baseline_stats`, and `effective_stats`. For compatibility, `"effectiveness_targets":[60,85,95]` still returns custom targets (`selection:"custom_targets"`).
 
@@ -86,7 +86,7 @@ The user fired the [recoil isolation builds](../research/2026-12-20-recoil-isola
 - **Default weights:** pattern 60, camera shake 25, kick 15 (stored as 0.6/0.25/0.15).
 - **Custom:** the entry *Perceived recoil* (`perceivedRecoil`, lower only) is this loss at the default weights.
 - **Highest Agility** was removed ([archived](../archive/agility_optimizer.md)); saves made with it load their build only.
-- **Node Exact ordinary** has no branch bound for this score (it is being retired); the Rust solver bounds each squared term from its base's lower bound.
+- **Rust solver:** it bounds each squared term from its base's lower bound.
 
 Saves are stamped `perceived-v1`; older Lowest Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/rust_scoring.mjs`.
 

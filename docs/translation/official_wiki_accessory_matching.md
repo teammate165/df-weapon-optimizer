@@ -8,7 +8,7 @@ Applied: 340 missing names filled provisionally; all 162 existing entries preser
 
 Names are linked by shared item ID, not fuzzy text translation. The official Chinese locale is Traditional Chinese; the local original is Simplified Chinese. Official-source matching does not establish current in-game patch verification. Internal components and weapons are outside this import.
 
-Machine-readable pairs, source links, unmatched IDs, and existing-name differences: `data/official_accessory_names.json` (written on apply). Source discovery: [official_wiki_accessory_source.md](official_wiki_accessory_matching.md#official-wiki-accessory-source).
+Machine-readable pairs, source links, unmatched IDs, and existing-name differences: `data/official_accessory_names.json` (written on apply). Source discovery: [official_wiki_accessory_source.md](#official-wiki-accessory-source).
 
 Reproduce: `python tools/match_official_accessories.py` (preview); add `--apply` to fill missing names. Existing names/status/notes are preserved.
 
@@ -48,8 +48,8 @@ Requests and local snapshots:
 
 | method field | param field (JSON string) | Snapshot |
 | --- | --- | --- |
-| `projectd_oversea/config.list` | `{"configType":"all"}` | [configuration](../../.scratch/official-wiki/config_response.json) |
-| `projectd_oversea/object.list` | `{"primary":"acc","second":"","third":"","objectID":""}` | [accessories](../../.scratch/official-wiki/accessories_response.json) |
+| `projectd_oversea/config.list` | `{"configType":"all"}` | configuration (no longer kept) |
+| `projectd_oversea/object.list` | `{"primary":"acc","second":"","third":"","objectID":""}` | accessories (no longer kept) |
 
 Responses returned `iRet=0` and `jData.data.code=0`. Configuration is under `jData.data.data.config`; accessories are under `jData.data.data.list`. The accessory response contains 433 records with 433 distinct `objectID` values. `id` is a separate wiki record identifier; preserve `objectID` for catalog matching. Example: `objectID=13020000173`, `objectName={{13020000173.name}}`, `secondClass=accBarrel`.
 
@@ -57,8 +57,8 @@ Responses returned `iRet=0` and `jData.data.code=0`. Configuration is under `jDa
 
 Configuration supplies the complete localization URLs. The frontend merges a static UI dictionary with these external dictionaries, resolving item names using their `objectID` keys:
 
-- [English data dictionary](https://deltaforcewiki.vasdgame.com/playerhub/40001/language/language_en_2025012019.json), snapshot [language_en.json](../../.scratch/official-wiki/language_en.json).
-- [Traditional Chinese data dictionary](https://deltaforcewiki.vasdgame.com/playerhub/40001/language/language_zh-tw_2025012019.json), snapshot [language_zh-tw.json](../../.scratch/official-wiki/language_zh-tw.json).
+- [English data dictionary](https://deltaforcewiki.vasdgame.com/playerhub/40001/language/language_en_2025012019.json), snapshot language_en.json (no longer kept).
+- [Traditional Chinese data dictionary](https://deltaforcewiki.vasdgame.com/playerhub/40001/language/language_zh-tw_2025012019.json), snapshot language_zh-tw.json (no longer kept).
 
 These are JSON objects keyed by string item IDs; each item's `name` is its localized name. All 433 accessory IDs have a nonempty `name` in both dictionaries. Example: `13020000173.name` is `AR SpecOps Integrally Suppressed Combo` in English and `AR特勤一體消音組合` in Traditional Chinese. Other fields contain localized effect text (`adv_*`, `dis_*`), descriptions, and source text.
 

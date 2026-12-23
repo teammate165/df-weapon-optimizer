@@ -6,7 +6,7 @@
 
 **Architecture:** the static page and its modules stay; `index.html` structure and `app.js` renderers change, and `style.css` is rewritten by component. Stat families become one table in `detailed-stats.mjs`.
 
-**Spec:** [design](../specs/2026-12-22-workshop-ui-overhaul-design.md)
+**Spec:** [design](../../superpowers/specs/2026-12-22-workshop-ui-overhaul-design.md)
 
 ## Global Constraints
 

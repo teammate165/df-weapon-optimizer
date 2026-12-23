@@ -21,8 +21,8 @@ Without `--refresh`, the metadata fetcher reuses the saved catalogs. Image tiles
 
 - All 69 default weapon layouts resolve.
 - 690 sampled default/replacement mount graphs exactly match the isolated DFTTK reference resolver. One context is unsupported by DFTTK itself: QJB 201 `18040000004` with magazine `13120000380` introduces unsupported part `13050000401`. The builder shows the labeled reference fallback for unsupported geometry.
-- [Resolver check](../../tests/weapon_layers.mjs), [parity evidence](../../.scratch/laser-portrait/assembly-parity.json).
-- [Browser regression](../../.scratch/browser-qa/weapon-layers-check.cjs) checks visible pixel changes, attachment preview/cancel/equip and desktop/tablet/mobile layouts. Screenshots: `.scratch/browser-qa/weapon-layers-{1440,1024,390}.png`.
+- [Resolver check](../../tests/weapon_layers.mjs), parity evidence (no longer kept).
+- Browser regression (no longer kept) checks visible pixel changes, attachment preview/cancel/equip and desktop/tablet/mobile layouts. Screenshots: `.scratch/browser-qa/weapon-layers-{1440,1024,390}.png`.
 
 The reference resolver is extracted for local research under `.scratch/laser-portrait/reference-assembly.mjs`; production uses the readable project renderer. Its metadata-backed composition may inherit source artwork/coverage limits and is not proof of in-game visual or stat correctness.
 
@@ -77,4 +77,4 @@ python tools/prepare_portrait_audit.py
 node .scratch/portrait-audit/check.cjs
 ```
 
-The audit requires the scratch Playwright installation and Chrome. [Detailed results](../../.scratch/portrait-audit/report.json) retain per-item URL, status, content hash, decoded dimensions and visible-pixel samples; [inventory](../../.scratch/portrait-audit/inventory.json) records source versus fallback paths. Re-running the audit can identify whether an unavailable source has recovered; update the explicit exception list only after verifying the image, then regenerate the portrait map.
+The audit requires the scratch Playwright installation and Chrome. Detailed results (no longer kept) retain per-item URL, status, content hash, decoded dimensions and visible-pixel samples; inventory (no longer kept) records source versus fallback paths. Re-running the audit can identify whether an unavailable source has recovered; update the explicit exception list only after verifying the image, then regenerate the portrait map.

@@ -1,4 +1,4 @@
-// Live-site timings (plan docs/superpowers/plans/2026-12-07-live-wasm-solver.md, Task 6): Lowest Recoil Exact in
+// Live-site timings (plan docs/archive/plans/2026-12-07-live-wasm-solver.md, Task 6): Lowest Recoil Exact in
 // Chrome on a local export, engine=wasm vs engine=node, Detonation kick only, one run at a time; certificates compared
 // with the native binary (one thread). Node runs stop at NODE_CAP seconds (default 300).
 //

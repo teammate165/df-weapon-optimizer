@@ -4,10 +4,10 @@ Scripted edits: `sys.path.insert(0, 'tools'); from doc_edit import edit, replace
 
 Suites and `verify_rust` take one machine-wide lock (`tools/checks_lock.py`, `.mjs`): a second one prints who holds it and waits. A run with a name filter does not wait, unless it is a browser run.
 
-Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit, weapon-id literals in `tools/`, stylesheet colours and breakpoints, TODO.md may not grow while over 15 KB) runs as the pre-commit hook and in CI on `source`; CI also runs `run_tests.py --portable`.
+Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit, weapon-id literals in `tools/`, stylesheet colours and breakpoints, TODO.md may not grow while over 15 KB, no retired glossary terms in added doc lines) runs as the pre-commit hook and in CI on `source`; CI also runs `run_tests.py --portable`.
 
 ```powershell
-python tools/builder_server.py [--dev]               # http://127.0.0.1:8766: the live site (fresh export, WebAssembly Exact) + Rust (local); --dev serves builder/ raw, searches on the server
+python tools/builder_server.py [--dev]               # http://127.0.0.1:8766: the live site (fresh export, WASM) + Rust (local); --dev serves builder/ raw, searches on the server
 python tools/verify_calibration_reference.py         # (re)create the calibration runtime in .scratch/calibration-check from tools/vendor/dfttk_calculator
 python tools/check_calculator.py                     # has dfttk changed its stat formulas since our saved copy?
 python tools/build_github_pages.py --output .scratch/<dir>   # static site export (seconds)
@@ -66,6 +66,6 @@ node tools/custom_objective_sweep.mjs --objective '[{"stat":"<id>","direction":"
 Without `--data`, every tool reads `.scratch/github-pages-site/data` (`python tools/build_github_pages.py` rebuilds it in ~15 s; stale exports fail the oracle's fixture checks).
 A run over 2 min writes its output to a log, runs in the background and is watched through the log; piping it into `tail` hides every progress line until it ends. Solves in tests carry a time limit, so a stall fails with a message.
 
-On Windows a windowless process runs on efficiency cores only (about half speed); the Rust solver opts out of power throttling itself. For the Workshop's exact searches, `$env:DF_RUST_THREADS='8'` before `builder_server.py` caps the Rust solver's threads (default: one per logical CPU) ([core use](../../docs/optimization/solver_performance.md#core-use-2026-12-04)).
+On Windows a windowless process runs on efficiency cores only (about half speed); the Rust solver opts out of power throttling itself. For the Workshop's exact searches, `$env:DF_RUST_THREADS='8'` before `builder_server.py` caps the Rust solver's threads (default: one per logical CPU) ([core use](../../docs/optimization/solver_performance.md#core-use-on-windows)).
 
 `tests/README.md` maps tests and lists browser tests (`*.cjs`, Playwright from `.scratch/browser-qa/node_modules`, `STATIC_SITE_URL`).

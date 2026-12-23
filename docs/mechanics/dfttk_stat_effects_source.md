@@ -2,7 +2,7 @@
 
 Topic sections: [Overview](#four-main-stats-dfttk-source-effects) ? [Detailed stats and independent adjustment in the dfttk model](#detailed-stats-and-independent-adjustment-in-the-dfttk-model) ? [Effective stat points above 100](#effective-stat-points-above-100)
 
-For actual attachment/calibration routes that adjust detailed metrics independently of main points, see the [detailed-stat independence audit](dfttk_stat_effects_source.md#detailed-stats-and-independent-adjustment-in-the-dfttk-model), including concrete part IDs, paired effects, mode/scope restrictions and executable output checks.
+For actual attachment/calibration routes that adjust detailed metrics independently of main points, see the [detailed-stat independence audit](#detailed-stats-and-independent-adjustment-in-the-dfttk-model), including concrete part IDs, paired effects, mode/scope restrictions and executable output checks.
 
 Inspected 2026-11-12 against website data version `20261108-an94-bd-shop.1`, runtime `09f820e0d3ada199`. These are website-model semantics, with no claim of Global/Garena game-engine validation. Companion numerical sweeps should retain the weapon, mode, resolved default loadout and raw base points: a fixed effective main value has different delta from base on different weapons.
 

@@ -2,14 +2,14 @@
 
 Use the maintained documents below for current behavior. Research findings describe pinned source snapshots; they do not establish Global/Garena-client verification. [TODO](../TODO.md) owns open requirements and progress; it is not a runtime specification. Terms are defined in the [glossary](../GLOSSARY.md).
 
-Production Generate offers two Workshop search methods: **Coordinate passes** (default, and the engine for requests that name no method) and staged **Exact ordinary**. **Anytime** was retired on 2026-12-06 ([archived guide](archive/anytime_optimizer.md)). The SCIP solver was retired on 2026-11-16, but `tools/scip_mount_model.mjs` is still the live mount compiler.
+The Workshop offers two search methods: the Rust solver as **WASM** (default; exact) and **Coordinate passes** (heuristic; also the engine for requests that name no method). The local builder adds **Rust (local)**, the same solver run natively. The SCIP solver was retired on 2026-11-16, but `tools/scip_mount_model.mjs` is still the live mount compiler.
 
 Documents marked *generated* are written by a script; refresh them through that script rather than editing by hand.
 
 ## Builder and deployment
 
 - [Builder setup, interaction and validation](../builder/README.md)
-- [Development environment](builder/development_environment.md): GPU shortlist, live solver monitor and local Exact ordinary tracking
+- [Development environment](builder/development_environment.md): local setup, live solver monitor and exact-search traces
 - [GitHub Pages deployment](builder/github_pages.md): export, preview and catalog exact checks; dated releases are in the [release log](archive/pages_release_log.md)
 - [Progress reporting](builder/progress_reporting.md): compact reporting formats and token measurements
 - [Solution preview](builder/solution_preview.md): shared solution presentation and context lifecycle
@@ -18,22 +18,20 @@ Documents marked *generated* are written by a script; refresh them through that 
 
 ## Optimization
 
-- [Problem definition](optimization/problem_definition.md): current implementation map, release gates, research contract, exact-search partition identity and burst capture protocol
-- [Category rules](optimization/category_rules.md): Max, Minimum Acceptable (60%) and strict Balanced rules, with the calibrated G18 reference and M4A1 study evidence
+- [Problem definition](optimization/problem_definition.md): current implementation map, release gates, research contract and burst capture protocol
+- [Category rules](optimization/category_rules.md): Max, Min (60%) and Balanced for Detonation, Max and alternates for Operations
 - [Pruning proofs](optimization/pruning_proofs.md): soundness obligations for bounds and pruning
-- [Solver performance](optimization/solver_performance.md): where proof time goes, solver standards, the workflow for speed changes, and the WebGPU verdict
-- [Solver modularity review](optimization/solver_modularity_review.md): architecture map, silent-degradation sites, special cases, and the ten prioritized refactors
-- [Computation audit](optimization/computation_audit.md): measured hot spots per mount node, layout and scored build, with prototyped exact speedups and a ranked list of what to change next
+- [Solver performance](optimization/solver_performance.md): standards for speed changes, regression set and core use on Windows
 - [Rust solver GPU stages](optimization/rust_gpu_stages.md): milestone 5 verdict (no GPU stage adopted), GPU round-trip cost, incumbent and filter ceilings
 - [Rust solver CPU speed](optimization/rust_cpu_speed.md): milestone 6, thread scaling and m5 vs m6 per benchmark case, deferred tunings, bounded frontier, closed gaps
 - [Equivalent attachment groups](optimization/equivalent_attachment_groups.md): equivalent sights, lasers, magwells and patches
-- [Recoil generator](optimization/recoil_generator.md): Lowest Recoil objective, speed tiers, 40/20/40 weights, Coordinate passes and request format
+- [Recoil generator](optimization/recoil_generator.md): Lowest Recoil objective, speed tiers, perceived recoil score, Coordinate passes and request format
 - [Highest Agility](archive/agility_optimizer.md) (removed 2026-12-21)
 
-## Exact ordinary sweeps
+## Sweeps
 
-- [Sweep status and index](sweeps/README.md) and [sweep history](sweeps/history.md)
-- Per-weapon stall reports: [AS Val](sweeps/asval_detonation_stall.md), [M250 and QJB 201](sweeps/m250_qjb201_proof_stalls.md), [PSG-1](sweeps/psg1_detonation_proof.md), [SVCH and AN-94 slow configurations](sweeps/exact_ordinary_slow_configurations.md)
+- [Sweep status](sweeps/README.md)
+- [Rust solver stall log](sweeps/rust_profile_stalls.md)
 
 ## Recoil research
 

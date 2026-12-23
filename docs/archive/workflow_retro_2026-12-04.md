@@ -1,6 +1,6 @@
 # Workflow retro (2026-12-03 to 04)
 
-Environment fixes found in the solver-speed and release session, most severe first. Tracked in [TODO.md](../TODO.md) ("Worktree and subagent workflow").
+Environment fixes found in the solver-speed and release session, most severe first. Tracked in [TODO.md](../../TODO.md) ("Worktree and subagent workflow").
 
 1. **Junctions make worktree removal destructive.** `git worktree remove --force` and `rm -rf` follow Windows junctions; this once emptied `.scratch/calibration-check`, which was restored from a sweep's `source/.scratch/calibration-check`. Junctions come from four places:
    - `tools/snapshot_code.mjs` (`node-gpu-benchmark`);
@@ -26,7 +26,7 @@ Environment fixes found in the solver-speed and release session, most severe fir
    **Done:** `snapshot_code.mjs --ref <commit>`. **Planned fix:** `--from <commit>`, which runs `git archive` over the module roots `tools/check_imports.mjs` knows and copies the runtime with no links.
 5. **Timing from concurrent pairs misleads** (done 2026-12-23: rule in working-agreements.md). Concurrent old/new proofs share the 8 efficiency cores; Balanced looked slower twice, and sequential probes showed it faster both times.
 
-   **Fix:** in `.claude/reference/working-agreements.md` and the [solver_performance.md](optimization/solver_performance.md) workflow, take certificates from pairs, and timing from sequential runs or sequential single-partition probes.
+   **Fix:** in `.claude/reference/working-agreements.md` and the [solver_performance.md](../optimization/solver_performance.md) workflow, take certificates from pairs, and timing from sequential runs or sequential single-partition probes.
 6. **Wrong certificate file** (closed 2026-12-23: the GPU starts files and the Node partition solver are retired). A sweep's `<id>-bd-1.json` is a GPU starts file; passing it as `--certificate` crashes with `.map of undefined`.
 
    **Fix:** let `profile_exact_partition --certificate` and `compare_proofs` take a sweep dir plus weapon id, or fail with "this is a starts file".

@@ -1,5 +1,5 @@
 // Live-site routing of Lowest Recoil Exact to the Rust solver as WebAssembly (plan
-// docs/superpowers/plans/2026-12-07-live-wasm-solver.md, Task 4), in Chrome against a static export:
+// docs/archive/plans/2026-12-07-live-wasm-solver.md, Task 4), in Chrome against a static export:
 //   certifies             AKM kick only: engine wasm, every row Proven optimal, costs and losses equal to native
 //   stop returns best found  M4A1 (camera only) stopped after its first incumbent; QJB 201 stopped at 3 s: resolves within 1 s
 //   stop keeps proven phases  QJB 201 (mixed weights) stopped in Balanced (~2.4 s natively): Max and Min stay Proven optimal

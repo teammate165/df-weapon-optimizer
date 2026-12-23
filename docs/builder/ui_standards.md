@@ -57,7 +57,7 @@ A user must be able to tell from the look alone whether something can be clicked
 - **Three groups, in decision order:** `#goal-group` (objective, weights), `#requirements-group` (budget, minimum stats, sub stat limits, fire-rate exclusion, kept slots and excluded parts) and `#search-group` (method, time or pass budget). Each is a `<details class="opt-group">`. Its `<summary>` holds a number, a title, an `.opt-hint` shown while open, and an `.opt-summary` shown while folded. `updateOptimizerSummaries()` keeps the summaries current. A new setting goes into the group it belongs to and should appear in that group's summary.
 - **Folding:** `foldSettings(false)` runs when results arrive, so the builds sit right under three one-line summaries. `clearResults()` reopens the groups, which covers a new run and a change of objective, weapon or mode; loading a saved build also reopens them.
 - **Generate and Cancel** live in `.opt-footer`, which is fixed to the bottom of the panel.
-- **Progress** renders as `.search-progress`: a headline, a `<progress>` bar and the detailed counters. Exact ordinary fills the bar against its time budget. Coordinate passes can stop early, so their bar is indeterminate.
+- **Progress** renders as `.search-progress`: a headline, a `<progress>` bar and the detailed counters. An exact search fills the bar against its time budget. Coordinate passes can stop early, so their bar is indeterminate.
 - **Solution preview:** on the Optimizer tab, the selected result's attachments fill the workbench tiles (`solutionModel()`), changed tiles are outlined, `#solution-badge` says the build is not equipped, and `#cap` shows the previewed cost prefixed with `PREVIEW ·`. The Builder tab always shows the equipped build.
 - **Wording:** the optimizer *keeps* slots (blue, `--keep`) and *excludes* parts (red). Do not use "lock" in UI text.
 
@@ -80,5 +80,5 @@ Use the `.chart-grid`, `.chart-reference` (dashed default path), `.chart-series`
 ## Testing a UI change
 
 1. `python tools/build_github_pages.py --output .scratch/<dir>`, then serve it with `tools/serve_github_pages_preview.py` (see the `local-preview` skill).
-2. `node tests/builder_ui_browser.cjs` (socket layout at 1920/1440/1366/1024/390, mobile slot groups, registry labels, dialog closing, saving an Exact ordinary result) and `node tests/github_pages.cjs`, both with `STATIC_SITE_URL` set.
+2. `node tests/builder_ui_browser.cjs` (socket layout at 1920/1440/1366/1024/390, mobile slot groups, registry labels, dialog closing, saving an exact result) and `node tests/github_pages.cjs`, both with `STATIC_SITE_URL` set.
 3. `node tools/ui_shots.cjs [name filter]`, also with `STATIC_SITE_URL`: screenshots each main state at six widths into `.scratch/ui-shots/` and fails on clipped text, sideways scroll, two primary buttons or console errors. Then look at the images.

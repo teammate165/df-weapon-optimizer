@@ -65,7 +65,7 @@ To complete game validation:
 
 ## Software validation
 
-The generator now also combines the Rust schedule with AN94's nonuniform source recoil profile. See [source trace](an94_automatic_timing.md#an94-opening-recoil-source-trace) and [timed paths and comparison plot](timed_recoil_paths.md). Two small opening recoil kicks plus the lab's hit-before-kick ordering support a hypothesis of three tight opening aim samples; source chart points and pre-shot aim proxies remain distinct. No extra tightness coefficient or unmeasured pause reset is added.
+The generator now also combines the Rust schedule with AN94's nonuniform source recoil profile. See [source trace](#an94-opening-recoil-source-trace) and [timed paths and comparison plot](timed_recoil_paths.md). Two small opening recoil kicks plus the lab's hit-before-kick ordering support a hypothesis of three tight opening aim samples; source chart points and pre-shot aim proxies remain distinct. No extra tightness coefficient or unmeasured pause reset is added.
 
 Run `python -m unittest discover -s tests -v`.
 `tests/test_firing_timeline.py` checks the opening/sustained boundary, all three
@@ -152,7 +152,7 @@ Global/Garena tests must record patch, region, mode, capture date, build/calibra
 
 Inspected 2026-11-13 for weapon `18010000052`. **No measured minimum reset pause was found in the inspected dfttk data/model.** The threshold and whether its clock starts at the last shot or trigger release remain unknown. These findings establish website behavior, not Global/Garena behavior.
 
-Read the [repository map](../delta_gun_tierlist_repo_map.md) and [previous source trace](an94_automatic_timing.md#an94-opening-recoil-source-trace) first. Downloaded snapshots are in `.scratch/an94-reset-research/`. Release inspected: `09f820e0d3ada199-a77003c3f09d`, data version `20261108-an94-bd-shop.1`; manifest game build is `unknown`.
+Read the [repository map](../delta_gun_tierlist_repo_map.md) and [previous source trace](#an94-opening-recoil-source-trace) first. Downloaded snapshots are in `.scratch/an94-reset-research/`. Release inspected: `09f820e0d3ada199-a77003c3f09d`, data version `20261108-an94-bd-shop.1`; manifest game build is `unknown`.
 
 <a id="an94-reset-delay-research--data-evidence"></a>
 ### Data evidence

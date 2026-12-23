@@ -65,7 +65,7 @@ Keep full precision while optimizing, with these parity exceptions:
 - Recoil trajectory coordinates retain five-decimal rounding in the inspected public calculator.
 - Calibration dialog formatting uses truncation and its own small-change threshold; visible text is not suitable as the optimization input.
 
-Detailed code paths, formulas, availability behavior, curve mapping variants and display quirks are recorded in [the source trace](weapon_calibration.md#dfttk-calibration-deployed-source-trace).
+Detailed code paths, formulas, availability behavior, curve mapping variants and display quirks are recorded in [the source trace](#dfttk-calibration-deployed-source-trace).
 
 ## Executed reference case
 
@@ -113,9 +113,9 @@ Investigated 2026-11-13 against dfttk snapshot `20261108-an94-bd-shop.1`, runtim
 <a id="calibration-input-precision--what-the-source-accepts"></a>
 ### What the source accepts
 
-The source distinguishes **UI-reachable steps** from **programmatic normalization**. A slider called `Continue` still moves through a finite array in the website UI. Its normalizer clamps finite input but does not quantize to the declared step. `Discrete` normalizes around the contextual default with a notch, then clamps. This is executable website behavior, not evidence that the game server accepts off-step input. Source symbols, URLs and SHA-256 hashes are in [the calibration trace](weapon_calibration.md#dfttk-calibration-deployed-source-trace).
+The source distinguishes **UI-reachable steps** from **programmatic normalization**. A slider called `Continue` still moves through a finite array in the website UI. Its normalizer clamps finite input but does not quantize to the declared step. `Discrete` normalizes around the contextual default with a notch, then clamps. This is executable website behavior, not evidence that the game server accepts off-step input. Source symbols, URLs and SHA-256 hashes are in [the calibration trace](#dfttk-calibration-deployed-source-trace).
 
-A probe against the preserved source uses a continuous range -10 to 10 with step 0.2: the source generates 101 UI positions, excludes 0.1, but programmatic normalization preserves 0.1. A discrete range 0 to 100 with default 50 and notch 25 snaps 53.1 to 50. [Probe output](../../.scratch/gun-codes/precision_probe.json). The builder/optimizer deliberately restricts inputs to declared UI positions until game evidence establishes something broader.
+A probe against the preserved source uses a continuous range -10 to 10 with step 0.2: the source generates 101 UI positions, excludes 0.1, but programmatic normalization preserves 0.1. A discrete range 0 to 100 with default 50 and notch 25 snaps 53.1 to 50. Probe output (no longer kept). The builder/optimizer deliberately restricts inputs to declared UI positions until game evidence establishes something broader.
 
 <a id="calibration-input-precision--declared-steps"></a>
 ### Declared steps

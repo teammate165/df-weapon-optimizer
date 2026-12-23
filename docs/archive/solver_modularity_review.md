@@ -1,6 +1,8 @@
 # Solver modularity and robustness review (2026-12-02)
 
-A read-only review of the live solver modules (`tools/`, plus `builder/static-client.js` and `static-worker.js` where they drive the solver). Line numbers refer to the 2026-12-02 working tree. Standards it checks against are in [solver_performance.md](solver_performance.md#solver-standards). Status of follow-ups is tracked in [TODO.md](../../TODO.md).
+*Historical: it reviews the Node solver, Exact ordinary, retired on 2026-12-21. The files it names are in git history.*
+
+A read-only review of the live solver modules (`tools/`, plus `builder/static-client.js` and `static-worker.js` where they drive the solver). Line numbers refer to the 2026-12-02 working tree. Standards it checks against are in [solver_performance.md](node_solver_performance.md#solver-standards). Status of follow-ups is tracked in [TODO.md](../../TODO.md).
 
 ## Verdict
 
@@ -159,7 +161,7 @@ For the CPW conflict: answered 2026-12-12 — the resolver rejects it natively, 
 **Dispatch:** *Fixed 2026-12-03: `generate()` now uses an explicit table and throws on unknown or exact methods. Since 2026-12-06 the table holds only `coordinate_passes` (also the default); Anytime is archived.* Before, `optimizer_engine.mjs:7` sent any `search_method` other than `coordinate_passes` to `generateAnytime`, including a missing or misspelled one. Its comment about SCIP is stale.
 
 **Nondeterminism:**
-- `mergeShards` (`exact_ordinary.mjs:211`) merges shards in arrival order (`node_pool:221`), and `stronger` keeps the first row on a full (loss, handling, cost) tie. The reported certified build can therefore differ between runs when equal-score builds exist. `categories()` inherits the same order. **Fixed 2026-12-03:** one shared `compareOrdinaryRows`, shards sorted by partition, and certified witnesses taken from the proving phase ([exact ties](pruning_proofs.md#exact-ties)).
+- `mergeShards` (`exact_ordinary.mjs:211`) merges shards in arrival order (`node_pool:221`), and `stronger` keeps the first row on a full (loss, handling, cost) tie. The reported certified build can therefore differ between runs when equal-score builds exist. `categories()` inherits the same order. **Fixed 2026-12-03:** one shared `compareOrdinaryRows`, shards sorted by partition, and certified witnesses taken from the proving phase ([exact ties](../optimization/pruning_proofs.md#exact-ties)).
 - Shared-incumbent timing changes node counts (documented).
 - `localeCompare` in partition ordering depends on the host locale. Low risk (hypothesis).
 
