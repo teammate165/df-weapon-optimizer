@@ -6,4 +6,6 @@ Use plain Python 3.11 and Node 24 from the repo root (PowerShell on Windows); th
 
 Read before acting:
 - `.claude/reference/commands.md`: running the Workshop, exports, previews, tests or sweeps.
-- `.claude/reference/architecture.md`: changing solver modules (`tools/*.mjs`), request flow, weapon data or overlays, Exact ordinary bounds, or builder UI.
+- `.claude/reference/architecture.md`: changing request flow, shared `tools/*.mjs`, stats or builder UI.
+- `.claude/reference/weapon-data.md`: changing packs, importers or overlays.
+- `.claude/reference/rust-solver.md`: changing the solver, bounds, model export or objectives.

@@ -21,6 +21,8 @@ Two more guardrails:
 - TODO.md budget: at most TODO_BUDGET bytes. While it is over budget, a commit may not make it larger.
 - Stylesheet (builder/style.css): colours are tokens, so a hex literal belongs in :root; and @media uses only
   the shared CSS_WIDTHS and CSS_HEIGHTS breakpoints.
+- Retired terms (--staged only): a doc line a commit adds may not use a name GLOSSARY.md retired, unless the line
+  says it is history (HISTORY_WORDS). Dated records and archives (HISTORY_DOCS) are exempt.
 - Registered tests: every tests/*.mjs, *.cjs and *.py is named in tools/run_tests.py or listed in
   UNLISTED_TESTS (helpers and files another test runs), so no test silently never runs. Retire one into
   tests/archive/.
@@ -160,6 +162,35 @@ def todo_budget_errors(staged):
     return []
 
 
+# GLOSSARY.md "Retired terms" that read as current solver names. Partition is left out: it is also an ordinary word.
+RETIRED_TERMS = re.compile(r'\b(Exact ordinary|Accelerated solver|Hardware acceleration|WebGPU starts)\b|\bAnytime (search|optimizer|method)\b', re.I)
+HISTORY_WORDS = re.compile(r'\b(retired|historical|formerly|renamed|superseded|archived)\b', re.I)
+HISTORY_DOCS = re.compile(r'(^|/)archive/|^docs/(superpowers|research|adr)/|^docs/sweeps/|^GLOSSARY\.md$|retro')
+
+
+def retired_term_errors(diff):
+    """`diff`: `git diff -U0` text; only its added lines are checked."""
+    errors, name, number = [], None, 0
+    for line in diff.splitlines():
+        if line.startswith('+++ '):
+            name = line[4:].removeprefix('b/')
+        elif line.startswith('@@'):
+            number = int(re.search(r'\+(\d+)', line)[1])
+        elif line.startswith('+'):
+            term = RETIRED_TERMS.search(line)
+            if term and not HISTORY_WORDS.search(line) and not HISTORY_DOCS.search(name):
+                errors.append(f'{name}:{number}: "{term[0]}" is a retired term; use the current one in GLOSSARY.md, '
+                              'or say on the line that it is retired')
+            number += 1
+    return errors
+
+
+def staged_docs_diff():
+    return subprocess.run(['git', '-c', 'core.quotePath=false', 'diff', '--cached', '-U0', '--no-color', '--no-ext-diff',
+                           '--src-prefix=a/', '--dst-prefix=b/', '--diff-filter=ACMR', '--', '*.md'],
+                          cwd=ROOT, capture_output=True, check=True).stdout.decode('utf-8', 'replace')
+
+
 # Test files tools/run_tests.py does not name, and why: a shared helper, or run by the listed test.
 UNLISTED_TESTS = {
     'site_check.cjs': 'helper shared by the browser tests',
@@ -195,14 +226,15 @@ def main():
         errors = [error for error in pool.map(check, names) if error]
         imports_failed, imports_report = imports.result()
     limit_errors = (word_limit_errors() + weapon_case_errors(names, args.staged) + todo_budget_errors(args.staged)
-                    + unregistered_test_errors(args.staged) + css_errors(read('builder/style.css', args.staged)))
+                    + unregistered_test_errors(args.staged) + css_errors(read('builder/style.css', args.staged))
+                    + (retired_term_errors(staged_docs_diff()) if args.staged else []))
     for error in errors:
         print(error, file=sys.stderr)
     for error in limit_errors:
         print(error, file=sys.stderr)
     print(f'syntax: {len(names) - len(errors)} of {len(names)} files ok')
     print(imports_report, file=sys.stderr if imports_failed else sys.stdout)
-    print(f'word limit, weapon ids, TODO budget, registered tests, stylesheet: {"ok" if not limit_errors else f"{len(limit_errors)} errors"}')
+    print(f'word limit, weapon ids, TODO budget, registered tests, stylesheet, retired terms: {"ok" if not limit_errors else f"{len(limit_errors)} errors"}')
     sys.exit(1 if errors or limit_errors or imports_failed else 0)
 
 

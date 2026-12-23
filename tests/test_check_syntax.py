@@ -1,4 +1,4 @@
-"""check_syntax.css_errors: hex colours stay in :root and media queries use the shared breakpoints."""
+"""check_syntax: stylesheet rules (css_errors) and retired terms in added doc lines (retired_term_errors)."""
 import sys
 import unittest
 from pathlib import Path
@@ -15,6 +15,22 @@ class CssTest(unittest.TestCase):
     def test_rejects_hex_and_stray_breakpoints(self):
         errors = check_syntax.css_errors('a {\n  border: 1px solid #fff;\n}\n@media(max-width:1250px) {\n}\n')
         self.assertEqual([e.split(':')[1] for e in errors], ['2', '4'])
+
+
+class RetiredTermsTest(unittest.TestCase):
+    def errors(self, line, name='docs/a.md'):
+        return check_syntax.retired_term_errors(f'--- a/{name}\n+++ b/{name}\n@@ -3 +7,2 @@\n-Exact ordinary\n+ok\n{line}\n')
+
+    def test_rejects_an_added_retired_term(self):
+        errors = self.errors('+Run Exact ordinary on it.')
+        self.assertEqual(len(errors), 1)
+        self.assertTrue(errors[0].startswith('docs/a.md:8: "Exact ordinary"'))
+
+    def test_accepts_removed_lines_request_values_and_history(self):
+        self.assertEqual(self.errors('-Run Exact ordinary on it.'), [])
+        self.assertEqual(self.errors('+`exact_ordinary_staged` means exact search; try it anytime.'), [])
+        self.assertEqual(self.errors('+Exact ordinary, retired on 2026-12-21.'), [])
+        self.assertEqual(self.errors('+Exact ordinary', 'docs/archive/a.md'), [])
 
 
 if __name__ == '__main__':

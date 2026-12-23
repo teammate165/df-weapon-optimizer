@@ -1,71 +1,142 @@
-# Glossary
+# Delta Force weapon optimizer
 
-## Detonation
+The language of the attachment optimizer: what it searches for, what it returns, and how far a result can be trusted.
 
-The game mode with fixed item costs and a weapon-tier-dependent attachment budget.
-Aliases: blasting, demolition, Black Tide demolition.
-Use **Detonation** in project documentation.
+## Game modes
 
-## Operations
+**Detonation** (`bd`):
+The mode with fixed item costs and an attachment budget that depends on the weapon tier.
+_Avoid_: Blasting, demolition, Black Tide demolition
 
-The game mode whose items are priced in its own market currency.
-Aliases: firefight, Firefight.
-Use **Operations** in project documentation.
+**Operations** (`sol`):
+The mode whose items are priced in its own market currency.
+_Avoid_: Firefight
 
-## Search methods
+**Warfare** (`mp`):
+The mode without prices, so it has no budget and returns Max only.
 
-### Coordinate passes
+**Total budget**:
+What an Operations player can spend on the weapon and its attachments together.
 
-The default Workshop search method (`search_method: "coordinate_passes"`, `tools/pass_optimizer.mjs`). Starting from locks and a calibrated seed, it revisits each unlocked slot, tries removal and compatible replacements, sweeps tuning, and repeats until a pass stops improving or hits the Quick/Standard/Thorough limit of 6/12/20 passes. Results are best found, not certified.
+**Attachment budget**:
+What may be spent on attachments alone; in Operations, the total budget minus the weapon's price.
+_Avoid_: Cap, budget (when it is unclear whether the weapon is included)
 
-### Exact ordinary
+## Weapons and builds
 
-The staged exact Workshop search method (`exact_ordinary_staged`, `tools/exact_ordinary.mjs`) for Lowest Recoil. It proves Max first, then Min using Max's exact score, then Balanced inside the certified price window, across disjoint partitions run by workers. "Ordinary" refers to the grouped ordinary attachment domain it searches; the exact origin of the term is not documented (uncertain).
+**Pack**:
+Everything the model knows about one weapon: its parts, effects, tuning, curves and base stats, built from the game client's data.
 
-### Rust solver
+**Build**:
+A weapon with a chosen set of attachments and tuning positions.
 
-A planned local-only rebuild of Exact ordinary for this machine's CPU cores and GPU, aimed at the fastest certified proof time. It answers the same Lowest Recoil question as Exact ordinary; it does not run in the browser. Being charted in `.scratch/solver-rebuild/map.md` (not yet built).
+**Layout**:
+A build's attachments without its tuning.
 
-### Anytime
+**Stock**:
+The weapon's default build, against which improvement is measured. The attachment is always "a stock" or "the stock slot".
 
-Retired 2026-12-06. The bounded top-K heuristic search, archived in `tools/archive/anytime_optimizer.mjs`. Requests without a search method, including `tools/generate_builds.py`, now run Coordinate passes; old saved builds that name `anytime` load as Coordinate passes. [Archived guide](docs/archive/anytime_optimizer.md)
+**Main part**:
+A part that counts when two Operations builds are compared, such as a barrel, muzzle or a magazine of a different capacity. Linked parts count as one; patches, sights, lasers and mag assists never count ([rules](docs/optimization/category_rules.md#operations-max-and-alternates-2026-12-22)).
 
-## Results and proofs
+## Objectives
 
-### Max / Balanced / Min (build variants)
+**Lowest Recoil**:
+The objective that minimizes the perceived recoil score. Handling breaks exact ties, then price.
 
-The three published builds. **Max** (Maximum Performance) maximizes modeled score within the budget. **Min** (Minimum Acceptable) is the cheapest build reaching 60% of Max's modeled improvement over stock. **Balanced** costs strictly between Min and Max and improves strictly on Min, maximizing gain above the line between the two endpoints. Warfare is unpriced and returns Max only.
+**Custom**:
+The objective that ranks builds on a player's ordered list of stats, each later stat breaking exact ties.
 
-### Certificate vs Best found
+**Perceived recoil score**:
+The combined loss from pattern, camera shake and kick while aiming, relative to stock; lower is better ([formula](docs/optimization/recoil_generator.md#perceived-recoil-score-2026-12-21)).
 
-A **certificate** is a completed exact proof that no legal build in the declared domain beats the returned one for that variant, with the witness replayed natively. **Best found** labels a feasible, replayed build without such a proof (heuristic search, timeout or an open partition).
+**Pattern**:
+The path the shots climb and drift along during sustained fire.
 
-### Incumbent
+**Camera shake**:
+The view's shaking when a shot is fired.
 
-The best feasible build found so far in a search phase. Its score or price is the cutoff that bounds prune against; workers share phase-specific incumbents, and a saved witness can seed a rerun.
+**Kick**:
+The gun's own jolt on each shot, separate from the pattern and camera shake.
 
-### Partition
+**Improvement**:
+How far a build beats stock on the objective: 100 minus its loss.
+_Avoid_: Gain, score (which can also mean the loss)
 
-A disjoint piece of the legal attachment domain, identified by attachment restrictions (slot path, permitted item IDs, implicit default choice). Exact ordinary splits each phase into partitions (32 requested by default in sweeps) whose union is exactly the parent domain; a phase is certified only when every partition closes. See [problem definition](docs/optimization/problem_definition.md#exact-search-partition-identity).
+## Results
 
-### Mount node
+**Max**:
+The build with the largest improvement within the budget.
+_Avoid_: Maximum Performance
 
-One visited state in the exact solver's traversal of the legal mount graph (a partial attachment assignment). Progress reports count mount nodes and mount-bound cuts separately from resolved layouts and full tuned scores.
+**Min**:
+The cheapest Detonation build that reaches 60% of Max's improvement.
+_Avoid_: Minimum Acceptable
 
-### Native replay
+**Balanced**:
+The Detonation build priced strictly between Min and Max that improves on Min and rises furthest above the straight line between them.
 
-Re-evaluating a returned build through the pinned native DFTTK builder model and calculator to confirm its legality, cost and objective values before publishing or applying it.
+**Alternate**:
+An Operations build that is the best one differing from every better result in at least three main parts. There are at most two.
 
-## Validation and tooling
+**Certified**:
+Proven to be the right answer to the request: the search finished and native replay matched.
+_Avoid_: Optimal, proven optimal
 
-### Oracle (207-case native oracle)
+**Best found**:
+A legal, replayed build without that proof, because the search was stopped or its method cannot prove anything.
 
-`tests/exact_ordinary_native_oracle.mjs`, which compares exact-solver results against exhaustive native evaluation on reduced fixtures. Its catalog run covers 207 reduced weapon/mode cases (presumably 69 weapons × 3 modes; inferred from the count); "207 catalog cases passed" refers to this check.
+**Gap**:
+The distance between a Best found result and the best value the search has not yet ruled out.
 
-### Sweep
+## Search
 
-A catalog-wide batch run of Exact ordinary per weapon and mode (usually Detonation at full cap), with native replay of every witness and frozen source/data snapshots. Status and history are in [sweeps](docs/sweeps/README.md).
+**Rust solver**:
+The only exact solver, able to certify a result. It appears as **WASM** in the browser and **Rust (local)** when run natively.
+_Avoid_: Accelerated solver, Exact ordinary
 
-### Hardware acceleration
+**Coordinate passes**:
+The heuristic search that improves one slot at a time and repeats. Its results are always Best found.
 
-The Workshop checkbox (default on) that ranks starting builds on the GPU through WebGPU before the CPU proof ("WebGPU starts"; `DF_GPU_STARTS=1` in Node). CPU workers re-score the shortlist and produce the proof, and take over if WebGPU is unavailable.
+**Phase**:
+One question of an exact search, answered in turn: Max, then Min, then Balanced. Operations answers Max and its alternates in a single phase.
+
+**Incumbent**:
+The best legal build found so far in a phase, which any remaining candidate must match or beat.
+
+**Bound**:
+A proven limit on how good any completion of a partial build can be.
+
+**Pinned**:
+Said of a partial build whose open slots can no longer change the loss, so its loss is known exactly.
+
+## Checking
+
+**Native replay**:
+Re-evaluating a returned build with the reference calculator to confirm its legality, price and stats.
+
+**Oracle**:
+The check of the solver against exhaustive evaluation of cases small enough to enumerate.
+
+**Sweep**:
+A run of the exact solver over many weapons, usually the whole catalog, in one or more modes ([results](docs/sweeps/README.md)).
+
+## Retired terms
+
+These appear in older documents, saved builds and request values. Do not use them for current work.
+
+**Exact ordinary**:
+The Node exact solver that the Rust solver replaced on 2026-12-21. The request value `exact_ordinary_staged` still means "exact search".
+
+**Accelerated solver**:
+The Rust solver's name before 2026-12-21.
+
+**Anytime**:
+A heuristic search retired on 2026-12-06; old saves that name it load as Coordinate passes ([guide](docs/archive/anytime_optimizer.md)).
+
+**Partition**:
+A disjoint piece of the search that Exact ordinary gave to one worker.
+
+**Hardware acceleration**:
+Exact ordinary's option to rank starting builds on the GPU, also called WebGPU starts.
+_Avoid_: Using it for the Rust solver, which has no GPU path
