@@ -28,6 +28,44 @@ class DeltaForceApiMapTests(unittest.TestCase):
         self.assertEqual(sorted(t for m in amap['tunes'].values() for t in m.values() if t not in tunes), [],
                          'mapped tunes missing from the catalog')
 
+    def test_every_calibration_of_a_mapped_part_imports(self):
+        """One unmapped calibration fails the whole import (Cardinal Stable Stock on a CI-19 code, 2026-12-24)."""
+        amap = json.loads((ROOT / 'data/deltaforceapi_map.json').read_text('utf-8'))
+        names, mapped, missing = builder_server.catalog()['names'], set(amap['items'].values()), set()
+        for w in builder_server.catalog()['weapons']:
+            for pid, part in builder_server.pack(w['id'])['parts'].items():
+                if pid in mapped and set(part.get('tuneIds') or []) - set(amap['tunes'].get(pid, {}).values()):
+                    missing.add(f'{pid} {names.get(pid)}')
+        self.assertEqual(sorted(missing), [])
+
+    def test_every_selectable_part_and_its_slot_import(self):
+        amap = json.loads((ROOT / 'data/deltaforceapi_map.json').read_text('utf-8'))
+        client, mapped = build_deltaforceapi_map.client_packs._json('client_frame.json')['items'], set(amap['items'].values())
+        numbers, parts, slots = set(amap['socketsAny'].values()), set(), set()
+        for w in builder_server.catalog()['weapons']:
+            for host, provider in builder_server.pack(w['id'])['assembly']['socketProviders'].items():
+                for s in provider['sockets']:
+                    chosen = {i for i in s['optionItemIds'] if client.get(i, {}).get('selectable')}
+                    parts |= chosen - mapped
+                    if chosen and s['socketId'] not in numbers | set(amap['sockets'].get(host, {}).values()):
+                        slots.add((host, s['socketId']))
+        self.assertEqual((sorted(parts), sorted(slots)), ([], []))
+
+    def test_match_tunes_with_one_range_by_name_then_stats(self):
+        def api(i, name, target):
+            return {'id': i, 'name': name, 'min': 0, 'max': 100, 'functions': [{'targetAttribute': target}]}
+
+        def ours(target):
+            return {'range': {'minValue': 0, 'maxValue': 100}, 'functions': [{'target': target}]}
+        match = build_deltaforceapi_map.match_tunes
+        # Names that differ from ours, and two sliders sharing one name in the other order.
+        self.assertEqual(match([api('a', 'Cheek Pad Placement', 'Breath'), api('b', 'Stock Pad Placement', 'Kick')],
+                               {'p:tune:cheekRestPosition:0': ours('Breath'), 'p:tune:stockPadPosition:1': ours('Kick')}),
+                         {'a': 'p:tune:cheekRestPosition:0', 'b': 'p:tune:stockPadPosition:1'})
+        self.assertEqual(match([api('a', 'Position', 'Breath'), api('b', 'Position', 'Kick')],
+                               {'p:tune:position:0': ours('Kick'), 'p:tune:position:1': ours('Breath')}),
+                         {'a': 'p:tune:position:1', 'b': 'p:tune:position:0'})
+
     def test_every_bundled_part_imports(self):
         """A part a coupling rule mounts comes with codes too: unknown to the map, it would fail the whole import.
         Void (虚空) and unnamed parts can't be matched by name; the builder takes them by the API's name and quality."""

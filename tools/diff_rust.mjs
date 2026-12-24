@@ -31,6 +31,7 @@ import {dirname, join, resolve} from 'node:path';
 import {detailedStatValues} from './detailed_stat_values.mjs';
 import {DEFAULT_BINARY, solveRust} from './rust_solve.mjs';
 import {DEFAULT_DATA, fail, loadRuntime, loadWeapon, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
+import {SHARED_SUPPRESSORS} from './timed_recoil.mjs';
 
 const usage = `node tools/diff_rust.mjs --control <exe> [--binary <exe>] [--data <dir>] [--weapons <ids>|bench|all]
   [--modes bd] [--weights default,pattern,camera,kick | --objectives grid|<name,...>|'<json list>'] [--seconds 30]
@@ -88,9 +89,10 @@ const values = key => JSON.stringify(JSON.parse(key).map(row => row.slice(0, 4))
 const concurrency = Math.max(1, Number(flags.concurrency));
 const threads = Math.max(1, Math.floor(cpus().length / concurrency));
 const seconds = Number(flags.seconds);
+const banned = {forbidden_item_ids: SHARED_SUPPRESSORS};
 const unlimited = weaponList().flatMap(weapon => flags.modes.split(',').flatMap(mode => objectiveSets
-  ? objectiveSets.map(([set, objective]) => ({weapon, mode, set, request: {preset: 'custom', objective, max_only: true}}))
-  : weightSets.map(([set, weights]) => ({weapon, mode, set, request: {weights}}))));
+  ? objectiveSets.map(([set, objective]) => ({weapon, mode, set, request: {preset: 'custom', objective, max_only: true, ...banned}}))
+  : weightSets.map(([set, weights]) => ({weapon, mode, set, request: {weights, ...banned}}))));
 const cases = unlimited.flatMap(c => [c, ...limitSets.map(limit => ({...c, set: `${c.set} ${limit.text}`, limit, base: c}))]);
 
 /** The case's request; a relative limit is resolved once per unlimited case, from the new build's best Max. */

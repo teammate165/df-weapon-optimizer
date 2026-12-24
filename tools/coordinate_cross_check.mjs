@@ -5,6 +5,7 @@
 // sweep did without patches and lasers; docs/optimization/solver_performance.md).
 // Both builds are replayed through the same native scorer and legality checks.
 import {generate} from './optimizer_engine.mjs';
+import {outsideAutomaticSearch} from './choice_groups.mjs';
 import {retainsFixedSlots} from './optimizer_mounts.mjs';
 import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs';
 import {createDetailedStatEvaluator} from './detailed_stat_values.mjs';
@@ -67,11 +68,14 @@ export async function crossCheckCertificate(input, modules, certified, {passes =
     ...(budget !== undefined && {budgets: [budget]})};
   delete coordinateRequest.time_limit_seconds;
   const result = await generate({...input, request: coordinateRequest}, modules);
-  const row = result.results.find(entry => entry.label === 'Max' && entry.status === 'best_found');
+  const found = result.results.find(entry => entry.label === 'Max' && entry.status === 'best_found');
+  // Coordinate passes also fill accessory sockets, which the certificate leaves out: compare the build without them.
+  const row = found && {...found, config: found.config.filter(part => !outsideAutomaticSearch(part, request.fixed))};
+  if (row) row.tunes = Object.fromEntries(Object.entries(found.tunes ?? {}).filter(([path]) => row.config.some(part => part.slotPath === path)));
   const summary = build => build && {loss: build.loss, cost: build.cost, handling: build.handling,
     config: build.config, tunes: build.tunes};
   const report = {passes, tolerance: CROSS_CHECK_TOLERANCE, certified: summary(certified),
-    coordinate: row ? {...summary(row), coordinate_loss: row.loss} : null};
+    coordinate: row ? {...summary(row), coordinate_loss: found.loss} : null};
   if (row) {
     const replayed = replayOrdinaryBuild(input, modules, row);
     Object.assign(report.coordinate, {loss: replayed.loss, handling: replayed.handling, cost: replayed.cost,

@@ -88,6 +88,8 @@ def recoil_profile(row, profile_id):
     loop = recoil_section(row['ContinueShootRecoilLoop'])
     if 'horizontalValues' in loop:
         out['loop'] = loop
+    # How long a shot takes to push the aim up; recovery starts after it (docs/mechanics/game_client_weapon_mechanics.md#recoil).
+    out['easeSeconds'] = row['RecoilEaseTime']
     # The row's camera shake (dfttk carries none; packs took it from DeltaForceAPI per weapon).
     out['cameraShake'] = {'pitch': camera_shake(row['RecoilShakePitch']), 'yaw': camera_shake(row['RecoilShakeYaw'])}
     return out

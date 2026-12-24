@@ -247,7 +247,7 @@ const tileLayout = () => {
     assert.equal(await page.textContent('#kept-count'), '1 slot kept');
     assert.equal(await page.textContent('#excluded-count'), '0 parts excluded');
     assert.equal(await page.textContent('#lock'), 'Release all kept');
-    assert.equal(await page.textContent('#requirements-summary'), '1 kept');
+    assert.equal(await page.textContent('#requirements-summary'), '1 kept · Fire rate kept');
     await page.click('#clear-optimizer-constraints');
     assert.equal(await page.textContent('#kept-count'), '0 slots kept');
     assert(await page.$eval('#clear-optimizer-constraints', b => b.hidden));

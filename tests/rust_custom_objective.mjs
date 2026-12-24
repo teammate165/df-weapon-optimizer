@@ -12,6 +12,7 @@ import {solveRust} from '../tools/rust_solve.mjs';
 import {DEFAULT_DATA, parseFlags, loadRuntime} from '../tools/proof_cli.mjs';
 import {objectiveValues} from '../tools/custom_objective.mjs';
 import {familyConflict, unavailableDetailedStats} from '../builder/detailed-stats.mjs';
+import {SHARED_SUPPRESSORS} from '../tools/timed_recoil.mjs';
 
 const {flags} = parseFlags(process.argv.slice(2), {usage: 'node tests/rust_custom_objective.mjs [--data <dir>]',
   defaults: {data: undefined}});
@@ -109,7 +110,7 @@ if (zero) {
   assert(Math.abs(maxOf(alone).objective_values[0] - maxOf(recoil).loss) < 1e-9,
     `perceived entry ${maxOf(alone).objective_values[0]} vs Lowest Recoil ${maxOf(recoil).loss}`);
   for (const row of alone.results) assert.equal(row.replay, 'identical');
-  const question = {...custom([perceived, {stat: 'adsTime', direction: 'lower'}]), stat_limits: {adsTime: 300}};
+  const question = {...custom([perceived, {stat: 'adsTime', direction: 'lower'}]), stat_limits: {adsTime: 300}, forbidden_item_ids: SHARED_SUPPRESSORS};
   const limited = await solve(AKM, 'sol', {...question, max_only: true});
   assert.equal(limited.exit, 0, 'AKM perceived + ADS time not certified');
   // The alternates stayed open after 100 s until the bound charged recoil for meeting the ADS limit (2026-12-22).

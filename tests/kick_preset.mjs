@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {presets} from '../tools/optimizer_presets.mjs';
-import {PERCEIVED_REFERENCE} from '../tools/perceived_recoil.mjs';
+import {PERCEIVED_REFERENCE, kickTerm} from '../tools/perceived_recoil.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
@@ -39,7 +39,7 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   assert.equal(stock.kick_model, 'felt-v2+rows');
   near(recoil.score(stock), 100, 1e-9, 'stock loss is 100');
   const min = recoil.raw(curves.o(akm, minKick.config, mode), minKick.tunes);
-  near(recoil.score(min), 100 * min.kick / stock.kick, 1e-9, 'min build loss');
+  near(recoil.score(min), 100 * kickTerm(min.kick) / kickTerm(stock.kick), 1e-9, 'min build loss');
   assert(min.kick < stock.kick);
 }
 
@@ -48,7 +48,7 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   const recoil = presets.recoil.create(contextOf(akm, {weights: {pattern: 0, camera: 1, kick: 1}}));
   const stock = recoil.raw(curves.o(akm, [], mode), {});
   const min = recoil.raw(curves.o(akm, minKick.config, mode), minKick.tunes);
-  const sum = c => c.shake2 / PERCEIVED_REFERENCE.shake2 + c.kick * 0.04 / PERCEIVED_REFERENCE.kick2;
+  const sum = c => c.shake2 / PERCEIVED_REFERENCE.shake2 + kickTerm(c.kick);
   near(recoil.score(min), 100 * sum(min) / sum(stock), 1e-9, 'mixed loss');
 }
 

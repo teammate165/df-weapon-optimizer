@@ -42,8 +42,12 @@ def convert(row):
     return {
         'firingAnimId': row['FiringAnimId'],
         'randomKick': {'yaw': span(random['RandomYaw']), 'pitch': span(random['RandomPitch']),
-                       'stepYaw': span(random['StepRangeYaw']), 'stepPitch': span(random['StepRangePitch'])},
-        'springKicks': {name: {'kicksPerFire': row[key]['NumOfKickPerFire'], 'absRange': span(row[key]['AbsRange'])}
+                       'stepYaw': span(random['StepRangeYaw']), 'stepPitch': span(random['StepRangePitch']),
+                       # Lengths of the curves that bring the kick back (tools/kick_score.mjs `kickFadeSeconds`).
+                       'yawFadeSeconds': random['CurveBlendOutYaw']['LifeSpan'],
+                       'pitchFadeSeconds': random['CurveBlendOutPitch']['LifeSpan']},
+        'springKicks': {name: {'kicksPerFire': row[key]['NumOfKickPerFire'], 'absRange': span(row[key]['AbsRange']),
+                               'fadeSeconds': row[key]['CurveBlendOutConfig']['LifeSpan']}
                         for name, key in SPRINGS.items()},
         'axisScales': {name: row['GunKickScale'][key] for name, key in AXIS.items()},
     }

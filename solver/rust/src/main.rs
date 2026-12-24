@@ -875,7 +875,7 @@ fn run() -> Result<(), String> {
                     Ok((s, limits, mains)) => {
                         let nodes = &prepared.model.mounts.nodes;
                         json!({"id": request.id, "ok": true, "loss": s.loss, "handling": s.handling, "cost": s.cost,
-                            "components": {"pattern": s.components.pattern, "camera": s.components.camera,
+                            "components": {"pattern": s.components.pattern, "string_ms": s.components.string_ms, "camera": s.components.camera,
                                 "shake2": s.components.shake2, "kick": s.components.kick, "ads_seconds": s.components.ads_seconds,
                                 "sprint_to_fire_seconds": s.components.sprint_to_fire_seconds,
                                 "horizontal_speed": s.components.horizontal_speed},

@@ -15,7 +15,7 @@ const modes = {bd: 'Detonation', sol: 'Operations', mp: 'Warfare'};
 const progressLine = /^(\d+) (bd|sol|mp) (\w+) at (\d+)s: (\d+) nodes, (\d+) full evaluations$/;
 // Rust progress: `Progress {"t":..,"ph":"max|min|bal|top","inc":..,"lb"|"ub":..,"gap":..,"n":..,"done":1?}`.
 const rustPhase = {max: 'maximum', min: 'minimum', bal: 'balanced', top: 'alternates'};
-const key = row => row.id + '-' + row.mode;
+const key = row => (row.case ?? row.id) + '-' + row.mode;
 
 async function optional(path) {
   try { return await readFile(path, 'utf8'); }
@@ -126,7 +126,7 @@ createServer(async (request, response) => {
     const file = staticFiles.get(path);
     if (file) return send(response, 200, file[1], await readFile(join(assets, file[0])));
     if (path === '/api/status') return send(response, 200, 'application/json', JSON.stringify(await snapshot()));
-    const artifact = /^\/api\/case\/(\d+-(?:bd|sol|mp))\/(log|report)$/.exec(path);
+    const artifact = /^\/api\/case\/(\d+(?:\+\d+)*-(?:bd|sol|mp))\/(log|report)$/.exec(path);
     if (artifact) {
       const {cases} = await snapshot();
       const row = cases.find(row => key(row) === artifact[1]);

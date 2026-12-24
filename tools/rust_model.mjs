@@ -11,7 +11,8 @@
 import {createDifference} from './build_difference.mjs';
 import {compileMounts} from './scip_mount_model.mjs';
 import {presets} from './optimizer_presets.mjs';
-import {KICK_TO_UNITS2, PERCEIVED_REFERENCE} from './perceived_recoil.mjs';
+import {RECOVERY_DELAY_MS} from './timed_recoil.mjs';
+import {KICK2_KNEE, KICK_FADE_RATE, KICK_TO_UNITS2, PERCEIVED_REFERENCE} from './perceived_recoil.mjs';
 import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import {createChoiceGroups} from './choice_groups.mjs';
 import {triggerOnly} from './recoil_span.mjs';
@@ -32,7 +33,8 @@ import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDet
 // AimingOnAnimTime), mapped here from the pack's dfttk layout. Fields with no client source keep their names.
 // Schema 12: `TriggerRecoil_H`/`_V` targets (single/burst bonuses); the trigger pattern has no `single`.
 // Schema 13: `recoil_span` takes the full-auto and the single/burst recoil value.
-export const RUST_MODEL_SCHEMA = 13;
+// Schema 17: `perceived` carries the kick fade (`stock_string_ms`, `fade_ms`, `fade_rate`).
+export const RUST_MODEL_SCHEMA = 17;
 
 export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
@@ -316,6 +318,8 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
   const recoilProfiles = {};
   for (const [id, p] of Object.entries(handling.recoilProfiles ?? {})) {
     recoilProfiles[id] = {...recoilProfile(p), random: scorer.randomMultiplier(id),
+      // How long a shot pushes the aim, in ms, before it recovers (`recoveredPoints`); null without a spring.
+      ease_ms: weapon.recoilRecovery && p.easeSeconds > 0 ? p.easeSeconds * 1000 : null,
       // [pitch, yaw] ADS camera-shake amplitude (`shakeSquared`); 0 when absent.
       shake: [p.cameraShake?.pitch?.amplitude ?? 0, p.cameraShake?.yaw?.amplitude ?? 0]};
   }
@@ -358,9 +362,12 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
     fire_control: fireControl, pattern, baseline: scorer.baseline, mounts,
     // Lowest Recoil kick (`tools/kick_score.mjs` `kickScore`): Rust repeats its operation order bit for bit.
     kick_score: scorer.kickCoefficients,
-    // Perceived recoil (`tools/perceived_recoil.mjs` `perceivedSum`): the scale and the reference kick.
-    perceived: {pattern_scale: scorer.solverPlan.perceived.patternScale, shake_form: scorer.solverPlan.perceived.shakeForm,
-      shake_scale: scorer.solverPlan.perceived.shakeScale, kick2_ref: PERCEIVED_REFERENCE.kick2, kick_to_units2: KICK_TO_UNITS2,
+    // The recovery spring per axis [H, V], each [Hz, damping ratio] (`tools/timed_recoil.mjs` `recoveryFactor`).
+    recovery: [weapon.recoilRecovery?.horizontal ?? [0, 0], weapon.recoilRecovery?.vertical ?? [0, 0]], recovery_delay_ms: RECOVERY_DELAY_MS,
+    // Perceived recoil (`tools/perceived_recoil.mjs` `perceivedSum`): the scale, the reference kick and its knee.
+    perceived: {pattern_scale: scorer.solverPlan.perceived.patternScale, string_ms: scorer.solverPlan.perceived.stringMs, shake_form: scorer.solverPlan.perceived.shakeForm,
+      shake_scale: scorer.solverPlan.perceived.shakeScale, kick2_ref: PERCEIVED_REFERENCE.kick2, kick_to_units2: KICK_TO_UNITS2, kick2_knee: KICK2_KNEE,
+      stock_string_ms: scorer.solverPlan.perceived.stockStringMs, fade_ms: scorer.solverPlan.perceived.fadeMs, fade_rate: KICK_FADE_RATE,
       default_weights: {...defaultRecoilWeights}},
   };
   // Detailed stats (builder/detailed-stats.mjs), each with its computation compiled for Rust (solver/rust/src/

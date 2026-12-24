@@ -24,6 +24,7 @@ import {dirname, join, resolve} from 'node:path';
 import {RECOIL_SCORING} from '../builder/saved-builds.js';
 import {solveRust, exactOrdinaryResult} from './rust_solve.mjs';
 import {fail, parseFlags, readJson, REPO, slowdowns, warnIfCpuBusy} from './proof_cli.mjs';
+import {SHARED_SUPPRESSORS} from './timed_recoil.mjs';
 
 const usage = `node tools/bench_rust.mjs [--cases <json>] [--only <name,...>] [--data <dir>] [--runtime <dir>]
   [--threads N] [--seconds 0] [--out <summary.json>] [--no-wait] [--runs N] [--binary <exe>]
@@ -124,8 +125,8 @@ const summary = {bench: 'rust', created: new Date().toISOString(), cases_file: r
   binary: flags.binary ? resolve(flags.binary) : null, solver_args: extraArgs, baseline: flags.baseline ? resolve(flags.baseline) : null, cases: []};
 let worst = 0;
 for (const bench of cases) {
-  const {weights, ...request} = bench.request ?? {};
-  const row = {name: bench.name, weapon: bench.weapon, mode: bench.mode, request: bench.request};
+  const {weights, ...request} = {...bench.request,  forbidden_item_ids: SHARED_SUPPRESSORS};
+  const row = {name: bench.name, weapon: bench.weapon, mode: bench.mode, request: {weights, ...request}};
   const timings = [];
   try {
    const before = baseline?.cases?.find(other => other.name === bench.name);

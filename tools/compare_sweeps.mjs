@@ -18,7 +18,7 @@ if (dirs.length !== 2 || dirs.some(dir => !existsSync(dir))) {
 function latestReports(dir) {
   const latest = new Map();
   for (const file of readdirSync(dir)) {
-    const match = /^(\d+)-(bd|sol|mp)-(\d+)\.json$/.exec(file);
+    const match = /^(\d+(?:\+\d+)*)-(bd|sol|mp)-(\d+)\.json$/.exec(file);
     if (!match) continue;
     const key = `${match[1]}-${match[2]}`;
     if (!latest.has(key) || Number(match[3]) > latest.get(key).attempt) latest.set(key, {attempt: Number(match[3]), file: join(dir, file)});

@@ -311,3 +311,14 @@ Proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#rust-solver-tight-
 | K416 | 13.2 s | 10.2 s |
 
 All certificates are identical.
+
+## 2026-12-25: tight ADS limits under recovery (open)
+
+`verify_rust` flags AKM Operations with ADS at most 300 ms: search 1.3 s to 41 s, still certified with identical replays. Max certifies within 12 s; the alternates take the rest.
+
+- **Cause:** [recovery in the pattern](../optimization/recoil_generator.md#recovery-in-the-pattern-2026-12-24). Without it in the model the case ends in 1 s; without the steeper kick it stays slow. The fire rate is decided second, and at each depth checked the bound is as close to the build's loss as before. The Silent Suppressor's builds (loss 9.99 to 8.39) now compete with the best ones, so their whole family has to be ruled out.
+- **Spread** (Operations with alternates, ADS at 90% of stock, 6 s cap, 9 weapons; "before" is the model without recovery and the steeper kick): ASh-12 ends at once both ways. AKM (1.7 s) and MDR (3 s) ended before and are open now. AK12, G3, CAR-15 and MCX-LT were open before too, now with larger or unknown gaps. PTR-32 and KC17 are open now; their "before" runs gave no result.
+- **Kick fade makes it worse** (later the same day, [score](../optimization/recoil_generator.md#kick-fade-2026-12-25)): the same request is open after 75 s, Max included (gap 0.34; alternates 0.54 and 0.62). Suppressed builds gain again. The benchmark case therefore stopped certifying.
+- **Sweeps and benchmarks now forbid the Silent Suppressor** (user, 2026-12-25; `SHARED_SUPPRESSORS`), and the page excludes fire-rate parts by default. Then the AKM request certifies in 0.7 s.
+- **The slowdown is still there, inside the suppressed builds.** With the suppressor locked, AKM at 300 ms is open after 25 s (Max gap 0.26) and M4A1 at 320 ms leaves its alternates open. Without an ADS limit six locked weapons certify in under 0.2 s (AKM, M4A1, CI-19, M250, PTR-32, MP5). AKM locked at 300 ms by weights: pattern only 0.1 s, kick only 0.2 s, shake only 1.1 s, pattern and shake without kick 11.7 s, all three open. So the kick is not the cause alone; the trade between pattern and shake under the limit is what the bound misses.
+- **Not affected:** 42 default solves (Operations, no limit) all certify, with and without the fade.

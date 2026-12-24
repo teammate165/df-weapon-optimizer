@@ -1666,3 +1666,26 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - *Claim:* a `row_read` is bounded by the values of the rows whose id lies in the box's range for the row target, together with the own row's value; by one part row's value alone when the range is that single id.
 - *Proof:* the target's box encloses the id each build resolves (`fold_box` from the own id, as `State::value` does). A carried id reads its row, any other id the own row (`stats.rs`), and both are in the hull. A NaN end excludes no row.
 - *Checklist:* inputs: the row target is already an input of every expression that reads a row (`value_targets`), so the cores are unchanged. Only weapons with an own row carry part rows (since 2026-12-23, `tools/client_packs.py`), so the own row is always in the hull.
+
+## Rust solver: steeper kick term (2026-12-24)
+
+- *Claim:* `perceived_sum` at a lower bound of the kick is still a lower bound of the sum ([score](recoil_generator.md#steeper-kick-above-05-2026-12-24)).
+- *Proof:* with `k = K²` in units squared, the term is `k/ref` up to the knee and `(k/ref)·√(k/knee)` above it. Each float operation (the square root is correctly rounded) is monotone in `k ≥ 0`, and above the knee the root is at least 1, so the term never falls as the kick rises.
+- *Checklist:* inputs, cache keys, representatives, ties and rounding are unchanged: only the function applied to the kick changed, and the solver bounds the kick itself as before. Zero weights: the term is still skipped.
+
+## Rust solver: relative fire rate (2026-12-24)
+
+- *Claim:* `perceived_sum` at a lower bound of the pattern and an upper bound of `string_ms` (first to 20th shot) is a lower bound of the sum ([score](recoil_generator.md#fire-rate-against-the-stock-weapon-2026-12-24)).
+- *Proof:* the factor `max(1, reference / string_ms)` is a correctly rounded division and a maximum, so it never rises with `string_ms`, and the ratio it multiplies is not negative. A box with a known schedule uses that schedule's own float. Otherwise it uses `Bounder::slowest_string`, the most over every choice of at most one timing writer per slot path. A layout mounts at most one item per path and its schedule depends on its active timing writers only (`timing_of`), so the layouts are among those choices.
+- *Checklist:* inputs: schedule writers already count as loss inputs whenever the chart pattern is read (`uses_timing`). Pins already need a known schedule. A schedule moved by tuning, or more than 4,096 choices, gives an infinite bound, so the pattern term is 0. Zero weights: the term is still skipped. The pattern cap reads the pattern without the factor.
+
+## Rust solver: kick fade (2026-12-25)
+
+The kick enters the loss as `kick · F²`, `F = kick_fade(string_ms)` ([score](recoil_generator.md#kick-fade-2026-12-25)). `F` is nonnegative and nonincreasing in `string_ms`: a rounded difference, products and a quotient by positive constants, `max(0, ·)` and ten squarings of a nonnegative number are each monotone under rounding. So the box's kick lower bound times `F` at an upper bound of `string_ms` is at most every member's term. That upper bound is the one the pattern's fire-rate factor already uses (the known schedule, else `slowest_ms`; infinite gives `F = 0`). Because the kick now reads the schedule, `uses_timing` holds whenever kick is weighted on a weapon with fade times: a node pins only with its schedule known, and parts that write it are no longer loss-free. Checks: `--check-bound 200` on CI-19 (also kick only), M250 and G3, no violation; scores bit-identical on 4,200 builds of 6 weapons.
+
+## Rust solver: recovery between shots (2026-12-24)
+
+- *Claim:* `pattern_lower` and `pattern_lower_affine` stay lower bounds when the scored chart multiplies the running offset by a recovery factor `r` before each shot (`chart::recovered_trajectory`, [rule](recoil_generator.md#recovery-in-the-pattern-2026-12-24)).
+- *Proof:* `r` depends on the gap before the shot, the profile's push time and the weapon's spring, never on H or V, and is clamped to [0, 1]. Pointwise: float multiplication by `r ≥ 0` is monotone, so the products at the ends enclose every running sum. Affine: the offset stays linear in H, `S_i = r_i·S_{i−1} + c_i/10`, taken in outward real intervals; as `r ≤ 1`, earlier errors never grow, and each shot adds one rounding, covered by `(4i + 8)·EPS` on the sum of `|c|/10`. The speed tier reads the same enclosures.
+- *Unknown schedule or profile:* `Bounder::slowest_string` takes, per profile and shot, the hull of `r` over the same choices of timing writers as `string_ms`; without that list every `r` is in [0, 1]. An undecided profile takes the least over the profiles, as before.
+- *Checked:* `--check-bound 200` on three weapons, 0 violations; scores bit-identical to JS on 4,200 random builds of six weapons.

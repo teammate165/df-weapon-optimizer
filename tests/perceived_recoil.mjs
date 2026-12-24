@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {presets} from '../tools/optimizer_presets.mjs';
-import {PERCEIVED_REFERENCE, KICK_TO_UNITS2, perceivedSum} from '../tools/perceived_recoil.mjs';
+import {RECOVERY_DELAY_MS, recoveryFactor} from '../tools/timed_recoil.mjs';
+import {PERCEIVED_REFERENCE, KICK_FADE_RATE, KICK_TO_UNITS2, kickFade, kickTerm, perceivedSum} from '../tools/perceived_recoil.mjs';
 import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import {detailedStatValues} from '../tools/detailed_stat_values.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
@@ -28,7 +29,17 @@ assert(Object.isFrozen(PERCEIVED_REFERENCE));
 assert.equal(KICK_TO_UNITS2, 0.04);
 assert.deepEqual({...defaultRecoilWeights}, {pattern: 0.6, camera: 0.25, kick: 0.15});
 
-// Stock AKM: the reference itself, so its three terms are the default weights.
+// Kick term: squared up to 0.5 units, 3rd power above, continuous and rising across the knee.
+{
+  const at = units => kickTerm(units * units / KICK_TO_UNITS2);
+  near(at(0.4), 0.16 / 1.6769, 1e-12, 'kick term below the knee');
+  near(at(0.5), 0.25 / 1.6769, 1e-12, 'kick term at the knee');
+  near(at(0.5 + 1e-9), at(0.5), 1e-8, 'kick term is continuous');
+  near(at(0.8), 0.64 / 1.6769 * 1.6, 1e-12, 'kick term above the knee');
+  for (let units = 0; units < 2; units += 0.01) assert(at(units + 0.01) > at(units), `kick term rises at ${units}`);
+}
+
+// Stock AKM: the reference itself, so its pattern and shake terms are the default weights; its kick is above the knee.
 const akm = load('18010000006');
 {
   const recoil = presets.recoil.create(contextOf(akm, {}));
@@ -41,8 +52,8 @@ const akm = load('18010000006');
   assert.equal(scale.shakeScale, PERCEIVED_REFERENCE.shake2);
   near(perceivedSum(stock, {pattern: 60, camera: 0, kick: 0}, scale), 60, 1e-12, 'AKM pattern share');
   near(perceivedSum(stock, {pattern: 0, camera: 25, kick: 0}, scale), 25, 1e-12, 'AKM shake share');
-  near(perceivedSum(stock, {pattern: 0, camera: 0, kick: 15}, scale), 15, 1e-12, 'AKM kick share');
-  assert.equal(recoil.score(stock), 100);
+  near(perceivedSum(stock, {pattern: 0, camera: 0, kick: 15}, scale), 15 * Math.sqrt(1.6769 / 0.25), 1e-10, 'AKM kick term');
+  near(recoil.score(stock), 100, 1e-9, 'AKM stock loss');
   // shake2 is the registry's two ADS shake amplitudes, squared and summed.
   const registry = detailedStatValues(akm, mode, curves.o(akm, [], mode), {}, {curves, kernel, calculate});
   assert.equal(stock.shake2, registry.adsCameraShakeVertical * registry.adsCameraShakeVertical +
@@ -81,6 +92,56 @@ for (const [id, name, expect] of [
     assert.equal(scale.shakeScale, stock.shake2, `${name} shake scale`);
     assert(stock.shake2 > 0, `${name} multiplier shake`);
   }
+}
+
+// Fire rate: firing faster than the recoil push raises the pattern term; slower fire recovers within the pattern. CI-19's Rapid Gas Block leaves the
+// pattern as it is, so only its extra fire rate makes it score worse.
+{
+  const pack = load('18010000038'), recoil = presets.recoil.create(contextOf(pack, {}));
+  const barrel = {slotPath: '2', itemId: '13020000514'};
+  const at = gas => recoil.raw(curves.o(pack, [barrel, ...(gas ? [{slotPath: '2/47', itemId: gas}] : [])], mode), {});
+  const none = at(null), rapid = at('13390000002'), stable = at('13390000003');
+  assert.equal(none.string_ms, recoil.baseline.string_ms);
+  assert.equal(rapid.pattern, none.pattern);
+  assert(rapid.string_ms < none.string_ms && none.string_ms < stable.string_ms);
+  assert(recoil.score(rapid) > recoil.score(none) && recoil.score(none) > recoil.score(stable));
+  const only = {pattern: 1, camera: 0, kick: 0}, scale = recoil.solverPlan.perceived;
+  near(perceivedSum(rapid, only, scale) / perceivedSum(none, only, scale), (none.string_ms / rapid.string_ms) ** 2, 1e-12, 'fire-rate factor');
+}
+
+// Kick fade: 1 at stock, without a schedule or fade times; the exponential elsewhere; falling in the 20-shot time.
+{
+  const pack = load('18010000038'), recoil = presets.recoil.create(contextOf(pack, {})), scale = recoil.solverPlan.perceived;
+  // CI-19: sideways random 1.05 at 0.45 s, spring 0.1 at 0.3 s; vertical random 0.35 and spring 0.45 at 0.6 s.
+  near(scale.fadeMs, 19000 * (1.05 * 0.45 + 0.1 * 0.3 + 0.8 * 0.6) / 1.95, 1e-6, 'CI-19 fade time');
+  assert.equal(kickFade(recoil.baseline.string_ms, scale), 1);
+  for (const [ms, s] of [[0, scale], [2000, {...scale, fadeMs: 0}]]) assert.equal(kickFade(ms, s), 1);
+  let last = Infinity;
+  for (let ms = 1200; ms < 3500; ms += 50) {
+    const at = kickFade(ms, scale), x = KICK_FADE_RATE * (ms - scale.stockStringMs) / scale.fadeMs;
+    near(at, Math.exp(-x), 2e-3, `kick fade at ${ms} ms`);
+    assert(at < last && at > 0); last = at;
+  }
+  assert.equal(kickFade(Infinity, scale), 0);
+  const only = {pattern: 0, camera: 0, kick: 1}, c = {pattern: 0, shake2: 0, kick: 10};
+  assert(perceivedSum({...c, string_ms: 1500}, only, scale) > perceivedSum({...c, string_ms: 2000}, only, scale));
+}
+
+// Recovery between shots: the damped spring's closed form, nothing before the push and the delay are over, never negative.
+{
+  const closed = (ms, [f, z]) => { const w = 2 * Math.PI * f, d = w * Math.sqrt(1 - z * z), t = ms / 1000;
+    return Math.exp(-z * w * t) * (Math.cos(d * t) + z / Math.sqrt(1 - z * z) * Math.sin(d * t)); };
+  for (const spring of [[2.3, .8], [6, .8], [1.7, .6]]) {
+    for (const ms of [1, 10, 46, 90]) near(recoveryFactor(75 + RECOVERY_DELAY_MS + ms, 75, spring), closed(ms, spring), 1e-6, `recovery ${spring} ${ms} ms`);
+    for (let gap = 0; gap < 3000; gap += 7) { const r = recoveryFactor(gap, 75, spring); assert(r >= 0 && r <= 1 && (gap > 77 || r === 1)); }
+  }
+}
+
+// PTR-32 fires slower than its recoil push at stock, so aim already recovers there; M4A1's push fills its interval.
+{
+  const at = id => { const r = presets.recoil.create(contextOf(load(id), {})); return r.solverPlan.perceived.stringMs / r.baseline.string_ms; };
+  near(at('18010000024'), 0.075 / 0.0949, 1e-3, 'PTR-32 recovery at stock');
+  near(at('18010000001'), 1, 1e-3, 'M4A1 recovery at stock');
 }
 
 // A zero pattern scale makes the pattern term 0 (not NaN).

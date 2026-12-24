@@ -74,13 +74,16 @@ def match_sockets(api_sockets, catalog_sockets, guests, mapped):
 
 
 def match_tunes(api_tunes, catalog_tunes):
-    """Pair tunes by range; when one part has two tunes with the same range, by name."""
+    """Pair tunes by range; when one part has two tunes with the same range, by name, then by the stats they change."""
     out = {}
     for t in api_tunes:
         same = [k for k, c in catalog_tunes.items()
                 if (c['range']['minValue'], c['range']['maxValue']) == (t['min'], t['max'])]
         if len(same) > 1:
-            same = [k for k in same if norm(k.rsplit(':', 2)[-2]) == norm(t['name'])]
+            named = [k for k in same if norm(k.rsplit(':', 2)[-2]) == norm(t['name'])]
+            # The game's name can differ from ours ("Cheek Pad Placement" is cheekRestPosition) or be shared by both.
+            targets = {f['targetAttribute'] for f in t.get('functions', [])}
+            same = named if len(named) == 1 else [k for k in same if {f['target'] for f in catalog_tunes[k]['functions']} == targets]
         if len(same) == 1:
             out[t['id']] = same[0]
     return out
@@ -187,6 +190,12 @@ def main():
         for sid, n in host_map.items():
             votes[sid][n] += 1
     sockets_any = {sid: c.most_common(1)[0][0] for sid, c in votes.items()}
+    # A slot only a bundled part has gets no vote (the rear grip of the PKM's bullpup handguard): ask for that part.
+    lone = {aid: cid for aid, cid in internal.items()
+            if any(opts & mapped and number not in sockets_any.values() for number, opts in sockets_by_host.get(cid, {}).items())}
+    for aid, body in fetch_details(dict.fromkeys(lone, 'GetItemWeaponPart'), list(lone)).items():
+        for sid, number in match_sockets(body.get('socketHosts', []), sockets_by_host[lone[aid]], guests, mapped).items():
+            sockets_any.setdefault(sid, number)
     for pid, cat_tunes in sorted(tunes_by_part.items()):
         api_tunes = api_items.get(api_of.get(pid), {}).get('tunes', [])
         tunes[pid] = match_tunes(api_tunes, cat_tunes)

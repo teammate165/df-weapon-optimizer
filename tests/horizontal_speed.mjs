@@ -7,7 +7,7 @@ import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
-import {fireTimingParts,timedRecoil} from '../tools/timed_recoil.mjs';
+import {fireTimingParts,recoveredPoints,timedRecoil} from '../tools/timed_recoil.mjs';
 const near=(a,b,why='')=>assert.ok(Math.abs(a-b)<1e-9,`${a} != ${b}${why}`);
 for(const [speed,m] of [[0,1],[3,1],[3+1e-9,4],[4,4],[4+1e-9,6],[5,6],[5+1e-9,10]])assert.equal(horizontalSpeedMultiplier(speed),m);
 for(const s of [-1,NaN,Infinity])assert.throws(()=>horizontalSpeedMultiplier(s));
@@ -69,7 +69,12 @@ for(const {pack} of input.weapons)for(const mode of ['bd','sol','mp']) {
     const expected=source.rows.find(r=>r.weapon_id===pack.weaponId&&r.mode===mode);
     const points=expected?.windows['20']?.points ??
       timedRecoil(pack,resolve([]),{},{mode,shot_count:20},{curves,kernel,calculate},{abstractProfile:true}).points;
-    near(c.horizontal_speed,fastestHorizontalSpeed(points).speed,expected?stale(pack.weaponId,mode):'');
+    const state=kernel.u(pack,resolve([]),{mode,tacticalEffective:true,tunes:{}});
+    const path=timedRecoil(pack,resolve([]),{},{mode,shot_count:20},{curves,kernel,calculate},{abstractProfile:true,state,pointsOnly:true});
+    near(fastestHorizontalSpeed(path.points).speed,fastestHorizontalSpeed(points).speed,expected?stale(pack.weaponId,mode):'');
+    // The score's chart points recover between shots.
+    near(c.horizontal_speed,fastestHorizontalSpeed(recoveredPoints(pack,pack.handling.recoilProfiles[state.references.adsRecoilProfileId],path,
+      state.value('GRecoil_H',1),state.value('GRecoil_V',1))).speed);
   } else if(c.pattern_model.includes('-trigger-')){
     burst++;
     assert.equal(c.horizontal_speed,undefined);

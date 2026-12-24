@@ -1,5 +1,5 @@
-// Lowest Recoil's perceived recoil weights (tools/perceived_recoil.mjs; user's in-game ranking, 2026-12-21): shares of
-// the score on a stock AKM, the reference scale, as fractions like every builder weight.
+// Lowest Recoil's perceived recoil weights (tools/perceived_recoil.mjs; user's in-game ranking, 2026-12-21): fractions like
+// every builder weight, each term measured against the stock AKM. Kick above 0.5 counts for more than its share.
 export const defaultRecoilWeights=Object.freeze({pattern:0.6,camera:0.25,kick:0.15});
 
 // Allocate whole slider points while preserving the requested total.

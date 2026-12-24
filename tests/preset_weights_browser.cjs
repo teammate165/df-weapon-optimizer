@@ -103,7 +103,7 @@ const fs=require('node:fs/promises');
    })));
    await page.selectOption('#optimizer-passes','6');
    await page.locator('#minimum-handling').fill('25');
-   await page.check('#exclude-fire-timing');
+   assert(await page.isChecked('#exclude-fire-timing'));  // on by default (user, 2026-12-25)
    assert.match(await page.locator('#fire-timing-help').innerText(),/Silent Suppressor/);
    await page.click('#generate');
    await page.locator('[data-apply]').waitFor({timeout:180000});

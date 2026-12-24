@@ -65,7 +65,7 @@ class GeneratorTests(unittest.TestCase):
             reference = {'pattern': 28.30644688687803, 'shake2': 0.7274450000000001, 'kick2': 1.6769}
             term = {'pattern': lambda comp: (comp['pattern'] / reference['pattern']) ** 2,
                     'camera': lambda comp: comp['shake2'] / reference['shake2'],
-                    'kick': lambda comp: comp['kick'] * 0.04 / reference['kick2']}
+                    'kick': lambda comp: comp['kick'] * 0.04 / reference['kick2'] * max(1, (comp['kick'] * 0.04 / 0.25) ** 0.5)}
             weighted = lambda comp: sum(w * term[k](comp) for k, w in result['weights'].items() if w)
             expected_loss = 100 * weighted(c) / weighted(result['baseline'])
             self.assertAlmostEqual(row['loss'], expected_loss)

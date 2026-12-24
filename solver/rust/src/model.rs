@@ -2,7 +2,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 13;
+pub const SCHEMA: u32 = 17;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -165,6 +165,8 @@ pub struct RecoilProfile {
     pub r#loop: Option<Phase>,
     /// Random recoil's pattern multiplier [H, V] (`tools/timed_recoil.mjs` `randomMultipliers`; 1 without a chart).
     pub random: [f64; 2],
+    /// How long a shot pushes the aim before it recovers; None: no recovery.
+    pub ease_ms: Option<f64>,
     /// ADS camera-shake amplitude [pitch, yaw] of this row (`tools/perceived_recoil.mjs` `shakeSquared`).
     pub shake: [f64; 2],
 }
@@ -173,11 +175,19 @@ pub struct RecoilProfile {
 #[derive(Deserialize, Debug)]
 pub struct Perceived {
     pub pattern_scale: f64,
+    /// The stock weapon's `Components::string_ms`, or 19 of its recoil push times if shorter.
+    pub string_ms: f64,
     /// "amplitude" (the ADS row's amplitudes times the multipliers) or "multiplier" (the multipliers alone).
     pub shake_form: String,
     pub shake_scale: f64,
     pub kick2_ref: f64,
     pub kick_to_units2: f64,
+    /// Kick in units squared above which its term grows with the 3rd power.
+    pub kick2_knee: f64,
+    /// `kickFade`: the stock build's `Components::string_ms`, 19 of the weapon's kick fade times (0: no fade) and the rate.
+    pub stock_string_ms: f64,
+    pub fade_ms: f64,
+    pub fade_rate: f64,
     /// Lowest Recoil's default weights (`builder/optimizer_weights.mjs`): the Custom `perceivedRecoil` entry's.
     pub default_weights: HashMap<String, f64>,
 }
@@ -414,6 +424,9 @@ pub struct Model {
     pub baseline: HashMap<String, serde_json::Value>,
     /// Lowest Recoil kick coefficients (`tools/kick_score.mjs`).
     pub kick_score: KickScore,
+    /// The recovery spring per axis [H, V], each [Hz, damping ratio], and the fitted delay before it acts (`chart::recovery_factor`).
+    pub recovery: [[f64; 2]; 2],
+    pub recovery_delay_ms: f64,
     /// Perceived recoil scale (`tools/perceived_recoil.mjs`).
     pub perceived: Perceived,
     pub mounts: Mounts,

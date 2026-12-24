@@ -11,7 +11,7 @@ Sweeps are for re-certifying the catalog when the user asks. To test a solver ch
 
 ## Defaults (use unless the user says otherwise)
 
-Detonation (`bd`) only, Compound Bow excluded, no time limit (`--seconds 0`), 4 cases at once, each with logical CPUs / 4 threads. Every sweep runs the Rust solver; Node Exact ordinary was retired on 2026-12-21, and `run` refuses its old sweeps. An all-mode sweep (204 cases) takes about 3 min, but it still runs only when asked. For a solver change use `tools/diff_rust.mjs` instead. Warfare (`mp`) is unpriced: Max only. A slow sweep is a solver question, not a thread-count question.
+Detonation (`bd`) only, Compound Bow excluded, no time limit (`--seconds 0`), 4 cases at once, each with logical CPUs / 4 threads. Every sweep runs the Rust solver; Node Exact ordinary was retired on 2026-12-21, and `run` refuses its old sweeps. The cases come from `tools/sweep_cases.mjs`: every stock weapon plus each compatible set of its own fire-rate parts, locked, with all other fire-rate parts forbidden (so never the Silent Suppressor). In Operations each entry gets the smallest total budget of 500,000, 1,000,000 or 1,500,000 that leaves 200,000 for its free parts; entries nobody can buy are left out and listed. An Operations sweep takes about 2 min, but it still runs only when asked. For a solver change use `tools/diff_rust.mjs` instead. Warfare (`mp`) is unpriced: Max only. A slow sweep is a solver question, not a thread-count question.
 
 ## Launch
 

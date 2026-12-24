@@ -967,6 +967,7 @@ impl Bounder {
             table_main_only: Vec::new(),
         };
         b.setup_joint(p);
+        (b.eval.slowest_ms, b.eval.recovery) = b.slowest_string(p);
         // Summary tables, bottom-up with memoization over groups.
         let mut group_tables: Vec<Option<Table>> = vec![None; mounts.groups.len()];
         let mut slot_tables: Vec<Vec<Option<Table>>> = mounts.groups.iter().map(|g| vec![None; g.slots.len()]).collect();
@@ -1024,7 +1025,7 @@ impl Bounder {
         let (lt, lm) = (b.eval.loss_targets(), b.eval.loss_mains());
         // Loss-free: the node can change no loss input at all: no loss target, no main feeding one, no firing
         // schedule the loss reads, no profile reference (so completions differing only in such nodes share one exact
-        // loss when they score). The schedule is read by the chart pattern (weighted or capped);
+        // loss when they score). The schedule is read by the chart pattern (weighted or capped) and the kick's fade;
         // otherwise it only decides whether a layout scores, which the leaves check (a pinned core's unscorable
         // representative keeps its plain bound, `search.rs`). Tuned schedules stay conservative.
         let schedule_read = b.eval.uses_timing();
@@ -1573,6 +1574,61 @@ impl Bounder {
     pub fn on_plateau(&self, mounted: &[MountedNode], plat: &[(i64, i64)]) -> bool {
         let c = mounted.iter().fold(self.weapon, |a, m| a.plus(&self.nodes[m.node].contrib));
         plat.iter().enumerate().all(|(k, &(lo, hi))| lo <= c.mains[k].0 && c.mains[k].1 <= hi)
+    }
+
+    /// The longest `Components::string_ms`, and the evaluator's `recovery`, over every choice of at most one timing writer per slot path, a superset of
+    /// the layouts' (a schedule depends on its active timing writers only, `timing_of`). Infinite, a valid but weak
+    /// bound (and no recovery ranges), when tuning moves the schedule or there are too many choices.
+    fn slowest_string(&self, p: &Prepared) -> (f64, Vec<Vec<[Iv; 2]>>) {
+        const MAX_CHOICES: usize = 4096;
+        let unknown = (f64::INFINITY, Vec::new());
+        if !self.eval.uses_timing() {
+            return unknown;
+        }
+        let mut paths: std::collections::BTreeMap<&str, Vec<usize>> = Default::default();
+        for &n in &self.timing_nodes {
+            paths.entry(p.model.mounts.nodes[n].path.as_str()).or_default().push(n);
+        }
+        let mut choices: Vec<Vec<usize>> = vec![Vec::new()];
+        for nodes in paths.values() {
+            if choices.len() * (nodes.len() + 1) > MAX_CHOICES {
+                return unknown;
+            }
+            for i in 0..choices.len() {
+                for &n in nodes {
+                    let mut next = choices[i].clone();
+                    next.push(n);
+                    choices.push(next);
+                }
+            }
+        }
+        let mut slowest = 0.0f64;
+        let mut ranges: Vec<Vec<[Iv; 2]>> = vec![Vec::new(); self.eval.profiles.len()];
+        for active in choices {
+            match self.timing_of(p, active).chart {
+                Timing::Known(t) => {
+                    slowest = slowest.max(t.string_ms());
+                    for (range, id) in ranges.iter_mut().zip(&self.eval.profiles) {
+                        let Some(profile) = p.model.recoil_profiles.get(id) else { continue };
+                        let factors: Vec<[Iv; 2]> = crate::chart::recovery(profile, &p.model, &t.gaps).iter().map(|r| r.map(Iv::point)).collect();
+                        if range.is_empty() {
+                            *range = factors;
+                        } else {
+                            for (a, b) in range.iter_mut().zip(factors) {
+                                *a = [a[0].hull(b[0]), a[1].hull(b[1])];
+                            }
+                        }
+                    }
+                }
+                Timing::Infeasible => {}
+                Timing::Unknown => return unknown,
+            }
+        }
+        // A profile the model lacks has no chart; no known schedule leaves the ranges open.
+        for range in ranges.iter_mut().filter(|r| r.is_empty()) {
+            *range = vec![[Iv::new(0.0, 1.0); 2]; 20];
+        }
+        (slowest, ranges)
     }
 
     /// The firing schedules shared by every completion, when every timing writer's activation is decided.

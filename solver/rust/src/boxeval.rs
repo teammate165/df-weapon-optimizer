@@ -153,9 +153,11 @@ pub struct Evaluator {
     pub main_bases: Vec<f64>,
     mappings: Vec<Mapping>,
     fallbacks: [Iv; SCORED],
-    profiles: Vec<String>,
+    pub profiles: Vec<String>,
     pub weights: Vec<(String, f64)>,
     pattern_kind: String,
+    /// Does the kick term read the firing schedule (`kickFade`)?
+    kick_fades: bool,
     /// Reachable main-attribute range the curve tables cover.
     pub main_range: (i64, i64),
     pub limits: Limits,
@@ -189,6 +191,11 @@ pub struct Evaluator {
     /// Custom: an entry reads the firing schedule or recoil (a 20-shot span), which are not
     /// enclosed: every recoil input then counts as a loss input.
     obj_recoil: bool,
+    /// At least every reachable build's `Components::string_ms` (`Bounder::slowest_string`); infinite until known.
+    pub slowest_ms: f64,
+    /// Per entry of `profiles`, each shot's recovery factors [H, V] over every reachable schedule
+    /// (`Bounder::slowest_string`); empty until known, then any factor in [0, 1] is possible.
+    pub recovery: Vec<Vec<[Iv; 2]>>,
     /// The primary Custom entry reads a 20-shot span (its loss inputs include pattern H and V).
     obj_span: bool,
     /// Targets later Custom entries read, and whether one reads a span: tiebreak inputs.
@@ -703,6 +710,7 @@ impl Evaluator {
             profiles,
             weights: weights.to_vec(),
             pattern_kind: m.pattern.kind.clone(),
+            kick_fades: m.perceived.fade_ms > 0.0,
             main_range,
             limits,
             velocity_layers,
@@ -717,6 +725,8 @@ impl Evaluator {
             obj_terms,
             obj_reads,
             obj_recoil,
+            slowest_ms: f64::INFINITY,
+            recovery: Vec::new(),
             obj_span,
             tail_reads,
             tail_span,
@@ -878,10 +888,11 @@ impl Evaluator {
         })
     }
 
-    /// Does the loss read the firing schedule: the chart pattern, weighted or capped? At pattern weight 0 without a cap
+    /// Does the loss read the firing schedule: the chart pattern, weighted or capped, or the kick's fade? Otherwise
     /// nothing reads it, and requiring it before a node pins kept camera-only nodes unpinned (2026-12-07).
     pub fn uses_timing(&self) -> bool {
-        self.pattern_kind == "chart" && (self.weight("pattern") > 0.0 || self.limits.pattern_max.is_some() || self.obj_recoil)
+        self.pattern_kind == "chart" && (self.weight("pattern") > 0.0 || self.limits.pattern_max.is_some() || self.obj_recoil
+            || (self.kick_fades && self.weight("kick") > 0.0))
     }
 
     /// Are the camera terms scored? (Zero-weight terms are dropped from bounds.)
@@ -1090,6 +1101,11 @@ impl Evaluator {
             camera: 0.0,
             shake2,
             kick,
+            string_ms: match &b.timing {
+                _ if self.pattern_kind != "chart" => 0.0,
+                Timing::Known(t) => t.string_ms(),
+                _ => self.slowest_ms,
+            },
             ads_seconds: value(ADS).lo,
             sprint_to_fire_seconds: value(SPRINT).lo,
             horizontal_speed: None,
@@ -1369,14 +1385,18 @@ impl Evaluator {
         // A box whose profile is decided bounds that profile's chart only; otherwise the least over every
         // reachable profile (a build's chart is one of them).
         let ids = match profile {
-            Some(i) => &self.profiles[i..=i],
-            None => &self.profiles[..],
+            Some(i) => i..i + 1,
+            None => 0..self.profiles.len(),
         };
-        for id in ids {
-            let Some(profile) = p.model.recoil_profiles.get(id) else { continue };
+        for i in ids {
+            let Some(profile) = p.model.recoil_profiles.get(&self.profiles[i]) else { continue };
+            let factors: Vec<[Iv; 2]> = match timing {
+                Timing::Known(t) => chart::recovery(profile, &p.model, &t.gaps).iter().map(|r| r.map(Iv::point)).collect(),
+                _ => self.recovery.get(i).cloned().unwrap_or_else(|| vec![[Iv::new(0.0, 1.0); 2]; 20]),
+            };
             for &single in singles {
-                let pointwise = pattern_lower(profile, h, v, single, times);
-                let affine = pattern_lower_affine(profile, h, v, single, times);
+                let pointwise = pattern_lower(profile, h, v, single, times, &factors);
+                let affine = pattern_lower_affine(profile, h, v, single, times, &factors);
                 best = best.min(pointwise.max(affine));
             }
         }
@@ -1731,14 +1751,22 @@ fn trigger_pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, sh
     jsmath::max(0.0, mx) * mh + jsmath::max(0.0, my) * mv - jsmath::min(0.0, ny) * mv
 }
 
-/// Lower bound of the chart pattern loss `vertical + tier(speed) · horizontal` for H in `h`, V in `v`.
-fn pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bool, times: Option<&Vec<f64>>) -> f64 {
+/// Smallest and largest x·r for x in [lo, hi], r in `r` (0 ≤ r ≤ 1): float products are monotone, so the ends enclose them.
+fn recovered(lo: f64, hi: f64, r: Iv) -> (f64, f64) {
+    ((lo * r.lo).min(lo * r.hi), (hi * r.lo).max(hi * r.hi))
+}
+
+/// Lower bound of the chart pattern loss `vertical + tier(speed) · horizontal` for H in `h`, V in `v`, with each shot's
+/// recovery factors [H, V] in `factors`.
+fn pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bool, times: Option<&Vec<f64>>, factors: &[[Iv; 2]]) -> f64 {
     let coefficients = chart::shot_coefficients(profile, single, 20);
     let (mut p_lo, mut p_hi, mut m_lo, mut m_hi) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     let mut xs = Vec::with_capacity(20);
     let (mut y_max_lo, mut y_min_hi) = (f64::NEG_INFINITY, f64::INFINITY);
     let mut horizontal = 0.0f64;
-    for &(ch, cv) in &coefficients {
+    for (&(ch, cv), &[rh, rv]) in coefficients.iter().zip(factors) {
+        (p_lo, p_hi) = recovered(p_lo, p_hi, rh);
+        (m_lo, m_hi) = recovered(m_lo, m_hi, rv);
         // t(h) = fl(fl(c·h) / 10) is monotone in h; the running sums are monotone in both operands.
         let (a, b) = (ch * h.lo / 10.0, ch * h.hi / 10.0);
         p_lo += a.min(b);
@@ -1782,9 +1810,10 @@ fn mul_out(a: Iv, b: Iv) -> Iv {
 
 /// Lower bound of the chart pattern from the trajectory's linear structure: shot i's x is
 /// round5(fl Σ_k fl(fl(c_k·H)/10)) = H·S_i + e_i with S_i = Σ c_k/10 and |e_i| ≤ m_i (float error of the
-/// running sum plus the 5-decimal rounding). Tight when H and V are intervals (the per-shot enclosures of
+/// running sum plus the 5-decimal rounding). With recovery S_i = r_i·S_{i−1} + c_i/10; each r_i ≤ 1 only shrinks the
+/// earlier terms' errors and adds one rounding per shot. Tight when H and V are intervals (the per-shot enclosures of
 /// `pattern_lower` lose the correlation between shots).
-fn pattern_lower_affine(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bool, times: Option<&Vec<f64>>) -> f64 {
+fn pattern_lower_affine(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bool, times: Option<&Vec<f64>>, factors: &[[Iv; 2]]) -> f64 {
     let coefficients = chart::shot_coefficients(profile, single, 20);
     let n = coefficients.len();
     let hmax = h.lo.abs().max(h.hi.abs());
@@ -1799,12 +1828,14 @@ fn pattern_lower_affine(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, sin
     let mut ts = Vec::with_capacity(n);
     let mut my = Vec::with_capacity(n);
     for (i, &(ch, cv)) in coefficients.iter().enumerate() {
-        s = add_out(s, tenth(ch));
-        t = add_out(t, tenth(cv));
+        let [rh, rv] = factors[i];
+        let shrink = |x: Iv, r: Iv| if r.lo == 1.0 { x } else { mul_out(x, r) };
+        s = add_out(shrink(s, rh), tenth(ch));
+        t = add_out(shrink(t, rv), tenth(cv));
         sa = up(sa + up(ch.abs() / 10.0));
         ta = up(ta + up(cv.abs() / 10.0));
-        // Float error of i+1 terms (two roundings each) and i+1 additions, then round5.
-        let k = (2 * i + 6) as f64 * EPS;
+        // Float error of i+1 terms (two roundings each), i+1 additions and i recovery products, then round5.
+        let k = (4 * i + 8) as f64 * EPS;
         let ex = up(up(k * hmax) * sa);
         let ey = up(up(k * vmax) * ta);
         let r5 = |e: f64, mag: f64| up(up(e + 0.5e-5 + EPS) + up(4.0 * EPS * (mag + 1.0)));

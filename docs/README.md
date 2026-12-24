@@ -51,6 +51,9 @@ Documents marked *generated* are written by a script; refresh them through that 
 - [DFTTK builder capabilities](mechanics/dfttk_builder_capabilities.md) and [main-stat effects](mechanics/dfttk_stat_effects_source.md)
 - [Minor stat relationships](mechanics/minor_stat_relationships.md): which detailed stats move together, trade off, or are fixed copies, measured over every single change and random builds on all weapons
 - [Recoil isolation builds](research/2026-12-20-recoil-isolation-builds.md): which recoil stats move together, and AKM and M4A1 builds that move one element (pattern size, pattern shape, kick, shake) with the rest within ±5%, for in-game testing
+- [Weapon base perceived recoil](research/2026-12-24-weapon-base-perceived-recoil.md): absolute perceived recoil score of every stock weapon, and of each weapon with the parts that change its fire rate, fire mode or firing schedule
+- [Kick, fire rate and sway tests](research/2026-12-25-kick-fade-and-sway-tests.md): how low kick needs to be, how fast it fades between shots, and what sway does, from matched builds in game
+- [Weapon recoil ceiling](research/2026-12-24-weapon-recoil-ceiling.md): the certified least perceived recoil each of those entries can reach, in all three modes
 - [Weapon stat response curves](mechanics/weapon_stat_response_curves.md) and the [interactive curves page](../data/stat_curves/index.html)
 - [Upstream repository map](delta_gun_tierlist_repo_map.md)
 

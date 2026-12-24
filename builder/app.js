@@ -713,7 +713,7 @@ function showAccuracyInfo(button,objective){
  const template=presetTemplates[objective.preset],weights=objective[template.field];
  const total=Object.values(weights).reduce((sum,value)=>sum+value,0);
  const mix=total>0?Object.entries(template.labels).map(([key,label])=>`${label} ${fmt(100*weights[key]/total)}%`).join(' / '):'Set at least one weight above zero.';
- scoreInfo.show(button,`<strong>Preset scoring</strong><p>${mix}</p>${objective.preset==='recoil'?'<p>Each term is squared against a fixed reference scale (the stock AKM), so cutting a large term earns more than cutting a small one; the weights are each term\'s share on a stock AKM.</p>':''}<p>Relative score measures weighted improvement over the default build. Higher is better. Handling breaks equal-recoil ties.</p>`);
+ scoreInfo.show(button,`<strong>Preset scoring</strong><p>${mix}</p>${objective.preset==='recoil'?'<p>Each term is squared against a fixed reference scale (the stock AKM), so cutting a large term earns more than cutting a small one. Kick above 0.5 (horizontal and vertical combined) is penalized more steeply. The pattern includes the aim recovering between shots, and kick fades between shots, so slower fire lowers both. Firing faster than the weapon\'s stock rate makes it count more.</p>':''}<p>Relative score measures weighted improvement over the default build. Higher is better. Handling breaks equal-recoil ties.</p>`);
 }
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.optimizer-score-info'))hideAccuracyInfo();});
 window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('scroll',hideAccuracyInfo,true);

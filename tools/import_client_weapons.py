@@ -63,6 +63,9 @@ def convert(row, by_mode, breath, laser):
     """Dotted pack path -> value for one weapon. `by_mode` holds the mode's attribute rows, `breath` its hold-breath row."""
     return {
         'sway.baseBreathRangeDegrees': BREATH_RANGE_PER_FACTOR * breath['StandBreathFactor'],
+        # Spring that pulls the aim back between shots: [Hz, damping ratio] per axis (tools/timed_recoil.mjs `recoveryFactor`).
+        'recoilRecovery': {axis: [row['CameraRecover'][f'{name}UndampedFrequency'], row['CameraRecover'][f'{name}DampingRatio']]
+                           for axis, name in (('horizontal', 'Yaw'), ('vertical', 'Pitch'))},
         'fireControl.supportedModes': [enum(m) for m in row['SuppportFireModes']],
         'fireControl.fireIntervalSeconds': row['FireInterval'],
         'fireControl.sdkTiming.fireInterval': row['FireInterval'],

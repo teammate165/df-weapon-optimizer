@@ -5,7 +5,26 @@ A sweep runs the exact solver over many weapons and replays every certified buil
 - [Rust solver stall log](rust_profile_stalls.md): every stall found, its cause and its fix
 - [Sweeps of the retired Node solver](../archive/sweeps/node_sweeps.md) and [their history](../archive/sweeps/history.md)
 
-**Older certificates answer older questions.** Lowest Recoil has scored the [perceived recoil score](../optimization/recoil_generator.md#perceived-recoil-score-2026-12-21) since 2026-12-21, so only the Operations sweep below gives current answers. Earlier ones still record solver behaviour and timing.
+**Older certificates answer older questions.** Lowest Recoil has scored the [perceived recoil score](../optimization/recoil_generator.md#perceived-recoil-score-2026-12-21) since 2026-12-21, with a [steeper kick above 0.5](../optimization/recoil_generator.md#steeper-kick-above-05-2026-12-24) since 2026-12-24 (`perceived-v4`). No sweep below has been rerun under it. They still record solver behaviour and timing.
+
+## Recoil ceiling with timing parts (2026-12-24)
+
+`.scratch/lowest-ceiling/all`: Rust solver, Lowest Recoil 60/25/15, Max only, all three modes, Operations without a budget, Compound Bow excluded. One solve per stock weapon and per set of parts that change its fire timing ([results](../research/2026-12-24-weapon-recoil-ceiling.md)).
+
+| Planned | Certified | Failed/open | Skipped |
+| --- | --- | --- | --- |
+| 357 | 357 | 0 | 0 |
+
+- **Slow solves:** 9 were open at 15 s. Slowest, with other solves running: QCQ171 with the Rapid Bolt (Operations 517 s, Warfare 135 s, Detonation 58 s) and QJB201 with the Rapid Gas Block in Warfare (236 s).
+- **Dropped lock:** the solver certified an M249 build without its locked, Detonation-hidden Chainsaw Kit ([TODO](../../TODO.md)). That entry was removed.
+
+## Operations sweep on the new list (2026-12-25)
+
+115 of 115 entries certified, all passed the Coordinate cross-check; about 1 min 40 s, slowest 0.2 min (.357 Revolver). Score `perceived-v4` with [kick fade](../optimization/recoil_generator.md#kick-fade-2026-12-25), uncommitted tree.
+
+- **The list** (`tools/sweep_cases.mjs`): the entries of the [base weapon tables](../research/2026-12-24-weapon-base-perceived-recoil.md), each stock weapon plus each set of its own fire-rate parts, locked. All other fire-rate parts are forbidden, so the Silent Suppressor never decides a case.
+- **Budgets** include the weapon: 500,000, or 1,000,000 or 1,500,000 where less than 200,000 would be left for the free parts. With 300,000 for parts, 46 of 108 best builds spent at least 290,000. Five HVK kit entries (ASh-12, M249, three QJB201) had no Operations price and were left out; at a placeholder of 40,000 (user) they certify too, which makes 120 entries.
+- **Cross-check fix:** Coordinate passes fills accessory sockets, which certified searches leave empty unless locked; on the M82 that beat the certificate (23.6 against 25.0, with the Colossus Stabilizer). The check now compares builds without them.
 
 ## Operations sweep: Max and alternates (2026-12-22)
 

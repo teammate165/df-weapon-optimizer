@@ -76,19 +76,72 @@ Implementation: [`tools/horizontal_speed.mjs`](../../tools/horizontal_speed.mjs)
 
 The user fired the [recoil isolation builds](../research/2026-12-20-recoil-isolation-builds.md#in-game-result-2026-12-21) on the AKM and ranked what makes the sight picture hard to hold: **pattern ≫ camera shake > kick**, with diminishing returns. Lowest Recoil now scores all three ([design](../superpowers/specs/2026-12-21-perceived-recoil-score-design.md), [code](../../tools/perceived_recoil.mjs)):
 
-`S = w_p·(P/P_n)² + w_s·(Sh²/Sh_n²) + w_k·(K²/K_ref²)`, `loss = 100 × S(build) / S(stock)`
+`S = w_p·(P/P_n)² + w_s·(Sh²/Sh_n²) + w_k·(K²/K_ref²)·max(1, K/0.5)`, `loss = 100 × S(build) / S(stock)`
 
 - **P:** the pattern measure below (20-point ADS chart, speed tier, random multipliers).
 - **Sh²:** the two ADS camera-shake amplitudes squared and summed. The amplitude follows the build's ADS recoil row: a part that swaps the row brings its shake (AKM Performance Barrel Combo halves it).
 - **K²:** the [kick score](#kick-score-2026-12-07) × 0.2², kick in units squared.
-- **Reference scale:** the stock AKM (Operations), frozen: `P_ref = 28.30644688687803`, `Sh_ref² = 0.7274450000000001`, `K_ref² = 1.6769`. The weights are each term's share of the score on a stock AKM.
+- **Reference scale:** the stock AKM (Operations), frozen: `P_ref = 28.30644688687803`, `Sh_ref² = 0.7274450000000001`, `K_ref² = 1.6769`. Pattern and shake weights are those terms' sizes on a stock AKM; its kick term is about 39, not 15, since the [steeper kick](#steeper-kick-above-05-2026-12-24).
 - **Own-stock scales:** trigger-pattern and legacy patterns (other scales) use `P_n = P(stock)`; weapons without ADS shake amplitude (SR9, .357, Desert Eagle) score shake by its multipliers against their own stock.
 - **Default weights:** pattern 60, camera shake 25, kick 15 (stored as 0.6/0.25/0.15).
 - **Custom:** the entry *Perceived recoil* (`perceivedRecoil`, lower only) is this loss at the default weights.
 - **Highest Agility** was removed ([archived](../archive/agility_optimizer.md)); saves made with it load their build only.
 - **Rust solver:** it bounds each squared term from its base's lower bound.
 
-Saves are stamped `perceived-v1`; older Lowest Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/rust_scoring.mjs`.
+Saves were stamped `perceived-v1` (now `perceived-v4`); older Lowest Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/rust_scoring.mjs`.
+
+### Steeper kick above 0.5 (2026-12-24)
+
+The user found that high-kick weapons were not punished enough and wanted kick below 0.5, with the weights unchanged. Up to `K = √(H² + V²) = 0.5` units the kick term is as before; above it the term is multiplied by `K/0.5`, a 3rd power ([code](../../tools/perceived_recoil.mjs) `kickTerm`). Stamp `perceived-v4`.
+
+- **A higher exponent against the stock AKM does nothing:** best builds sit below its kick (1.29), where a higher power shrinks the term. Exponents 3, 4, 6 and 8 changed none of 42 builds.
+- **Result** (42 stock full-auto weapons, Operations, fire-rate parts banned, all certified): kick falls on 13 and rises on none. Largest: M14 0.80 → 0.67 (pattern 19% → 26% of the stock AKM's), ASh-12 0.97 → 0.85 (24% → 36%), QBZ95-1 0.61 → 0.51 (15% → 20%), RM277 0.72 → 0.65 (16% → 23%).
+- **A 4th power was tried first and rejected** (user, 2026-12-24): on the RM277 it gave up too much pattern (kick 0.50, pattern 33%).
+- **0.5 is out of reach for 20 of them** even when only kick is scored: G18 1.29, ASh-12 0.85, MP5 0.81, UZI and Bizon 0.77, AKM 0.60. The same 24 of 42 best builds stay at 0.5 or more.
+- **Not checked in game:** whether the lower kick is worth the larger pattern. RM277 is the clearest test.
+
+### Kick fade (2026-12-25)
+
+The kick in the score is what is left of it when the next shot fires, relative to the weapon's stock fire rate: `K = kick · F`, `F ≈ exp(-5 · Δt / fade)`, with Δt the time per shot over stock ([code](../../tools/perceived_recoil.mjs) `kickFade`). It applies before the square and the knee. `fade` is the weapon's own kick return time: the client's curve lengths for its sideways and vertical, random and spring kick, weighted by their size (`kickFadeSeconds`). Builds at the stock fire rate score as before, and weapons without a kick of their own or a firing schedule have no fade. Same stamp, `perceived-v4`; model schema 17.
+
+- **Why:** a [matched CI-19 pair](../research/2026-12-25-kick-fade-and-sway-tests.md) that tied without the fade; the slower build was clearly better in game.
+- **The rate, 5, is a fit to a few comparisons.** It is the lowest of 3, 5, 7 and 10 that puts that pair's gap (8.3 on the scale where the stock AKM is 124) above the G3's small margin (6.1), and it keeps the AUG (0.4, no difference felt) and SR-3M (0.5) near a tie. dfttk decays at 3; the CI-19's single shots fall at about 10 between 80 and 130 ms.
+- **Result** (42 full-auto weapons, Operations, fire-rate parts allowed, all certified, identical replay): 11 best builds change against the version without it (ASh-12, AKS-74, AKM, SG552, M4A1, AK-12, KC-17, AN-94, MP5, MDR, Bizon). M4A1 newly takes the Silent Suppressor. Slow builds give up some raw kick (0.01-0.06) for pattern, since their kick counts for less.
+- **Limits:** the fade was measured on one gun, vertical only; parts that swap the firing animation keep the weapon's own fade; pile-up in a burst is not modelled. [Bound](pruning_proofs.md#rust-solver-kick-fade-2026-12-25)
+
+### Recovery in the pattern (2026-12-24)
+
+The scored chart pattern now includes the aim's [recovery between shots](../mechanics/game_client_weapon_mechanics.md#recoil), on both axes: before each shot the running offset is multiplied by what the weapon's recovery spring leaves of it (`recoveryFactor`, `recoveredPoints` in [the code](../../tools/timed_recoil.mjs)). It replaces the credit for slower fire below. Firing faster than the push time still raises the pattern term by that ratio (CI-19 with the Rapid Gas Block). Same stamp, `perceived-v4`; model schema 16.
+
+- **Against the clips** (PTR-32, climb at shot 20): stock 209 px modeled, 221 recorded; with the Silent Suppressor 30 against 31 and 49 against 51. The 2 ms delay and the pixel scale were fitted on these clips and the SR-3M and AUG ones.
+- **Result** (42 full-auto weapons, Operations, fire-rate parts allowed, all certified, identical replay): 9 best builds change against the push-time version: AKS-74, M4A1, G3, PTR-32, AR-57, AN-94, M250, QCQ171, QJB201. With the VMX locked, the RM277 build and the lower-kick PTR-32 build the user preferred stay.
+- **In-game check** (G3, Operations, VMX, default calibration, 20-round magazine; user, 2026-12-25, not blind; client version, place and round count not recorded). Three builds with kick 0.56-0.59, shake 0.55-0.57 and a similar chart, at 533 / 463 / 410 RPM (scores 38.4 / 35.9 / 29.7):
+  - Still target: 410 best, then 463, then 533, "by a small margin". The order is as scored, but the gap feels smaller than the scores suggest. 533 was "more likely to wobble": sideways range is the same (16-17 px), covered about 20% faster than at 410.
+  - Moving target: 463 slightly ahead of 410; 533 "as easy to control without the muzzle flash". The score does not predict tracking. Likely reason (untested): tracking moves the mouse sideways, which removes climb. Muzzle flash is not scored.
+  - No "too slow" fire rate seen on a still target down to 410 RPM. The 410 build also kicks 5% less and sways 28% less, which favours it; 533 and 463 sway the same.
+- **Limits:** a still mouse is assumed; sideways mouse movement cancels most of the climb and stays out of the score (user decision). Horizontal recovery is checked on the PTR-32 only.
+
+### Fire rate against the stock weapon (2026-12-24)
+
+*The credit for slower fire was superseded the same day by the recovery above; the penalty for faster fire stands.*
+
+The user found CI-19 flaky with a fire-rate increaser and a "laser" with a reducer, but the score rated the Rapid Gas Block the same as no gas block. The pattern ratio is now multiplied by the build's fire rate over the weapon's own stock fire rate, before squaring ([code](../../tools/perceived_recoil.mjs) `perceivedSum`). The rate comes from the time 20 shots take, so special schedules count. Trigger patterns have no schedule and keep a factor of 1. Same stamp, `perceived-v4`.
+
+- **Not against the AKM's 600 RPM:** that version changed 14 of 42 best builds without any fire-rate part and sent the RM277 back to the kick/pattern balance the user had rejected.
+- **Builds at the stock fire rate kept their pattern term**, until the push-time reference below.
+- **Result** (42 full-auto weapons, Operations, fire-rate parts allowed, all certified): 14 best builds change. 8 newly take the Silent Suppressor (AUG, M4A1, SCAR-H, CAR-15, AR-57, P90, SR-3M, M250); no best build uses a fire-rate increaser, before or after.
+- **Clip** (CI-19 with the Rapid Gas Block, Detonation, 3 uncontrolled bursts): fire rate as modeled (about 759 RPM), and the sideways drift reverses after about shot 10 as modeled. The reducer has no clip yet; it also cuts horizontal recoil and kick directly, so the feel is not fire rate alone.
+- **In-game checks** (2026-12-24, user, not blind; Operations builds with the VMX; client version, place and round count not recorded). Each compares the best build without the factor (FFC Double Port Muzzle Brake) with the best build under it (Silent Suppressor):
+  - AUG, 679 vs 590 RPM: no difference felt, "maybe FFC slightly better". Scores 13.47 vs 13.29 with the factor (suppressor 1% better); without it the FFC build is about 10% better.
+  - SR-3M, 747 vs 650 RPM (rear grip differs too): suppressor "slightly better", not confident. Scores 8.21 vs 7.53 with the factor (suppressor 8% better); without it the FFC build is about 3% better.
+  - Both fit the factor, weakly: recoil is already low on these builds, so differences are hard to feel. A gun with high recoil has not been tested.
+
+**Push time as the reference (2026-12-24).** Aim [recovers between shots](../mechanics/game_client_weapon_mechanics.md#recoil) once a shot's push (`RecoilEaseTime`) is over. The factor therefore compares the build's 20-shot time with 19 push times of the weapon's own ADS recoil row, or with the stock 20-shot time where that is shorter. For most weapons the two are equal. At stock the factor is now 0.79 PTR-32, 0.82 M250, 0.88 AN-94, 0.92 RM277, QJB201 and KC-17, 0.93 QCQ171, 0.98 K437.
+
+- **Result** (42 weapons as above, all certified, identical replay): 4 best builds change, each to lower kick and more pattern: PTR-32 (kick 0.53 to 0.47), M250 (0.67 to 0.63), QCQ171 and QJB201. With the VMX locked, only PTR-32 of PTR-32, M250, AN-94 and RM277 changes (0.55 to 0.49).
+- **Accuracy:** an approximation, good for short recovery times only. Measured climb after 20 shots against the chart: 0.81 SR-3M, 0.83 AUG (factor 0.87 for both), about 0.80 stock PTR-32 (0.79), but 0.33 PTR-32 with the Silent Suppressor (0.61). The [recovery rule](../mechanics/game_client_weapon_mechanics.md#recoil) fits all of them.
+- **In-game check** (PTR-32, user, 2026-12-24, not blind): the lower-kick build is "probably better? the kick isn't as annoying, both patterns are low enough that it doesn't matter".
+- **Limit:** four parts swap in a recoil row with another push time (AR SpecOps Integrally Suppressed Combo, three HVK kits); the weapon's own is used.
 
 ## Kick score (2026-12-07)
 

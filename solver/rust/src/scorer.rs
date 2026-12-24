@@ -53,6 +53,8 @@ pub struct Components {
     /// Camera shake squared (`tools/perceived_recoil.mjs` `shakeSquared`).
     pub shake2: f64,
     pub kick: f64,
+    /// Time from the first to the 20th shot, for a chart pattern; 0 otherwise.
+    pub string_ms: f64,
     pub ads_seconds: f64,
     pub sprint_to_fire_seconds: f64,
     pub horizontal_speed: Option<f64>,
@@ -129,6 +131,7 @@ impl Prepared {
             ("camera", baseline.camera),
             ("shake2", baseline.shake2),
             ("kick", baseline.kick),
+            ("string_ms", baseline.string_ms),
             ("ads_seconds", baseline.ads_seconds),
             ("sprint_to_fire_seconds", baseline.sprint_to_fire_seconds),
         ] {
@@ -160,11 +163,20 @@ fn require_profile(p: &Prepared, table: &str, id: Option<&String>) -> Result<(),
     }
 }
 
-/// Shot timing of a chart pattern: the single-shot opening flag and each shot's time in ms (first shot at 0).
+/// Shot timing of a chart pattern: the single-shot opening flag and each shot's time in ms (first shot at 0) and
+/// the interval before it.
 #[derive(Clone, Debug)]
 pub struct ChartTiming {
     pub single: bool,
     pub times: Vec<f64>,
+    pub gaps: Vec<f64>,
+}
+
+impl ChartTiming {
+    /// `Components::string_ms`.
+    pub fn string_ms(&self) -> f64 {
+        self.times.last().copied().unwrap_or(0.0)
+    }
 }
 
 /// The chart pattern's firing schedule for a build state (the timing half of `raw`'s chart branch).
@@ -192,6 +204,7 @@ pub fn chart_timing(p: &Prepared, state: &State, count: usize) -> Result<ChartTi
     }
     let mut elapsed = 0.0;
     let mut times = Vec::with_capacity(count);
+    let mut gaps = Vec::with_capacity(count);
     for index in 0..count {
         if index > 0 {
             let gap = fire::shot_interval(&fc, rpm, (index + 1) as f64);
@@ -199,10 +212,13 @@ pub fn chart_timing(p: &Prepared, state: &State, count: usize) -> Result<ChartTi
                 return Err("Invalid source firing interval".into());
             }
             elapsed += gap;
+            gaps.push(gap);
+        } else {
+            gaps.push(0.0);
         }
         times.push(elapsed);
     }
-    Ok(ChartTiming { single, times })
+    Ok(ChartTiming { single, times, gaps })
 }
 
 /// `presets.recoil` `raw`: the score components of a build state.
@@ -211,6 +227,7 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
     let h = state.value(p.t.recoil_h, Some(1.0));
     let v = state.value(p.t.recoil_v, Some(1.0));
     let mut horizontal_speed = None;
+    let mut string_ms = 0.0;
     let pattern = match m.pattern.kind.as_str() {
         "chart" => {
             let refs = &state.references;
@@ -227,7 +244,8 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
             }
             let profile = &m.recoil_profiles[&refs["adsRecoilProfileId"]];
             let timing = chart_timing(p, state, 20)?;
-            let trace = chart::trajectory(profile, h, v, timing.single, 20);
+            string_ms = timing.string_ms();
+            let trace = chart::recovered_trajectory(profile, h, v, timing.single, &chart::recovery(profile, m, &timing.gaps));
             let points: Vec<Point> =
                 trace.iter().zip(&timing.times).map(|(&(x, y), &time_ms)| Point { time_ms, x, y }).collect();
             let horizontal = jsmath::max_of(points.iter().map(|q| q.x.abs()));
@@ -272,6 +290,7 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
         pattern,
         camera: jsmath::hypot(mh, mv),
         shake2,
+        string_ms,
         kick: kick_score(p, &|id, fallback| state.value(id, Some(fallback)))?,
         ads_seconds: state.value(p.t.ads_time, Some(ads_fallback)),
         sprint_to_fire_seconds: state.value(p.t.sprint_to_fire, Some(m.fallbacks.sprint_to_fire)),
@@ -297,6 +316,18 @@ pub fn default_weights(p: &Perceived) -> Vec<(String, f64)> {
     ["pattern", "camera", "kick"].iter().map(|k| (k.to_string(), p.default_weights.get(*k).copied().unwrap_or(0.0))).collect()
 }
 
+/// `tools/perceived_recoil.mjs` `kickFade`: the kick's scale at this 20-shot time, 1 at stock.
+fn kick_fade(string_ms: f64, s: &Perceived) -> f64 {
+    if !(string_ms > 0.0) || !(s.fade_ms > 0.0) {
+        return 1.0;
+    }
+    let mut left = jsmath::max(0.0, 1.0 - s.fade_rate * (string_ms - s.stock_string_ms) / s.fade_ms / 1024.0);
+    for _ in 0..10 {
+        left *= left;
+    }
+    left
+}
+
 /// `tools/perceived_recoil.mjs` `perceivedSum`, in its operation order: the terms in the order pattern, camera, kick
 /// whatever the weights' order; a zero weight (or a zero scale) adds nothing.
 pub fn perceived_sum(c: &Components, weights: &[(String, f64)], s: &Perceived) -> f64 {
@@ -304,7 +335,8 @@ pub fn perceived_sum(c: &Components, weights: &[(String, f64)], s: &Perceived) -
     let mut sum = 0.0;
     let wp = w("pattern");
     if wp != 0.0 && s.pattern_scale != 0.0 {
-        let ratio = c.pattern / s.pattern_scale;
+        // Nonincreasing in `string_ms`, so an upper bound of it still gives a lower bound of the sum.
+        let ratio = c.pattern / s.pattern_scale * if c.string_ms > 0.0 { jsmath::max(1.0, s.string_ms / c.string_ms) } else { 1.0 };
         sum += wp * (ratio * ratio);
     }
     let wc = w("camera");
@@ -313,7 +345,12 @@ pub fn perceived_sum(c: &Components, weights: &[(String, f64)], s: &Perceived) -
     }
     let wk = w("kick");
     if wk != 0.0 {
-        sum += wk * ((c.kick * s.kick_to_units2) / s.kick2_ref);
+        // `kickTerm`: nondecreasing in the kick, so a lower bound of the kick still gives a lower bound of the sum.
+        // The fade is nonincreasing in `string_ms`, so an upper bound of that does too.
+        let fade = kick_fade(c.string_ms, s);
+        let kick2 = c.kick * (fade * fade) * s.kick_to_units2;
+        let term = kick2 / s.kick2_ref;
+        sum += wk * if kick2 > s.kick2_knee { term * (kick2 / s.kick2_knee).sqrt() } else { term };
     }
     sum
 }

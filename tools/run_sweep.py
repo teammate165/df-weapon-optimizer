@@ -1,6 +1,8 @@
 """Run, resume, inspect and control an arsenal sweep.
 
-A sweep solves one certified search per weapon and mode with the Rust
+A sweep solves one certified search per entry of tools/sweep_cases.mjs (each stock
+weapon, and each set of its own fire-rate parts, locked; the shared fire-rate
+suppressors are forbidden) and mode with the Rust
 solver (Rust, solver/) through tests/native_oracle.mjs --full-budget-catalog.
 Each sweep lives in its own directory
 under .scratch/ and runs against a frozen snapshot of the solver source, so
@@ -108,6 +110,11 @@ def kill_tree(pid):
         subprocess.run(['kill', '-TERM', str(pid)], capture_output=True)
 
 
+def case_key(row):
+    """A plan row's identity: weapon id plus its locked timing parts, and mode (plans before 2026-12-25: weapon id)."""
+    return row.get('case', row['id']), row['mode']
+
+
 def certified(result):
     return result.get('certified') == 1 and result.get('open') == result.get('errors') == 0
 
@@ -149,15 +156,14 @@ def cmd_new(args):
     if not (data / 'catalog.json').exists():
         sys.exit(f'No catalog.json in {data}')
 
-    catalog = read_json(data / 'catalog.json')
     wanted = set(args.weapons.split(',')) if args.weapons else None
     excluded = set(args.exclude.split(',')) if args.exclude else set()
     if not args.include_bow:
         excluded.add(COMPOUND_BOW)
-    plan = [dict(weapon=w['name'], id=w['id'], mode=mode)
-            for mode in args.mode.split(',')
-            for w in catalog['weapons']
-            if (wanted is None or w['id'] in wanted) and w['id'] not in excluded]
+    cases = json.loads(subprocess.run(['node', 'tools/sweep_cases.mjs', '--data', str(data), '--modes', args.mode,
+                                       *(['--total-budget', str(args.total_budget)] if args.total_budget else [])],
+                                      cwd=ROOT, check=True, stdout=subprocess.PIPE).stdout)
+    plan = [row for row in cases if (wanted is None or row['id'] in wanted) and row['id'] not in excluded]
     if args.first:
         # Run known-slow cases first so stalls surface early.
         head = args.first.split(',')
@@ -194,17 +200,17 @@ def cmd_run(args):
     manifest = sweep / 'status.json'
     previous = read_json(manifest, {'results': [], 'active': []})
     results = previous['results']
-    skipped = {(row['id'], row['mode']) for row in read_json(sweep / 'skipped.json', [])}
-    done = {(row['id'], row['mode']) for row in results}
+    skipped = {case_key(row) for row in read_json(sweep / 'skipped.json', [])}
+    done = {case_key(row) for row in results}
 
     # Re-adopt solver processes from an interrupted runner; drop dead ones so they rerun.
     active = {}
     for entry in previous.get('active', []):
-        key = (entry['id'], entry['mode'])
+        key = case_key(entry)
         if key not in skipped and case_alive(entry):
             active[entry['pid']] = (None, entry)
-    busy = {(entry['id'], entry['mode']) for _, entry in active.values()}
-    pending = [row for row in plan if (row['id'], row['mode']) not in skipped | done | busy]
+    busy = {case_key(entry) for _, entry in active.values()}
+    pending = [row for row in plan if case_key(row) not in skipped | done | busy]
     print(f'{len(plan)} planned: {len(done)} finished, {len(active)} active, '
           f'{len(pending)} queued, {len(skipped)} skipped', flush=True)
 
@@ -247,10 +253,10 @@ def cmd_run(args):
 
     save('running')
     while pending or active:
-        skipped = {(row['id'], row['mode']) for row in read_json(sweep / 'skipped.json', [])}
-        pending = [row for row in pending if (row['id'], row['mode']) not in skipped]
+        skipped = {case_key(row) for row in read_json(sweep / 'skipped.json', [])}
+        pending = [row for row in pending if case_key(row) not in skipped]
         for pid, (child, entry) in list(active.items()):
-            key = (entry['id'], entry['mode'])
+            key = case_key(entry)
             if key in skipped:
                 kill_tree(pid)
                 del active[pid]
@@ -262,7 +268,7 @@ def cmd_run(args):
             del active[pid]
             result = dict(entry, certified=0, open=0, errors=1, exit_code=code)
             try:
-                report, row = read_report(sweep / entry['report'], *key)
+                report, row = read_report(sweep / entry['report'], entry['id'], entry['mode'])
                 result.update({k: report[k] for k in ('certified', 'open', 'errors')})
                 solver = row.get('solver', {})
                 result.update(elapsed_seconds=row['wall_ms'] / 1000,
@@ -287,11 +293,14 @@ def cmd_run(args):
 
         while pending and len(active) < config['concurrency']:
             row = pending.pop(0)
-            stem = f"{row['id']}-{row['mode']}"
+            stem = '-'.join(case_key(row))
             attempt = 1
             while (sweep / f'{stem}-{attempt}.json').exists() or (sweep / f'{stem}-{attempt}.log').exists():
                 attempt += 1
             report, log = (sweep / f'{stem}-{attempt}.{suffix}' for suffix in ('json', 'log'))
+            overrides = sweep / f'{stem}-request.json'
+            if row.get('request'):
+                write_json(overrides, row['request'])
             with report.open('xb') as stdout, log.open('xb') as stderr:
                 child = subprocess.Popen([
                     node, 'tests/native_oracle.mjs', config['data'], '--full-budget-catalog', '--skip-fixtures',
@@ -299,9 +308,10 @@ def cmd_run(args):
                     f"--seconds={config['seconds']}",
                     *([f"--total-budget={config['total_budget']}"] if config.get('total_budget') else []),
                     *([f"--threads={config['threads']}"] if config.get('threads') else []),
+                    *([f'--request-overrides={overrides}'] if row.get('request') else []),
                     *(['--cross-check'] if config.get('cross_check', True) else []),
                 ], cwd=source, stdout=stdout, stderr=stderr, env=env, **flags)
-            active[child.pid] = (child, dict(weapon=row['weapon'], id=row['id'], mode=row['mode'], pid=child.pid,
+            active[child.pid] = (child, dict(weapon=row['weapon'], id=row['id'], case=case_key(row)[0], mode=row['mode'], pid=child.pid,
                                              report=report.name, log=log.name, started=time.time()))
             print('Started', row['weapon'], row['mode'], child.pid, flush=True)
             save('running')
@@ -372,8 +382,8 @@ def cmd_status(args):
     plan = read_json(sweep / 'plan.json')
     status = read_json(sweep / 'status.json', {'state': 'not started', 'results': [], 'active': []})
     skipped = read_json(sweep / 'skipped.json', [])
-    skipped_keys = {(row['id'], row['mode']) for row in skipped}
-    results = [r for r in status['results'] if (r['id'], r['mode']) not in skipped_keys]
+    skipped_keys = {case_key(row) for row in skipped}
+    results = [r for r in status['results'] if case_key(r) not in skipped_keys]
     ok = [r for r in results if certified(r)]
     bad = [r for r in results if not certified(r)]
     runner = status.get('runner_pid')
@@ -408,20 +418,17 @@ def cmd_skip(args):
     status = read_json(sweep / 'status.json', {'active': []})
     skipped = read_json(sweep / 'skipped.json', [])
     plan = read_json(sweep / 'plan.json')
-    modes = [args.mode] if args.mode else sorted({row['mode'] for row in plan})
-    for mode in modes:
-        if any(row['id'] == args.weapon and row['mode'] == mode for row in skipped):
+    done = {case_key(row) for row in skipped}
+    for row in plan:
+        if args.weapon not in (row['id'], case_key(row)[0]) or args.mode not in (None, row['mode']) or case_key(row) in done:
             continue
-        entry = next((e for e in status['active'] if e['id'] == args.weapon and e['mode'] == mode), None)
-        row = next((r for r in plan if r['id'] == args.weapon and r['mode'] == mode), None)
-        if not row:
-            continue
+        entry = next((e for e in status['active'] if case_key(e) == case_key(row)), None)
         stopped = bool(entry) and case_alive(entry)
         if stopped:
             kill_tree(entry['pid'])
         skipped.append(dict(row, reason=args.reason, **({'report': entry['report'], 'log': entry['log']}
                                                           if entry else {})))
-        print(f"Skipped {row['weapon']} {mode}{' (stopped pid %d)' % entry['pid'] if stopped else ''}")
+        print(f"Skipped {row['weapon']} {row['mode']}{' (stopped pid %d)' % entry['pid'] if stopped else ''}")
     write_json(sweep / 'skipped.json', skipped)
 
 
@@ -437,8 +444,8 @@ def main():
     new.add_argument('--first', help='comma list of weapon ids to run first')
     new.add_argument('--data', help='existing export data dir (default: build a fresh export)')
     new.add_argument('--seconds', type=int, default=0, help='per-case time limit; 0 = no limit (default)')
-    new.add_argument('--total-budget', type=int, help='Operations: budget per weapon with the weapon included, as on the '
-                     'page (default: 300,000 for attachments alone)')
+    new.add_argument('--total-budget', type=int, help='Operations: one budget for every entry, weapon included (default: the '
+                     'smallest of 500,000, 1,000,000 and 1,500,000 that leaves 200,000 for its free parts)')
     new.add_argument('--concurrency', type=int, default=4, help='cases at once (default 4)')
     new.add_argument('--solver', choices=('rust',), default='rust',
                      help='rust (solver/; the only solver, accepted for old command lines)')
@@ -452,7 +459,7 @@ def main():
     status.add_argument('--slowest', type=int, default=5)
     skip = sub.add_parser('skip', help='stop one weapon and keep the rest of the sweep running')
     skip.add_argument('sweep')
-    skip.add_argument('weapon', help='weapon id')
+    skip.add_argument('weapon', help='weapon id (all its entries), or one entry: <weapon id>+<timing part id>')
     skip.add_argument('--mode', help='only this mode (default: all planned modes)')
     skip.add_argument('--reason', default='Stopped on request')
     args = parser.parse_args()

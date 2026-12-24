@@ -39,7 +39,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.4,
+     "pitchFadeSeconds": 0.45
     },
     "springKicks": {
      "up": {
@@ -47,21 +49,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -105,7 +110,9 @@
      "stepPitch": {
       "min": -0.4,
       "max": 0.5
-     }
+     },
+     "yawFadeSeconds": 0.5,
+     "pitchFadeSeconds": 0.7
     },
     "springKicks": {
      "up": {
@@ -113,21 +120,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 1.0
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -171,7 +181,9 @@
      "stepPitch": {
       "min": -0.16,
       "max": 0.16
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -179,21 +191,24 @@
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -237,7 +252,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -245,21 +262,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -303,7 +323,9 @@
      "stepPitch": {
       "min": -0.6,
       "max": 0.6
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -311,21 +333,24 @@
       "absRange": {
        "min": 0.7,
        "max": 0.7
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.8,
        "max": 0.8
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.15,
        "max": 0.15
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -369,7 +394,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.45
     },
     "springKicks": {
      "up": {
@@ -377,21 +404,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -435,7 +465,9 @@
      "stepPitch": {
       "min": -0.3,
       "max": 0.3
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.4
     },
     "springKicks": {
      "up": {
@@ -443,21 +475,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.4
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.4
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.05
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -501,7 +536,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.4,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -509,21 +546,24 @@
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -567,7 +607,9 @@
      "stepPitch": {
       "min": -0.15,
       "max": 0.15
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -575,21 +617,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -633,7 +678,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -641,21 +688,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 2.0
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 2.0
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -699,7 +749,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.4,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -707,21 +759,24 @@
       "absRange": {
        "min": 0.45,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.45,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -765,7 +820,9 @@
      "stepPitch": {
       "min": -0.3,
       "max": 0.3
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -773,21 +830,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -831,7 +891,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.6
     },
     "springKicks": {
      "up": {
@@ -839,21 +901,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.02,
        "max": 0.12
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -897,7 +962,9 @@
      "stepPitch": {
       "min": -0.12,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -905,21 +972,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -963,7 +1033,9 @@
      "stepPitch": {
       "min": 0.2,
       "max": -0.2
-     }
+     },
+     "yawFadeSeconds": 0.6,
+     "pitchFadeSeconds": 0.6
     },
     "springKicks": {
      "up": {
@@ -971,21 +1043,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1029,7 +1104,9 @@
      "stepPitch": {
       "min": -0.28,
       "max": 0.28
-     }
+     },
+     "yawFadeSeconds": 0.5,
+     "pitchFadeSeconds": 0.6
     },
     "springKicks": {
      "up": {
@@ -1037,21 +1114,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.15
-      }
+      },
+      "fadeSeconds": 0.7
      }
     },
     "axisScales": {
@@ -1095,7 +1175,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.45,
+     "pitchFadeSeconds": 0.6
     },
     "springKicks": {
      "up": {
@@ -1103,21 +1185,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.45,
        "max": 0.55
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1161,7 +1246,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.4,
+     "pitchFadeSeconds": 0.45
     },
     "springKicks": {
      "up": {
@@ -1169,21 +1256,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1227,7 +1317,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -1235,21 +1327,24 @@
       "absRange": {
        "min": 0.45,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.45,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1293,7 +1388,9 @@
      "stepPitch": {
       "min": -0.15,
       "max": 0.15
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -1301,21 +1398,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1359,7 +1459,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.4,
+     "pitchFadeSeconds": 0.45
     },
     "springKicks": {
      "up": {
@@ -1367,21 +1469,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1425,7 +1530,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.4,
+     "pitchFadeSeconds": 0.45
     },
     "springKicks": {
      "up": {
@@ -1433,21 +1540,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1491,7 +1601,9 @@
      "stepPitch": {
       "min": -0.15,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.4
     },
     "springKicks": {
      "up": {
@@ -1499,21 +1611,24 @@
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.2,
        "max": 0.3
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.2,
        "max": 0.25
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1557,7 +1672,9 @@
      "stepPitch": {
       "min": -0.24,
       "max": 0.24
-     }
+     },
+     "yawFadeSeconds": 0.7,
+     "pitchFadeSeconds": 1.0
     },
     "springKicks": {
      "up": {
@@ -1565,21 +1682,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.7
-      }
+      },
+      "fadeSeconds": 1.0
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.6,
        "max": 0.8
-      }
+      },
+      "fadeSeconds": 1.0
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1623,7 +1743,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.4,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -1631,21 +1753,24 @@
       "absRange": {
        "min": 0.45,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.45,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1689,7 +1814,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.27
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -1697,21 +1824,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.2
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1755,7 +1885,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.5,
+     "pitchFadeSeconds": 0.65
     },
     "springKicks": {
      "up": {
@@ -1763,21 +1895,24 @@
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1821,7 +1956,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -1829,21 +1966,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1887,7 +2027,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.6
     },
     "springKicks": {
      "up": {
@@ -1895,21 +2037,24 @@
       "absRange": {
        "min": 0.6,
        "max": 0.7
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.6,
        "max": 0.7
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.25
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -1953,7 +2098,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -1961,21 +2108,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.2
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -2019,7 +2169,9 @@
      "stepPitch": {
       "min": -0.15,
       "max": 0.15
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -2027,21 +2179,24 @@
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -2085,7 +2240,9 @@
      "stepPitch": {
       "min": -0.15,
       "max": 0.15
-     }
+     },
+     "yawFadeSeconds": 0.4,
+     "pitchFadeSeconds": 0.6
     },
     "springKicks": {
      "up": {
@@ -2093,21 +2250,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 1.2
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 1.2
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.2
-      }
+      },
+      "fadeSeconds": 0.7
      }
     },
     "axisScales": {
@@ -2151,7 +2311,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.4
     },
     "springKicks": {
      "up": {
@@ -2159,21 +2321,24 @@
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.2
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -2217,7 +2382,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -2225,21 +2392,24 @@
       "absRange": {
        "min": 0.35,
        "max": 0.45
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -2283,7 +2453,9 @@
      "stepPitch": {
       "min": -0.1,
       "max": 0.1
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.6
     },
     "springKicks": {
      "up": {
@@ -2291,21 +2463,24 @@
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.2
-      }
+      },
+      "fadeSeconds": 0.5
      }
     },
     "axisScales": {
@@ -2349,7 +2524,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.5,
+     "pitchFadeSeconds": 0.55
     },
     "springKicks": {
      "up": {
@@ -2357,21 +2534,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -2415,7 +2595,9 @@
      "stepPitch": {
       "min": -0.15,
       "max": 0.15
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -2423,21 +2605,24 @@
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -2481,7 +2666,9 @@
      "stepPitch": {
       "min": -0.3,
       "max": 0.3
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -2489,21 +2676,24 @@
       "absRange": {
        "min": 0.5,
        "max": 1.0
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.7,
        "max": 1.2
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -2547,7 +2737,9 @@
      "stepPitch": {
       "min": -0.3,
       "max": 0.3
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.6
     },
     "springKicks": {
      "up": {
@@ -2555,21 +2747,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.7
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.3,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -2620,7 +2815,9 @@
      "stepPitch": {
       "min": -1.0,
       "max": 1.0
-     }
+     },
+     "yawFadeSeconds": 0.4,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -2628,21 +2825,24 @@
       "absRange": {
        "min": 0.0,
        "max": 2.0
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 2.0
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 1,
       "absRange": {
        "min": -0.25,
        "max": 0.25
-      }
+      },
+      "fadeSeconds": 0.4
      }
     },
     "axisScales": {
@@ -2686,7 +2886,9 @@
      "stepPitch": {
       "min": -0.3,
       "max": 0.7
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.6
     },
     "springKicks": {
      "up": {
@@ -2694,21 +2896,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.7
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -2752,7 +2957,9 @@
      "stepPitch": {
       "min": -0.4,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.5,
+     "pitchFadeSeconds": 0.7
     },
     "springKicks": {
      "up": {
@@ -2760,21 +2967,24 @@
       "absRange": {
        "min": 0.7,
        "max": 0.8
-      }
+      },
+      "fadeSeconds": 0.8
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.7,
        "max": 0.8
-      }
+      },
+      "fadeSeconds": 0.8
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.6
      }
     },
     "axisScales": {
@@ -2818,7 +3028,9 @@
      "stepPitch": {
       "min": -0.14,
       "max": 0.24
-     }
+     },
+     "yawFadeSeconds": 0.4,
+     "pitchFadeSeconds": 0.4
     },
     "springKicks": {
      "up": {
@@ -2826,21 +3038,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -2884,7 +3099,9 @@
      "stepPitch": {
       "min": -0.3,
       "max": 0.3
-     }
+     },
+     "yawFadeSeconds": 0.5,
+     "pitchFadeSeconds": 0.7
     },
     "springKicks": {
      "up": {
@@ -2892,21 +3109,24 @@
       "absRange": {
        "min": 0.75,
        "max": 0.85
-      }
+      },
+      "fadeSeconds": 0.8
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.8,
        "max": 0.9
-      }
+      },
+      "fadeSeconds": 0.8
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.6
      }
     },
     "axisScales": {
@@ -2950,7 +3170,9 @@
      "stepPitch": {
       "min": -0.14,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.4,
+     "pitchFadeSeconds": 0.4
     },
     "springKicks": {
      "up": {
@@ -2958,21 +3180,24 @@
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.3,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": -0.2,
        "max": 0.2
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -3016,7 +3241,9 @@
      "stepPitch": {
       "min": -0.1,
       "max": 0.1
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -3024,21 +3251,24 @@
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.04,
        "max": 0.07
-      }
+      },
+      "fadeSeconds": 0.4
      }
     },
     "axisScales": {
@@ -3082,7 +3312,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.5,
+     "pitchFadeSeconds": 0.6
     },
     "springKicks": {
      "up": {
@@ -3090,21 +3322,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.6
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.7
      }
     },
     "axisScales": {
@@ -3148,7 +3383,9 @@
      "stepPitch": {
       "min": -0.25,
       "max": 0.25
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.7
     },
     "springKicks": {
      "up": {
@@ -3156,21 +3393,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.66
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.66
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.01,
        "max": 0.015
-      }
+      },
+      "fadeSeconds": 0.4
      }
     },
     "axisScales": {
@@ -3214,7 +3454,9 @@
      "stepPitch": {
       "min": -0.24,
       "max": 0.24
-     }
+     },
+     "yawFadeSeconds": 0.7,
+     "pitchFadeSeconds": 1.0
     },
     "springKicks": {
      "up": {
@@ -3222,21 +3464,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.7
-      }
+      },
+      "fadeSeconds": 1.0
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.6,
        "max": 0.8
-      }
+      },
+      "fadeSeconds": 1.0
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -3280,7 +3525,9 @@
      "stepPitch": {
       "min": -0.15,
       "max": 0.15
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -3288,21 +3535,24 @@
       "absRange": {
        "min": 0.4,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.3,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.01,
        "max": 0.015
-      }
+      },
+      "fadeSeconds": 0.3
      }
     },
     "axisScales": {
@@ -3346,7 +3596,9 @@
      "stepPitch": {
       "min": -0.1,
       "max": 0.1
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -3354,21 +3606,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.32,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.01,
        "max": 0.015
-      }
+      },
+      "fadeSeconds": 0.4
      }
     },
     "axisScales": {
@@ -3412,7 +3667,9 @@
      "stepPitch": {
       "min": 0.0,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -3420,21 +3677,24 @@
       "absRange": {
        "min": 0.1,
        "max": 0.2
-      }
+      },
+      "fadeSeconds": 0.3
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.1,
        "max": 0.2
-      }
+      },
+      "fadeSeconds": 0.3
      },
      "leftRight": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.0,
        "max": 0.01
-      }
+      },
+      "fadeSeconds": 0.4
      }
     },
     "axisScales": {
@@ -3478,7 +3738,9 @@
      "stepPitch": {
       "min": -0.1,
       "max": 0.1
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -3486,21 +3748,24 @@
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.3
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.2,
        "max": 0.3
-      }
+      },
+      "fadeSeconds": 0.3
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.01,
        "max": 0.02
-      }
+      },
+      "fadeSeconds": 0.4
      }
     },
     "axisScales": {
@@ -3544,7 +3809,9 @@
      "stepPitch": {
       "min": -1.0,
       "max": 1.0
-     }
+     },
+     "yawFadeSeconds": 0.7,
+     "pitchFadeSeconds": 0.7
     },
     "springKicks": {
      "up": {
@@ -3552,21 +3819,24 @@
       "absRange": {
        "min": 2.5,
        "max": 3.0
-      }
+      },
+      "fadeSeconds": 0.7
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.3,
        "max": 0.5
-      }
+      },
+      "fadeSeconds": 0.7
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": -0.05,
        "max": 0.05
-      }
+      },
+      "fadeSeconds": 0.7
      }
     },
     "axisScales": {
@@ -3610,7 +3880,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.4,
+     "pitchFadeSeconds": 0.4
     },
     "springKicks": {
      "up": {
@@ -3618,21 +3890,24 @@
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.3,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1
-      }
+      },
+      "fadeSeconds": 0.4
      }
     },
     "axisScales": {
@@ -3704,7 +3979,9 @@
      "stepPitch": {
       "min": -0.1,
       "max": 0.1
-     }
+     },
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -3712,21 +3989,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.6
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.32,
        "max": 0.4
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.01,
        "max": 0.015
-      }
+      },
+      "fadeSeconds": 0.4
      }
     },
     "axisScales": {
@@ -3791,7 +4071,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.2,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -3799,21 +4081,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.7
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.7
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.2
-      }
+      },
+      "fadeSeconds": 0.2
      }
     },
     "axisScales": {
@@ -3857,7 +4142,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.2,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -3865,21 +4152,24 @@
       "absRange": {
        "min": 0.5,
        "max": 0.7
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.5,
        "max": 0.7
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.2
-      }
+      },
+      "fadeSeconds": 0.2
      }
     },
     "axisScales": {
@@ -3923,7 +4213,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.2,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -3931,21 +4223,24 @@
       "absRange": {
        "min": 0.45,
        "max": 0.55
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.55,
        "max": 0.65
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.2
-      }
+      },
+      "fadeSeconds": 0.2
      }
     },
     "axisScales": {
@@ -3989,7 +4284,9 @@
      "stepPitch": {
       "min": -0.2,
       "max": 0.2
-     }
+     },
+     "yawFadeSeconds": 0.2,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
@@ -3997,21 +4294,24 @@
       "absRange": {
        "min": 0.45,
        "max": 0.55
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
        "min": 0.55,
        "max": 0.65
-      }
+      },
+      "fadeSeconds": 0.5
      },
      "leftRight": {
       "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.2
-      }
+      },
+      "fadeSeconds": 0.2
      }
     },
     "axisScales": {
@@ -4104,7 +4404,9 @@
     "stepPitch": {
      "min": -0.4,
      "max": 0.5
-    }
+    },
+    "yawFadeSeconds": 0.5,
+    "pitchFadeSeconds": 0.7
    },
    "springKicks": {
     "up": {
@@ -4112,21 +4414,24 @@
      "absRange": {
       "min": 0.5,
       "max": 0.6
-     }
+     },
+     "fadeSeconds": 0.5
     },
     "down": {
      "kicksPerFire": 1,
      "absRange": {
       "min": 0.5,
       "max": 0.6
-     }
+     },
+     "fadeSeconds": 1.0
     },
     "leftRight": {
      "kicksPerFire": 2,
      "absRange": {
       "min": 0.0,
       "max": 0.1
-     }
+     },
+     "fadeSeconds": 0.3
     }
    },
    "axisScales": {
@@ -4163,7 +4468,9 @@
     "stepPitch": {
      "min": -0.14,
      "max": 0.24
-    }
+    },
+    "yawFadeSeconds": 0.4,
+    "pitchFadeSeconds": 0.4
    },
    "springKicks": {
     "up": {
@@ -4171,21 +4478,24 @@
      "absRange": {
       "min": 0.5,
       "max": 0.6
-     }
+     },
+     "fadeSeconds": 0.5
     },
     "down": {
      "kicksPerFire": 1,
      "absRange": {
       "min": 0.5,
       "max": 0.6
-     }
+     },
+     "fadeSeconds": 0.5
     },
     "leftRight": {
      "kicksPerFire": 2,
      "absRange": {
       "min": 0.0,
       "max": 0.1
-     }
+     },
+     "fadeSeconds": 0.3
     }
    },
    "axisScales": {
@@ -4222,7 +4532,9 @@
     "stepPitch": {
      "min": -0.25,
      "max": 0.25
-    }
+    },
+    "yawFadeSeconds": 0.3,
+    "pitchFadeSeconds": 0.5
    },
    "springKicks": {
     "up": {
@@ -4230,21 +4542,24 @@
      "absRange": {
       "min": 0.4,
       "max": 0.5
-     }
+     },
+     "fadeSeconds": 0.5
     },
     "down": {
      "kicksPerFire": 1,
      "absRange": {
       "min": 0.4,
       "max": 0.6
-     }
+     },
+     "fadeSeconds": 0.5
     },
     "leftRight": {
      "kicksPerFire": 2,
      "absRange": {
       "min": 0.0,
       "max": 0.2
-     }
+     },
+     "fadeSeconds": 0.3
     }
    },
    "axisScales": {
@@ -4281,7 +4596,9 @@
     "stepPitch": {
      "min": -0.2,
      "max": 0.2
-    }
+    },
+    "yawFadeSeconds": 0.3,
+    "pitchFadeSeconds": 0.5
    },
    "springKicks": {
     "up": {
@@ -4289,21 +4606,24 @@
      "absRange": {
       "min": 0.35,
       "max": 0.45
-     }
+     },
+     "fadeSeconds": 0.6
     },
     "down": {
      "kicksPerFire": 1,
      "absRange": {
       "min": 0.4,
       "max": 0.5
-     }
+     },
+     "fadeSeconds": 0.6
     },
     "leftRight": {
      "kicksPerFire": 2,
      "absRange": {
       "min": 0.0,
       "max": 0.1
-     }
+     },
+     "fadeSeconds": 0.3
     }
    },
    "axisScales": {
@@ -4340,7 +4660,9 @@
     "stepPitch": {
      "min": -0.2,
      "max": 0.45
-    }
+    },
+    "yawFadeSeconds": 0.6,
+    "pitchFadeSeconds": 0.9
    },
    "springKicks": {
     "up": {
@@ -4348,21 +4670,24 @@
      "absRange": {
       "min": 0.5,
       "max": 0.6
-     }
+     },
+     "fadeSeconds": 0.5
     },
     "down": {
      "kicksPerFire": 1,
      "absRange": {
       "min": 0.5,
       "max": 0.6
-     }
+     },
+     "fadeSeconds": 1.0
     },
     "leftRight": {
      "kicksPerFire": 2,
      "absRange": {
       "min": 0.0,
       "max": 0.1
-     }
+     },
+     "fadeSeconds": 0.3
     }
    },
    "axisScales": {
@@ -4399,7 +4724,9 @@
     "stepPitch": {
      "min": -0.25,
      "max": 0.25
-    }
+    },
+    "yawFadeSeconds": 0.3,
+    "pitchFadeSeconds": 0.3
    },
    "springKicks": {
     "up": {
@@ -4407,21 +4734,24 @@
      "absRange": {
       "min": 0.9,
       "max": 1.1
-     }
+     },
+     "fadeSeconds": 0.3
     },
     "down": {
      "kicksPerFire": 1,
      "absRange": {
       "min": 0.4,
       "max": 0.5
-     }
+     },
+     "fadeSeconds": 0.3
     },
     "leftRight": {
      "kicksPerFire": 2,
      "absRange": {
       "min": 0.01,
       "max": 0.015
-     }
+     },
+     "fadeSeconds": 0.3
     }
    },
    "axisScales": {
@@ -4458,7 +4788,9 @@
     "stepPitch": {
      "min": -0.4,
      "max": 0.4
-    }
+    },
+    "yawFadeSeconds": 0.3,
+    "pitchFadeSeconds": 0.5
    },
    "springKicks": {
     "up": {
@@ -4466,21 +4798,24 @@
      "absRange": {
       "min": 0.7,
       "max": 0.7
-     }
+     },
+     "fadeSeconds": 0.6
     },
     "down": {
      "kicksPerFire": 1,
      "absRange": {
       "min": 0.8,
       "max": 0.8
-     }
+     },
+     "fadeSeconds": 0.6
     },
     "leftRight": {
      "kicksPerFire": 2,
      "absRange": {
       "min": 0.15,
       "max": 0.15
-     }
+     },
+     "fadeSeconds": 0.3
     }
    },
    "axisScales": {
@@ -4517,7 +4852,9 @@
     "stepPitch": {
      "min": -0.25,
      "max": 0.25
-    }
+    },
+    "yawFadeSeconds": 0.3,
+    "pitchFadeSeconds": 0.7
    },
    "springKicks": {
     "up": {
@@ -4525,21 +4862,24 @@
      "absRange": {
       "min": 0.4,
       "max": 0.6
-     }
+     },
+     "fadeSeconds": 0.66
     },
     "down": {
      "kicksPerFire": 1,
      "absRange": {
       "min": 0.4,
       "max": 0.5
-     }
+     },
+     "fadeSeconds": 0.66
     },
     "leftRight": {
      "kicksPerFire": 2,
      "absRange": {
       "min": 0.01,
       "max": 0.015
-     }
+     },
+     "fadeSeconds": 0.4
     }
    },
    "axisScales": {

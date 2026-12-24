@@ -36,6 +36,23 @@ function feltAxis(profile, range, randomScale, spring, springScales) {
     spring: springScales.reduce((product, key) => product * scale(key), amplitude) / KICK_FELT_LEVEL};
 }
 
+/** How long the weapon's own kick takes to come back, in seconds: its four parts' fade times weighted by their size at
+ * stock (the client's curve lengths). 0: no kick of its own, so no fade. */
+export function kickFadeSeconds(pack) {
+  const profile = pack.firingKickProfile;
+  if (!profile?.randomKick) return 0;
+  const {randomKick, springKicks} = profile;
+  let size = 0, sum = 0;
+  for (const [range, fade, spring, randomScale, springScales] of [
+    ['yaw', randomKick.yawFadeSeconds, 'leftRight', 'randomYaw', ['springLeftRight', 'springHorizontal']],
+    ['pitch', randomKick.pitchFadeSeconds, 'up', 'randomPitch', ['springUp', 'springVertical']]]) {
+    const axis = feltAxis(profile, range, randomScale, spring, springScales);
+    size += axis.random + axis.spring;
+    sum += axis.random * fade + axis.spring * (springKicks?.[spring]?.fadeSeconds ?? 0);
+  }
+  return size > 0 ? sum / size : 0;
+}
+
 /** Per-weapon coefficients of the kick score. `stockState` is the kernel state of the stock build. */
 export function kickCoefficients(pack, stockState) {
   const {reference, fallbacks} = base(pack);

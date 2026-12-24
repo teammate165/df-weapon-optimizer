@@ -35,6 +35,27 @@ A `WeaponRecoilTable` row has three firing phases, each with a horizontal and a 
 
 Each shot moves the aim by **list value × `HorizontalScale`/`VerticalScale` + a uniform random draw in `[MinValue, MaxValue]`**. The M4A1's scales are 1.3 and 1.4, and its random ranges are ±0.13 horizontal and ±0.35 vertical. Each shot is applied over `RecoilEaseTime` (0.075 s) with an EaseOutQuad curve, then the camera-recovery spring pulls the aim back.
 
+**Recovery between shots, checked in game (SR-3M, AUG and PTR-32, 2026-12-24).** The spring acts only once a shot's `RecoilEaseTime` has passed, so firing slower than that lowers the climb. On the SR-3M the ease time (0.0803 s) equals the stock fire interval.
+
+- **Setup:** Operations builds, VMX, standing, uncontrolled, 2 bursts of 34 shots each. Client version, place and calibrations as mounted were not recorded. A: FFC Double Port Muzzle Brake + Scorpio Rear Grip, 747 RPM. B: Silent Suppressor + AK Heavy Tower Grip + Stable Grip Base, 650 RPM.
+- **Recorded, 20 / 34 shots:** A 95 / 154 px, B 90 / 143 px. The chart without recovery puts B 17% above A.
+- **Predicted for B** with the pixel scale taken from A alone: 2.3 px RMS error over 34 shots with recovery, 22.5 px without.
+- **Rule that fits the SR-3M:** undamped frequency 2.6 in Hz, damping ratio 0.8, spring velocity starting from 0 after each shot's ease. In rad/s, or with velocity carried over, it misses by 12 to 53 px.
+- **AUG, predicted before recording** (same setup, 3 bursts per build; only the muzzle differs: FFC Double Port Muzzle Brake 679 RPM, Silent Suppressor 590 RPM; ease time 0.0884 s, the stock interval): suppressor climb over FFC climb after 10 / 20 / 30 shots.
+
+  | | 10 | 20 | 30 |
+  |---|---:|---:|---:|
+  | Recorded | 0.98 | 0.91 | 0.89 |
+  | Predicted with the SR-3M rule | 1.00 | 0.88 | 0.79 |
+  | Predicted without recovery | 1.10 | 1.10 | 1.10 |
+
+- **PTR-32 at stock** (default build with VMX, Operations, 4 bursts of 30, 630 RPM; ease 0.075 s, interval 0.0949 s): climb per chart unit falls through the burst, 24.1 / 22.8 / 21.1 / 20.0 px at shots 5 / 10 / 20 / 30. Best fit: each shot loses 1.3% of the climb (1.5 px RMS; 7.6 px without recovery), so 12% of the climb is gone after 20 shots and 17% after 30. The SR-3M rule predicted 28% and 39%: too much, as on the AUG. The pixel scale is fitted with it; at the AUG's scale the shares are higher (16% after 20) but the fit is worse (3.7 px).
+- **PTR-32 with the Silent Suppressor** (Operations, VMX, no mouse input, 3 bursts each, 486 RPM, 48 ms of recovery): climb after 20 shots 31 px where the chart gives 92 (pattern build), and 51 px where it gives 153 (kick build). Sideways movement shrinks the same way: 15 and 17 px against 37 and 32.
+- **Verdict:** one rule fits all seven recordings on the three guns, with one shared pixel scale (26.2 px per unit): 2.6% typical error of each clip's climb. After a shot's `RecoilEaseTime` plus about 2 ms, the `CameraRecover` spring runs from rest, in Hz, damping 0.8, on both axes, until the next shot. The 2 ms (about half a game frame) and the pixel scale are the only fitted numbers; without the 2 ms the error is 2.9% and each gun needs its own scale (26.3-27.9).
+- **In the score** since 2026-12-24 ([recovery in the pattern](../optimization/recoil_generator.md#recovery-in-the-pattern-2026-12-24)). The displayed chart and the 20-shot recoil stats still leave recovery out.
+- **Sideways mouse movement removes the climb** (user's hypothesis; default PTR-32 with VMX, Operations, 2026-12-24, 3 bursts each): sweeping sideways at about 400-670 px/s while firing, no deliberate pull-down, climb after 10 / 20 shots is 4-26 / 19-53 px, against 122-131 / 213-226 px with a still mouse. The first 1-3 shots still climb. In the third burst the scene stays level by eye too. The same sweeps without firing (from the hip) look level, so hand drift does not explain it. Not known: the rule, whether slow tracking does the same, and whether sideways recoil shrinks too. The recovery rule above holds for a still mouse. **Decision (user, 2026-12-24):** a game quirk, not part of the score or the solver.
+- **Open:** K416 and K437 clips have almost no recovery time and a pixel scale 6-9% below the SR-3M's own; not rechecked against the shared scale. Whether Control's `GRecoilRecovery` target changes the spring is untested; the clips fit without it. `WeaponAssistedAimingTable` has a `VerticalRecoilReduceScaleCurve`, set on 3 of 86 rows; what uses it on PC is unknown.
+
 The same row also holds:
 
 - `RecoilShakePitch`/`RecoilShakeYaw` camera shake: weighted random amplitudes (`Percent`, `AmplitudeMin`/`Max`), damping, and an optional fire-count scale curve.

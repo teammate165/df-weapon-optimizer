@@ -4,7 +4,7 @@ Look up client values and run importers through the [client-data skill](../skill
 
 ## How a pack is built
 
-- `tools/builder_server.py` `pack(weapon_id)` calls `tools/client_packs.py` `build_pack`, which reads the game client data (`data/client_*.json`) plus `data/pack_extras.json` for what the client tables lack.
+- `tools/builder_server.py` `pack(weapon_id)` calls `tools/client_packs.py` `build_pack`, which reads the game client data (`data/client_*.json`) plus `data/pack_extras.json` for what the client tables lack (its 40,000 Operations prices for five retired HVK parts are the user's placeholder, 2026-12-25).
 - `catalog()` adds SQLite names and prices, translations, and the client's own names for items the database lacks.
 - Scripts that model the Workshop's weapons call `build_pack`. `sync_dfttk_database.py` `assemble` reads only the frozen dfttk snapshot, for the old audits.
 - The Pages export writes the same packs to `data/weapons/<id>.json` and `data/catalog.json`, so check an overlay in the export too.

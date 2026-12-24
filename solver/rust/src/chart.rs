@@ -104,6 +104,49 @@ pub fn trajectory(profile: &RecoilProfile, h: f64, v: f64, single: bool, count: 
     accumulate(shot_coefficients(profile, single, count), h, v)
 }
 
+/// `tools/timed_recoil.mjs` `recoveryFactor`: the share of the aim offset left when the next shot fires, in [0, 1].
+pub fn recovery_factor(gap_ms: f64, ease_ms: f64, delay_ms: f64, [frequency, damping]: [f64; 2]) -> f64 {
+    let rest = gap_ms - ease_ms - delay_ms;
+    if !(rest > 0.0) {
+        return 1.0;
+    }
+    let h = 2.0 * std::f64::consts::PI * frequency * rest / 1000.0 / 16384.0;
+    let mut a = 1.0 - h * h / 2.0 + damping * h * h * h / 3.0;
+    let mut b = h - damping * h * h + (4.0 * damping * damping - 1.0) * h * h * h / 6.0;
+    for _ in 0..14 {
+        (a, b) = (a * a - b * b, 2.0 * a * b - 2.0 * damping * b * b);
+    }
+    jsmath::max(0.0, jsmath::min(1.0, a))
+}
+
+/// Per shot, the recovery factors [H, V] applied before it (1 for the first). `gaps`: the time before each shot.
+pub fn recovery(profile: &RecoilProfile, model: &crate::model::Model, gaps: &[f64]) -> Vec<[f64; 2]> {
+    let Some(ease) = profile.ease_ms else { return vec![[1.0; 2]; gaps.len()] };
+    let mut out: Vec<[f64; 2]> = Vec::with_capacity(gaps.len());
+    for (i, &gap) in gaps.iter().enumerate() {
+        out.push(match i {
+            0 => [1.0; 2],
+            _ if i > 1 && gap == gaps[i - 1] => out[i - 1],
+            _ => model.recovery.map(|spring| recovery_factor(gap, ease, model.recovery_delay_ms, spring)),
+        });
+    }
+    out
+}
+
+/// `trajectory` with recovery between shots (`recoveredPoints`); the same bits where every factor is 1.
+pub fn recovered_trajectory(profile: &RecoilProfile, h: f64, v: f64, single: bool, factors: &[[f64; 2]]) -> Vec<(f64, f64)> {
+    let (mut p, mut m) = (0.0, 0.0);
+    shot_coefficients(profile, single, factors.len())
+        .into_iter()
+        .zip(factors)
+        .map(|((ch, cv), [rh, rv])| {
+            p = p * rh + ch * h / 10.0;
+            m = m * rv - cv * v / 10.0;
+            (jsmath::round_to(p, 1e5), jsmath::round_to(m, 1e5))
+        })
+        .collect()
+}
+
 /// The trace of one single or burst trigger pull (`createTriggerPattern`), rounded the same way.
 pub fn trigger_trajectory(profile: &RecoilProfile, h: f64, v: f64, count: usize) -> Vec<(f64, f64)> {
     accumulate(trigger_coefficients(profile, count), h, v)

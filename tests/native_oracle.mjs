@@ -948,7 +948,7 @@ if (options.includes('--full-budget-catalog')) {
   assert(!mode || ['bd', 'sol', 'mp'].includes(mode));
   assert(!weapon || weapons.some(({ id }) => id === weapon), 'Unknown weapon ID');
   assert(!overridesPath || (weapon && mode), 'Request overrides require one weapon and mode');
-  const { config, tunes, fixed, minimum_stats, pattern_reduction_percent } = overridesPath ? read(overridesPath) : {};
+  const { budget: ownBudget, config, tunes, fixed, forbidden_item_ids, minimum_stats, pattern_reduction_percent } = overridesPath ? read(overridesPath) : {};
   const cap = optionValue('pattern-cap', pattern_reduction_percent);
   const modes = mode ? [mode] : ['bd', 'sol', 'mp'];
   const cases = [];
@@ -957,14 +957,14 @@ if (options.includes('--full-budget-catalog')) {
   catalog: for (const { id } of selectedWeapons) {
     const pack = loadPack(id);
     for (const mode of modes) {
-      const budget = mode === 'bd' ? shop.weapons[id].gunsmithLimit : mode === 'sol' ? operationsBudget(id) : undefined;
+      const budget = ownBudget ?? (mode === 'bd' ? shop.weapons[id].gunsmithLimit : mode === 'sol' ? operationsBudget(id) : undefined);
       const request = { mode, budget, preset: 'recoil', shot_count: 20, time_limit_seconds,
-        config, tunes, fixed, minimum_stats, pattern_reduction_percent: cap === undefined ? undefined : Number(cap) };
+        config, tunes, fixed, forbidden_item_ids, minimum_stats, pattern_reduction_percent: cap === undefined ? undefined : Number(cap) };
       const start = performance.now();
       try {
         const cpuStart = process.cpuUsage();
         const weights = request.weights ?? { ...defaultRecoilWeights };
-        const constraints = Object.fromEntries(Object.entries({ budget: request.budget, config, tunes, fixed, minimum_stats,
+        const constraints = Object.fromEntries(Object.entries({ budget: request.budget, config, tunes, fixed, forbidden_item_ids, minimum_stats,
           pattern_reduction_percent: request.pattern_reduction_percent }).filter(([, value]) => value !== undefined));
         let lastLine = 0;
         const out = await solveRust({ weapon: id, mode, weights, request: constraints, seconds: time_limit_seconds,
