@@ -181,6 +181,9 @@ if ((baseline || flags.accept) && results.every(r => r.code === 0)) {
   const summary = existsSync(join(out, 'bench.json')) ? JSON.parse(readFileSync(join(out, 'bench.json'), 'utf8')) : undefined;
   const missing = baseline && summary ? summary.cases.filter(c => c.baseline?.status === 'missing').map(c => c.name) : [];
   if (missing.length) console.log(`not in the baseline (rerun with --accept to add): ${missing.join(', ')}`);
+  for (const c of summary?.cases.filter(c => c.exit !== 0) ?? []) {
+    console.log(`      ${c.error ? 'ERROR' : c.replay_ok === false ? 'REPLAY MISMATCH' : 'NOT CERTIFIED'}  ${c.name}${c.error ? ': ' + c.error.split('\n')[0].slice(0, 200) : ''}`);
+  }
   const slower = summary?.cases.filter(c => c.baseline?.slower?.length).map(c => `${c.name}: ${c.baseline.slower.join(', ')}`) ?? [];
   for (const line of slower) console.log(`      TOO SLOW  ${line}`);
   const bench = results.at(-1), changed = summary?.cases.filter(c => c.baseline?.status === 'different').map(c => c.name) ?? [];

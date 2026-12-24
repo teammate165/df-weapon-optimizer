@@ -7,10 +7,9 @@
 // Entries whose locked parts have no price, or cost more than the case's budget, are left out (listed on stderr).
 //
 //   node tools/sweep_cases.mjs --data <export>/data --modes bd,sol,mp [--total-budget <Operations, weapon included>]
-import assert from 'node:assert/strict';
 import {COMPOUND_BOW, readCatalog, timingPlacements, versionParts} from '../docs/research/weapon_base_perceived_recoil.mjs';
 import {loadWeapon, parseFlags} from './proof_cli.mjs';
-import {SHARED_SUPPRESSORS, fireTimingParts} from './timed_recoil.mjs';
+import {fireTimingParts} from './timed_recoil.mjs';
 
 const {flags: {data, modes, 'total-budget': total}} = parseFlags(process.argv.slice(2),
   {defaults: {data: undefined, modes: 'bd', 'total-budget': undefined}});
@@ -42,6 +41,4 @@ const cases = modes.split(',').flatMap(mode => catalog.weapons.flatMap(weapon =>
       request: {budget, config: fixed, fixed, forbidden_item_ids: timing.filter(item => !own.includes(item))}}];
   });
 }));
-assert.equal(new Set(cases.map(row => row.case + row.mode)).size, cases.length, 'duplicate cases');
-for (const {request} of cases) assert(!request.fixed.some(row => SHARED_SUPPRESSORS.includes(row.itemId)), 'a shared suppressor is locked');
 console.log(JSON.stringify(cases));

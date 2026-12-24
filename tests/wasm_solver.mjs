@@ -56,9 +56,10 @@ for (const [weapon, mode, weights] of cases) {
   for (const request of [{weights: {pattern: 0.6, camera: 0.25, kick: 0.15}, stat_limits: {randomKickVertical: 0.1}, minimum_stats: []},
     {weights: kick, preset: 'custom', objective, stat_limits: {}, minimum_stats: [], max_only: true}]) {
     const {model} = await exportModel({weapon: kickRow, mode: 'bd', data: flags.data, request});
-    const expected = native(model, request);
+    const {preset: _, ...solverRequest} = request;  // the exporter's key; the solver refuses it
+    const expected = native(model, solverRequest);
     assert(expected.results[0]?.status === 'certified', `${kickRow}: native did not certify ${JSON.stringify(request)}`);
-    assert.equal(shape(runWasm(module, {model, solverRequest: request})), shape(expected), `${kickRow} part kick row: WebAssembly differs from native`);
+    assert.equal(shape(runWasm(module, {model, solverRequest})), shape(expected), `${kickRow} part kick row: WebAssembly differs from native`);
   }
   console.log(`${kickRow} part kick row: identical`);
 }

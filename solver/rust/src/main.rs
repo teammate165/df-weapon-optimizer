@@ -71,6 +71,7 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SolveRequest {
     weights: HashMap<String, f64>,
     #[serde(default)]
@@ -253,7 +254,9 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let stop = Arc::new(AtomicBool::new(false));
     read_commands(stop.clone());
     stop_on_ctrl_c(stop.clone());
-    let request: SolveRequest = serde_json::from_str(&request_text).map_err(|e| format!("bad request: {e}"))?;
+    let request: SolveRequest = serde_json::from_str(&request_text).map_err(|e| {
+        format!("bad request: {e}. Bans, locks and the budget belong in the exported model: use tools/rust_solve.mjs, or exportModel's request")
+    })?;
     let request_value: Value = serde_json::from_str(&request_text).map_err(|e| format!("bad request: {e}"))?;
     let model_hash = fnv1a(&text);
     let seconds: f64 = flag(args, "--seconds").unwrap_or("0").parse().map_err(|_| "bad --seconds")?;

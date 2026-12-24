@@ -39,6 +39,16 @@ Read these when the task needs them:
 - **Detailed stats:** the exporter compiles each registry entry's `value` into the model, and Rust has no stat list of its own. A stat built from existing operations needs nothing. A new operation needs a case in `compileStat` (exporter), `stats::value` and `BExpr` (`boxeval.rs`).
 - **Random recoil:** packs fold its mean drift into the pattern values; each ADS profile's `random` [m_h, m_v] multiplies the pattern terms.
 
+## Changing a score term
+
+Lowest Recoil's score lives in several places; a change is done when each has been updated or ruled out:
+
+- **Score:** `perceivedSum` (`tools/perceived_recoil.mjs`), its scale in `tools/optimizer_presets.mjs`, and `perceived_sum` (`scorer.rs`) in the same operation order.
+- **Model:** the `perceived` fields in `tools/rust_model.mjs` and `model.rs`, with both schema numbers.
+- **Bound:** the term is monotone in each input at its bounded side (`boxeval.rs`). `uses_timing` is true when a term reads the firing schedule, and `core_loss_targets` covers every target it reads. Argue it in the pruning proofs.
+- **Stamp:** `RECOIL_SCORING`, once per released change.
+- **Readers:** both scripts in `docs/research/weapon_*.mjs`, the help text in `builder/app.js`, `recoil_generator.md`, `tests/perceived_recoil.mjs`.
+
 ## Search
 
 - **Phases.** Detonation runs Max, Min, Balanced in turn over one best-first frontier. Warfare runs Max only. Operations runs one phase, `Stage::Top`, for Max and its alternates.

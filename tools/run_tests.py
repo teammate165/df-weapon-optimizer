@@ -50,7 +50,7 @@ NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
 NODE_DATA = ['scoring_fast_paths',
              'detailed_stat_limit_order', 'detailed_stat_registry', 'stat_response_curves',
              'horizontal_speed', 'kick_preset', 'kick_score', 'perceived_recoil', 'laser_stacking', 'weapon_layers', 'coordinate_cross_check', 'stat_directions',
-             'rust_core', 'build_difference']
+             'rust_core', 'build_difference', 'sweep_cases']
 # Rust solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
 RUST = 'rust_scoring'
 RUST_INTERFACE = 'rust_interface'

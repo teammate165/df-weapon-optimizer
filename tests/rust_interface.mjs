@@ -98,6 +98,10 @@ for (const weapon of flags.weapons.split(',')) {
   // Stop points are fractions of each phase's nodes in a full run at the same thread count (node counts depend on
   // it: the frontier is best-first only approximately with several workers).
   const phaseNodes = result => Object.fromEntries(result.phases.map((phase, index) => [['max', 'min', 'bal'][index], phase.nodes]));
+  // A request key the solver does not read is refused: bans are compiled into the model (2026-12-25).
+  const unknown = await solve(['--model', file, '--request', JSON.stringify({weights, forbidden_item_ids: []})]);
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stderr, /unknown field `forbidden_item_ids`.*rust_solve\.mjs/);
   const single = await solve(['--model', file, '--request', request, '--threads', '1']);
   assert.equal(single.status, 0, single.stderr.slice(-2000));
   assert.equal(certificate(single.result), reference, `${weapon}: 1 thread vs all threads`);

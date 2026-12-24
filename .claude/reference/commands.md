@@ -1,6 +1,6 @@
 # Commands
 
-Scripted edits: `sys.path.insert(0, 'tools'); from doc_edit import edit, replace_line`; `edit(path, [(old, new), ...])` writes nothing unless every `old` occurs exactly once.
+Scripted edits: `sys.path.insert(0, 'tools'); from doc_edit import edit, edit_files, replace_line`; `edit(path, [(old, new), ...])` writes nothing unless every `old` occurs exactly once. Several files go in one `edit_files({path: [(old, new), ...], ...})`, which writes all or none. Chain what depends on the edit with `&&`.
 
 Suites and `verify_rust` take one machine-wide lock (`tools/checks_lock.py`, `.mjs`): a second one prints who holds it and waits. A run with a name filter does not wait, unless it is a browser run.
 

@@ -103,6 +103,7 @@ impl<'de> Deserialize<'de> for Tail {
 
 /// One priority entry of a request.
 #[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct TermSpec {
     pub stat: String,
     pub direction: String,
