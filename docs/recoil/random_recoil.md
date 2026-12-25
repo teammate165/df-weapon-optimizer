@@ -81,8 +81,8 @@ For a while, packs treated it as `[0, 0]`.
 | Desert Eagle (horizontal `[-1, 1]` on a 0 pattern; vertical `[0, 0]`) | always left, **same amount every time** | steady |
 
 - **QSZ-92G:** its vertical kick varied while the Desert Eagle's stayed steady, so the variation is not spread. QSZ-92G's `[0, 1]` range is real on both axes, and the rule was removed. `[0, 1]` ranges count as data like every other range.
-- **Open, Desert Eagle:** a fixed leftward push, and no visible ±1 noise. Its recoil row (17041, the same in every mode) has no horizontal pattern, so the push comes from outside the row, probably gun kick. Why its symmetric range shows no noise is unexplained.
-- **ASh-12 (2026-12-20, user):** with horizontal ±2.5 on a pattern step of about 2.1, the sideways path differs from burst to burst in short bursts. Symmetric ranges do act in game, so the multiplier stays. The Desert Eagle's missing noise is specific to that weapon or row (open).
+- **Open, Desert Eagle:** a fixed leftward push, and no visible ±1 noise. Its recoil row (17041, the same in every mode) has no horizontal pattern, so the push comes from outside the row, probably gun kick. Explained 2026-12-26: [gun model animation](#desert-eagle-recordings-2026-12-26).
+- **ASh-12 (2026-12-20, user):** with horizontal ±2.5 on a pattern step of about 2.1, the sideways path differs from burst to burst in short bursts. Symmetric ranges do act in game, so the multiplier stays. The Desert Eagle's noise is probably too small to see ([2026-12-26](#desert-eagle-recordings-2026-12-26)).
 
 ## Confounded by camera shake (2026-12-20)
 
@@ -108,7 +108,23 @@ Candidates for the leftward push:
 
 **.357 result (2026-12-20, user):** its paired shots varied both sideways and vertically. With every other shot input shared with the Desert Eagle, the recoil range is a fresh draw on each shot.
 - **The model stands:** mean drift plus the multiplier, and `[0, 1]` ranges count.
-- **Open, Desert Eagle:** a fixed leftward offset with no visible ±1 variation. It shares gun kick 103 (a small leftward yaw) with the .357, so whatever explains it is specific to the Desert Eagle.
+- **Desert Eagle, explained 2026-12-26:** the fixed leftward offset is the gun model's firing animation, not recoil ([recordings](#desert-eagle-recordings-2026-12-26)).
+
+### Desert Eagle recordings (2026-12-26)
+
+**Setup (user recordings):** firing range, ADS, single shots about 2 to 4 s apart, 60 FPS, 1920x1080. One clip with iron sights, one with VMX, 7 shots each. Operations, client 1.103.37119.28 (hotfix version read from the install afterwards), no other attachments, no calibration. The wall was tracked in five patches (sideways, vertical, roll and zoom fitted together); the gun by the VMX dot.
+
+| | Measured | Reading |
+|---|---|---|
+| VMX dot against the screen centre | always up and left: about 39 px left and 140 px up when it reappears (about 0.15 s), 14 to 17 px left near 0.25 s, back to 0 px by about 0.47 s; same path on the 6 shots tracked to the end (the user left ADS after the 7th) | the gun model swings left and returns |
+| Camera during the shot | the view dips 28 to 35 px and rolls 1.93 to 2.05 degrees on all 14 shots | a fixed animation, not a random draw |
+| Camera about 0.43 s after the shot | sideways 0.8 px left on average (SD 2.5; 9 left, 5 right); vertical 0.4 px up (SD 2.7) | no fixed sideways turn: within 1.3 standard errors of 0 |
+| Camera with no shot, same time span | 5.3 px sideways, 3.8 px vertical RMS | sway hides anything smaller |
+
+- **Ruled out:** a fixed or seeded sideways draw as the cause of the visible offset.
+- **Not decided:** whether the row's ±1 is drawn. Even the 3-unit climb does not stand out from sway 0.43 s after the shot, so a ±1 draw would not either. That also explains why no variation was seen (inferred).
+- **Likely source (2026-12-26):** a baked first-person clip, `Models/Weapons/Guns/PT/Deagle/1P/PT_M_Deagle_1P_AimFire` (0.58 s, played by `PT_M_Deagle_AimFire_Montage`), outside the kick tables. Inferred from its name and length: it is ACL-compressed, and our exporter cannot read its motion. `FiringAnimId` 0 therefore means no row in the kick table, not a still gun. Gun kick 103 (yaw −0.026 times 0.4) is far too small for this movement.
+- **Score:** unchanged.
 
 ## Per-shot ranges
 

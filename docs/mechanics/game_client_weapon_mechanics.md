@@ -150,7 +150,21 @@ TODO items checked against the 1.103.37119.20 export. "Inferred" marks what the 
 - QSZ-92G, .357 Revolver, Desert Eagle and Compound Bow have `FiringAnimId` 0: no firing animation.
 - M870 (row 34), SV-98 (39), R93 (41), M700 (21) and AWM (20) are `FiringAnimMode` Single. They read `WeaponFiringAnimSingleTable` (7 rows), which holds only a fixed ADS additive animation (`AdditiveAnim_ADS` position and rotation curves; AWM amplitudes 4 and 1) and `EndFireSpring`. It has no random or spring kick.
 
-So these weapons have only gun kick (`GunKickId` 103, 104, 201 or 202). Since 2026-12-20, their kick score uses gun kick alone ([kick score](../optimization/recoil_generator.md#kick-score-2026-12-07)).
+So these weapons have only gun kick (`GunKickId` 103, 104, 201 or 202) in the tables; the Desert Eagle, .357 and M700 visibly kick more than that in game ([recordings](#kick-without-a-row-2026-12-26)). Since 2026-12-20, their kick score uses gun kick alone ([kick score](../optimization/recoil_generator.md#kick-score-2026-12-07)).
+
+<a id="kick-without-a-row-2026-12-26"></a>**Kick without a kick-table row (user recordings, 2026-12-26; firing range, client 1.103.37119.28, 60 FPS; Operations, no calibration and otherwise default parts as asked).** Single aimed shots, no mouse input, VMX on every build. The red dot's distance from the screen centre is the gun's own movement; the wall gives the camera's. The dot is read from 45 ms after the shot, because the muzzle flash hides it before: an earlier, larger peak would be missed on every build.
+
+| Build | Shots | Peak dot movement (SD) | RMS, 45–300 ms | Sideways peak, + right (SD) | Highest camera climb |
+|---|---:|---:|---:|---:|---:|
+| .357, Zephyr Rear Grip `13030000174` | 12 | 16.9 px (1.3) | 8.0 px | +14.8 (1.4), right on all 12 | 67 px |
+| Same with Zephyr Stock `13040000178` (kick row 47) | 12 | 13.5 px (3.8) | 5.5 px | −0.4 (5.1), right on 7 | 54 px |
+| M700 | 10 | 50.2 px (6.2) | 30.1 px | +10.7 (28.0), right on 6 | 45 px |
+| M700 with HVK Whirlwind Frame `13050000425` (kick row 71) | 10 | 24.2 px (12.6) | 9.5 px | +13.7 (19.2), right on 7 | 43 px |
+
+- **.357: stock 0 is wrong.** Without the stock the gun moves 1.25 times as far as with it. Limits set before recording: under half, count the part's row; equal or more, kick stays *Not measured*. So it stays, for the Zephyr Stock and (same row and animation set, not recorded) the Sniper Rear Grip.
+- **Two kinds of kick:** without the stock every shot follows the same path (sideways SD 0.55 px along it), as a baked clip would; with the stock the direction changes, as row 47's random range would.
+- **M700:** the frame about halves the stock gun's movement. The score gives it no credit for that. The stock gun's direction varies, which fits `WeaponFiringAnimSingleTable` row 21 picking one of its three tracks per shot (inferred).
+- **No common scale yet:** rows 47 and 71 predict 0.85 and 1.15 model units of vertical kick but show 13.1 and 10.9 px, so pixels cannot be turned into the score's units from these clips.
 
 **Part rules that swap firing animation or shake** (`PartsFunctionDataTable`, all modes unless noted):
 
