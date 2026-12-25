@@ -29,17 +29,10 @@ assert(Object.isFrozen(PERCEIVED_REFERENCE));
 assert.equal(KICK_TO_UNITS2, 0.04);
 assert.deepEqual({...defaultRecoilWeights}, {pattern: 0.6, camera: 0.25, kick: 0.15});
 
-// Kick term: squared up to 0.5 units, 3rd power above, continuous and rising across the knee.
-{
-  const at = units => kickTerm(units * units / KICK_TO_UNITS2);
-  near(at(0.4), 0.16 / 1.6769, 1e-12, 'kick term below the knee');
-  near(at(0.5), 0.25 / 1.6769, 1e-12, 'kick term at the knee');
-  near(at(0.5 + 1e-9), at(0.5), 1e-8, 'kick term is continuous');
-  near(at(0.8), 0.64 / 1.6769 * 1.6, 1e-12, 'kick term above the knee');
-  for (let units = 0; units < 2; units += 0.01) assert(at(units + 0.01) > at(units), `kick term rises at ${units}`);
-}
+// Kick term: squared at every size, like pattern and shake.
+for (const units of [0.4, 0.8, 1.6]) near(kickTerm(units * units / KICK_TO_UNITS2), units * units / 1.6769, 1e-12, `kick term at ${units}`);
 
-// Stock AKM: the reference itself, so its pattern and shake terms are the default weights; its kick is above the knee.
+// Stock AKM: the reference itself, so its three terms are the default weights.
 const akm = load('18010000006');
 {
   const recoil = presets.recoil.create(contextOf(akm, {}));
@@ -52,7 +45,7 @@ const akm = load('18010000006');
   assert.equal(scale.shakeScale, PERCEIVED_REFERENCE.shake2);
   near(perceivedSum(stock, {pattern: 60, camera: 0, kick: 0}, scale), 60, 1e-12, 'AKM pattern share');
   near(perceivedSum(stock, {pattern: 0, camera: 25, kick: 0}, scale), 25, 1e-12, 'AKM shake share');
-  near(perceivedSum(stock, {pattern: 0, camera: 0, kick: 15}, scale), 15 * Math.sqrt(1.6769 / 0.25), 1e-10, 'AKM kick term');
+  near(perceivedSum(stock, {pattern: 0, camera: 0, kick: 15}, scale), 15, 1e-12, 'AKM kick share');
   near(recoil.score(stock), 100, 1e-9, 'AKM stock loss');
   // shake2 is the registry's two ADS shake amplitudes, squared and summed.
   const registry = detailedStatValues(akm, mode, curves.o(akm, [], mode), {}, {curves, kernel, calculate});

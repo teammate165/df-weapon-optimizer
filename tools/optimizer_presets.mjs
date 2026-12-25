@@ -14,7 +14,7 @@ const handlingLoss=(components,baseline)=>{
 export const presets = {
   recoil: {
     label:'Lowest Recoil',
-    description:'Perceived recoil: the 20-point ADS Recoil Pattern, ADS Camera Shake (the recoil row\'s amplitude) and Kick (units), each squared against the stock AKM as a fixed reference scale, weighted 60/25/15 by default, with kick above 0.5 units growing with the 3rd power and slower fire leaving less kick; the loss is relative to this weapon\'s stock build. Recoil ties break by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
+    description:'Perceived recoil: the 20-point ADS Recoil Pattern, ADS Camera Shake (the recoil row\'s amplitude) and Kick (units), each squared against the stock AKM as a fixed reference scale, weighted 60/25/15 by default, with slower fire leaving less kick; the loss is relative to this weapon\'s stock build. Recoil ties break by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
     create({pack,request:r,kernel,resolve,mode,calculate,curves,recoilNorm=null}) {
       const norm = recoilNorm?.evaluate ?? Math.hypot;
       const normVersion = recoilNorm?.version ?? 'native-math-hypot';

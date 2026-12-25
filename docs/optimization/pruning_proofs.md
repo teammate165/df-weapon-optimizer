@@ -1668,6 +1668,8 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 
 ## Rust solver: steeper kick term (2026-12-24)
 
+*The steeper term was removed on 2026-12-26. The plain term `k/ref` is monotone too, so the claim still holds.*
+
 - *Claim:* `perceived_sum` at a lower bound of the kick is still a lower bound of the sum ([score](recoil_generator.md#steeper-kick-above-05-2026-12-24)).
 - *Proof:* with `k = K²` in units squared, the term is `k/ref` up to the knee and `(k/ref)·√(k/knee)` above it. Each float operation (the square root is correctly rounded) is monotone in `k ≥ 0`, and above the knee the root is at least 1, so the term never falls as the kick rises.
 - *Checklist:* inputs, cache keys, representatives, ties and rounding are unchanged: only the function applied to the kick changed, and the solver bounds the kick itself as before. Zero weights: the term is still skipped.

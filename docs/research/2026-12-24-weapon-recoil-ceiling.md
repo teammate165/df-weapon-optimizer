@@ -1,6 +1,6 @@
 # Weapon recoil ceiling (2026-12-24)
 
-> **Scored under `perceived-v3`.** `perceived-v4` (later on 2026-12-24) adds a [steeper kick above 0.5](../optimization/recoil_generator.md#steeper-kick-above-05-2026-12-24), a penalty for firing faster and [recovery between shots](../optimization/recoil_generator.md#recovery-in-the-pattern-2026-12-24), so scores and some best builds differ (the stock AKM scores 123.8, not 100). Rerun the script for current numbers.
+> **Scored under `perceived-v3`.** `perceived-v4` (later on 2026-12-24) adds a [steeper kick above 0.5](../optimization/recoil_generator.md#steeper-kick-above-05-2026-12-24) (removed again in `perceived-v5`, 2026-12-26), a penalty for firing faster and [recovery between shots](../optimization/recoil_generator.md#recovery-in-the-pattern-2026-12-24), so scores and some best builds differ (the stock AKM scored 123.8 under v4, not 100). Rerun the script for current numbers.
 
 The least perceived recoil each weapon can reach, for every entry in [weapon base perceived recoil](2026-12-24-weapon-base-perceived-recoil.md):
 68 stock weapons (no Compound Bow) and their versions with parts that change fire rate, fire mode or firing schedule.

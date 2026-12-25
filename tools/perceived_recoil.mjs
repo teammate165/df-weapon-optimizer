@@ -1,12 +1,11 @@
 // Lowest Recoil's perceived recoil score (docs/superpowers/specs/2026-12-21-perceived-recoil-score-design.md):
 //
-//   S = w_p·(P/P_n·R)² + w_s·(Sh²/Sh_n²) + w_k·(K²/K_ref²)·max(1, K/K_knee),   K = kick·F,   loss = 100·S(build)/S(stock)
+//   S = w_p·(P/P_n·R)² + w_s·(Sh²/Sh_n²) + w_k·(K²/K_ref²),   K = kick·F,   loss = 100·S(build)/S(stock)
 //
 // P is the pattern measure, with recovery between shots in the chart pattern; R how much faster than the reference 20-shot
 // time (`stringMs` below) the build fires, never below 1, and 1 without a firing schedule (user, 2026-12-24); Sh² the two ADS camera-shake amplitudes squared and summed, K² = kickScore·0.04 the kick in
 // units squared, and F the kick fade: kick left over when the next shot
-// fires, relative to the stock fire rate (`kickFade`; user, 2026-12-25). Above the knee (0.5 units) the kick term grows with the 3rd power, so high kick costs more (user,
-// 2026-12-24). The reference scale is the stock AKM (Operations), frozen here. P_n is the reference pattern for the chart pattern model and the weapon's own stock pattern otherwise
+// fires, relative to the stock fire rate (`kickFade`; user, 2026-12-25). The reference scale is the stock AKM (Operations), frozen here. P_n is the reference pattern for the chart pattern model and the weapon's own stock pattern otherwise
 // (trigger and legacy patterns are on other scales); Sh_n² is the reference shake, or the weapon's own stock shake in
 // the multiplier form when it has no ADS shake amplitude.
 // The operation order is part of the contract: the Rust solver (scorer.rs) repeats it bit for bit.
@@ -15,8 +14,6 @@
 export const PERCEIVED_REFERENCE = Object.freeze({pattern: 45.70036596159056, shake2: 0.7274450000000001, kick2: 1.6769});
 // `kickScore` is (H/0.2)² + (V/0.2)²; times 0.2² it is H² + V² in units².
 export const KICK_TO_UNITS2 = 0.04;
-// The kick, squared, above which its term steepens: 0.5 units.
-export const KICK2_KNEE = 0.25;
 
 // How fast kick fades, in e-folds per fade time (`kickFadeSeconds`). Fitted to in-game comparisons at different fire rates
 // (docs/optimization/recoil_generator.md#kick-fade-2026-12-25).
@@ -34,8 +31,7 @@ export function kickFade(stringMs, {stockStringMs, fadeMs}) {
 
 /** The kick term of S before its weight, from `kickScore`. Nondecreasing, which the Rust bounds rely on. */
 export function kickTerm(kick) {
-  const kick2 = kick * KICK_TO_UNITS2, term = kick2 / PERCEIVED_REFERENCE.kick2;
-  return kick2 > KICK2_KNEE ? term * Math.sqrt(kick2 / KICK2_KNEE) : term;
+  return kick * KICK_TO_UNITS2 / PERCEIVED_REFERENCE.kick2;
 }
 
 /** S of components `c = {pattern, shake2, kick}` (kick: `kickScore`; `string_ms`: first to 20th shot, 0 without a firing

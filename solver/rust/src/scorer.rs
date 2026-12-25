@@ -342,8 +342,7 @@ pub fn perceived_sum(c: &Components, weights: &[(String, f64)], s: &Perceived) -
         // The fade is nonincreasing in `string_ms`, so an upper bound of that does too.
         let fade = kick_fade(c.string_ms, s);
         let kick2 = c.kick * (fade * fade) * s.kick_to_units2;
-        let term = kick2 / s.kick2_ref;
-        sum += wk * if kick2 > s.kick2_knee { term * (kick2 / s.kick2_knee).sqrt() } else { term };
+        sum += wk * (kick2 / s.kick2_ref);
     }
     sum
 }

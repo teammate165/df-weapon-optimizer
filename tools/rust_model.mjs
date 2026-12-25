@@ -12,7 +12,7 @@ import {createDifference} from './build_difference.mjs';
 import {compileMounts} from './scip_mount_model.mjs';
 import {presets} from './optimizer_presets.mjs';
 import {RECOVERY_DELAY_MS} from './timed_recoil.mjs';
-import {KICK2_KNEE, KICK_FADE_RATE, KICK_TO_UNITS2, PERCEIVED_REFERENCE} from './perceived_recoil.mjs';
+import {KICK_FADE_RATE, KICK_TO_UNITS2, PERCEIVED_REFERENCE} from './perceived_recoil.mjs';
 import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import {createChoiceGroups} from './choice_groups.mjs';
 import {triggerOnly} from './recoil_span.mjs';
@@ -34,7 +34,8 @@ import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDet
 // Schema 12: `TriggerRecoil_H`/`_V` targets (single/burst bonuses); the trigger pattern has no `single`.
 // Schema 13: `recoil_span` takes the full-auto and the single/burst recoil value.
 // Schema 17: `perceived` carries the kick fade (`stock_string_ms`, `fade_ms`, `fade_rate`).
-export const RUST_MODEL_SCHEMA = 17;
+// Schema 18: `perceived` loses `kick2_knee` (the steeper kick, removed 2026-12-26).
+export const RUST_MODEL_SCHEMA = 18;
 
 export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
@@ -364,9 +365,9 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
     kick_score: scorer.kickCoefficients,
     // The recovery spring per axis [H, V], each [Hz, damping ratio] (`tools/timed_recoil.mjs` `recoveryFactor`).
     recovery: [weapon.recoilRecovery?.horizontal ?? [0, 0], weapon.recoilRecovery?.vertical ?? [0, 0]], recovery_delay_ms: RECOVERY_DELAY_MS,
-    // Perceived recoil (`tools/perceived_recoil.mjs` `perceivedSum`): the scale, the reference kick and its knee.
+    // Perceived recoil (`tools/perceived_recoil.mjs` `perceivedSum`): the scale and the reference kick.
     perceived: {pattern_scale: scorer.solverPlan.perceived.patternScale, string_ms: scorer.solverPlan.perceived.stringMs, shake_form: scorer.solverPlan.perceived.shakeForm,
-      shake_scale: scorer.solverPlan.perceived.shakeScale, kick2_ref: PERCEIVED_REFERENCE.kick2, kick_to_units2: KICK_TO_UNITS2, kick2_knee: KICK2_KNEE,
+      shake_scale: scorer.solverPlan.perceived.shakeScale, kick2_ref: PERCEIVED_REFERENCE.kick2, kick_to_units2: KICK_TO_UNITS2,
       stock_string_ms: scorer.solverPlan.perceived.stockStringMs, fade_ms: scorer.solverPlan.perceived.fadeMs, fade_rate: KICK_FADE_RATE,
       default_weights: {...defaultRecoilWeights}},
   };

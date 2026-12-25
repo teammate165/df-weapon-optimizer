@@ -20,15 +20,16 @@ Known gaps left by finished items:
 
 ## Client validation (Global/Garena)
 
-- [ ] **Compare best builds before and after two scoring changes in game** (from the closed recoil validation item, 2026-12-26). RM277: [steeper kick](docs/optimization/recoil_generator.md#steeper-kick-above-05-2026-12-24) (kick 0.72 → 0.65, pattern 16% → 23%). AN-94 and M250: [recovery in the pattern](docs/optimization/recoil_generator.md#recovery-in-the-pattern-2026-12-24). Done when the user has compared each pair and the results are recorded there.
-- [ ] **Test the sideways weight on single shots in game** (2026-12-26). Burst and single fire count sideways recoil [4 times](docs/optimization/recoil_generator.md#burst-and-single-fire-2026-12-25), from one M16A4 burst test. Done when one semi-auto pair (more climb against more sideways, all else alike) has been compared and the weight is kept or changed.
+Nothing open.
 
 ## Done
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] Sideways weight 4 kept for burst and single fire: the user preferred more climb over more sideways on the SKS, as scored (2026-12-26). [Tests](docs/optimization/recoil_generator.md#burst-and-single-fire-2026-12-25)
+- [x] Steeper kick above 0.5 removed from Lowest Recoil: the user preferred less climb over less kick on the ASh-12 and M14 (2026-12-26). AN-94, M250 and RM277 comparisons dropped: too small or mixed to feel. [Tests](docs/optimization/recoil_generator.md#steeper-kick-above-05-2026-12-24)
 - [x] FS-12 pump mode is its own weapon, "FS-12 Shotgun (Pump)", at 71 rpm (2026-12-26). [Values and rules](docs/mechanics/game_client_weapon_mechanics.md#fs-12-pump-mode)
-- [x] Perceived recoil weights 60/25/15 (pattern/shake/kick) settled for one player (user, 2026-12-26): [ranking](docs/research/2026-12-20-recoil-isolation-builds.md#in-game-result-2026-12-21), [shake](docs/optimization/recoil_generator.md#camera-shake-test-2026-12-25), [sideways](docs/optimization/recoil_generator.md#tracking-test-2026-12-25). Two follow-ups above; [what was dropped](docs/archive/project_todo_history.md#2026-12-26-recoil-validation-item-closed).
+- [x] Perceived recoil weights 60/25/15 (pattern/shake/kick) settled for one player (user, 2026-12-26): [ranking](docs/research/2026-12-20-recoil-isolation-builds.md#in-game-result-2026-12-21), [shake](docs/optimization/recoil_generator.md#camera-shake-test-2026-12-25), [sideways](docs/optimization/recoil_generator.md#tracking-test-2026-12-25). Both follow-ups are done; [what was dropped](docs/archive/project_todo_history.md#2026-12-26-recoil-validation-item-closed).
 - [x] Sideways recoil counts 8 times vertical in Lowest Recoil, in place of the 1/4/6/10 speed steps; the user's four grip tests agree (2026-12-25). [Rule and tests](docs/optimization/recoil_generator.md#sideways-weight-2026-12-25)
 - [x] Part kick factors work in game at full size: the red dot moved 1.30 × (predicted 1.32, QCQ171) and 1.48 × (1.45, CI-19) (2026-12-25). [Evidence](docs/research/2026-12-25-kick-fade-and-sway-tests.md#red-dot-kick)
 - [x] Part shake factors work in game, vertical confirmed on video; the Stability panel leaves them out (2026-12-25). [Evidence](docs/research/2026-12-25-kick-fade-and-sway-tests.md#hand-stop-video)

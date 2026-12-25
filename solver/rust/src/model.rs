@@ -2,7 +2,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 17;
+pub const SCHEMA: u32 = 18;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -182,8 +182,6 @@ pub struct Perceived {
     pub shake_scale: f64,
     pub kick2_ref: f64,
     pub kick_to_units2: f64,
-    /// Kick in units squared above which its term grows with the 3rd power.
-    pub kick2_knee: f64,
     /// `kickFade`: the stock build's `Components::string_ms`, 19 of the weapon's kick fade times (0: no fade) and the rate.
     pub stock_string_ms: f64,
     pub fade_ms: f64,

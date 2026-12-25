@@ -5,7 +5,7 @@ A sweep runs the exact solver over many weapons and replays every certified buil
 - [Rust solver stall log](rust_profile_stalls.md): every stall found, its cause and its fix
 - [Sweeps of the retired Node solver](../archive/sweeps/node_sweeps.md) and [their history](../archive/sweeps/history.md)
 
-**Older certificates answer older questions.** Lowest Recoil has scored the [perceived recoil score](../optimization/recoil_generator.md#perceived-recoil-score-2026-12-21) since 2026-12-21, with a [steeper kick above 0.5](../optimization/recoil_generator.md#steeper-kick-above-05-2026-12-24) since 2026-12-24 (`perceived-v4`). No sweep below has been rerun under it. They still record solver behaviour and timing.
+**Older certificates answer older questions.** Lowest Recoil has scored the [perceived recoil score](../optimization/recoil_generator.md#perceived-recoil-score-2026-12-21) since 2026-12-21, without the [steeper kick above 0.5](../optimization/recoil_generator.md#steeper-kick-above-05-2026-12-24) of `perceived-v4` since 2026-12-26 (`perceived-v5`). No sweep below has been rerun under it. They still record solver behaviour and timing.
 
 ## Recoil ceiling with timing parts (2026-12-24)
 

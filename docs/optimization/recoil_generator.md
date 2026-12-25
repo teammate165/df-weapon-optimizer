@@ -79,19 +79,19 @@ Validation: `node tests/horizontal_speed.mjs`, `node tests/rust_scoring.mjs`.
 
 The user fired the [recoil isolation builds](../research/2026-12-20-recoil-isolation-builds.md#in-game-result-2026-12-21) on the AKM and ranked what makes the sight picture hard to hold: **pattern ≫ camera shake > kick**, with diminishing returns. Lowest Recoil now scores all three ([design](../superpowers/specs/2026-12-21-perceived-recoil-score-design.md), [code](../../tools/perceived_recoil.mjs)):
 
-`S = w_p·(P/P_n)² + w_s·(Sh²/Sh_n²) + w_k·(K²/K_ref²)·max(1, K/0.5)`, `loss = 100 × S(build) / S(stock)`
+`S = w_p·(P/P_n)² + w_s·(Sh²/Sh_n²) + w_k·(K²/K_ref²)`, `loss = 100 × S(build) / S(stock)`
 
 - **P:** the pattern measure below (20-point ADS chart, sideways weight, random multipliers).
 - **Sh²:** the two ADS camera-shake amplitudes squared and summed. The amplitude follows the build's ADS recoil row: a part that swaps the row brings its shake (AKM Performance Barrel Combo halves it).
 - **K²:** the [kick score](#kick-score-2026-12-07) × 0.2², kick in units squared.
-- **Reference scale:** the stock AKM (Operations), frozen: `P_ref = 45.70036596159056`, `Sh_ref² = 0.7274450000000001`, `K_ref² = 1.6769`. Pattern and shake weights are those terms' sizes on a stock AKM; its kick term is about 39, not 15, since the [steeper kick](#steeper-kick-above-05-2026-12-24).
+- **Reference scale:** the stock AKM (Operations), frozen: `P_ref = 45.70036596159056`, `Sh_ref² = 0.7274450000000001`, `K_ref² = 1.6769`. The weights are the terms' sizes on a stock AKM.
 - **Own-stock scales:** trigger-pattern and legacy patterns (other scales) use `P_n = P(stock)`; weapons without ADS shake amplitude (SR9, .357, Desert Eagle) score shake by its multipliers against their own stock.
 - **Default weights:** pattern 60, camera shake 25, kick 15 (stored as 0.6/0.25/0.15).
 - **Custom:** the entry *Perceived recoil* (`perceivedRecoil`, lower only) is this loss at the default weights.
 - **Highest Agility** was removed ([archived](../archive/agility_optimizer.md)); saves made with it load their build only.
 - **Rust solver:** it bounds each squared term from its base's lower bound.
 
-Saves were stamped `perceived-v1` (now `perceived-v4`); older Lowest Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/rust_scoring.mjs`.
+Saves were stamped `perceived-v1` (now `perceived-v5`); older Lowest Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/rust_scoring.mjs`.
 
 ### Burst and single fire (2026-12-25)
 
@@ -104,7 +104,14 @@ Saves were stamped `perceived-v1` (now `perceived-v4`); older Lowest Recoil save
 | Score of build 1 against build 2 | +73% | +39% | +18% | +4% | −5% | −22% |
 
 - **Why 4:** "slightly" fits 3 to 4. Over the 60 Operations entries with a trigger chart (357 of 360 solves certified), using 4 costs at most 3% if 3 is right, and using 3 at most 7% if 4 is right. Keeping 1 costs more than 1% on 13 entries, at most 22%.
-- **Limits:** one player, one burst gun. Single shots were not tested and take the same weight.
+- **Single shots** (user, 2026-12-26, not blind; client version, place and distance not recorded): SKS, Operations, default sliders; its shots have no random recoil. **Common:** VMX Frameless Sight, SKS Advanced Handguard; kick and shake within 4%, breathing sway equal. **A** (climb 0.27, sideways 0.19): Sandstorm Vertical Compensator, Resonant MK III Grip, stock barrel. **B** (0.52, 0.12): no muzzle, K1 Elite Bevel Foregrip, SKS Instant Ultra-Long Barrel. "B clearly better"; A's sideways "is noticeable but not the point of unusable". Left over: B has 32% more vertical and 16% less sideways camera shake, and aims 28 ms slower.
+
+| Weight | 1 | 2 | 3 | 4 | 5 | 8 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Score of B against A | +58% | +25% | +7% | −5% | −13% | −26% |
+
+- **Kept at 4.** The SKS rules out 3 and below, the M16A4 5 and above. Best builds solved at 1, 2, 4 and 8 on 11 semi-auto and burst guns (Operations, all certified) differ on 10 of them. Among those builds, keeping 4 costs at most 1.6% if 5 is right and 7% if 6 is right (SKS); using 8 costs up to 13% if 4 is right.
+- **Limits:** one player, one burst and one semi-auto gun.
 
 ### Camera shake test (2026-12-25)
 
@@ -130,13 +137,41 @@ AK-12 (Operations, default sliders, 735 RPM both), two builds with equal scores 
 
 ### Steeper kick above 0.5 (2026-12-24)
 
+*Removed 2026-12-26 (`perceived-v5`, model schema 18) after two in-game pairs went against it, below. The kick term is squared at every size again.*
+
 The user found that high-kick weapons were not punished enough and wanted kick below 0.5, with the weights unchanged. Up to `K = √(H² + V²) = 0.5` units the kick term is as before; above it the term is multiplied by `K/0.5`, a 3rd power ([code](../../tools/perceived_recoil.mjs) `kickTerm`). Stamp `perceived-v4`.
 
 - **A higher exponent against the stock AKM does nothing:** best builds sit below its kick (1.29), where a higher power shrinks the term. Exponents 3, 4, 6 and 8 changed none of 42 builds.
 - **Result** (42 stock full-auto weapons, Operations, fire-rate parts banned, all certified): kick falls on 13 and rises on none. Largest: M14 0.80 → 0.67 (pattern 19% → 26% of the stock AKM's), ASh-12 0.97 → 0.85 (24% → 36%), QBZ95-1 0.61 → 0.51 (15% → 20%), RM277 0.72 → 0.65 (16% → 23%).
 - **A 4th power was tried first and rejected** (user, 2026-12-24): on the RM277 it gave up too much pattern (kick 0.50, pattern 33%).
 - **0.5 is out of reach for 20 of them** even when only kick is scored: G18 1.29, ASh-12 0.85, MP5 0.81, UZI and Bizon 0.77, AKM 0.60. The same 24 of 42 best builds stay at 0.5 or more.
-- **Not checked in game:** whether the lower kick is worth the larger pattern. RM277 is the clearest test.
+- **Solved again under today's score** (2026-12-26: sideways weight 8, kick fade; Operations, fire-rate parts banned, all certified): without the steeper kick, best builds still change on the ASh-12, and on the RM277 and M14 only with a free sight; with the VMX locked those two keep the same build. The RM277 pair can't test the rule any more: its low-kick build also has half the camera shake and 28% less breathing sway.
+- **First pair, against the steeper kick** (user, 2026-12-26, not blind; client version, place and distance not recorded; ASh-12, Operations, default sliders; sideways, sway and fire rate alike). **Common:** ASh-12 Annihilator Precision Long Barrel, Ember Suppressor, ASh-12 Sniper Stock, VMX Frameless Sight. Only the foregrip differs:
+
+| | A: CR Prism Hand Stop | B: Dawn Angled Flashlight Grip |
+| --- | --- | --- |
+| Kick | 1.01 | 1.15 (+14%) |
+| Climb | 11.8 | 8.0 (-32%) |
+| Camera shake | 0.124 | 0.139 (+12%) |
+| ADS time | 375 ms | 427 ms |
+| Score with the steeper kick | 15.9 | 18.6 (17% worse) |
+| Score without it | 21.6 | 20.6 (5% better) |
+
+  **Result:** B better, against today's score. The user first named the recoil "alternating left and right while dawn angled dampened that bounce", then clarified: "its more of an issue of vertical bounce, the sideways pattern just makes it feels much worse". That fits the data: Dawn cuts vertical recoil by 32%, and B bounced less although its vertical kick is 14% higher too, so here the bounce followed recoil, not kick.
+- **Limit of that pair:** the ASh-12 has by far the largest random sideways recoil against its pattern (1.67 of a step, about 0.13 on a typical automatic), which made the vertical bounce feel worse. The score adds sideways and vertical recoil and has no such interaction. A gun with ordinary sideways recoil decides whether the rule goes.
+- **Second pair, against it too** (user, 2026-12-26, not blind; client version, place and distance not recorded; M14, Operations, full auto, default sliders). **Common:** M14 Adv. Frame System, VMX Frameless Sight. Sideways recoil, total camera shake and breathing sway within 2%, random sideways recoil 0.18 of a step. Left over: B has 23% more sideways and 6% less vertical camera shake, and aims 30 ms slower.
+
+| | A: FFC Double Port Muzzle Brake, Resonant MKII Foregrip | B: Sandstorm Vertical Compensator, X25U Angled Combat Grip |
+| --- | --- | --- |
+| Kick | 0.84 | 1.03 (+24%) |
+| Climb | 13.6 | 9.5 (-30%) |
+| Score with the steeper kick | 55.8 | 59.1 (6% worse) |
+| Score without it | 61.1 | 56.8 (7% better) |
+
+  **Result:** B "is better, less vertical bounce".
+- **Effect of the removal** (41 stock full-auto weapons, Operations, fire-rate parts banned, all certified, identical replay): 14 best builds change, each to more kick and less pattern: AKM, ASh-12, Bizon, CI-19, G3, M14, MDR, MK47, MP5, PKM, PTR-32, RM277, UZI, VSS. Largest: RM277 kick 0.52 → 0.74 (pattern 39% → 30%), ASh-12 0.85 → 0.97 (34% → 26%), M14 0.70 → 0.80 (36% → 34%).
+- **Earlier tests still agree:** the M4A1 shake pair keeps its order, the second M4A1 pair stays a tie, and the AK-12's "close win" for Daybreak is now 7% instead of 22%. The AK-12 tracking pair, a tie in game, moves from even to 6% apart.
+- **Limits:** one player, both pairs at kick 0.84 to 1.15. The user judges by vertical bounce, which followed recoil, not the kick stat.
 
 ### Kick fade (2026-12-25)
 
@@ -157,6 +192,7 @@ The scored chart pattern now includes the aim's [recovery between shots](../mech
   - Still target: 410 best, then 463, then 533, "by a small margin". The order is as scored, but the gap feels smaller than the scores suggest. 533 was "more likely to wobble": sideways range is the same (16-17 px), covered about 20% faster than at 410.
   - Moving target: 463 slightly ahead of 410; 533 "as easy to control without the muzzle flash". The score does not predict tracking. Likely reason (untested): tracking moves the mouse sideways, which removes climb. Muzzle flash is not scored.
   - No "too slow" fire rate seen on a still target down to 410 RPM. The 410 build also kicks 5% less and sways 28% less, which favours it; 533 and 463 sway the same.
+- **No feel comparison needed** (2026-12-26). Against the push-time version under today's score (Operations, all certified), the M250 and PTR-32 keep the same best build with fire-rate parts banned or allowed. The AN-94 (VMX, fire-rate parts banned) changes two parts for 1% of score, too small to feel, and up to 7% with them allowed; the M250 with the HVK Monolith Magazine changes only with them allowed and the VMX locked, for 0.3%. The recovery itself was measured on the clips above.
 - **Limits:** a still mouse is assumed; sideways mouse movement cancels most of the climb and stays out of the score (user decision). Horizontal recovery is checked on the PTR-32 only.
 
 ### Fire rate against the stock weapon (2026-12-24)
