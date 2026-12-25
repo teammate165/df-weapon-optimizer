@@ -88,6 +88,24 @@ impl Differ {
     }
 }
 
+/// Every result must differ from each of these builds in at least `MIN_DIFFERENCE` families (the quick alternates).
+pub struct Apart {
+    pub differ: Differ,
+    pub from: Vec<Signature>,
+}
+
+impl Apart {
+    /// Can a completion still differ enough from each? Exact once every group is decided.
+    pub fn reaches(&self, assign: &[u16]) -> bool {
+        self.from.iter().all(|s| self.differ.most(assign, s) >= MIN_DIFFERENCE)
+    }
+
+    pub fn holds(&self, config: &[(String, String)]) -> bool {
+        let own = self.differ.config_signature(config);
+        self.from.iter().all(|s| count(&own, s) >= MIN_DIFFERENCE)
+    }
+}
+
 /// The families in which two signatures differ, as a bit mask.
 pub fn different(a: &Signature, b: &Signature) -> u64 {
     let (mut i, mut j, mut mask) = (0, 0, 0u64);

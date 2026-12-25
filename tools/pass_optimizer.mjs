@@ -1,4 +1,4 @@
-import {fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs';
+import {completeRiserOptics,fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs';
 import {timedRecoil} from './timed_recoil.mjs';
 import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs';
 import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs';
@@ -191,11 +191,11 @@ export async function generatePasses(input, runtime) {
       report(direction,Math.min(completed+1,passes),budget,incumbent);
       const resolved=resolve(config);
       if(config.some(c=>!resolved.config.some(n=>n.slotPath===c.slotPath&&n.itemId===c.itemId)))return null;
-      // Score the resolver's actual mount state. An empty riser can change
-      // source stats, so requiring an optic here would silently remove legal
-      // attachment combinations from Coordinate passes.
-      const candidate=evaluateSingle(resolved.config,tunes);
-      if(candidate&&(!best||better(candidate,best)))best=candidate;
+      // A riser always comes with a sight on it: a build with a bare one is scored with each sight that fits.
+      for(const full of completeRiserOptics(pack,resolved,resolve,fixed)){
+        const candidate=evaluateSingle(full.config,tunes);
+        if(candidate&&(!best||better(candidate,best)))best=candidate;
+      }
       return best;
     };
     const tune=(candidate,changedPath=null)=>{

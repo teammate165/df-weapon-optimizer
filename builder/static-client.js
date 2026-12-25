@@ -3,7 +3,7 @@
 // reason a request cannot, which the search then reports as its error.
 export function wasmRoute(request){
  if(typeof WebAssembly!=='object')return 'WebAssembly is unavailable in this browser';
- if(!['recoil','custom'].includes(request.preset??'recoil'))return 'Only Lowest Recoil and Custom run on WebAssembly';
+ if(!['recoil','custom'].includes(request.preset??'recoil'))return 'Only Low Recoil and Custom run on WebAssembly';
  if(request.search_method!=='exact_ordinary_staged')return 'Only the exact search runs on WebAssembly';
  return null;
 }

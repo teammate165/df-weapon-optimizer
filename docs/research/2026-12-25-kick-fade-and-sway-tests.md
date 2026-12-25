@@ -30,9 +30,41 @@ QCQ171, Operations, four builds from an annealed match (Best found), letters shu
 | B | 0.450° | noticeable | slightly less than A, but annoying |
 
 - **Sway order read correctly, blind, on all four** (1 in 24 by chance). The step from 0.25 to 0.34 was hard to tell.
-- **Tolerable limit: 0.30°**, the highest value rated tolerable (C as its [panel](#sway-video) shows it; the panel was read after the test, so this assumes the sliders had not moved since). 0.34° is "not quite" tolerable, 0.45° is noticeable and that build's annoyance is "possibly the sway". D and B were rated after the key was opened. A's and B's panels show the planned 0.18° and 0.45°. One gun, one tester.
+- **Tolerable limit: 0.30°** (superseded: [0.36°](#sway-recheck)), the highest value rated tolerable (C as its [panel](#sway-video) shows it; the panel was read after the test, so this assumes the sliders had not moved since). 0.34° is "not quite" tolerable, 0.45° is noticeable and that build's annoyance is "possibly the sway". D and B were rated after the key was opened. A's and B's panels show the planned 0.18° and 0.45°. One gun, one tester.
 - **Moving target:** sway is less bad; the user suspects that tracking movement hides it. Not rated per build.
 - **Bounce is unexplained.** Every firing stat in the model matches, yet the user ranked C above A, A above B and C above D. The two low-sway builds are not the calmest. Hypotheses, untested: less sway makes the same kick easier to notice, the different stock, grip and foregrip models matter, or it is noise between tries.
+
+<a id="sway-recheck"></a>
+### Breathing sway recheck (2026-12-26)
+
+QCQ171, one build: VMX Frameless Sight, Vanguard Newtype Grip, UR Spec Ops Tactical Stock, Dawn Angled Flashlight Grip; only the grip and stock weight sliders change. Aiming only. The user's Stability panels show the planned sway on all five; movement stability 0.74 × throughout. Letters shuffled, but the slider values hint at the order. Asked for a still target at 40 m; actual distance, place and client version not recorded.
+
+| Setting | Grip / stock weight | Breathing sway | User's order (1 = most) | Rating |
+|---|---|---|---|---|
+| A | +30 / +30 | 0.40° | 1 | too much |
+| E | +10 / +15 | 0.36° | 3 | good |
+| C | -5 / 0 | 0.32° | 2 | tolerable |
+| D | -20 / -20 | 0.28° | 5 | not given |
+| B | -40 / -35 | 0.24° | 4 | not given |
+
+- **0.30° was too strict:** 0.32° and 0.36° are both acceptable. The limit is 0.36°: 0.40° is too much.
+- **Steps of 0.04° are at the edge of what is seen:** two neighbouring pairs came out swapped (B and D "hard to tell apart but not impossible").
+
+<a id="movement-sway"></a>
+### Movement sway on top of breathing (2026-12-26)
+
+QCQ171, Operations. **Common:** VMX Frameless Sight, Newtype Vanguard Light Grip, Dawn Angled Flashlight Grip; planned breathing sway 0.355-0.364°, ADS movement speed 2.65-2.67 m/s. Letters shuffled. Asked to aim while strafing at 20 m, without firing. Panels, place and client version not recorded. Sliders: grip thickness, then the same weight on grip and stock.
+
+| Build | Stock | Thickness / weights | Movement sway | User's order (1 = least wobble) | Rating |
+|---|---|---|---|---|---|
+| G | 416 Stable Stock | +10 / +15 | 0.68 × | 1 | not given |
+| F | 416 Stable Stock | -10 / +15 | 0.80 × | 2 | borderline acceptable |
+| H | Anchor Point Rail Stock | -10 / -10 | 0.93 × | 3 | not given |
+| I | UR Spec Ops Tactical Stock | -10 / -30 | 1.08 × | 4 | not given |
+
+- **The order is as planned on all four** (1 in 24 by chance).
+- **Limit: 0.80 ×** with breathing at its own limit. Whether less breathing sway allows more is not tested.
+- **Preview of the tiebreak** (8 guns, a coarse grid of limits, some solves open; `.scratch/move-sway/preview.mjs`): the fastest builds within 1 point of the best score stay at 0.27° and 0.68 × or less, so the limits act as a guard and rarely decide. The rule built from this uses 3% of felt recoil instead of a point ([Quick build](../optimization/category_rules.md#quick-build-2026-12-26)).
 
 <a id="sway-video"></a>
 ### Builds C and D on video (2026-12-25)

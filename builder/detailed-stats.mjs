@@ -88,6 +88,13 @@ export const detailedStats = {
     value: ['mul', ['div', value('GMovement_WalkSpeed', read('movement', 'walkSpeedCmPerSecond')), num(100)],
       ['add', num(1), value('GMovement_ADSSpeed', read('movement', 'adsMovementModifier'))]],
     feeds: {handling: 'higher'}},
+  // ADS time and ADS movement speed together, each against the stock weapon and counted equally (user, 2026-12-26):
+  // 100 on stock, lower is quicker. The quick build minimizes it (tools/quick_build.mjs).
+  aimPace: {label: 'ADS time and movement', unit: '%', direction: 'max', path: ['handling', 'aimPace'],
+    value: ['mul', num(50), ['add', ['ratioToBase', value('GAiming_ADSTime', read('aiming', 'adsOnTimeSeconds'))],
+      ['ratioToBase', ['div', num(1), ['mul', value('GMovement_WalkSpeed', read('movement', 'walkSpeedCmPerSecond')),
+        ['add', num(1), value('GMovement_ADSSpeed', read('movement', 'adsMovementModifier'))]]]]]],
+    feeds: {handling: 'higher'}, hidden: true},
   velocity: {label: 'Muzzle velocity', unit: 'm/s', direction: 'min', path: ['weaponStats', 'muzzleVelocityMps'],
     value: ['div', ['mul', value('GBullet_Velocity', read('bullet', 'initialSpeedCmPerSecond')),
       ['overrideProduct', 'muzzleVelocity']], num(100)],
@@ -148,7 +155,7 @@ export const limitChoiceIds = () => customChoiceIds().filter(id => detailedStats
 export const statFamilies = {
   control: ['vertical', 'horizontal', 'randomKickHorizontal', 'randomKickVertical', 'springKickHorizontal',
     'springKickVertical', 'gunKickHorizontal', 'gunKickVertical'],
-  handling: ['adsTime', 'adsSpeed'],
+  handling: ['adsTime', 'adsSpeed', 'aimPace'],
   stability: ['breath', 'movementSway', 'hitCameraSway', 'adsCameraShakeVertical', 'adsCameraShakeHorizontal',
     'hipCameraShakeVertical', 'hipCameraShakeHorizontal', 'hitGunSway'],
   accuracy: ['hipMaxSpread'],

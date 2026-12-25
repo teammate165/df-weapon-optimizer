@@ -1640,6 +1640,19 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 
 **Checklist:** ties: strict tests only, as for Max. Cache: pins hold exact losses or `Above(c)`, unchanged. Decision order: counted groups first, which any exact search allows. Rounding: `most` is integer. Scope: Operations only, off under `max_only`. Checked against brute force for recoil and Custom, with one and all threads and with `--park-cap 1`.
 
+## Quick build (2026-12-26)
+
+`quick_search` (`main.rs`) returns a build at pace v that meets every limit and the recoil cap, and proves that none fits below v / precision. It then looks for less recoil at that pace; that part is not claimed.
+
+- **Recoil cap.** `recoil_max` drops a box when the loss's lower bound exceeds the cap, and `Bounder::exact` drops a build whose loss does. Every build in the box has at least that loss, so no fitting build is lost.
+- **Nothing faster.** Fitting builds under pace limit t are a subset of those under any t' > t. So one finished search with no build at `none_below` proves every lower limit empty. The result is certified only when v ≤ `none_below` × precision.
+- **Shared tables.** Steps differ only in one limit's value. It is read by `stat_bounds` and `Limits::meets` alone, never while the `Bounder`'s tables, the decision order, symmetry or packages are built (those read which stats are limited, not how tightly), so one `Bounder` serves every step (`Evaluator::set_limit`). Each step has its own search state, so no pin or incumbent carries over.
+- **First build.** A step that stops at its first build proves nothing and only lowers v.
+
+- **Alternates** (`quick_alternates_search`). `Options::apart` keeps only builds that differ in at least 3 part families from each given build. A node is dropped when `Differ::most`, an upper bound over its completions and exact on a full build, is below 3 for one of them; every offered row is counted again. Symmetry, packages and decision order are built as for the [plain alternates](#operations-alternates-2026-12-22), so merged builds count alike. The first step's finished search gives the least loss of the allowed builds, which fixes the cap; the steps above then apply within the same set. A limit that is lifted for that step is 1e300, not removed, so the shared tables stay valid. An alternate is certified only when both searches finished and every better result is certified.
+
+`tests/quick_build.mjs` checks the claim with plain solves that use neither the cap nor the bisection, and AKM's first alternate against the plain alternates search.
+
 ## Rust solver: tight limits and price shaving (2026-12-23)
 
 **Goal floor** (`Bounder::goal_core`, `tune::goal_floor`; Custom lists without a recoil entry, under stat limits).

@@ -51,12 +51,12 @@ for(const mode of ['sol','mp','bd'])for(const id of ['13160000005','13160000006'
 console.log('Laser variants and picker comparison parity passed');
 
 const fixed=[{slotPath:'11',itemId:'13210000013'}];
-// Risers need no optic: with only the riser affordable, the riser alone is a valid build.
-const riserOnly=await executeModel({...input,prices:{'13210000013':1},action:'optimize',
- request:{mode:'sol',budget:1,passes:1,fixed}},modules);
+// A riser is never left bare (user, 2026-12-26): with a kept riser, the search adds a sight to it.
+const riserOnly=await executeModel({...input,prices:{'13210000013':1,'13110000040':1},action:'optimize',
+ request:{mode:'sol',budget:2,passes:1,fixed}},modules);
 const riserRow=riserOnly.results.find(r=>r.status==='best_found');
 assert(riserRow&&riserRow.mounted.some(m=>m.slotPath==='11'&&m.itemId==='13210000013')&&
- !riserRow.mounted.some(m=>m.slotPath.startsWith('11/')&&m.itemId.startsWith('1311')),'an empty riser is a valid generated build');
+ emptyRisers(pack,riserRow).length===0,'a generated riser carries a sight');
 const locked=[...fixed,{slotPath:'11/50',itemId:'13110000040'}];
 assert.deepEqual([...completeRiserOptics(pack,resolve(locked),resolve,locked)].map(b=>b.config),[resolve(locked).config]);
 console.log('Empty riser, missing quotes and locked optic checks passed');

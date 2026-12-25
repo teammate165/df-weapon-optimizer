@@ -53,7 +53,7 @@ export function runWasm(module, {model, solverRequest, seconds = 0, hookMs = 0, 
     if (!text.trim()) return;
     const row = JSON.parse(text);
     if (row.solver === 'rust') result = row;
-    else if (row.hook) onLine?.(row);
+    else if (row.hook || row.found) onLine?.(row);
   };
   const out = (fd, bytes) => {
     if (fd === 1) {
@@ -219,6 +219,7 @@ export function solveWasm({module, model, solverRequest, seconds = 0, hookMs = 2
   createWorker = () => new Worker(new URL('./wasm-solver-worker.mjs', import.meta.url), {type: 'module'})}) {
   return new Promise((resolve, reject) => {
     let last = null, settled = false;
+    const found = new Map();
     const worker = createWorker();
     const finish = (fn, value) => {
       if (settled) return;
@@ -227,9 +228,15 @@ export function solveWasm({module, model, solverRequest, seconds = 0, hookMs = 2
       worker.terminate();
       fn(value);
     };
-    const stop = () => finish(resolve, stoppedResult(model, solverRequest, last));
+    // A quick search's latest builds may come from finished steps, which the current step's hook does not list.
+    const stop = () => finish(resolve, stoppedResult(model, solverRequest, found.size ? {hook: last?.hook,
+      results: [...found].map(([label, row]) => ({...row, label, status: 'best_found'}))} : last));
     worker.onmessage = ({data}) => {
-      if (data.type === 'hook') {
+      // An alternate counts once finished: only then does its line carry the limits it was held to.
+      if (data.type === 'hook' && data.line.found) {
+        if (data.line.label === 'Max' || data.line.found.held) found.set(data.line.label, data.line.found);
+      }
+      else if (data.type === 'hook') {
         last = data.line;
         onProgress?.(data.line);
       } else if (data.type === 'result') finish(resolve, data.out);

@@ -876,6 +876,12 @@ impl Evaluator {
         Some(values)
     }
 
+    /// Move one stat limit (index into `limits.stats`): only the bounds and the exact check read its value.
+    pub fn set_limit(&mut self, i: usize, limit: f64) {
+        self.limits.stats[i].limit = limit;
+        self.stat_bounds[i].1 = limit;
+    }
+
     /// Do the loss mappings on main `k` map its offsets `a` and `b` (as `BoxIn::mains`) to the same values? False
     /// when either leaves a table.
     pub fn loss_mappings_equal(&self, k: usize, a: i64, b: i64) -> bool {
@@ -1066,6 +1072,10 @@ impl Evaluator {
             return None;
         }
         let (loss, handling) = objectives(&lower, &p.baseline, &self.weights, &p.model.perceived).ok()?;
+        // The recoil cap: every build's loss is at least the bound.
+        if check_limits && self.limits.recoil_max.is_some_and(|cap| loss > cap) {
+            return None;
+        }
         Some(Bound { loss: if loss.is_nan() { f64::NEG_INFINITY } else { loss }, tail: crate::objective::Tail::one(if handling.is_nan() { f64::NEG_INFINITY } else { handling }) })
     }
 

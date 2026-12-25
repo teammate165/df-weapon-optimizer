@@ -1759,6 +1759,9 @@ impl Bounder {
         }
         // Custom lists read no recoil term unless they list perceived recoil (their weights may all be zero, which `objectives` refuses).
         let recoil = if self.eval.objective.custom && !self.eval.objective.has_recoil() { (0.0, 0.0) } else { crate::scorer::objectives(&c, &p.baseline, &self.eval.weights, &p.model.perceived)? };
+        if check_limits && limits.recoil_max.is_some_and(|cap| !(recoil.0 <= cap)) {
+            return Ok(None);
+        }
         self.eval.objective.exact(p, &state, recoil)
     }
 

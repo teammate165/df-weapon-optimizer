@@ -4,6 +4,7 @@
 //        [--full-budget-catalog --weapon=<id> --mode=<bd|sol|mp> --seconds=<s> --threads=<n> --cross-check ...]
 import { attachmentBudget } from '../builder/generate-run.mjs';
 import { createDifference, MIN_DIFFERENCE } from '../tools/build_difference.mjs';
+import { emptyRisers } from '../tools/optimizer_mounts.mjs';
 import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -475,7 +476,7 @@ function verifyRust(fixture, pack, request, sockets) {
     const rows = [];
     for (const config of selections(sockets)) {
       const build = scorer.resolve(config);
-      if (equipmentKey(config) !== equipmentKey(build.config)) continue;
+      if (equipmentKey(config) !== equipmentKey(build.config) || emptyRisers(pack, build).length) continue;
       if ((request.fixed ?? []).some(lock => !build.mounted.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId))) continue;
       const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(tuneId => {
         const control = curves.c(pack, row, tuneId);
@@ -619,7 +620,7 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
   const builds = [];
   for (const config of selections(sockets)) {
     const build = resolve(config);
-    if (equipmentKey(config) !== equipmentKey(build.config)) continue;
+    if (equipmentKey(config) !== equipmentKey(build.config) || emptyRisers(pack, build).length) continue;
     if ((request.fixed ?? []).some(lock => !build.mounted.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId))) continue;
     const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(tuneId => {
       const control = curves.c(pack, row, tuneId);
@@ -765,7 +766,7 @@ async function verifyFixture(fixture) {
       const values = [];
       for (const config of selections(sockets)) {
         const build = probe.resolve(config);
-        if (equipmentKey(config) !== equipmentKey(build.config)) continue;
+        if (equipmentKey(config) !== equipmentKey(build.config) || emptyRisers(pack, build).length) continue;
         if (fixed.some(lock => !build.mounted.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId))) continue;
         const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(tuneId => {
           const control = curves.c(pack, row, tuneId);
@@ -842,7 +843,7 @@ async function verifyFixture(fixture) {
         assert(declaredSockets.has(slot.slotPath + '|' + item), 'Fixture omitted a native socket choice');
       }
     }
-    if (equipmentKey(config) !== equipmentKey(build.config)) continue;
+    if (equipmentKey(config) !== equipmentKey(build.config) || emptyRisers(pack, build).length) continue;
     if (fixed.some(lock => !build.mounted.some(row => row.slotPath === lock.slotPath && row.itemId === lock.itemId))) continue;
     layouts++;
     const controls = build.mounted.flatMap(row => (pack.parts[row.itemId]?.tuneIds ?? []).flatMap(id => {

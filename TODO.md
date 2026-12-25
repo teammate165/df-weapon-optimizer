@@ -20,7 +20,7 @@ Known gaps left by finished items:
 
 ## Client validation (Global/Garena)
 
-Nothing open.
+- [ ] **Release the Quick build** (built 2026-12-26: [rule and in-game check](docs/optimization/category_rules.md#quick-build-2026-12-26)). The user set the recoil gap in game: 2.8% felt the same on M4A1, 2.9% on MP5 should be a bit smaller, so it is 2%. Checked and committed 2026-12-26. Left: try it in a local preview, then push and deploy (user's go). Also in it: Low Recoil shows Quick as Max, its Operations alternates are quick too, a riser always carries a sight, and the page reminds the user to keep a sight. Done when released or dropped.
 
 ## Done
 
@@ -33,7 +33,7 @@ One line each; details and older items are in the [history](docs/archive/project
 - [x] Sideways recoil counts 8 times vertical in Lowest Recoil, in place of the 1/4/6/10 speed steps; the user's four grip tests agree (2026-12-25). [Rule and tests](docs/optimization/recoil_generator.md#sideways-weight-2026-12-25)
 - [x] Part kick factors work in game at full size: the red dot moved 1.30 × (predicted 1.32, QCQ171) and 1.48 × (1.45, CI-19) (2026-12-25). [Evidence](docs/research/2026-12-25-kick-fade-and-sway-tests.md#red-dot-kick)
 - [x] Part shake factors work in game, vertical confirmed on video; the Stability panel leaves them out (2026-12-25). [Evidence](docs/research/2026-12-25-kick-fade-and-sway-tests.md#hand-stop-video)
-- [x] Breathing sway: tolerable to 0.30°, not quite at 0.34° (QCQ171, one tester); size and motion confirmed on video (2026-12-25). [Evidence](docs/research/2026-12-25-kick-fade-and-sway-tests.md#sway-ladder)
+- [x] Breathing sway: tolerable to 0.30°, not quite at 0.34° (superseded 2026-12-26 by the recheck above; QCQ171, one tester); size and motion confirmed on video (2026-12-25). [Evidence](docs/research/2026-12-25-kick-fade-and-sway-tests.md#sway-ladder)
 - [x] Operations: Max plus two alternates, one total budget (2026-12-22). [Evidence](docs/optimization/category_rules.md#operations-max-and-alternates-2026-12-22)
 - [x] Lowest Recoil perceived recoil score (2026-12-22). [Evidence](docs/optimization/recoil_generator.md#perceived-recoil-score-2026-12-21)
 - [x] Custom objectives on the live site (2026-12-22). [Evidence](docs/superpowers/specs/2026-12-12-priority-objective-design.md)

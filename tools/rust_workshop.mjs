@@ -18,7 +18,7 @@ export {workshopProgress, workshopResult};
 export function rustRefusal(request, binary = DEFAULT_BINARY) {
   if (request.preset === 'agility') return 'Highest Agility was removed (2026-12-21); use Custom.';
   if (!['recoil', 'custom'].includes(request.preset ?? 'recoil')) {
-    return 'Rust (local) solves Lowest Recoil only, or a Custom priority list. Choose one or another search method.';
+    return 'Rust (local) solves Low Recoil only, or a Custom priority list. Choose one or another search method.';
   }
   if (!existsSync(binary)) {
     return 'Rust (local) is not built on this machine. Run: cargo build --release --manifest-path solver/Cargo.toml';
@@ -43,7 +43,7 @@ export async function runRustWorkshop(input, modules, runtimeDir, {onProgress, s
   const threads = process.env.DF_RUST_THREADS;
   if (threads !== undefined && !/^[1-9]\d{0,3}$/.test(threads)) throw Error(`Invalid DF_RUST_THREADS ${threads}`);
   const out = await solveRust({weapon: pack.weaponId, mode, weights, request: constraints, threads,
-    seconds: request.time_limit_seconds ?? 30, runtime: runtimeDir, binary, signal: stop, progressSeconds: 1,
+    quick: request.quick_build === true, seconds: request.time_limit_seconds ?? 30, runtime: runtimeDir, binary, signal: stop, progressSeconds: 1,
     inline: {pack, shop, prices, modules, dataVersion: provenance?.data_version ?? null},
     onProgress: line => onProgress?.(workshopProgress(line))});
   if (out.exit === 1) {

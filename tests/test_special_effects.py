@@ -19,7 +19,7 @@ class SpecialEffectsTests(unittest.TestCase):
             subprocess.run(['node', str(ROOT / 'tests/special_effects.mjs'), str(fixture), str(jad)], check=True)
 
     def test_locked_riser_round_trips(self):
-        # Risers need no optic (docs/mechanics/special_effects_and_lasers.md); the locked riser must stay and replay.
+        # A kept riser stays, with a sight on it (docs/mechanics/special_effects_and_lasers.md), and replays.
         fixed = [dict(slotPath='11', itemId='13210000013'),
                  dict(slotPath='4/17', itemId='13160000006')]
         result = execute('optimize', dict(weapon_id='18010000001', mode='mp', fixed=fixed, passes=1))

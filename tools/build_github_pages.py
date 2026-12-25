@@ -18,7 +18,7 @@ from builder_server import ROOT, REFERENCE, catalog, pack
 SHIPPED = ('builder', 'tools')  # Source folders the export is built from.
 # tools/ modules the site runs; a change to one needs the browser tests (tools/run_tests.py).
 PAGE_MODULES = ['builder_model', 'kick_score', 'perceived_recoil', 'recoil_span', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'custom_objective', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'stat_targets', 'stat_directions',
-                'rust_core', 'rust_model', 'build_difference']
+                'rust_core', 'rust_model', 'build_difference', 'quick_build']
 
 
 def source_state():
@@ -171,10 +171,10 @@ project changes; it belongs to its authors, who do not endorse this project.
 Source model: game client tables, `DATA_VERSION`. Global/Garena validation,
 prices and translations remain provisional.
 
-Generate offers two search methods. **WASM** (default; Lowest Recoil
+Generate offers two search methods. **WASM** (default; Low Recoil
 and Custom) proves Max, Min and Balanced across ordinary attachments and legal
 calibration, and labels each result Proven optimal, or Best found when its time
-budget ends first. **Coordinate passes** (Lowest Recoil) improves one attachment
+budget ends first. **Coordinate passes** (Low Recoil) improves one attachment
 or calibration at a time and labels its results Best found.
 Saved builds stay in this browser's cookies; JSON export provides a backup.
 

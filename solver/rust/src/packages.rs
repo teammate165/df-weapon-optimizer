@@ -92,6 +92,7 @@ fn covers(a: &[i64], b: &[i64], dirs: &[Dir]) -> bool {
     })
 }
 
+#[derive(Clone)]
 pub struct Packages {
     /// Block groups in canonical key order (quoted path order).
     block: Vec<usize>,

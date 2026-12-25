@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 
 const EMPTY: u32 = u32::MAX;
 
+#[derive(Clone)]
 pub struct Symmetry {
     /// Per decision group: (class, position in the class's quoted-path order).
     member: Vec<Option<(usize, usize)>>,

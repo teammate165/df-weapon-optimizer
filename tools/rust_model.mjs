@@ -185,8 +185,7 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
   const compiled = compileMounts({pack, shop, prices, request: {...request, mode,
     ...(mode === 'bd' && request.budget === undefined ? {budget: shop.weapons[pack.weaponId]?.gunsmithLimit} : {}),
     // Operations: the sweep oracle's default budget (`--operations-budget 300000`) unless the request gives one.
-    ...(mode === 'sol' && request.budget === undefined ? {budget: OPERATIONS_BUDGET} : {})},
-    allowEmptyRisers: true}, kernel);
+    ...(mode === 'sol' && request.budget === undefined ? {budget: OPERATIONS_BUDGET} : {})}}, kernel);
   const controlKey = node => `${node.item}|${node.socketId}|${node.host}`;
   const controls = {};
   for (const node of compiled.nodes) {

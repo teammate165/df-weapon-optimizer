@@ -38,7 +38,7 @@
 //! keeps its plain bound). The frontier plus the parked nodes then cover every completion not yet decided, so
 //! the state can be saved (`Saved`) and resumed into the same certificates as an uninterrupted run.
 use crate::bound::{Bits, Bounder, Contrib, NodeBound};
-use crate::differ::{count, Differ, Signature, MIN_DIFFERENCE};
+use crate::differ::{count, Apart, Differ, Signature, MIN_DIFFERENCE};
 use crate::legal::{Legality, Session, UNDECIDED};
 use crate::scorer::Prepared;
 use crate::objective::Tail;
@@ -369,6 +369,7 @@ fn prefix_node(text: &str, legality: &Legality) -> Result<(Vec<u16>, usize, f64)
     Ok((assign, text.len() / 2, cost))
 }
 
+#[derive(Clone)]
 pub struct Options {
     /// Worker threads (at least 1).
     pub threads: usize,
@@ -397,6 +398,8 @@ pub struct Options {
     pub packages: Option<crate::packages::Packages>,
     /// Warfare: no prices, so only Max (`oracleCategories`: a null cost has no Min or Balanced).
     pub max_only: bool,
+    /// Stop once any row is offered.
+    pub first: bool,
     /// Bounded frontier (see `Pool`): past this many open nodes, popped nodes are dived instead of expanded.
     pub frontier_cap: usize,
     /// Past this many parked nodes, parking stops and the next phase restarts from the root.
@@ -407,6 +410,8 @@ pub struct Options {
     pub tune_budget: u64,
     /// Operations: search Max and two alternates together (`Stage::Top`), told apart by these part families.
     pub differ: Option<Arc<Differ>>,
+    /// Max only: search among the builds that differ enough from these.
+    pub apart: Option<Arc<Apart>>,
 }
 
 /// The result labels, in the order of the Max, Min and Balanced fields.
@@ -447,6 +452,7 @@ struct View {
     top: Arc<[Option<Pick>; 3]>,
     differ: Option<Arc<Differ>>,
     horizon: f64,
+    apart: Option<Arc<Apart>>,
 }
 
 impl View {
@@ -557,7 +563,7 @@ impl View {
     }
 
     fn max_alive(&self, n: &Node) -> bool {
-        let alive = self.max.is_none_or(|m| self.could_beat(n, m.0, &m.1, self.max_cost));
+        let alive = self.max.is_none_or(|m| self.could_beat(n, m.0, &m.1, self.max_cost)) && self.apart.as_ref().is_none_or(|a| a.reaches(&n.assign));
         if crate::why::on() {
             crate::why::keep(match self.max {
                 None => 1,
@@ -668,6 +674,7 @@ struct Shared {
     line: Option<(f64, f64, f64, f64)>,
     error: Option<String>,
     differ: Option<Arc<Differ>>,
+    apart: Option<Arc<Apart>>,
     /// `Stage::Top`: the best row per set of counted parts. Such builds differ equally from every other build, so
     /// the three results can always be picked again from here.
     by_parts: HashMap<Signature, Row>,
@@ -857,6 +864,7 @@ impl Shared {
             top: self.top.clone(),
             differ: self.differ.clone(),
             horizon: self.horizon,
+            apart: self.apart.clone(),
         }
     }
 
@@ -1212,7 +1220,8 @@ impl<'a> Worker<'a> {
     /// stored or looked up across runs: the build comes from this request's own search.
     fn propose(&mut self, n: &Node) {
         if self.view.stage != Stage::Top {
-            return self.propose_apart(n, &[]);
+            let from = self.opts.apart.as_ref().map_or_else(Vec::new, |a| a.from.clone());
+            return self.propose_apart(n, &from);
         }
         // One completion per result the node could still take, each far enough from the better ones.
         for i in 0..3 {
@@ -1314,7 +1323,7 @@ impl<'a> Worker<'a> {
     /// The cheapest-first legal completion of groups d.. within the budget (depth-first, at most `steps` tries)
     /// that differs in at least `MIN_DIFFERENCE` families from each of `better`.
     fn complete(&mut self, assign: &mut [u16], d: usize, cost: &mut f64, steps: &mut u32, better: &[Signature]) -> bool {
-        if better.iter().any(|b| self.view.differ.as_ref().is_some_and(|x| x.most(assign, b) < MIN_DIFFERENCE)) {
+        if better.iter().any(|b| self.view.differ.as_deref().or(self.view.apart.as_deref().map(|a| &a.differ)).is_some_and(|x| x.most(assign, b) < MIN_DIFFERENCE)) {
             return false;
         }
         if d == assign.len() {
@@ -1335,7 +1344,7 @@ impl<'a> Worker<'a> {
             }
             assign[d] = c as u16;
             // An equal twin of a walked part must not pass for a different one.
-            if self.view.stage == Stage::Top && self.opts.symmetry.is_redundant(d, c) {
+            if (self.view.stage == Stage::Top || self.view.apart.is_some()) && self.opts.symmetry.is_redundant(d, c) {
                 continue;
             }
             self.s.assignment.copy_from_slice(assign);
@@ -1436,11 +1445,17 @@ impl<'a> Worker<'a> {
     }
 
     fn offer(&mut self, row: Row) {
+        if self.opts.apart.as_ref().is_some_and(|a| !a.holds(&row.config)) {
+            return;
+        }
         let mut g = locked(self.shared);
         g.offer(row);
         self.pool.version.fetch_add(1, AtomicOrdering::SeqCst);
         self.view_version = self.pool.version.load(AtomicOrdering::SeqCst);
         self.view = g.view(self.b);
+        if self.opts.first {
+            self.opts.stop.store(true, AtomicOrdering::SeqCst);
+        }
     }
 
     /// Park a node a later phase may need, unless parking overflowed in this phase (then the next phase
@@ -2048,6 +2063,7 @@ impl<'a> Search<'a> {
                 line: resume.as_ref().and_then(|r| r.line),
                 error: None,
                 differ: self.opts.differ.clone(),
+                apart: self.opts.apart.clone(),
                 by_parts: HashMap::new(),
                 top: Arc::new([None, None, None]),
                 horizon: f64::INFINITY,
@@ -2384,7 +2400,7 @@ mod tests {
         archive.insert(0, row(0.0, 0.0, "stock"));
         archive.insert(10, max.clone());
         let g = Shared { stage: Stage::Done, archive, max: Some(max), threshold: f64::NEG_INFINITY, min: None, balanced: None,
-            balanced_merit: f64::NEG_INFINITY, line: None, error: None, differ: None, by_parts: HashMap::new(),
+            balanced_merit: f64::NEG_INFINITY, line: None, error: None, differ: None, apart: None, by_parts: HashMap::new(),
             top: Arc::new([None, None, None]), horizon: f64::INFINITY, walk: false };
         let (mx, mn, bal) = picks(&g, true);
         assert!(mx.is_some() && mn.is_none() && bal.is_none());
@@ -2405,7 +2421,7 @@ mod tests {
         };
         let build = |loss: f64, item: &str| Row { config: slots.iter().map(|s| (s.to_string(), item.to_string())).collect(), ..row(loss, 1.0, item) };
         let mut g = Shared { stage: Stage::Top, archive: BTreeMap::new(), max: None, threshold: f64::NEG_INFINITY, min: None, balanced: None,
-            balanced_merit: f64::NEG_INFINITY, line: None, error: None, differ: Some(Arc::new(differ)), by_parts: HashMap::new(),
+            balanced_merit: f64::NEG_INFINITY, line: None, error: None, differ: Some(Arc::new(differ)), apart: None, by_parts: HashMap::new(),
             top: Arc::new([None, None, None]), horizon: f64::INFINITY, walk: false };
         g.offer(build(10.0, "a"));
         g.offer(build(11.0, "b"));

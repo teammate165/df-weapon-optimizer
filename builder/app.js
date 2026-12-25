@@ -262,6 +262,8 @@ function updateActions(){
  $('fire-timing-help').textContent=timing.length?`Also covers fire modes and firing schedules. Parts in kept slots stay. On this weapon: ${timing.map(name).join(', ')}.`:'No part changes the fire rate of this weapon.';
  $('excluded-count').textContent=`${plural(forbiddenParts.size,'part')} excluded`;
  $('excluded-count').title=[...forbiddenParts].map(name).join(', ');
+ // A riser is a scope-category part too, but not a sight.
+ $('sight-reminder').hidden=state.config.some(c=>state.locks.has(c.slotPath)&&state.catalog.slots[c.itemId]==='scope'&&!/riser/i.test(state.catalog.names[c.itemId]));
  $('clear-optimizer-constraints').hidden=!state.locks.size&&!forbiddenParts.size;
  $('clear-optimizer-constraints').disabled=state.busy;
  updateOptimizerSummaries();
@@ -416,7 +418,7 @@ function drawGraph(){
 }
 // Presets share controls, constraints and solution rendering; add display metadata here.
 const presetTemplates={
- recoil:{title:'Lowest Recoil',priorities:'ADS recoil, then Handling for ties',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
+ recoil:{title:'Low Recoil',priorities:'Fastest aiming within 2% of the lowest felt recoil. For the lowest itself, use Custom with Perceived recoil',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // No weights: the priority list (custom-objective.js) is the objective.
  custom:{title:'Custom',priorities:'Your priority list, first stat first',defaults:{},labels:{},field:'objective'}
 };
@@ -564,9 +566,9 @@ $('generate').onclick=async()=>{
   const budget=timeLimit;
   const clock=budget===0?`${elapsed}s elapsed / no time limit`:`${elapsed}s of ${budget}s`;
   if(!p)return `Preparing exact search... ${clock}.`;
-  const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced',alternates:'Proving Max and alternates'})[p.category]??'Proving';
+  const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced',alternates:'Proving Max and alternates',quick:'Speeding up Max'})[p.category]??'Proving';
   // Each phase's incumbent and gap are in its own units: Max and alternates loss, Min price, Balanced merit.
-  const unit=({maximum:'loss',minimum:'price',balanced:'merit',alternates:'loss'})[p.category]??'',digits=p.category==='minimum'?0:4;
+  const unit=({maximum:'loss',minimum:'price',balanced:'merit',alternates:'loss',quick:'loss'})[p.category]??'',digits=p.category==='minimum'?0:4;
   const best=Number.isFinite(p.incumbent)?` Best ${unit} ${fmt(p.incumbent,digits)}${Number.isFinite(p.gap)?`, gap ${fmt(p.gap,digits)}`:''}.`:' No build found yet.';
   return `${stage} / ${clock}.${best} ${count(p.nodes)} nodes${Number.isFinite(p.nodes_per_second)?` (${count(p.nodes_per_second)}/s)`:''}, ${count(p.frontier)} open, ${count(p.active_workers)} threads active.`;
  };
@@ -583,7 +585,7 @@ $('generate').onclick=async()=>{
   const p=searchProgress,elapsed=Math.floor((Date.now()-started)/1000);
   const phases={maximum:1,minimum:2,balanced:3},phase=phases[p?.category];
   const headline=coordinate?(p?.pass?`${p.direction} · pass ${p.pass} of ${p.passes}`:'Starting coordinate search')
-   :p?.category==='alternates'?'Proving Max and alternates':(phase?`Phase ${phase} of 3 · ${({1:'Proving Max',2:'Proving Min',3:'Proving Balanced'})[phase]}`:'Preparing exact search');
+   :p?.category==='alternates'?'Proving Max and alternates':p?.category==='quick'?'Speeding up Max':(phase?`Phase ${phase} of 3 · ${({1:'Proving Max',2:'Proving Min',3:'Proving Balanced'})[phase]}`:'Preparing exact search');
   const clock=!coordinate&&timeLimit>0?`${elapsed}s of ${timeLimit}s`:`${elapsed}s`;
   const bar=!coordinate&&timeLimit>0?`<progress value="${Math.min(elapsed,timeLimit)}" max="${timeLimit}" aria-label="Search time used"></progress>`:'<progress aria-label="Search in progress"></progress>';
   $('results').innerHTML=`<div class="search-progress" role="status"><div class="search-progress-head"><strong>${esc(headline)}</strong><span>${esc(clock)}</span></div>${bar}<p class="search-feedback">${esc(progressText())}</p></div>`;
@@ -595,6 +597,7 @@ $('generate').onclick=async()=>{
    ...(coordinate?{search_method:'coordinate_passes',passes:Number($('optimizer-passes').value)}:{
     search_method:rust?'rust':'exact_ordinary_staged',
     time_limit_seconds:timeLimit,
+    ...(selectedPreset()==='recoil'?{quick_build:true}:{}),
     ...(run.runId?{run_id:run.runId}:{}),
    }),
    minimum_stats:Object.fromEntries(['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').map(k=>[k,Number($('minimum-'+k).value)])),
@@ -618,7 +621,9 @@ $('generate').onclick=async()=>{
    const ignored=result.ignored_stat_limits?.length?' Some limits were ignored: this weapon has no firing-kick data.':'';
    updateLimitFeedback((match?'A build meets all active limits.':noMatch)+ignored);
   }
-  state.results={...result,request:r,elapsed_ms:Date.now()-started};state.resultIndex=0;
+  // Low Recoil's Max is the quick build; the lowest recoil itself is Custom's Perceived recoil (user, 2026-12-26).
+  const results=result.results.some(row=>row.label==='Quick')?result.results.filter(row=>row.label!=='Max').map(row=>row.label==='Quick'?{...row,label:'Max'}:row):result.results;
+  state.results={...result,results,request:r,elapsed_ms:Date.now()-started};state.resultIndex=0;
   clearInterval(progress);renderResults();foldSettings(false);
   const incomplete=result.solver?.exhausted===false;
   status(r.stat_limits&&!match?noMatch:result.solver?.interrupted?'Search stopped. Each build shows its proof status and gap.':incomplete?'Search incomplete. See each build for its proof status.':
@@ -680,11 +685,13 @@ function renderResults(){
  // Operations: how an alternate compares with Max, and why there are fewer than two.
  const max=rows.find(r=>r.label==='Max'),weapon=state.catalog.weapons.find(w=>w.id===run.weapon_id);
  const versus=row.differences?.length?`<p class="helper" id="alternate-result">${row.differences[0]} main parts differ from Max &middot; score ${fmt(solutionScore(run,row)-solutionScore(run,max))}</p>`:'';
+ const change=row.versus_max;
+ const quick=change?`<p class="helper" id="quick-result">Recoil feels ${fmt(100*(change.felt_recoil-1),1)}% stronger than the lowest possible &middot; ADS time ${fmt(change.ads_time[0],0)} &rarr; ${fmt(change.ads_time[1],0)} ms &middot; ADS movement ${fmt(change.ads_speed[0],2)} &rarr; ${fmt(change.ads_speed[1],2)} m/s</p>`:run.quick_note?`<p class="helper" id="quick-note">${esc(run.quick_note)}</p>`:'';
  const note=run.alternates_note?`<p class="helper" id="alternates-note">${esc(run.alternates_note)}</p>`:'';
  const total=run.mode==='sol'&&row.cost!==null&&Number.isFinite(weapon?.price);
  const cost=row.cost===null?'Unpriced':fmt(total?row.cost+weapon.price:row.cost,0);
  const split=total?`<small>Weapon ${fmt(weapon.price,0)} + attachments ${fmt(row.cost,0)}</small>`:'';
- $('results').innerHTML=picker+context+versus+note+pattern+custom+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>${total?'Total cost':'Cost'}</span><strong>${cost}</strong>${split}</section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`)+solver;
+ $('results').innerHTML=picker+context+versus+quick+note+pattern+custom+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>${total?'Total cost':'Cost'}</span><strong>${cost}</strong>${split}</section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`)+solver;
  document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);renderResults();});
  const apply=$('results').querySelector('[data-apply]');setGenerateAction(Boolean(apply));
  if(apply)apply.onclick=()=>{

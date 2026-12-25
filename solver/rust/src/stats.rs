@@ -223,11 +223,14 @@ pub struct Limits {
     pub floors: Vec<Floor>,
     /// `pattern_constraint.maximum`: the pattern component must be at most this.
     pub pattern_max: Option<f64>,
+    /// Lowest Recoil's loss at the request's weights must be at most this (the quick build). Lowest Recoil only;
+    /// checked where the loss is computed (`Bounder::exact`), not in `meets`.
+    pub recoil_max: Option<f64>,
 }
 
 impl Limits {
     pub fn any(&self) -> bool {
-        !self.stats.is_empty() || !self.floors.is_empty() || self.pattern_max.is_some()
+        !self.stats.is_empty() || !self.floors.is_empty() || self.pattern_max.is_some() || self.recoil_max.is_some()
     }
     /// The main stats a floor reads: `mainAttr[k]`, the bucket over the raw base.
     pub fn floor_value(state: &State, f: &Floor) -> f64 {

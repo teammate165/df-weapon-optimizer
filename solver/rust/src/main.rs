@@ -70,6 +70,27 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
 }
 
+/// `stat`: a stat limit of the request, lower is better, set to a value some build is known to reach. `precision`: the
+/// result is certified when nothing below its value / precision fits.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuickSpec {
+    stat: String,
+    precision: f64,
+    /// Also find up to two alternates (`quick_alternates`).
+    #[serde(default)]
+    alternates: Option<QuickAlternates>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuickAlternates {
+    /// An alternate's loss is at most this times the least loss of any build that differs enough.
+    loss_ratio: f64,
+    /// Stat limits that rise to that least-loss build's own value where it is higher.
+    limits: Vec<(String, f64)>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SolveRequest {
@@ -82,6 +103,13 @@ struct SolveRequest {
     /// `pattern_constraint.maximum` (`createPatternConstraint`, computed by the front door).
     #[serde(default)]
     pattern_max: Option<f64>,
+    /// Lowest Recoil only: the loss must be at most this (the quick build, `tools/quick_build.mjs`).
+    #[serde(default)]
+    recoil_max: Option<f64>,
+    /// Tighten one stat limit as far as some build still meets every limit and `recoil_max`, then return the lowest recoil
+    /// at that limit (the quick build).
+    #[serde(default)]
+    quick: Option<QuickSpec>,
     /// Custom priority list (`preset: 'custom'`); absent: Lowest Recoil.
     #[serde(default)]
     objective: Option<Vec<solver::objective::TermSpec>>,
@@ -134,6 +162,12 @@ fn parse_limits(p: &Prepared, request: &SolveRequest) -> Result<(Limits, Vec<Str
         }
         limits.pattern_max = Some(cap);
     }
+    if let Some(cap) = request.recoil_max {
+        if !cap.is_finite() || request.objective.is_some() {
+            return Err("recoil cap must be finite and applies to Lowest Recoil only".into());
+        }
+        limits.recoil_max = Some(cap);
+    }
     Ok((limits, ignored))
 }
 
@@ -158,6 +192,9 @@ fn row_json(p: &Prepared, row: &solver::tune::Row) -> Value {
     solver::search::row_json(row)
 }
 
+/// Someone asked the solve to stop (the quick search also sets the stop flag itself, between its steps).
+static STOP_ASKED: AtomicBool = AtomicBool::new(false);
+
 /// Ctrl+C / Ctrl+Break (Windows console): the first one sets the stop flag, so the search ends with its best
 /// builds as Best found (and a checkpoint with `--checkpoint`); a second one terminates as usual.
 static CONSOLE_STOP: std::sync::OnceLock<Arc<AtomicBool>> = std::sync::OnceLock::new();
@@ -167,7 +204,8 @@ fn stop_on_ctrl_c(stop: Arc<AtomicBool>) {
     unsafe extern "system" fn handler(kind: u32) -> i32 {
         // CTRL_C_EVENT 0, CTRL_BREAK_EVENT 1.
         match (kind, CONSOLE_STOP.get()) {
-            (0 | 1, Some(flag)) if !flag.swap(true, AtomicOrdering::SeqCst) => {
+            (0 | 1, Some(flag)) if !STOP_ASKED.swap(true, AtomicOrdering::SeqCst) => {
+                flag.store(true, AtomicOrdering::SeqCst);
                 eprintln!("solver: stop requested (Ctrl+C); finishing with Best found results");
                 1
             }
@@ -209,6 +247,7 @@ fn read_commands(stop: Arc<AtomicBool>) {
             match serde_json::from_str::<Value>(line).ok().and_then(|v| v.get("cmd").and_then(Value::as_str).map(String::from)).as_deref() {
                 Some("stop") | Some("pause") => {
                     eprintln!("solver: stop requested on stdin");
+                    STOP_ASKED.store(true, AtomicOrdering::SeqCst);
                     stop.store(true, AtomicOrdering::SeqCst);
                 }
                 _ => eprintln!("solver: ignored stdin line (expected {{\"cmd\":\"stop\"}} or {{\"cmd\":\"pause\"}})"),
@@ -269,7 +308,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         .iter()
         .map(|k| (k.to_string(), request.weights.get(*k).copied().unwrap_or(0.0)))
         .collect();
-    let (limits, ignored_limits) = parse_limits(&prepared, &request)?;
+    let (mut limits, ignored_limits) = parse_limits(&prepared, &request)?;
     let objective = match &request.objective {
         Some(specs) => solver::objective::Objective::parse(&prepared, specs)?,
         None => solver::objective::Objective::recoil(),
@@ -301,6 +340,8 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let mut bounder = Bounder::new(&prepared, &legality, eval, budget)?;
     let mut block_spans: Vec<(usize, usize)> = Vec::new();
     let alternates = request.alternates && !request.max_only && !priceless;
+    let quick_alternates = request.quick.as_ref().and_then(|q| q.alternates.as_ref());
+    let told_apart = alternates || quick_alternates.is_some();
     // Decision order: the slots whose open table loosens the root bound most go first; a slot follows the
     // slot of its host. (Any order is exact; this one makes bounds tight early.)
     {
@@ -338,7 +379,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         let parents: Vec<Option<usize>> = (0..n).map(parent).collect();
         // Alternates: parts that tell two builds apart go before the rest, so a branch that cannot differ enough ends
         // before its patches and sights are enumerated.
-        let counted: Vec<bool> = (0..n).map(|g| alternates && legality.groups[g].choices.iter().any(|c| prepared.model.mounts.players[c.player].family.is_some())).collect();
+        let counted: Vec<bool> = (0..n).map(|g| told_apart && legality.groups[g].choices.iter().any(|c| prepared.model.mounts.players[c.player].family.is_some())).collect();
         let mut placed = vec![false; n];
         let mut order = Vec::with_capacity(n);
         let under = |g: usize, host: usize| -> bool {
@@ -477,14 +518,14 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let symmetry = if args.iter().any(|a| a == "--no-symmetry") {
         solver::symmetry::Symmetry::none(legality.groups.len())
     } else {
-        solver::symmetry::Symmetry::new(&prepared.model, &legality, &|w| inexact_tuned.contains(&w), alternates)
+        solver::symmetry::Symmetry::new(&prepared.model, &legality, &|w| inexact_tuned.contains(&w), told_apart)
     };
     let packages = if args.iter().any(|a| a == "--no-packages") {
         None
     } else {
         let directions = solver::packages::request_directions(&prepared.model, &limits, &objective);
         solver::packages::Packages::new(&prepared.model, &legality, &|w| inexact_tuned.contains(&w), &directions,
-            !args.iter().any(|a| a == "--no-dominance"), alternates)
+            !args.iter().any(|a| a == "--no-dominance"), told_apart)
     };
     let package_json = packages.as_ref().map(|k| json!({"layer1": k.layer1, "layer3": k.layer3}));
     eprintln!("patch packages {package_json:?}");
@@ -559,10 +600,26 @@ fn solve(args: &[String]) -> Result<i32, String> {
         None => 0.0,
     };
     let differ = if alternates { Some(std::sync::Arc::new(solver::differ::Differ::new(&prepared.model.mounts, &legality)?)) } else { None };
-    let opts = Options { differ, threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, hook_every, block_end, symmetry, packages,
-        max_only: priceless || objective.max_only() || request.max_only, frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
+    let opts = Options { differ, apart: None, threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, hook_every, block_end, symmetry, packages,
+        max_only: priceless || objective.max_only() || request.max_only, first: false, frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
         tune_budget: flag(args, "--tune-budget").map_or(Ok(8_000), |v| v.parse::<u64>().map_err(|_| "--tune-budget needs a count"))? };
-    let mut out = Search::new(&prepared, &bounder, &legality, opts).run()?;
+    let mut quick_rows: (Vec<Value>, bool) = (Vec::new(), false);
+    let (mut out, quick_json) = match &request.quick {
+        None => (Search::new(&prepared, &bounder, &legality, opts).run()?, Value::Null),
+        Some(q) => {
+            // Max goes first; alternates get at least a quarter of the time.
+            let own = Options { seconds: opts.seconds * if quick_alternates.is_some() { 0.75 } else { 1.0 }, ..opts.clone() };
+            let begun = std::time::Instant::now();
+            let (out, limit, below) = quick_search(&prepared, &mut bounder, &legality, own, q)?;
+            limits = bounder.eval.limits.clone();
+            if let (Some(a), Some(max)) = (quick_alternates, &out.max) {
+                let seconds = if opts.seconds > 0.0 { (opts.seconds - begun.elapsed().as_secs_f64()).max(0.01) } else { 0.0 };
+                let differ = solver::differ::Differ::new(&prepared.model.mounts, &legality)?;
+                quick_rows = quick_alternates_search(&prepared, &mut bounder, &legality, Options { seconds, ..opts }, q, a, differ, (max, out.proven[0]))?;
+            }
+            (out, json!({"stat": q.stat, "limit": limit, "none_below": below, "alternates_complete": quick_rows.1}))
+        }
+    };
     let checkpoint = match (flag(args, "--checkpoint"), out.saved.take()) {
         (Some(file), Some(state)) => {
             let mut body = identity.clone();
@@ -597,6 +654,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
             results.push(j);
         }
     }
+    results.append(&mut quick_rows.0);
     // Per phase: its incumbent objective, the bound over its open nodes and the gap (0 when proven; null for a
     // phase that never started). Max: loss, Min: price, Balanced: merit.
     let gap = |i: usize| -> (Value, Value) {
@@ -630,7 +688,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         "weapon_id": prepared.model.weapon_id, "mode": prepared.model.mode, "weights": request.weights,
         "stat_limits": request.stat_limits, "ignored_stat_limits": ignored_limits,
         "minimum_stats": request.minimum_stats.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(),
-        "pattern_max": request.pattern_max,
+        "pattern_max": request.pattern_max, "recoil_max": request.recoil_max, "quick": quick_json,
         "proven": {phase_names[0]: out.proven[0], phase_names[1]: out.proven[1], phase_names[2]: out.proven[2]},
         "search_complete": all, "interrupted": out.interrupted, "resumed": resumed, "checkpoint": checkpoint,
         "max_lower_bound": out.max_lower, "results": results, "phases": phases,
@@ -641,6 +699,149 @@ fn solve(args: &[String]) -> Result<i32, String> {
             "table_cells": bounder.table_cells(), "budget_levels": bounder.levels.count, "decision_groups": legality.groups.len()}});
     println!("{}", serde_json::to_string(&result).map_err(|e| e.to_string())?);
     Ok(if all { 0 } else { 2 })
+}
+
+/// The quick build: bisect the stat's limit between the least value a build was found at and the greatest limit proven to
+/// have none, each step stopping at its first build; then the lowest recoil at the least value found, as far as time
+/// allows. The final row is proven when nothing below value / precision fits. Returns (outcome, final limit, greatest
+/// limit proven empty). Tables and pins hold no limit value, so every step shares one `Bounder`.
+fn quick_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options, q: &QuickSpec) -> Result<(solver::search::Outcome, f64, f64), String> {
+    let i = b.eval.limits.stats.iter().position(|s| s.id == q.stat && !s.minimum).ok_or("quick needs a stat limit on its stat, lower is better")?;
+    if !(q.precision > 1.0) || !opts.max_only || b.eval.limits.recoil_max.is_none() || opts.resume.is_some() {
+        return Err("quick needs max_only, a recoil cap and a precision above 1, and cannot resume".into());
+    }
+    let label = opts.apart.as_ref().map_or("Max", |a| ["Alternate 1", "Alternate 2"][a.from.len() - 1]);
+    let started = std::time::Instant::now();
+    let left = || if opts.seconds > 0.0 { opts.seconds - started.elapsed().as_secs_f64() } else { f64::INFINITY };
+    let over = || STOP_ASKED.load(AtomicOrdering::SeqCst) || left() <= 0.0;
+    let step = |b: &Bounder, first: bool, share: f64| {
+        let seconds = if opts.seconds > 0.0 { (opts.seconds * share).min(left()).max(0.01) } else { 0.0 };
+        Search::new(p, b, legality, Options { first, seconds, ..opts.clone() }).run()
+    };
+    let mut value = b.eval.limits.stats[i].limit;
+    // `tried`: nothing found at or below it, proven or not.
+    let (mut tried, mut below, mut best) = (0.0f64, 0.0f64, None);
+    while value > tried * q.precision && !over() {
+        let limit = if tried > 0.0 { 0.5 * (tried + value) } else { value * 0.85 };
+        b.eval.set_limit(i, limit);
+        let out = step(b, true, 0.2)?;
+        eprintln!("quick {label}: limit {limit:.3} found {} proven {} {:.1} s", out.max.is_some(), out.proven[0], started.elapsed().as_secs_f64());
+        if let Some(row) = &out.max {
+            value = limited_value(p, b, i, row)?;
+            if opts.hook_every > 0.0 {
+                println!("{}", json!({"found": solver::search::row_json(row), "label": label}));
+            }
+            best = Some(out);
+        } else {
+            if out.proven[0] {
+                below = limit;
+            }
+            tried = limit;
+        }
+        clear_own_stop(&opts);
+    }
+    // A step near the edge that ran out of time proves nothing: prove the promised precision itself.
+    if value > below * q.precision && !over() {
+        let limit = value / q.precision;
+        b.eval.set_limit(i, limit);
+        let out = step(b, false, 1.0)?;
+        eprintln!("quick {label}: proof {limit:.3} found {} proven {} {:.1} s", out.max.is_some(), out.proven[0], started.elapsed().as_secs_f64());
+        if out.max.is_none() && out.proven[0] {
+            below = limit;
+        } else if let Some(row) = &out.max {
+            value = limited_value(p, b, i, row)?;
+            best = Some(out);
+        }
+    }
+    b.eval.set_limit(i, value);
+    // Relative slack for the division above; far below what the precision promises.
+    let tight = value <= below * q.precision * (1.0 + 1e-12);
+    let mut out = match best {
+        Some(found) if over() => found,
+        found => {
+            let last = step(b, false, 1.0)?;
+            match found {
+                Some(f) if last.max.as_ref().is_none_or(|r| r.loss > f.max.as_ref().unwrap().loss) => f,
+                _ => last,
+            }
+        }
+    };
+    out.proven[0] = tight && out.max.is_some();
+    Ok((out, value, below))
+}
+
+/// A row's value of the `i`th limited stat.
+fn limited_value(p: &Prepared, b: &Bounder, i: usize, row: &solver::tune::Row) -> Result<f64, String> {
+    let (mounted, _) = p.graph.mount(&p.model.mounts, &row.config)?;
+    let state = solver::fold::evaluate(p, &mounted, &row.tunes)?;
+    Ok(solver::stats::value(p, &state, &p.model.detailed_stats[b.eval.limits.stats[i].stat].value)?.num())
+}
+
+/// A quick step's own stop (first build, or its time share) must not end the next one.
+fn clear_own_stop(opts: &Options) {
+    opts.stop.store(STOP_ASKED.load(AtomicOrdering::SeqCst), AtomicOrdering::SeqCst);
+}
+
+/// Up to two alternates to the quick build `max` (row, proven): each time the least recoil of the builds that differ
+/// enough from every build so far, then the quick build among those, capped at `loss_ratio` times that recoil. Returns
+/// their rows (with the recoil cap and limits they were held to), and whether a missing one is proven not to exist.
+#[allow(clippy::too_many_arguments)]
+fn quick_alternates_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options, q: &QuickSpec, a: &QuickAlternates,
+    differ: solver::differ::Differ, max: (&solver::tune::Row, bool)) -> Result<(Vec<Value>, bool), String> {
+    // Above every value, yet finite, as the bounds compute with limits.
+    const FREE: f64 = 1e300;
+    let at = |b: &Bounder, id: &str| b.eval.limits.stats.iter().position(|s| s.id == id && !s.minimum);
+    let pace = at(b, &q.stat).ok_or("quick needs a stat limit on its stat")?;
+    // A limit ignored on this weapon has no index.
+    let raised: Vec<(usize, f64)> = a.limits.iter().filter_map(|(id, limit)| at(b, id).map(|i| (i, *limit))).collect();
+    let started = std::time::Instant::now();
+    let mut apart = solver::differ::Apart { from: vec![differ.config_signature(&max.0.config)], differ };
+    let (mut rows, mut proven) = (Vec::new(), max.1);
+    for label in ["Alternate 1", "Alternate 2"] {
+        let left = if opts.seconds > 0.0 { opts.seconds - started.elapsed().as_secs_f64() } else { f64::INFINITY };
+        if left <= 0.0 || STOP_ASKED.load(AtomicOrdering::SeqCst) {
+            return Ok((rows, false));
+        }
+        // The first alternate leaves half of the time to the second; within each, half goes to its least recoil.
+        let share = if opts.seconds > 0.0 { if rows.is_empty() { left / 2.0 } else { left } } else { 0.0 };
+        let begun = std::time::Instant::now();
+        let here = Arc::new(apart);
+        for i in raised.iter().map(|x| x.0).chain([pace]) {
+            b.eval.set_limit(i, FREE);
+        }
+        b.eval.limits.recoil_max = None;
+        clear_own_stop(&opts);
+        let least = Search::new(p, b, legality, Options { apart: Some(here.clone()), seconds: share / 2.0, ..opts.clone() }).run()?;
+        clear_own_stop(&opts);
+        eprintln!("quick {label}: least {:?} proven {} {:.1} s", least.max.as_ref().map(|r| r.loss), least.proven[0], begun.elapsed().as_secs_f64());
+        let Some(row) = least.max else { return Ok((rows, least.proven[0])) };
+        for &(i, limit) in &raised {
+            let own = limited_value(p, b, i, &row)?;
+            b.eval.set_limit(i, limit.max(own));
+        }
+        let own = limited_value(p, b, pace, &row)?;
+        b.eval.set_limit(pace, own);
+        let cap = row.loss * a.loss_ratio;
+        b.eval.limits.recoil_max = Some(cap);
+        let held: serde_json::Map<String, Value> = b.eval.limits.stats.iter().map(|s| (s.id.clone(), json!(s.limit))).collect();
+        let seconds = if share > 0.0 { (share - begun.elapsed().as_secs_f64()).max(0.01) } else { 0.0 };
+        let (quick, _, _) = quick_search(p, b, legality, Options { apart: Some(here.clone()), seconds, ..opts.clone() }, q)?;
+        clear_own_stop(&opts);
+        proven &= least.proven[0] && quick.proven[0];
+        let row = quick.max.unwrap_or(row);
+        let mut j = row_json(p, &row);
+        j["label"] = json!(label);
+        j["status"] = json!(if proven { "certified" } else { "best_found" });
+        j["held"] = json!({"recoil_max": cap, "limits": held});
+        if opts.hook_every > 0.0 {
+            println!("{}", json!({"found": j, "label": label}));
+        }
+        rows.push(j);
+        apart = Arc::into_inner(here).ok_or("a finished search still holds its builds")?;
+        let own = apart.differ.config_signature(&row.config);
+        apart.from.push(own);
+    }
+    Ok((rows, true))
 }
 
 /// Soundness sampling (spec §9): random legal layouts and random tunings. At each, the point bound and the node

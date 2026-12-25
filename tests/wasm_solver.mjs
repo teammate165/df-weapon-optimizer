@@ -75,6 +75,19 @@ for (const weapon of ['18020000003', '18010000013']) {
   console.log(`${weapon} sol alternates: identical (${((performance.now() - t) / 1e3).toFixed(2)} s)`);
 }
 
+// The quick build's bisection: same row, final limit and proof, and each found build is announced for a stop.
+{
+  const {model} = await exportModel({weapon: '18010000006', mode: 'sol', request: {budget: 270000}, data: flags.data});
+  const solverRequest = {weights: {pattern: 0.6, camera: 0.25, kick: 0.15}, stat_limits: {aimPace: 100}, minimum_stats: [], max_only: true,
+    recoil_max: 12, quick: {stat: 'aimPace', precision: 1.003}};
+  const expected = native(model, solverRequest), found = [];
+  const out = runWasm(module, {model, solverRequest, hookMs: 250, onLine: line => line.found && found.push(line.found)});
+  assert.equal(expected.results[0]?.status, 'certified');
+  assert.equal(shape(out), shape(expected), 'quick build: WebAssembly differs from native');
+  assert(found.length > 0 && found.at(-1).loss <= 12);
+  console.log('AKM quick build: identical');
+}
+
 // Live Operations prices are nearly all different; the export's often tie. Without ties the patch packages once kept
 // every twin and QBZ95-1 needed gigabytes, which crashed the page (2026-12-22). A made-up offset per part separates them.
 {

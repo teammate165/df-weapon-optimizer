@@ -65,6 +65,7 @@ Lowest Recoil's score lives in several places; a change is done when each has be
 - **Constraints:** `stat_limits` on any registered detailed stat, `minimum_stats` floors, and the pattern cap, which the front door computes with `createPatternConstraint`.
 - **Budget** is the attachment budget. Operations defaults to 300,000 here (`OPERATIONS_BUDGET`); the page sends its total budget minus the weapon's price.
 - **Operations alternates** ([design](../../docs/superpowers/specs/2026-12-22-operations-max-alternates-design.md), [proof](../../docs/optimization/pruning_proofs.md#operations-alternates-2026-12-22)): `alternates: true`, set by `prepareSolve` for `sol` unless `max_only`. `tools/build_difference.mjs` decides what counts as different, for Coordinate passes too; `checkResult` counts it again.
+- **Quick build** ([rule](../../docs/optimization/category_rules.md#quick-build-2026-12-26)): `quick: {stat, precision}` with `recoil_max` bisects one stat limit in `quick_search` (`main.rs`). `tools/quick_build.mjs` builds the request from Max.
 - **Custom** ([design](../../docs/superpowers/specs/2026-12-12-priority-objective-design.md)): `objective: [{stat, direction}]`, 1–8 main or registered detailed stats.
   - A row ranks as `(loss, tail)`. The loss is priority 1's `100·v/stock` (when higher is better, `200 − 100·v/stock`), and the tail holds every entry's raw key.
   - A stock value ≤ 0 runs Max only; an entry with no stock value is refused.

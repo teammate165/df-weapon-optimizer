@@ -19,7 +19,7 @@ import {spawn} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve as resolvePath} from 'node:path';
 import {exportModel} from './export_rust_model.mjs';
-import {checkResult, exactOrdinaryResult, prepareSolve, replayRow} from './rust_core.mjs';
+import {addQuickBuild, checkResult, firstRequest, exactOrdinaryResult, prepareSolve, replayRow} from './rust_core.mjs';
 
 // Moved to the host-neutral core (2026-12-08); re-exported for existing callers.
 export {exactOrdinaryResult, replayRow};
@@ -59,6 +59,7 @@ function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false
         if (!line) continue;
         const row = JSON.parse(line);
         if (row.solver === 'rust') result = row;
+        else if (row.found) continue; // for hosts without a graceful stop (wasm-solver.mjs)
         else onProgress?.(row);
       }
     });
@@ -85,7 +86,7 @@ function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false
  * instead of one from the export in `data`; aborting `signal` stops the search gracefully (Best found rows, gaps). */
 export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, camera: 0, kick: 0.5}, request = {},
   seconds = 0, model: modelFile, data, runtime, binary = DEFAULT_BINARY, progress = false, extraArgs = [], threads,
-  checkpoint, resume, onProgress, progressSeconds = 2, stopOnSigint = false, inline, signal}) {
+  checkpoint, resume, onProgress, progressSeconds = 2, stopOnSigint = false, inline, signal, quick = false}) {
   if (!existsSync(binary)) throw new Error(`No solver binary at ${binary}; run: cargo build --release --manifest-path solver/Cargo.toml`);
   const started = performance.now();
   let pack, shop, prices, modules, model;
@@ -111,12 +112,20 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
   if (resume) args.push('--resume', resume);
   if (progress || onProgress) args.push('--progress', '--progress-seconds', String(progressSeconds));
   const solveStarted = performance.now();
-  const out = await runSolver(binary, args, {model, request: JSON.stringify(solverRequest)}, {
+  // Diagnostics asked for through ACCEL_* variables always show.
+  const onLog = progress || Object.keys(process.env).some(key => key.startsWith('ACCEL_') && key !== 'ACCEL_SCRATCH') ? chunk => process.stderr.write(chunk) : undefined;
+  const out = await runSolver(binary, args, {model, request: JSON.stringify(quick ? firstRequest(solverRequest) : solverRequest)}, {
     onProgress: onProgress ?? (progress ? row => console.error(JSON.stringify(row)) : undefined),
-    // Diagnostics asked for through ACCEL_* variables always show.
-    onLog: progress || Object.keys(process.env).some(key => key.startsWith('ACCEL_') && key !== 'ACCEL_SCRATCH') ? chunk => process.stderr.write(chunk) : undefined, stopOnSigint, signal});
+    onLog, stopOnSigint, signal});
   out.solve_wall_ms = Math.round(performance.now() - solveStarted);
   checkResult(out, {pack, mode, weights, modules, shop, prices, limits, minimums, patternConstraint, objective, stock});
+  if (quick) {
+    const step = (quickRequest, limit) => runSolver(binary, ['solve', '--stdin', '--seconds', String(limit), ...extraArgs,
+      ...(threads ? ['--threads', String(threads)] : []), ...(onProgress ? ['--progress', '--progress-seconds', String(progressSeconds)] : [])],
+    {model, request: JSON.stringify(quickRequest)}, {onProgress: onProgress && (line => onProgress({...line, ph: 'quick'})), onLog, stopOnSigint, signal});
+    await addQuickBuild(out, {solve: step, pack, mode, weights, modules, shop, prices, solverRequest, limits, minimums, patternConstraint, signal,
+      seconds: seconds > 0 ? seconds - out.solve_wall_ms / 1e3 || -1 : 0});
+  }
   out.export_ms = Math.round(exportMs);
   out.model_file = modelFile;
   return out;

@@ -363,7 +363,7 @@ const tileLayout = () => {
     await shared.close();
     checks.push('Legacy toggle: hidden by default, shown, unmounted when unticked');
 
-    // Operations: one budget that includes the weapon, and Max with alternates that differ from it.
+    // Operations: one budget that includes the weapon, the Quick build first, and Max with alternates that differ from it.
     const ops = await browser.newPage({viewport: {width: 1440, height: 900}});
     ops.on('pageerror', e => errors.push(e.message));
     await ops.goto(url, {waitUntil: 'domcontentloaded'}); await ready(ops);
@@ -389,15 +389,30 @@ const tileLayout = () => {
       assert(weapon > 0 && weapon + parts === number(cost.total) && number(cost.total) <= 500000, JSON.stringify(cost));
       const versus = await ops.$('#alternate-result');
       assert.equal(Boolean(versus), index > 0);
+      const quick = await ops.$('#quick-result');
+      assert.match(await quick.textContent(), /^Recoil feels -?[\d.]+% stronger than the lowest possible · ADS time \d+ → \d+ ms · ADS movement [\d.]+ → [\d.]+ m\/s$/);
       if (versus) assert(parseInt(await versus.textContent(), 10) >= 3);
     }
+    // The sight reminder shows until a sight is kept; a kept riser is not a sight.
+    const reminder = () => ops.$eval('#sight-reminder', p => !p.hidden && p.getBoundingClientRect().height > 0);
+    assert.equal(await reminder(), true, 'no sight kept');
+    const keep = async item => {
+      await ops.click('#builder-tab'); await ops.click('[data-slot="11"]'); await ops.click(`[data-part="${item}"]`);
+      await ops.waitForSelector('#equip:not([disabled])'); await ops.click('#equip'); await ready(ops);
+      if (await ops.getAttribute('#keep-slot', 'aria-pressed') !== 'true') await ops.click('#keep-slot');
+      await ops.click('#optimizer-tab');
+    };
+    await keep('13210000013');
+    assert.equal(await reminder(), true, 'a kept riser is not a sight');
+    await keep('13110000040');
+    assert.equal(await reminder(), false, 'a sight is kept');
     // A budget below the weapon's own price.
     await ops.click('#requirements-group > summary');
     await ops.fill('#budget-0', '1000');
     await ops.click('#generate');
     await ops.waitForFunction(() => /over your budget of 1,000/.test(document.querySelector('#results').textContent));
     await ops.close();
-    checks.push('Operations: total budget, Max with two alternates, a budget below the weapon price');
+    checks.push('Operations: total budget, Quick, Max with two alternates, a budget below the weapon price');
 
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({passed: true, url, checks}, null, 2));

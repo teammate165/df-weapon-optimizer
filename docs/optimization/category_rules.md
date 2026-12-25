@@ -13,9 +13,23 @@ Loss is 100 for the stock build; a build's improvement is 100 minus its loss. Al
 
 **Operations** returns [Max and up to two alternates](#operations-max-and-alternates-2026-12-22). **Warfare** has no prices and returns Max only.
 
+**Low Recoil** on the page (called Lowest Recoil until 2026-12-26) shows the [Quick](#quick-build-2026-12-26) build as its **Max**, in every mode, in place of the lowest-recoil build, which is Custom with Perceived recoil (user, 2026-12-26). Tools keep the names Quick and Max.
+
 Builds that still tie exactly are settled by the smallest canonical key (sorted slot and attachment identities, then tuning positions), so thread count and timing never change a certificate ([proof](pruning_proofs.md#exact-ties)).
 
 Coordinate passes applies the same 60% rule to the best improvement it found, and picks Balanced by the same line among its own candidates.
+
+## Quick build (2026-12-26)
+
+The build that aims fastest while its recoil feels about the same as Max's. Max only breaks exact ties by Handling, and those are rare.
+
+- **Fastest:** the least `aimPace`, ADS time and ADS movement speed each against the stock weapon, counted equally (user). Sprint-to-fire does not count.
+- **About the same recoil:** at most 2% more felt recoil than Max. Felt recoil goes with the square root of the loss, so the cap is Max's loss × 1.02². A fixed number of points was dropped (user): one point is 9.5% of felt recoil on M4A1 (loss 5.0) and 2.3% on MP5 (21.4). **In game** (user, 2026-12-26; not blind, Operations, Holographic Sight on both, client version and place not recorded), Max against Quick at a 3% cap: M4A1 2.8% apart "feels the same"; MP5 2.9% apart "feels quite good" but the gap "should be a bit closer" (climb 3.83 against 4.07). So 2%; not replayed at 2%. A fixed gap against the stock AKM (about 0.006, so 4% on the smooth M4A1) was tested and rejected (user, same setup): M4A1 3.8% apart "feels different", with the sight housing swinging and kicks showing (kick 0.31 against 0.34, movement sway 0.38 × against 0.43 ×; climb, sideways and shake equal). The user puts the borderline near 3%, as on MP5, so the share holds on both guns and 2% stays below it.
+- **Sway:** breathing at most [0.36°](../research/2026-12-25-kick-fade-and-sway-tests.md#sway-recheck) and movement at most [0.80 ×](../research/2026-12-25-kick-fade-and-sway-tests.md#movement-sway), or Max's own where that is more. A sway limit the user sets replaces the default.
+- **Certified** means: Max is certified, and no build that fits aims more than 2% faster (8 ms of a 400 ms ADS time). Among builds this fast it takes the least recoil it finds, always within the 2% ([proof](pruning_proofs.md#quick-build-2026-12-26)).
+- **Alternates (Operations; user, 2026-12-26):** each is the quick build among the builds that differ in at least 3 main parts from the quick build and from the alternate before it. Its recoil cap is 2% over the least felt recoil of any such build, and its sway limits rise to that build's own. Certified needs every better result certified too. The earlier ones, chosen by recoil alone against the lowest-recoil build, aimed slower than Quick in 10 of 12 cases and 3 of 12 differed from it in only 2 parts. Custom and tools without `quick` keep [those](#operations-max-and-alternates-2026-12-22).
+- **Time:** it uses what is left of the search time; in Operations the alternates get at least a quarter of that. On the site (one thread, 30 s, four searches at once, 2026-12-26) AKM, K416 and MP5 certify all three; M4A1, CI-19, AK-12, RM277 and QCQ171 end Best found. The riser rule made the hard guns slower to prove; forbidding an empty sight slot in the bound tables, a sight block in the decision order and separate symmetry for Max did not help enough to keep.
+- Code: `tools/quick_build.mjs`. Tools and sweeps leave it out unless asked (`quick` in `solveRust`, `quick_build` in a page request).
 
 ## Operations: Max and alternates (2026-12-22)
 
