@@ -4,6 +4,8 @@ import subprocess
 import sys
 import http.client
 import json
+import select
+import socket
 import threading
 import unittest
 import uuid
@@ -45,6 +47,15 @@ class RequestCheckTests(unittest.TestCase):
         self.assertEqual(self.post('/api/stop', stop, origin='http://evil.example')[0], 403)
         rebound = f'evil.example:{self.port}'
         self.assertEqual(self.post('/api/stop', stop, host=rebound, origin='http://' + rebound)[0], 403)
+
+    def test_rejection_waits_for_the_body(self):
+        # A reply sent before the body is read is lost when the connection closes (Windows resets it).
+        with socket.create_connection(('127.0.0.1', self.port), timeout=10) as client:
+            client.sendall(f'POST /api/stop HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nOrigin: http://evil.example\r\n'
+                           'Content-Length: 2\r\n\r\n'.encode())
+            self.assertEqual(select.select([client], [], [], 0.3)[0], [])
+            client.sendall(b'{}')
+            self.assertIn(b' 403 ', client.recv(1000).split(b'\r\n')[0])
 
     def test_rejects_bad_sizes_and_run_ids(self):
         self.assertEqual(self.post('/api/evaluate', b'x' * 100_001)[0], 400)

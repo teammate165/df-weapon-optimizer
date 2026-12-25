@@ -1,11 +1,14 @@
 """run_tests.py --changed: a test reaches what it imports, the scripts it spawns, and solver/ through the binary.
-Also: a timed-out test is killed with everything it started, and its log is kept."""
+Also: the gates a change leaves open are named last; a slow test is reported, then stopped; a timed-out test is killed with everything it started, and its log is kept."""
+import contextlib
+import io
 import os
 import subprocess
 import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import run_tests  # noqa: E402
@@ -23,6 +26,41 @@ class ReachTest(unittest.TestCase):
 
     def test_unrelated_test_does_not_reach_solver(self):
         self.assertNotIn('solver/', run_tests.reach('tests/saved_builds.mjs'))
+
+
+class GatesTest(unittest.TestCase):
+    BROWSER = 'python tools/run_tests.py --browser'
+
+    def test_solver_and_shipped_modules_need_the_browser_tests(self):
+        for path in ('solver/rust/src/chart.rs', 'tools/timed_recoil.mjs', 'builder/app.js', 'tests/wasm_solver_browser.cjs'):
+            self.assertIn(self.BROWSER, run_tests.gates_for([path]), path)
+        self.assertEqual(run_tests.gates_for(['TODO.md', 'tools/sweep_cases.mjs']), [])
+
+    def test_last_line_names_open_gates(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            run_tests.finish([], 'data', False, None, 1, gates=[self.BROWSER])
+        self.assertEqual(out.getvalue().strip().splitlines()[-1], f'OK; STILL TO RUN: {self.BROWSER}')
+
+
+class SlowTest(unittest.TestCase):
+    def run_sleep(self, **options):
+        """A 3 s test that usually takes 0.1 s, with the 30 s and 2 min floors scaled down."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.multiple(run_tests, SLOW_FLOOR=0.5, STOP_FLOOR=1.5):
+            result = run_tests.run_one('slow-self-check', [sys.executable, '-c', 'import time;time.sleep(3)'], 60, None, 0.1, **options)
+        return result, out.getvalue()
+
+    def test_slow_test_is_named_then_stopped(self):
+        (_, ok, detail, _, _), out = self.run_sleep()
+        self.assertFalse(ok)
+        self.assertIn('TOO SLOW', detail[0])
+        self.assertIn('SLOW  slow-self-check', out)
+
+    def test_allow_slow_lets_it_finish(self):
+        (_, ok, _, _, _), out = self.run_sleep(allow_slow=True)
+        self.assertTrue(ok)
+        self.assertIn('SLOW  slow-self-check', out)
 
 
 class UnbuiltSolverTest(unittest.TestCase):

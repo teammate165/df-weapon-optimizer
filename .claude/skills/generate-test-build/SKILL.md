@@ -5,6 +5,8 @@ description: Generate one or more optimizer builds for in-game testing and give 
 
 # Generate a test build
 
+For two builds to compare by feel, use `tools/find_test_pair.mjs` ([in-game-check](../in-game-check/SKILL.md), step 2) and give its table; the steps below are for optimized builds.
+
 ## Steps
 
 1. **Pin the request.** Restate weapon, mode (default Detonation), locked parts, minimum stats, stat limits, preset/weights, search method and time limit in one line. Take the weapon entry from `node tools/sweep_cases.mjs --data <export>/data --modes <mode>` ([the list](../../../docs/research/2026-12-24-weapon-base-perceived-recoil.md)): a stock gun and each set of its own fire-rate parts are separate entries, and every other fire-rate part is banned, the Silent Suppressor included, unless the user asks for it (user, 2026-12-25). Merge the entry's `request` (its locks, bans and budget). Other constraints come only from what the user said or the export file they named. Read every field of that file, e.g. a Handling minimum of 60. "<weapon> in general" means no inherited locks. Resolve part names to IDs from `/api/catalog` (e.g. AN-94's 2x is the *Russian* Accuracy 2x, `13110000042`). Done when every constraint maps to a request field.

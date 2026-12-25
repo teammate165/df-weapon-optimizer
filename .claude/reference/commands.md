@@ -14,11 +14,11 @@ python tools/build_github_pages.py --output .scratch/<dir>   # static site expor
 python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # serve an export (correct .mjs MIME)
 
 python tools/local_inputs.py                         # check gitignored inputs; in a worktree, copy them from the primary checkout
-python tools/worker_workspace.py setup|teardown <worktree>  # subagent worktree: copy inputs in; stop processes, remove
+python tools/worker_workspace.py setup|teardown <worktree>  # subagent worktree: copy inputs in, build the solver; stop processes, remove
 python tools/remove_worktree.py <worktree>           # remove a worktree without deleting through its junctions
 python tools/run_tests.py                            # fast Node + Python suite, parallel (--jobs N; --known lists known failures)
 python tools/run_tests.py --data [.scratch/<dir>/data]   # + solver tests that need an export (bare: rebuilds and uses the default export)
-python tools/run_tests.py --changed [<ref>]          # only tests that reach files changed since <ref>; prints the gates it can't cover. Green trees are stamped: a repeat says "already green"
+python tools/run_tests.py --changed [<ref>]          # only tests that reach files changed since <ref>; the last line names the gates still to run. Green trees are stamped: a repeat says "already green"
 python tools/run_tests.py <substring>                # filter by test name
 python tools/run_tests.py --portable                 # the tests that need no gitignored input (what CI runs)
 python tools/run_tests.py --browser                  # browser tests (*.cjs) on a fresh export, served for you
@@ -29,6 +29,7 @@ node tests/<name>.mjs [args]                         # one Node test (args per t
 python -m unittest discover -s tests -p test_<name>.py   # one Python test
 
 python tools/run_sweep.py new|run|status|skip ...    # certified all-weapon sweeps (see arsenal-sweep skill)
+node tools/find_test_pair.mjs --weapon <name> --more shake [--less climb,sideways] [--hold score]   # two builds that differ only in the named measures (in-game-check skill)
 python tools/shot_times.py <video> [--sheet <dir>]   # shot times and ammo-counter changes in an in-game recording (in-game-check skill)
 python tools/recoil_climb.py <video> --pull START:END [--shots a,b,c]   # camera climb of a trigger pull in a recording, share after each shot
 python tools/client_table.py part <id> [...]         # a part's effects (switched-on ones marked ON) and the weapons that take it

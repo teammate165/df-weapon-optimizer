@@ -4,7 +4,8 @@
     python tools/worker_workspace.py teardown <worktree> [--keep-worktree] [--force] [--dry-run]
 
 setup copies the gitignored local inputs (tools/local_inputs.py: SQLite dataset, calibration runtime, stat
-curves; then builds the default export) from the primary checkout into the worktree. --snapshot then runs
+curves; then builds the default export) from the primary checkout into the worktree, and builds the Rust solver from the
+worktree's own code: without it the scoring and solver tests are skipped. --snapshot then runs
 `node tools/snapshot_code.mjs .scratch/old` in the worktree, a frozen copy of its starting code for old/new runs.
 
 teardown stops the processes it can attribute to the worktree: node and python processes whose working
@@ -38,6 +39,8 @@ def setup(worktree, snapshot=False):
     worktree = Path(worktree).resolve()
     remove_worktree.check_target(worktree)
     local_inputs.provide(worktree)
+    if (worktree / 'solver/Cargo.toml').exists():
+        subprocess.run(['cargo', 'build', '--release', '--locked', '--manifest-path', 'solver/Cargo.toml'], cwd=worktree, check=True)
     if snapshot:
         subprocess.run(['node', 'tools/snapshot_code.mjs', '.scratch/old'], cwd=worktree, check=True)
     ok = local_inputs.report(worktree)

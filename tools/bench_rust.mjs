@@ -13,6 +13,7 @@
 // Lowest Recoil scoring version (RECOIL_SCORING), so a deliberate scoring change is named. --solver-args passes extra solver flags
 // (space-separated, e.g. "--no-propose --frontier-cap 65536") for A/B measurements.
 //
+// A case's own `threads` wins over --threads: the one-core cases stand for the live site, which solves on one thread.
 // Each case: export the model, solve with the Rust solver, replay every witness natively in JS (a row is
 // *certified* only if the search closed and the replay is identical).
 // Timing rule: one timed proof at a time on the machine. Before each case the harness waits until no other
@@ -135,7 +136,7 @@ for (const bench of cases) {
     await waitForQuiet();
     const started = performance.now();
     const out = await solveRust({weapon: bench.weapon, mode: bench.mode, weights, request, seconds: Number(flags.seconds),
-      data: flags.data, runtime: flags.runtime, threads: flags.threads, stopOnSigint: true, extraArgs,
+      data: flags.data, runtime: flags.runtime, threads: bench.threads ?? flags.threads, stopOnSigint: true, extraArgs,
       ...(flags.binary ? {binary: resolve(flags.binary)} : {})});
     const result = exactOrdinaryResult(out, {weights});
     const wall = (performance.now() - started) / 1000;

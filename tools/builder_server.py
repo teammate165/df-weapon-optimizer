@@ -203,6 +203,12 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         # Keep the local computational API same-origin, including browser requests.
         # A Host check also stops DNS rebinding, where a page's own domain resolves to 127.0.0.1.
+        # Read the body before any reply: closing with unread data resets the connection on Windows and loses the reply.
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+        except ValueError:
+            length = 0
+        body = self.rfile.read(max(0, min(length, 200_000)))
         host, port = self.headers.get('Host', ''), self.server.server_address[1]
         origin = self.headers.get('Origin')
         if host not in (f'127.0.0.1:{port}', f'localhost:{port}') or (origin and origin != 'http://' + host):
@@ -210,8 +216,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if self.path == '/api/stop':
             try:
-                length = int(self.headers.get('Content-Length', '0'))
-                run_id = json.loads(self.rfile.read(length)).get('run_id') if 0 < length <= 1000 else None
+                run_id = json.loads(body).get('run_id') if 0 < length <= 1000 else None
             except (ValueError, AttributeError):
                 run_id = None
             if not (isinstance(run_id, str) and RUN_ID.fullmatch(run_id)):
@@ -224,10 +229,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply(404, dict(error='Unknown endpoint'))
             return
         try:
-            length = int(self.headers.get('Content-Length', '0'))
             if not 0 < length <= 100_000:
                 raise ValueError('Invalid request size')
-            request = json.loads(self.rfile.read(length))
+            request = json.loads(body)
             if action == 'optimize' and self.headers.get('X-Progress-Stream') == '1':
                 tracking = None
                 tracking_path = ROOT / '.scratch' / 'exact-ordinary-tracking'

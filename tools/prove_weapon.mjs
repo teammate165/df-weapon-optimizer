@@ -18,7 +18,7 @@
 // --out (or stdout); request is the merged request, so tools/compare_proofs.mjs can refuse to compare proofs of
 // different problems. Every witness is replayed natively in JS.
 // Exit code 0 = every phase certified, 2 = Best found, 1 = error (as rust_solve.mjs).
-import {appendFileSync, writeFileSync} from 'node:fs';
+import {appendFileSync, existsSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {baseRequest, codeImport, fail, loadWeapon, parseFlags, REPO} from './proof_cli.mjs';
 
@@ -51,12 +51,15 @@ async function proveRust() {
   console.error(`Proving ${name} (${flags.weapon}) ${flags.mode} | rust | code ${code} | data ${data} | ` +
     `${flags.threads ?? 'all'} threads, ${seconds ? seconds + ' s limit' : 'no time limit'}` +
     (flags.resume ? `, resuming ${flags.resume}` : ''));
+  // A bare --code tree has no gitignored inputs: use this checkout's calculator and the data already loaded.
+  const own = path => existsSync(join(code, path)) ? undefined : join(REPO, path);
+  const runtime = flags.runtime ?? own('.scratch/calibration-check');
   const t0 = Date.now();
   const onProgress = flags.progress ? row => appendFileSync(flags.progress, JSON.stringify(row) + '\n') : undefined;
   let out;
   try {
     out = await solveRust({weapon: flags.weapon, mode: flags.mode, weights, request: constraints, seconds,
-      data: flags.data, runtime: flags.runtime, binary, threads: flags.threads, checkpoint: flags.checkpoint,
+      data: flags.data ?? (existsSync(join(code, '.scratch/github-pages-site/data')) ? undefined : data), runtime, binary, threads: flags.threads, checkpoint: flags.checkpoint,
       resume: flags.resume, onProgress, progressSeconds: Number(flags['progress-seconds']), stopOnSigint: true});
   } catch (error) {
     console.error(`error: ${error.message ?? error}`);

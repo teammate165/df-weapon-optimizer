@@ -218,6 +218,14 @@ export function createTriggerPattern(pack, stockState, fireControl, calculate, k
     kind: (single ? 'single' : 'burst') + (usesChart ? '-trigger-chart-v3' : '-trigger-multiplier-v2'),
     shots: Number.isInteger(shots) && shots > 0 ? shots : null,
     randomMultiplier,
+    // The largest sideways and vertical displacement of one trigger pull, random recoil included.
+    axes(state) {
+      const horizontal = multiplier(state, 'H'), vertical = multiplier(state, 'V');
+      if (!usesChart) return {horizontal, vertical};
+      const id = state.references.adsRecoilProfileId, [mh, mv] = randomMultiplier(id);
+      const points = trajectory(profiles[id], horizontal, vertical), ys = points.map(({y}) => y);
+      return {horizontal: Math.max(0, ...points.map(({x}) => Math.abs(x))) * mh, vertical: (Math.max(0, ...ys) - Math.min(0, ...ys)) * mv};
+    },
     score(state) {
       const horizontal = multiplier(state, 'H'), vertical = multiplier(state, 'V');
       if (!usesChart) return norm(horizontal, vertical);

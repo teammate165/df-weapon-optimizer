@@ -14,7 +14,9 @@ self-checks. --browser builds .scratch/browser-export, serves it and runs the br
 instead (Playwright and Chrome: tests/README.md).
 The gitignored inputs are checked first (tools/local_inputs.py).
 --changed follows each test's imports and the scripts it spawns (a test that reaches the Rust binary also
-depends on solver/), and prints the gates that no test here covers (verify/diff, browser suite).
+depends on solver/); its last line names the gates it does not run (STILL TO RUN: verify/diff, browser suite).
+A test over twice its last passing time is reported SLOW, and one over four times (2 min at least) is stopped as TOO SLOW;
+--allow-slow lets it finish, for a busy machine or a slowdown you accept.
 A green run stamps the tree (all files, staged or not), so the same run on an unchanged tree reports
 "already green" at once; --force reruns.
 Whole suites and browser runs wait for any other long check on this machine (tools/checks_lock.py); a name filter without
@@ -50,7 +52,7 @@ NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
 NODE_DATA = ['scoring_fast_paths',
              'detailed_stat_limit_order', 'detailed_stat_registry', 'stat_response_curves',
              'horizontal_speed', 'kick_preset', 'kick_score', 'perceived_recoil', 'laser_stacking', 'weapon_layers', 'coordinate_cross_check', 'stat_directions',
-             'rust_core', 'build_difference', 'sweep_cases']
+             'rust_core', 'build_difference', 'sweep_cases', 'find_test_pair']
 # Rust solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
 RUST = 'rust_scoring'
 RUST_INTERFACE = 'rust_interface'
@@ -75,6 +77,8 @@ PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'optimi
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
 KNOWN_FAILING = {}
+# Seconds before a test can be called slow, or stopped for it, whatever it usually takes.
+SLOW_FLOOR, STOP_FLOOR = 30, 120
 # Browser tests against the served export; rust_workshop_browser starts its own local Workshop.
 # Each chain runs one test at a time, both chains at once: the Workshop tests rebuild the same .scratch/local-site.
 BROWSER = [['github_pages', 'builder_ui_browser', 'wasm_solver_browser', 'preset_weights_browser'],
@@ -113,6 +117,7 @@ def main():
                         help='only tests reaching a file changed since REF (default HEAD); implies --data')
     parser.add_argument('--force', action='store_true', help='rerun even if this tree already passed')
     parser.add_argument('--timeout', type=int, default=300)
+    parser.add_argument('--allow-slow', action='store_true', help='let a test run past four times its last passing time')
     parser.add_argument('--jobs', type=int, default=max(1, min(6, (os.cpu_count() or 2) // 4)),
                         help='tests run at once (default: a quarter of the CPUs, at most 6); browser tests run in two chains besides')
     parser.add_argument('--known', action='store_true', help='print the known failures and exit')
@@ -146,7 +151,7 @@ def run(args, default_data):
             return
         chains, env, server = browser_jobs(args.filter)
         try:
-            run_jobs([], args.timeout, browser=True, stamp=stamp, chains=chains, chain_env=env)
+            run_jobs([], args.timeout, browser=True, stamp=stamp, chains=chains, chain_env=env, allow_slow=args.allow_slow)
         finally:
             server.terminate()
         return
@@ -169,18 +174,21 @@ def run(args, default_data):
     jobs += [(name, [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', f'{name}.py'])
              for name in PYTHON]
     jobs = [job for job in jobs if args.filter in job[0] and (not args.portable or job[0] in PORTABLE)]
+    gates = []
     if args.changed:
-        jobs = changed_jobs(jobs, args.changed)
+        jobs, gates = changed_jobs(jobs, args.changed)
     jobs, not_run = split_unbuilt(jobs)
     if not_run:
         stamp = None
     elif not args.all:
         stamp = green_stamp([args.filter, args.data or '', *[name for name, _ in jobs]], args.data)
         if stamp_hit(stamp, args.force):
+            if gates:
+                print('STILL TO RUN: ' + '; '.join(gates))
             return
     try:
         run_jobs(jobs, args.timeout, browser=args.all, data=args.data, stamp=stamp, parallel=args.jobs, chains=chains, chain_env=env,
-                 not_run=not_run)
+                 not_run=not_run, gates=gates, allow_slow=args.allow_slow)
     finally:
         if server:
             server.terminate()
@@ -236,7 +244,27 @@ def test_file(name, command):
     return next((f'tests/{name}{ext}' for ext in ('.mjs', '.cjs', '.py') if (ROOT / f'tests/{name}{ext}').exists()), None)
 
 
+def page_modules():
+    """tools/ modules the site ships, read from the export script (importing it needs the gitignored inputs)."""
+    text = (ROOT / 'tools/build_github_pages.py').read_text('utf-8')
+    return {f'tools/{name}.mjs' for name in re.findall(r"'(\w+)'", re.search(r'^PAGE_MODULES = \[(.*?)\]', text, re.S | re.M)[1])}
+
+
+def gates_for(changed):
+    """The checks these changed files need that this runner's --changed does not run."""
+    gates = []
+    solver = any(path.startswith('solver/') for path in changed)
+    if solver or any(path.startswith('tools/rust') for path in changed):
+        gates.append('node tools/verify_rust.mjs, then node tools/diff_rust.mjs --control <old binary>')
+    browser_tests = {f'tests/{name}.cjs' for chain in BROWSER for name in chain}
+    if solver or any(path.startswith('builder/') for path in changed) \
+            or {'tools/build_github_pages.py', *page_modules(), *browser_tests} & set(changed):
+        gates.append('python tools/run_tests.py --browser')
+    return gates
+
+
 def changed_jobs(jobs, ref):
+    """(the jobs that reach a file changed since ref, the gates they leave open)."""
     changed = changed_files(ref)
     keys = {path: 'solver/' if path.startswith('solver/') else path for path in changed}
     picked, covered = [], set()
@@ -247,17 +275,10 @@ def changed_jobs(jobs, ref):
             picked.append((name, command))
             covered |= hits
     print(f'--changed {ref}: {len(changed)} file(s) changed; {len(picked)} of {len(jobs)} tests reach them')
-    gates = []
-    if any(key == 'solver/' for key in keys.values()) or any(p.startswith('tools/rust') for p in changed):
-        gates.append('node tools/verify_rust.mjs, then node tools/diff_rust.mjs --control <old binary>')
-    if any(p.startswith('builder/') or p == 'tools/build_github_pages.py' for p in changed):
-        gates.append('python tools/run_tests.py --browser')
-    for gate in gates:
-        print(f'  also run: {gate}')
     uncovered = [p for p in changed if p not in covered and p.endswith(('.mjs', '.js', '.py', '.rs'))]
     if uncovered:
         print('  no test here reaches: ' + ', '.join(uncovered))
-    return picked
+    return picked, gates_for(changed)
 
 
 def green_stamp(parts, data):
@@ -298,8 +319,9 @@ def discard(path):
         pass  # Windows: another process still holds the log; the next run overwrites it.
 
 
-def run_one(name, command, timeout, env):
-    """Runs one test, its output streamed to .scratch/test-logs/<name>.log (kept on failure or timeout)."""
+def run_one(name, command, timeout, env, usual=None, allow_slow=False):
+    """Runs one test, its output streamed to .scratch/test-logs/<name>.log (kept on failure or timeout). `usual`: seconds
+    its last pass took; past twice that it is reported, past four times (2 min at least) stopped."""
     start, log = time.time(), ROOT / '.scratch/test-logs' / f'{name}.log'
     log.parent.mkdir(parents=True, exist_ok=True)
     new_group = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True}
@@ -307,10 +329,22 @@ def run_one(name, command, timeout, env):
             open(log.with_suffix('.stderr'), 'w', encoding='utf-8', errors='replace') as err:
         process = subprocess.Popen(command, cwd=ROOT, stdout=out, stderr=err, env=env, **new_group)
         try:
-            ok, detail = process.wait(timeout=timeout) == 0, []
+            slow, limit = max(SLOW_FLOOR, 2 * usual) if usual else timeout, timeout
+            if usual and not allow_slow:
+                limit = min(timeout, max(STOP_FLOOR, 4 * usual))
+            try:
+                code = process.wait(timeout=min(slow, limit))
+            except subprocess.TimeoutExpired:
+                if slow >= limit:
+                    raise
+                print(f'{"SLOW":>10}  {name}  still running after {slow:.0f} s, usually {usual:.0f} s'
+                      f'  (log: {log.relative_to(ROOT).as_posix()})', flush=True)
+                code = process.wait(timeout=limit - slow)
+            ok, detail = code == 0, []
         except subprocess.TimeoutExpired:
             kill_tree(process)
-            ok, detail = False, ['timeout']
+            ok, detail = False, ['timeout' if limit == timeout else
+                                 f'TOO SLOW: stopped after {limit:.0f} s, usually {usual:.0f} s (--allow-slow to let it finish)']
     stderr = log.with_suffix('.stderr').read_text('utf-8', errors='replace')
     discard(log.with_suffix('.stderr'))
     stdout = log.read_text('utf-8', errors='replace')
@@ -326,7 +360,8 @@ def run_one(name, command, timeout, env):
     return name, ok, detail, f'  (log: {log.relative_to(ROOT).as_posix()})', time.time() - start
 
 
-def run_jobs(jobs, timeout, browser, data=None, stamp=None, parallel=1, chains=(), chain_env=None, not_run=()):
+def run_jobs(jobs, timeout, browser, data=None, stamp=None, parallel=1, chains=(), chain_env=None, not_run=(),
+             gates=(), allow_slow=False):
     """Runs the jobs `parallel` at a time, slowest-first by the last recorded durations, and beside them each chain
     (browser tests) one test after another; prints each as it ends."""
     new_failures, durations_file = [], ROOT / '.scratch/test-stamps/durations.json'
@@ -337,8 +372,9 @@ def run_jobs(jobs, timeout, browser, data=None, stamp=None, parallel=1, chains=(
     jobs = sorted(jobs, key=lambda job: -durations.get(job[0], 30))
     with ThreadPoolExecutor(max_workers=parallel + len(chains)) as pool:
         def one(name, command, limit=timeout, env=None):
-            _, ok, detail, log, seconds = run_one(name, command, limit, env)
-            durations[name] = round(seconds, 1)
+            _, ok, detail, log, seconds = run_one(name, command, limit, env, durations.get(name), allow_slow)
+            if ok:
+                durations[name] = round(seconds, 1)
             report(name, ok, detail, log, seconds, new_failures)
 
         def in_turn(chain):
@@ -350,7 +386,7 @@ def run_jobs(jobs, timeout, browser, data=None, stamp=None, parallel=1, chains=(
             future.result()
     durations_file.parent.mkdir(parents=True, exist_ok=True)
     durations_file.write_text(json.dumps(durations, indent=0, sort_keys=True))
-    finish(new_failures, data, browser, stamp, len(jobs) + sum(map(len, chains)), not_run)
+    finish(new_failures, data, browser, stamp, len(jobs) + sum(map(len, chains)), not_run, gates)
 
 
 def report(name, ok, detail, log, seconds, new_failures):
@@ -364,13 +400,14 @@ def report(name, ok, detail, log, seconds, new_failures):
         new_failures.append(name)
 
 
-def finish(new_failures, data, browser, stamp, count, not_run=()):
+def finish(new_failures, data, browser, stamp, count, not_run=(), gates=()):
     if not data and not browser:
         print(f'SKIPPED {len(NODE_DATA) + len(NEEDS_SOLVER)} data-dependent solver tests (Rust, stat registry):'
               ' pass --data to run them')
     print(('FAILED: ' + ', '.join(new_failures) if new_failures else 'OK')
           + (f'; NOT RUN, solver not built: {", ".join(not_run)} (cargo build --release --manifest-path solver/Cargo.toml; '
-             'tools/build_github_pages.py builds the WebAssembly one)' if not_run else ''))
+             'tools/build_github_pages.py builds the WebAssembly one)' if not_run else '')
+          + (f'; STILL TO RUN: {"; ".join(gates)}' if gates else ''))
     if stamp and not new_failures:
         stamp.write_text(time.strftime('%Y-%m-%d %H:%M') + f', {count} tests')
     sys.exit(1 if new_failures else 0)

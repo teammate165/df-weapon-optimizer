@@ -55,12 +55,12 @@ if (staged) {
 function pagesModules() {
   const source = staged ? git(['show', ':tools/build_github_pages.py']).toString('utf8')
     : readFileSync(join(ROOT, 'tools/build_github_pages.py'), 'utf8');
-  const list = /^\s*modules = \[([^\]]*)\]/m.exec(source);
-  if (!list) throw Error('tools/build_github_pages.py: `modules = [...]` list not found');
+  const list = /^\s*PAGE_MODULES = \[([^\]]*)\]/m.exec(source);
+  if (!list) throw Error('tools/build_github_pages.py: `PAGE_MODULES = [...]` list not found');
   return [...list[1].matchAll(/'([^']+)'/g)].map(match => `tools/${match[1]}.mjs`);
 }
 
-// Every tools/ module the export ships: the `modules` list, copied flat into model/, so a shipped module that
+// Every tools/ module the export ships: the `PAGE_MODULES` list, copied flat into model/, so a shipped module that
 // imports a tools/ module outside it breaks the Pages worker (2026-12-12: custom_objective.mjs).
 const pagesShipped = () => new Set(pagesModules());
 
