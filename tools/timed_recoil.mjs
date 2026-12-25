@@ -189,6 +189,9 @@ export function recoveredPoints(pack, profile, path, h, v) {
 // SingleOrBurstShootRecoil: its values in order, the last one repeated, never the loop section
 // (docs/mechanics/game_client_weapon_mechanics.md#m16a4-burst-check-2026-12-22), times the recoil multipliers with the
 // `GRecoil_*_singleorburst` bonuses added.
+// Sideways recoil counts this many times vertical (user's in-game M16A4 test, 2026-12-25;
+// docs/optimization/recoil_generator.md#burst-and-single-fire-2026-12-25). `TRIGGER_SIDEWAYS_WEIGHT` in chart.rs repeats it.
+export const TRIGGER_SIDEWAYS_WEIGHT = 4;
 export function createTriggerPattern(pack, stockState, fireControl, calculate, kernel, norm) {
   const chart = calculate?.screeningChartContract;
   const profiles = Object.fromEntries(Object.entries(pack.handling.recoilProfiles)
@@ -205,20 +208,6 @@ export function createTriggerPattern(pack, stockState, fireControl, calculate, k
     chart?.version === 1 && chart.calculate === calculate && chart.kernel?.u === kernel.u && stockProfile &&
     trajectory(stockProfile, multiplier(stockState, 'H'), multiplier(stockState, 'V'))
       .some(({x, y}) => x !== 0 || y !== 0);
-  const coefficients = new Map();
-  const round = value => Math.round((value + 2 ** -52) * 1e5) / 1e5;
-  const absoluteMin = (lo, hi) => lo <= 0 && hi >= 0 ? 0 : Math.min(Math.abs(lo), Math.abs(hi));
-  function displacementFloor(values, range, direction) {
-    let lo = 0, hi = 0, floor = 0;
-    for (const value of values) {
-      const a = value * range[0] / 10, b = value * range[1] / 10;
-      const lower = Math.min(a, b), upper = Math.max(a, b);
-      lo = direction === 1 ? lo + lower : lo - upper;
-      hi = direction === 1 ? hi + upper : hi - lower;
-      floor = Math.max(floor, absoluteMin(round(lo), round(hi)));
-    }
-    return Number.isFinite(floor) ? floor : 0;
-  }
   const multipliers = new Map();
   const randomMultiplier = id => {
     if (!usesChart || !profiles[id]) return [1, 1];
@@ -226,7 +215,7 @@ export function createTriggerPattern(pack, stockState, fireControl, calculate, k
     return multipliers.get(id);
   };
   return {
-    kind: (single ? 'single' : 'burst') + (usesChart ? '-trigger-chart-v2' : '-trigger-multiplier-v2'),
+    kind: (single ? 'single' : 'burst') + (usesChart ? '-trigger-chart-v3' : '-trigger-multiplier-v2'),
     shots: Number.isInteger(shots) && shots > 0 ? shots : null,
     randomMultiplier,
     score(state) {
@@ -234,23 +223,9 @@ export function createTriggerPattern(pack, stockState, fireControl, calculate, k
       if (!usesChart) return norm(horizontal, vertical);
       const id = state.references.adsRecoilProfileId, [mh, mv] = randomMultiplier(id);
       const points = trajectory(profiles[id], horizontal, vertical);
-      // At m = 1 this is (mx + my) - ny bit for bit.
-      return Math.max(0, ...points.map(({x}) => Math.abs(x))) * mh +
+      // Rust repeats this operation order bit for bit.
+      return TRIGGER_SIDEWAYS_WEIGHT * (Math.max(0, ...points.map(({x}) => Math.abs(x))) * mh) +
         Math.max(0, ...points.map(({y}) => y)) * mv - Math.min(0, ...points.map(({y}) => y)) * mv;
-    },
-    lower(profileId, horizontal, vertical) {
-      if (!usesChart) {
-        return horizontal[0] === horizontal[1] && vertical[0] === vertical[1]
-          ? norm(horizontal[0], vertical[0]) : 0;
-      }
-      if (!profiles[profileId]) return 0;
-      if (!coefficients.has(profileId)) {
-        coefficients.set(profileId, ['horizontal', 'vertical']
-          .map(axis => sourceChartCoefficients(profiles[profileId], shots, axis, true)));
-      }
-      const [x, y] = coefficients.get(profileId);
-      const lower = displacementFloor(x, horizontal, 1) + displacementFloor(y, vertical, -1);
-      return Math.max(0, lower - 1e-12 * Math.max(1, lower));
     },
   };
 }

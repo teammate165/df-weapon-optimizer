@@ -2,7 +2,7 @@
 // docs/archive/plans/2026-12-07-live-wasm-solver.md, Task 4), in Chrome against a static export:
 //   certifies             AKM kick only: engine wasm, every row Proven optimal, costs and losses equal to native
 //   stop returns best found  M4A1 (camera only) stopped after its first incumbent; QJB 201 stopped at 3 s: resolves within 1 s
-//   stop keeps proven phases  QJB 201 (mixed weights) stopped in Balanced (~2.4 s natively): Max and Min stay Proven optimal
+//   stop keeps proven phases  K416 (mixed weights) stopped in Balanced: Max and Min stay Proven optimal
 //   time limit mid-search QJB 201 with a 3 s limit: ends on WebAssembly within the limit, rows Best found or unresolved
 //   load failure          solver.wasm 404: the search fails with an error naming the load (there is no other exact solver)
 //   routing               Highest Agility and Coordinate passes never post rust-solve
@@ -17,7 +17,7 @@ const {requireSite} = require('./site_check.cjs');
 const url = process.env.STATIC_SITE_URL ?? 'http://127.0.0.1:8798/pages-wasm/';
 const data = process.env.RUST_DATA ?? '.scratch/pages-wasm/data';
 const kick = {pattern: 0, camera: 0, kick: 1};
-const AKM = '18010000006', M4A1 = '18010000001', SG552 = '18010000017', QJB201 = '18040000004';
+const AKM = '18010000006', M4A1 = '18010000001', K416 = '18010000013', SG552 = '18010000017', QJB201 = '18040000004';
 
 async function native(weapon, objective) {
   const {solveRust} = await import('../tools/rust_solve.mjs');
@@ -80,10 +80,10 @@ async function run() {
     }, {request, stopAfterMs, stopOnIncumbent, stopOnPhase});
     const base = weapon => ({weapon_id: weapon, mode: 'bd', preset: 'recoil', weights: kick, search_method: 'exact_ordinary_staged',
       time_limit_seconds: 0, shot_count: 20, config: [], tunes: {}});
-    // QJB 201 at mixed weights runs ~8 s natively (Balanced from ~6 s): the slow case the stop and limit checks need.
-    const slow = () => ({...base(QJB201), weights: {pattern: 0.4, camera: 0.2, kick: 0.4}});
-    // With four stat limits it is still open after 20 s natively (each pin tunes every limit): stop and limit checks.
-    const stuck = () => ({...slow(), stat_limits: {adsTime: 300, randomKickVertical: 0.35, springKickVertical: 0.5,
+    // K416 at mixed weights runs ~6 s natively on one thread, ~5 s of it in Balanced: a stop there finds Max and Min proven.
+    const mixed = weapon => ({...base(weapon), weights: {pattern: 0.4, camera: 0.2, kick: 0.4}});
+    // QJB 201 with four stat limits is still open after 20 s natively (each pin tunes every limit): stop and limit checks.
+    const stuck = () => ({...mixed(QJB201), stat_limits: {adsTime: 300, randomKickVertical: 0.35, springKickVertical: 0.5,
       adsCameraShakeVertical: 0.08}});
 
     // routes to WebAssembly: a short limit first, so a broken export fails here in seconds.
@@ -144,7 +144,7 @@ async function run() {
     // stop keeps proven phases: a stop in Balanced leaves the proven Max and Min rows Proven optimal
     {
       const {page, errors} = await open();
-      const out = await solve(page, slow(), {stopOnPhase: 'balanced'});
+      const out = await solve(page, mixed(K416), {stopOnPhase: 'balanced'});
       const proof = label => out.rows.find(row => row.label === label)?.proof;
       assert.equal(out.solver.engine, 'wasm');
       assert.equal(out.solver.interrupted, true);

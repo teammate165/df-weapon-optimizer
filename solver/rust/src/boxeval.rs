@@ -1714,7 +1714,7 @@ fn span_range(coefficients: &[f64], horizontal: bool, s: Iv) -> Option<Iv> {
     Some(Iv::new(max_lo - min_hi, max_hi - min_lo))
 }
 
-/// Lower bound of the trigger pattern `mx + my - ny` (`scorer::components`) for H in `h`, V in `v`: mx = max(0, max|x_i|),
+/// Lower bound of the trigger pattern `TRIGGER_SIDEWAYS_WEIGHT · mx + my - ny` (`scorer::components`) for H in `h`, V in `v`: mx = max(0, max|x_i|),
 /// my = max(0, max y_i), ny = min(0, min y_i) over the first `shots` chart points. Each point is a running float sum of
 /// terms fl(fl(c·H)/10) (resp. -fl(fl(c·V)/10)) rounded to 5 decimals: monotone in H (resp. V) term by term, so the sums
 /// at the interval ends, in the trajectory's own order, enclose every point. Float `+`/`-` are monotone, so the
@@ -1740,10 +1740,10 @@ fn trigger_pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, sh
     if mx == f64::NEG_INFINITY {
         return f64::NEG_INFINITY;
     }
-    // The scorer: jsmath::max(0, max) and jsmath::min(0, min), then mx·m_h + my·m_v − ny·m_v in its order. Each
+    // The scorer: jsmath::max(0, max) and jsmath::min(0, min), then W·(mx·m_h) + my·m_v − ny·m_v in its order. Each
     // product of a non-negative lower value with m ≥ 0 is monotone (pruning_proofs.md, random recoil).
     let [mh, mv] = profile.random;
-    jsmath::max(0.0, mx) * mh + jsmath::max(0.0, my) * mv - jsmath::min(0.0, ny) * mv
+    chart::TRIGGER_SIDEWAYS_WEIGHT * (jsmath::max(0.0, mx) * mh) + jsmath::max(0.0, my) * mv - jsmath::min(0.0, ny) * mv
 }
 
 /// Smallest and largest x·r for x in [lo, hi], r in `r` (0 ≤ r ≤ 1): float products are monotone, so the ends enclose them.

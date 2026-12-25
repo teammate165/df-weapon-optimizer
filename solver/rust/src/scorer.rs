@@ -262,7 +262,7 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
                 let my = jsmath::max(0.0, jsmath::max_of(trace.iter().map(|q| q.1)));
                 let ny = jsmath::min(0.0, jsmath::min_of(trace.iter().map(|q| q.1)));
                 let [mh, mv] = profile.random;
-                mx * mh + my * mv - ny * mv
+                chart::TRIGGER_SIDEWAYS_WEIGHT * (mx * mh) + my * mv - ny * mv
             } else {
                 jsmath::hypot(h, v)
             }

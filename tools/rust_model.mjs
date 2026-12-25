@@ -83,7 +83,7 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
   const resolve = config => curves.o(pack, config, mode);
   const scorer = presets.recoil.create({pack, request: {...request, mode}, kernel, curves, calculate, mode, resolve});
   const trigger = scorer.triggerPattern;
-  const pattern = trigger ? {kind: 'trigger', chart: trigger.kind.endsWith('-chart-v2'), shots: trigger.shots} : {kind: scorer.solverPlan.chartPattern ? 'chart' : 'legacy'};
+  const pattern = trigger ? {kind: 'trigger', chart: trigger.kind.endsWith('-chart-v3'), shots: trigger.shots} : {kind: scorer.solverPlan.chartPattern ? 'chart' : 'legacy'};
   // The trigger pattern's own recoil multipliers: everything written to GRecoil_*, plus the single/burst bonuses. The
   // calculator reads only the Mult_A of those (`j`), so one bucket holds the sum. Ordinary recoil keeps its own targets.
   const fired = new Map();

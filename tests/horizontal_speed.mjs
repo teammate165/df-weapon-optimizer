@@ -83,13 +83,13 @@ for(const {pack} of input.weapons)for(const mode of ['bd','sol','mp']) {
     const path=timedRecoil(pack,resolve([]),{},{mode},{curves,kernel,calculate},{abstractProfile:true});
     const single=path.fire_control.selectedFireMode==='Single';
     assert.equal(c.pattern_shots,single?1:path.fire_control.burstCount);
-    if(c.pattern_model.endsWith('-chart-v2')){
+    if(c.pattern_model.endsWith('-chart-v3')){
       const state=kernel.u(pack,resolve([]),{mode,tacticalEffective:true,tunes:{}});
       const profile=pack.handling.recoilProfiles[state.references.adsRecoilProfileId];
       const points=calculate.screeningChartContract.trajectory({...profile,loop:undefined},state.value('GRecoil_H',1),
         state.value('GRecoil_V',1),true,c.pattern_shots);
       const ys=[0,...points.map(({y})=>y)],[mh,mv]=preset.randomMultiplier(state.references.adsRecoilProfileId);
-      near(c.pattern,Math.max(...points.map(({x})=>Math.abs(x)))*mh+(Math.max(...ys)-Math.min(...ys))*mv);
+      near(c.pattern,4*Math.max(...points.map(({x})=>Math.abs(x)))*mh+(Math.max(...ys)-Math.min(...ys))*mv);
     }
   } else legacy++;
 }
@@ -105,7 +105,7 @@ if(data){
     const id=state.references.adsRecoilProfileId,{singleShot}=pack.handling.recoilProfiles[id];
     assert.equal(singleShot.verticalValues.length,1);
     const [mh,mv]=preset.randomMultiplier(id),shot=axis=>Math.abs(singleShot[axis+'Values'][0]*singleShot[axis+'Scale'])/10;
-    near(preset.baseline.pattern,3*shot('horizontal')*mh+3*shot('vertical')*mv);
+    near(preset.baseline.pattern,4*3*shot('horizontal')*mh+3*shot('vertical')*mv);
   }
   const {pack,preset,raw}=setup('18050000004',[{slotPath:'1',itemId:'13030000124'}]);
   const ordinary=kernel.u(pack,curves.o(pack,[{slotPath:'1',itemId:'13030000124'}],'sol'),{mode:'sol',tacticalEffective:true,tunes:{}});

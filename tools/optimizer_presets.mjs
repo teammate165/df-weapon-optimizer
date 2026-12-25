@@ -1,4 +1,4 @@
-import {createTriggerPattern,randomMultipliers,recoveredPoints,timedRecoil} from './timed_recoil.mjs';
+import {createTriggerPattern,TRIGGER_SIDEWAYS_WEIGHT,randomMultipliers,recoveredPoints,timedRecoil} from './timed_recoil.mjs';
 import {defaultRecoilWeights,validateWeights} from '../builder/optimizer_weights.mjs';
 import {kickCoefficients,kickFadeSeconds,kickScore} from './kick_score.mjs';
 import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs';
@@ -101,8 +101,8 @@ export const presets = {
       const objectives=c=>[score(c),handlingLoss(c,baseline)];
       return {raw,score,baseline,weights,norm,normVersion,triggerPattern,randomMultiplier,otherComponents,kickCoefficients:kickParams,branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline,perceived,normalizer},objectives,
         objectiveNames:['ads_recoil','handling'],allowTargets:true,
-        limitations:triggerPattern?[triggerPattern.kind.endsWith('-chart-v2')
-          ?'The pattern uses native post-shot displacements for one trigger pull, with no extra sideways weight or between-trigger recovery.'
+        limitations:triggerPattern?[triggerPattern.kind.endsWith('-chart-v3')
+          ?'The pattern uses native post-shot displacements for one trigger pull, with sideways recoil counted '+TRIGGER_SIDEWAYS_WEIGHT+' times and no between-trigger recovery.'
           :'The source profile has no usable trigger trace. Pattern scoring uses the native horizontal and vertical recoil multipliers.']:
           chartPattern?['Pattern uses 20 post-shot source-chart points with recovery between shots; angular motion is unverified. When the stock or candidate magazine holds fewer than 20 rounds, the trace is an abstract profile.']:
           [`Legacy recoil multiplier proxy retained: ${mixedFireModes?'selectable attachments can change the firing protocol':basePath?.reason??'source chart runtime unavailable'}. No extra sideways weight applied.`]};

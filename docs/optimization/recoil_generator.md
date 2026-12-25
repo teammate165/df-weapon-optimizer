@@ -70,7 +70,7 @@ It replaces the speed steps of 2026-11-16, which multiplied `H` by 1, 4, 6 or 10
 
 - **Reference scale:** the stock AKM's pattern is 45.70 at this weight (was 28.31), so it still makes up 60 of its score.
 - **Rejected:** scoring what is left after a simulated mouse pull. The assumed player decides the build (same details link).
-- **Burst and single fire:** `H` and `V` over one burst or shot, without this weight; untested. The legacy fallback uses recoil multipliers.
+- **Burst and single fire** use [4](#burst-and-single-fire-2026-12-25). The legacy fallback uses recoil multipliers.
 - **Against kick** (stock AK-12, fire-rate parts banned, default sliders; user, 2026-12-25): Daybreak Vertical Flashlight Grip against Secret Order Bevel Foregrip, which has 17% less sideways recoil, 24% more kick and 10% more vertical. A "close win" for Daybreak: the gun bounces less, its sideways recoil is "on the edge of being annoying", and the other's kick made it annoying to control. Scores 17.32 / 21.19, so the order agrees but the gap felt smaller. Daybreak wins at any sideways weight from 6 to 40, and at any kick weight from 15 down to 6; at 4 it loses.
 
 Validation: `node tests/horizontal_speed.mjs`, `node tests/rust_scoring.mjs`.
@@ -92,6 +92,41 @@ The user fired the [recoil isolation builds](../research/2026-12-20-recoil-isola
 - **Rust solver:** it bounds each squared term from its base's lower bound.
 
 Saves were stamped `perceived-v1` (now `perceived-v4`); older Lowest Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/rust_scoring.mjs`.
+
+### Burst and single fire (2026-12-25)
+
+`P = V + 4·H` over one burst or one shot (`TRIGGER_SIDEWAYS_WEIGHT` in [the code](../../tools/timed_recoil.mjs) and `chart.rs`), relative to the weapon's own stock pattern. It was 1. A weapon without a usable trigger chart (Compound Bow) and the legacy fallback (AS Val) keep recoil multipliers. Same stamp, `perceived-v4`.
+
+- **In-game test** (user, not blind; still target): M16A4, Operations, default sliders. **Common:** AR Carbon Fiber Barrel Combo, 416 Stable Stock, VMX Frameless Sight; shake, breathing sway and kick within 3%. **1** (more climb): Bastion Horizontal Compensator, Marksman D-2 Rear Grip, Secret Order Bevel Foregrip. **2** (more sideways): Titanium Contest Muzzle Brake, 416 Practical Rear Grip, Resonant MK III Grip. "1 is slightly more annoying but both are useable".
+
+| Weight | 1 | 2 | 3 | 4 | 5 | 8 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Score of build 1 against build 2 | +73% | +39% | +18% | +4% | −5% | −22% |
+
+- **Why 4:** "slightly" fits 3 to 4. Over the 60 Operations entries with a trigger chart (357 of 360 solves certified), using 4 costs at most 3% if 3 is right, and using 3 at most 7% if 4 is right. Keeping 1 costs more than 1% on 13 entries, at most 22%.
+- **Limits:** one player, one burst gun. Single shots were not tested and take the same weight.
+
+### Camera shake test (2026-12-25)
+
+M4A1 (Operations, default sliders, fire-rate parts banned), two builds alike within 3% in recoil, kick and breathing sway; the second has 39% more camera shake on both axes. The user was not told which:
+
+- **Common:** AR Gabriel Long Barrel Combo, Cobweb Titanium Muzzle Brake, AR Heavy Tower Grip, VMX Frameless Sight.
+- **1:** Cardinal Stable Stock, X25U Angled Combat Grip. **2:** 416 Light Stock, Tactical Angled Foregrip.
+- **Result:** a clear difference, low shake better: the high-shake build "made me more prone to overcorrecting when target switching whilst maintaining automatic fire". Scores 40.4 / 58.4 (stock = 100), so shake earns a real weight. One player, one gun; this does not fix the weight at 25.
+
+Second pair, equal by score (51.2 / 51.4), again not told which. **Common:** AR Raid Short Barrel Combo, FFC Double Port Muzzle Brake, VMX Frameless Sight, stock rear grip; kick and breathing sway within 3%.
+
+- **1:** Practical Tactical Stock, Tactical Angled Foregrip (37% more shake). **2:** Cardinal Stable Stock, EC Universal Front Hand Stop (36% more recoil, both axes).
+- **Result:** "both are equally horrible to use but build 2 was worse", on a still target specifically; "switching targets were equally as bad". So the weight of 25 matches target switching, and a still target hints at less (the score favors build 1 by 6% at 20 and 14% at 15).
+- **The exact weight hardly matters.** Shake weights 15, 20 and 25 (pattern and kick kept at 4:1) give the same certified best build, sliders included, on all 12 entries of eight guns (Operations). With an ADS limit, 15 against 25 changes only the K416's sliders (≤ 320 ms), worth 0.2%; AK-12 (≤ 320 ms) and MP5 (≤ 260 ms) keep the same certified build. The weight stays 25.
+
+### Tracking test (2026-12-25)
+
+AK-12 (Operations, default sliders, 735 RPM both), two builds with equal scores (43.2), breathing sway and overall shake, total kick within 4%. Not blind: the part names give the difference away. **Common:** AK-12 Elite Bipod Long Barrel, AK Marksman Rear Grip, VMX Frameless Sight.
+
+- **1, sideways** (V 4.5, H 2.0): Invasion Core Stock, Sandstorm Vertical Compensator, Resonant Ergonomic Grip. **2, vertical** (V 9.7, H 1.15): Practical Light Stock, Bastion Horizontal Compensator, Secret Order Bevel Foregrip.
+- **Still target:** "both are equally horrible in different ways" (1 "too much lateral movement", 2 "vertical bounces"). A tie, as scored, which supports the sideways weight of 8.
+- **Tracking a moving target:** "both are fine". No sign that climb matters less than sideways recoil there; recoil as a whole bothered the user less. The G3's different order while tracking came from builds that differ mainly in fire rate, and its cause stays open.
 
 ### Steeper kick above 0.5 (2026-12-24)
 
