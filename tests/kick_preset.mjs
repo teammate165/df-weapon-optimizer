@@ -52,11 +52,11 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   near(recoil.score(min), 100 * sum(min) / sum(stock), 1e-9, 'mixed loss');
 }
 
-// Pattern-only weights (captured: pattern 28.30644688687803 with random recoil since 2026-12-20, loss 100).
+// Pattern-only weights (captured: pattern 45.70036596159056 with random recoil since 2026-12-20, loss 100).
 {
   const recoil = presets.recoil.create(contextOf(akm, {weights: {pattern: 1, camera: 0, kick: 0}}));
   const stock = recoil.raw(curves.o(akm, [], mode), {});
-  near(stock.pattern, 28.30644688687803, 1e-9, 'stock pattern');
+  near(stock.pattern, 45.70036596159056, 1e-9, 'stock pattern');
   near(recoil.score(stock), 100, 1e-9, 'pattern-only loss');
 }
 

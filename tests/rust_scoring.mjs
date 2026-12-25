@@ -145,9 +145,6 @@ for (const weapon of flags.weapons.split(',')) {
       for (const key of ['pattern', 'camera', 'shake2', 'kick', 'ads_seconds', 'sprint_to_fire_seconds']) {
         if (!same(expected.components[key], got.components[key])) problems.push(`${key} js=${expected.components[key]} rust=${got.components[key]}`);
       }
-      if ('horizontal_speed' in expected.components && !same(expected.components.horizontal_speed, got.components.horizontal_speed)) {
-        problems.push(`horizontal_speed js=${expected.components.horizontal_speed} rust=${got.components.horizontal_speed}`);
-      }
       for (const [key, value] of Object.entries(expected.limits)) {
         const rust = got.limits?.[key] ?? undefined;
         if (!same(value, rust)) problems.push(`${key} js=${value} rust=${rust}`);

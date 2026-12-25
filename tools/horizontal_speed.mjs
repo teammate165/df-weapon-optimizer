@@ -33,7 +33,3 @@ export function fastestHorizontalSpeed(points,windowMs=200) {
   }
   return {speed,start_ms:startMs,end_ms:startMs+windowMs};
 }
-export function horizontalSpeedMultiplier(speed) {
-  if(!Number.isFinite(speed)||speed<0)throw Error('Invalid horizontal speed');
-  return speed>5?10:speed>4?6:speed>3?4:1;
-}

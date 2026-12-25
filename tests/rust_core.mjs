@@ -35,9 +35,9 @@ const prepared = prepareSolve({pack, mode: 'bd', weights, modules,
   request: {pattern_reduction_percent: 10, minimum_stats: {handling: 40}, stat_limits: {adsTime: 400}}});
 // Pattern values include random recoil since 2026-12-20 (docs/recoil/random_recoil.md#built-2026-12-20).
 assert.deepEqual(prepared.solverRequest, {weights, stat_limits: {adsTime: 400}, minimum_stats: [['handling', 40]],
-  pattern_max: 19.168255669973004});
-assert.deepEqual(prepared.patternConstraint, {reference: 21.29806185552556, maximum: 19.168255669973004, reduction_percent: 10,
-  pattern_model: 'ads-chart-speed-tier-v2'});
+  pattern_max: 22.003624196456425});
+assert.deepEqual(prepared.patternConstraint, {reference: 24.44847132939603, maximum: 22.003624196456425, reduction_percent: 10,
+  pattern_model: 'ads-chart-sideways-v3'});
 assert.throws(() => prepareSolve({pack, mode: 'bd', weights, modules, request: {search_method_unknown: 1}}),
   /does not model request keys: search_method_unknown/);
 assert.throws(() => prepareSolve({pack, mode: 'bd', weights, modules, request: {preset: 'agility'}}), /Highest Agility was removed \(2026-12-21\); use Custom/);

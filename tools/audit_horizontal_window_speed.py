@@ -120,7 +120,7 @@ def main():
              'Use the linearly interpolated sample percentile at index `(n-1)*0.9`. Equal time sampling avoids weighting slow/fast fire sections equally by shot. '
              'Interpolation is an explicit analysis assumption, not a measured continuous recoil path.', '',
              f"Source snapshot: `{source['data_version']}`. Units: model units/second. {len(ranked)} weapons ranked; six short-magazine automatic weapons excluded. "
-             'Three modes agree exactly. See the [optimizer contract](../optimization/recoil_generator.md#current-horizontal-speed-tiers-2026-11-16) '
+             'Three modes agree exactly. See the [optimizer contract](../optimization/recoil_generator.md#sideways-weight-2026-12-25) '
              'for default normalization and unsupported-protocol fallback.', '',
              'Reproduce: `python tools/calculate_horizontal_recoil.py` (all reports), or '
              '`python tools/audit_horizontal_window_speed.py` (this trial from retained trajectories).', '',

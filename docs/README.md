@@ -25,7 +25,7 @@ Documents marked *generated* are written by a script; refresh them through that 
 - [Rust solver GPU stages](optimization/rust_gpu_stages.md): milestone 5 verdict (no GPU stage adopted), GPU round-trip cost, incumbent and filter ceilings
 - [Rust solver CPU speed](optimization/rust_cpu_speed.md): milestone 6, thread scaling and m5 vs m6 per benchmark case, deferred tunings, bounded frontier, closed gaps
 - [Equivalent attachment groups](optimization/equivalent_attachment_groups.md): equivalent sights, lasers, magwells and patches
-- [Recoil generator](optimization/recoil_generator.md): Lowest Recoil objective, speed tiers, perceived recoil score, Coordinate passes and request format
+- [Recoil generator](optimization/recoil_generator.md): Lowest Recoil objective, sideways weight, perceived recoil score, Coordinate passes and request format
 - [Highest Agility](archive/agility_optimizer.md) (removed 2026-12-21)
 
 ## Sweeps

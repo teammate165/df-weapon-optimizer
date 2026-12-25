@@ -1,14 +1,10 @@
-//! Recoil chart simulation: the calculator's trajectory `f`, the 200 ms horizontal speed tiers and the
-//! pattern losses (`tools/timed_recoil.mjs`, `tools/horizontal_speed.mjs`, `tools/optimizer_presets.mjs`).
+//! Recoil chart simulation: the calculator's trajectory `f`, the sideways weight and the
+//! pattern losses (`tools/timed_recoil.mjs`, `tools/optimizer_presets.mjs`).
 use crate::jsmath;
 use crate::model::{Phase, RecoilProfile};
 
-#[derive(Clone, Copy, Debug)]
-pub struct Point {
-    pub time_ms: f64,
-    pub x: f64,
-    pub y: f64,
-}
+/// `SIDEWAYS_WEIGHT` in `tools/optimizer_presets.mjs`: how many times vertical recoil sideways recoil counts.
+pub const SIDEWAYS_WEIGHT: f64 = 8.0;
 
 struct View<'a> {
     horizontal: &'a [Option<f64>],
@@ -163,67 +159,4 @@ fn accumulate(coefficients: Vec<(f64, f64)>, h: f64, v: f64) -> Vec<(f64, f64)> 
             (jsmath::round_to(p, 1e5), jsmath::round_to(m, 1e5))
         })
         .collect()
-}
-
-/// `fastestHorizontalSpeed(points, 200)`: the largest net horizontal speed over any 200 ms window.
-pub fn fastest_horizontal_speed(points: &[Point]) -> Result<f64, String> {
-    let window = 200.0;
-    if points.len() < 2 {
-        return Err("Invalid horizontal speed window".into());
-    }
-    for (i, p) in points.iter().enumerate() {
-        if !p.x.is_finite() || !p.time_ms.is_finite() || (i > 0 && p.time_ms <= points[i - 1].time_ms) {
-            return Err("Invalid horizontal speed trajectory".into());
-        }
-    }
-    let count = points.len();
-    let first = points[0].time_ms;
-    let last = points[count - 1].time_ms - window;
-    if last < first {
-        return Err("Trajectory shorter than horizontal speed window".into());
-    }
-    let position = |time: f64, index: usize| {
-        let a = &points[index];
-        let b = &points[index + 1];
-        a.x + (b.x - a.x) * (time - a.time_ms) / (b.time_ms - a.time_ms)
-    };
-    let (mut unshifted, mut shifted, mut left, mut right) = (0usize, 0usize, 0usize, 0usize);
-    let mut speed = -1.0;
-    while unshifted < count || shifted < count {
-        let a = if unshifted < count { points[unshifted].time_ms } else { f64::INFINITY };
-        let b = if shifted < count { points[shifted].time_ms - window } else { f64::INFINITY };
-        let start = jsmath::or_zero(jsmath::min(a, b));
-        if start > last {
-            break;
-        }
-        if a == start {
-            unshifted += 1;
-        }
-        if b == start {
-            shifted += 1;
-        }
-        if start < first {
-            continue;
-        }
-        let end = start + window;
-        while left < count - 2 && points[left + 1].time_ms <= start {
-            left += 1;
-        }
-        while right < count - 2 && points[right + 1].time_ms <= end {
-            right += 1;
-        }
-        let value = (position(end, right) - position(start, left)).abs() / (window / 1000.0);
-        if value > speed {
-            speed = value;
-        }
-    }
-    Ok(speed)
-}
-
-/// `horizontalSpeedMultiplier`.
-pub fn speed_multiplier(speed: f64) -> Result<f64, String> {
-    if !speed.is_finite() || speed < 0.0 {
-        return Err("Invalid horizontal speed".into());
-    }
-    Ok(if speed > 5.0 { 10.0 } else if speed > 4.0 { 6.0 } else if speed > 3.0 { 4.0 } else { 1.0 })
 }

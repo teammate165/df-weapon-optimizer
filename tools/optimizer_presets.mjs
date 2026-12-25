@@ -1,11 +1,12 @@
 import {createTriggerPattern,randomMultipliers,recoveredPoints,timedRecoil} from './timed_recoil.mjs';
-import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs';
 import {defaultRecoilWeights,validateWeights} from '../builder/optimizer_weights.mjs';
 import {kickCoefficients,kickFadeSeconds,kickScore} from './kick_score.mjs';
 import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs';
 // Each preset supplies lower-is-better normalized loss plus diagnostic components.
 // The engine is independent of the particular game metrics being optimized.
-export const horizontalPatternLoss=(vertical,horizontal,speed)=>vertical+horizontalSpeedMultiplier(speed)*horizontal;
+// Sideways recoil counts this many times vertical recoil (user's in-game grip tests, 2026-12-25; docs/optimization/recoil_generator.md#sideways-weight-2026-12-25). `SIDEWAYS_WEIGHT` in chart.rs repeats it.
+export const SIDEWAYS_WEIGHT=8;
+export const horizontalPatternLoss=(vertical,horizontal)=>vertical+SIDEWAYS_WEIGHT*horizontal;
 const handlingLoss=(components,baseline)=>{
   const ratio=(value,base)=>base>0?value/base:value;
   return 50*(ratio(components.ads_seconds,baseline.ads_seconds)+ratio(components.sprint_to_fire_seconds,baseline.sprint_to_fire_seconds));
@@ -33,7 +34,7 @@ export const presets = {
       const mixedFireModes=basePath?.status==='modeled'&&Object.entries(pack.combat?.specialFire?.itemOverrides??{})
         .some(([id,override])=>pack.parts?.[id]&&Array.isArray(override.supportedModes)&&!override.supportedModes.includes('Auto'));
       const chartPattern=basePath?.status==='modeled'&&!mixedFireModes;
-      const patternModel=triggerPattern?.kind??(chartPattern?'ads-chart-speed-tier-v2':'legacy-multiplier-v1');
+      const patternModel=triggerPattern?.kind??(chartPattern?'ads-chart-sideways-v3':'legacy-multiplier-v1');
       // Kick: squared against the felt level in units, or relative to stock without a firing-kick profile
       // (tools/kick_score.mjs). It is never divided by the stock baseline in `score`.
       const kickModel=(pack.firingKickProfile?.randomKick?'felt-v2':'gunkick-v1')+(pack.firingKickRows?'+rows':'');
@@ -77,14 +78,11 @@ export const presets = {
           const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
           const horizontal=Math.max(...xs.map(Math.abs)),vertical=Math.max(...ys)-Math.min(...ys);
           if(!Number.isFinite(horizontal)||!Number.isFinite(vertical))throw Error('Invalid recoil scoring trajectory');
-          const peak=fastestHorizontalSpeed(points);
           const [mh,mv]=randomMultiplier(s.references.adsRecoilProfileId);
-          pattern=horizontalPatternLoss(vertical*mv,horizontal*mh,peak.speed);
+          pattern=horizontalPatternLoss(vertical*mv,horizontal*mh);
           diagnostics={pattern_model:patternModel,string_ms:points.at(-1).time_ms,horizontal_distance:horizontal,
             horizontal_span:Math.max(...xs)-Math.min(...xs),vertical_excursion:vertical,
-            horizontal_speed:peak.speed,horizontal_multiplier:horizontalSpeedMultiplier(peak.speed),
-            horizontal_speed_window_ms:200,horizontal_speed_start_ms:peak.start_ms,
-            horizontal_speed_end_ms:peak.end_ms,pattern_shots:20,random_multiplier:[mh,mv]};
+            horizontal_multiplier:SIDEWAYS_WEIGHT,pattern_shots:20,random_multiplier:[mh,mv]};
         }else pattern=norm(recoil('H'),recoil('V'));
         return {...diagnostics,pattern,...otherComponents(s)};
       };
@@ -94,7 +92,7 @@ export const presets = {
       // Firing faster than this 20-shot time raises the pattern term; slower fire counts through recovery in the pattern
       // itself. 19 push times of the weapon's own recoil row, or the stock time where it is shorter.
       const pushMs=19000*(pack.handling.recoilProfiles?.[kernel.u(pack,stock,{mode,tacticalEffective:true,tunes:{}}).references.adsRecoilProfileId]?.easeSeconds??Infinity);
-      const perceived={patternScale:patternModel==='ads-chart-speed-tier-v2'?PERCEIVED_REFERENCE.pattern:baseline.pattern,
+      const perceived={patternScale:patternModel==='ads-chart-sideways-v3'?PERCEIVED_REFERENCE.pattern:baseline.pattern,
         stringMs:Math.min(baseline.string_ms,pushMs),stockStringMs:baseline.string_ms,fadeMs:19000*kickFadeSeconds(pack),shakeForm,shakeScale:shakeForm==='amplitude'?PERCEIVED_REFERENCE.shake2:baseline.shake2};
       const weightedSum=components=>perceivedSum(components,weights,perceived);
       const normalizer=weightedSum(baseline);
@@ -104,10 +102,10 @@ export const presets = {
       return {raw,score,baseline,weights,norm,normVersion,triggerPattern,randomMultiplier,otherComponents,kickCoefficients:kickParams,branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline,perceived,normalizer},objectives,
         objectiveNames:['ads_recoil','handling'],allowTargets:true,
         limitations:triggerPattern?[triggerPattern.kind.endsWith('-chart-v2')
-          ?'The pattern uses native post-shot displacements for one trigger pull, with no horizontal-speed tier or between-trigger recovery.'
+          ?'The pattern uses native post-shot displacements for one trigger pull, with no extra sideways weight or between-trigger recovery.'
           :'The source profile has no usable trigger trace. Pattern scoring uses the native horizontal and vertical recoil multipliers.']:
           chartPattern?['Pattern uses 20 post-shot source-chart points with recovery between shots; angular motion is unverified. When the stock or candidate magazine holds fewer than 20 rounds, the trace is an abstract profile.']:
-          [`Legacy recoil multiplier proxy retained: ${mixedFireModes?'selectable attachments can change the firing protocol':basePath?.reason??'source chart runtime unavailable'}. No horizontal-speed tiers applied.`]};
+          [`Legacy recoil multiplier proxy retained: ${mixedFireModes?'selectable attachments can change the firing protocol':basePath?.reason??'source chart runtime unavailable'}. No extra sideways weight applied.`]};
     },
   },
 };

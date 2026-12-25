@@ -12,7 +12,7 @@
 // The operation order is part of the contract: the Rust solver (scorer.rs) repeats it bit for bit.
 // Dual-host: no Node-only APIs.
 
-export const PERCEIVED_REFERENCE = Object.freeze({pattern: 28.30644688687803, shake2: 0.7274450000000001, kick2: 1.6769});
+export const PERCEIVED_REFERENCE = Object.freeze({pattern: 45.70036596159056, shake2: 0.7274450000000001, kick2: 1.6769});
 // `kickScore` is (H/0.2)² + (V/0.2)²; times 0.2² it is H² + V² in units².
 export const KICK_TO_UNITS2 = 0.04;
 // The kick, squared, above which its term steepens: 0.5 units.

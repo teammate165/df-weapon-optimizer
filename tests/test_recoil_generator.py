@@ -43,26 +43,20 @@ class GeneratorTests(unittest.TestCase):
             expected_handling=50*(row['components']['ads_seconds']/result['baseline']['ads_seconds']+row['components']['sprint_to_fire_seconds']/result['baseline']['sprint_to_fire_seconds'])
             self.assertAlmostEqual(row['objectives'][1], expected_handling)
             c = row['components']
-            self.assertEqual(c['pattern_model'], 'ads-chart-speed-tier-v2')
+            self.assertEqual(c['pattern_model'], 'ads-chart-sideways-v3')
             points = row['recoil_path']['points']
             horizontal = max(p['x'] for p in points) - min(p['x'] for p in points)
             vertical = max(p['y'] for p in points) - min(p['y'] for p in points)
             self.assertAlmostEqual(c['horizontal_span'], horizontal)
-            import sys
-            sys.path.insert(0, str(ROOT/'tools'))
-            from audit_horizontal_window_speed import window_speed
-            speed = window_speed(points, 200)['fastest_speed']
-            multiplier = 10 if speed > 5 else 6 if speed > 4 else 4 if speed > 3 else 1
-            self.assertAlmostEqual(c['horizontal_speed'], speed)
-            self.assertEqual(c['horizontal_multiplier'], multiplier)
+            self.assertEqual(c['horizontal_multiplier'], 8)
             distance = max(abs(p['x']) for p in points)
             self.assertAlmostEqual(c['horizontal_distance'], distance)
             mh, mv = c['random_multiplier']  # random recoil (docs/recoil/random_recoil.md#decision-2026-12-20)
             self.assertGreaterEqual(min(mh, mv), 1)
-            self.assertAlmostEqual(c['pattern'], vertical * mv + multiplier * distance * mh)
+            self.assertAlmostEqual(c['pattern'], vertical * mv + 8 * distance * mh)
             # Perceived recoil (tools/perceived_recoil.mjs): each term squared against the stock AKM reference scale (the
             # chart pattern model, ADS shake amplitudes), the sum divided by its stock value.
-            reference = {'pattern': 28.30644688687803, 'shake2': 0.7274450000000001, 'kick2': 1.6769}
+            reference = {'pattern': 45.70036596159056, 'shake2': 0.7274450000000001, 'kick2': 1.6769}
             term = {'pattern': lambda comp: (comp['pattern'] / reference['pattern']) ** 2,
                     'camera': lambda comp: comp['shake2'] / reference['shake2'],
                     'kick': lambda comp: comp['kick'] * 0.04 / reference['kick2'] * max(1, (comp['kick'] * 0.04 / 0.25) ** 0.5)}

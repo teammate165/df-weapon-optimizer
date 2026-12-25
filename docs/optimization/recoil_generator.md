@@ -50,27 +50,30 @@ Lowest Recoil uses the shared lexicographic comparator:
 
 Reproduction: `node tests/optimizer_selection.mjs`.
 
-## Current horizontal-speed tiers (2026-11-16)
+## Sideways weight (2026-12-25)
 
-For eligible Lowest Recoil runs (supported automatic 20-point ADS charts; supersedes the historical span-hinge metric in [horizontal recoil history](../recoil/horizontal_recoil.md#historical-decisions-and-optimizer-trials-obsolete-span-metric)):
+For supported automatic 20-point ADS charts:
 
-`pattern = V + multiplier(speed) * H`
+`pattern = V + 8 · H`
 
-where `H = max(abs(x))` from the pre-fire origin, `V = max(y) - min(y)` over 20 post-shot ADS points, and `speed` is the candidate build's fastest complete 200 ms net-displacement window (`max_t(abs(x(t + 200ms) - x(t)) / 0.2 s)`):
+`H = max(abs(x))` from the pre-fire origin and `V = max(y) - min(y)`, over 20 post-shot points with [recovery between shots](#recovery-in-the-pattern-2026-12-24). The weight is `SIDEWAYS_WEIGHT` in [the presets](../../tools/optimizer_presets.mjs) and `chart.rs`.
 
-| Candidate speed (model units/s) | Horizontal multiplier |
-| --- | ---: |
-| Up to and including 3.0 | 1 |
-| Above 3.0, up to and including 4.0 | 4 |
-| Above 4.0, up to and including 5.0 | 6 |
-| Above 5.0 | 10 |
+It replaces the speed steps of 2026-11-16, which multiplied `H` by 1, 4, 6 or 10 above a sideways speed of 3, 4 and 5. Good parts bring most guns below 3, so sideways recoil then counted no more than vertical.
 
-Apply the multiplier to the whole H term, not just excess over a threshold. Tiers are discrete, so crossing a threshold produces a step in pattern loss. Candidate attachments/calibration and firing-rate effects can change the tier. Normalize against the default pattern computed with the same formula; preserve the component weighting formula, Handling ties, costs, locks, stat floors and legacy fallback eligibility. Highest Agility keeps its legacy recoil proxy as its 20% component. Source timing starts at the first post-shot point; the first impulse has no assigned duration. Short candidate magazines remain abstract 20-point profile comparisons for eligible base weapons. Returned diagnostics include speed, multiplier, distance, span, vertical excursion and peak-window timestamps.
+**Fit to the user's in-game grip tests** (Operations, by feel, one player, [details](../research/2026-12-25-community-recoil-research.md#foregrip-tests-in-game-2026-12-25)); only the foregrip differs. A has less vertical recoil, B less sideways.
 
-- For **Burst** and **Single** base firing protocols, one-trigger paths measure `H` and `V` over a single burst or single shot without speed tiers (falling back to vertical/recoil multipliers when the trace is flat).
-- Legacy multiplier-norm fallback applies to unsupported protocols.
+| Gun | User | Score A / B, lower is better | Weight that agrees |
+| --- | --- | --- | --- |
+| CI-19 | B | 5.42 / 5.28 | about 8 or more |
+| AK-12 | B | 17.41 / 15.26 | about 5 or more |
+| K416 | about equal, B closer to annoying | 13.67 / 14.40 | about 10 or less |
 
-Implementation: [`tools/horizontal_speed.mjs`](../../tools/horizontal_speed.mjs), [`tools/optimizer_presets.mjs`](../../tools/optimizer_presets.mjs). Validation: `node tests/horizontal_speed.mjs`.
+- **Reference scale:** the stock AKM's pattern is 45.70 at this weight (was 28.31), so it still makes up 60 of its score.
+- **Rejected:** scoring what is left after a simulated mouse pull. The assumed player decides the build (same details link).
+- **Burst and single fire:** `H` and `V` over one burst or shot, without this weight; untested. The legacy fallback uses recoil multipliers.
+- **Against kick** (stock AK-12, fire-rate parts banned, default sliders; user, 2026-12-25): Daybreak Vertical Flashlight Grip against Secret Order Bevel Foregrip, which has 17% less sideways recoil, 24% more kick and 10% more vertical. A "close win" for Daybreak: the gun bounces less, its sideways recoil is "on the edge of being annoying", and the other's kick made it annoying to control. Scores 17.32 / 21.19, so the order agrees but the gap felt smaller. Daybreak wins at any sideways weight from 6 to 40, and at any kick weight from 15 down to 6; at 4 it loses.
+
+Validation: `node tests/horizontal_speed.mjs`, `node tests/rust_scoring.mjs`.
 
 ## Perceived recoil score (2026-12-21)
 
@@ -78,10 +81,10 @@ The user fired the [recoil isolation builds](../research/2026-12-20-recoil-isola
 
 `S = w_p·(P/P_n)² + w_s·(Sh²/Sh_n²) + w_k·(K²/K_ref²)·max(1, K/0.5)`, `loss = 100 × S(build) / S(stock)`
 
-- **P:** the pattern measure below (20-point ADS chart, speed tier, random multipliers).
+- **P:** the pattern measure below (20-point ADS chart, sideways weight, random multipliers).
 - **Sh²:** the two ADS camera-shake amplitudes squared and summed. The amplitude follows the build's ADS recoil row: a part that swaps the row brings its shake (AKM Performance Barrel Combo halves it).
 - **K²:** the [kick score](#kick-score-2026-12-07) × 0.2², kick in units squared.
-- **Reference scale:** the stock AKM (Operations), frozen: `P_ref = 28.30644688687803`, `Sh_ref² = 0.7274450000000001`, `K_ref² = 1.6769`. Pattern and shake weights are those terms' sizes on a stock AKM; its kick term is about 39, not 15, since the [steeper kick](#steeper-kick-above-05-2026-12-24).
+- **Reference scale:** the stock AKM (Operations), frozen: `P_ref = 45.70036596159056`, `Sh_ref² = 0.7274450000000001`, `K_ref² = 1.6769`. Pattern and shake weights are those terms' sizes on a stock AKM; its kick term is about 39, not 15, since the [steeper kick](#steeper-kick-above-05-2026-12-24).
 - **Own-stock scales:** trigger-pattern and legacy patterns (other scales) use `P_n = P(stock)`; weapons without ADS shake amplitude (SR9, .357, Desert Eagle) score shake by its multipliers against their own stock.
 - **Default weights:** pattern 60, camera shake 25, kick 15 (stored as 0.6/0.25/0.15).
 - **Custom:** the entry *Perceived recoil* (`perceivedRecoil`, lower only) is this loss at the default weights.

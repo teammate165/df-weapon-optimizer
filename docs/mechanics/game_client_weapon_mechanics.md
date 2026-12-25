@@ -259,6 +259,16 @@ Of 728 weapon and part profiles, 723 were identical:
 - **dfttk error fixed:** RM277 `18010000052` had 0.95625, its raw factor; the client gives 0.3825.
 - The calculator's breath target is `WeaponAppearanceTable.HoldBreathId.StandBreathFactor`, so part ops scale the same factor.
 
+<a id="raw-breath-sway-2026-12-25"></a>**Raw breath sway (client 1.103.37119.20, read 2026-12-25).** The client has the motion itself, not a value in degrees that confirms the 0.4.
+- **Source:** `WeaponAppearanceTable.GunSwayId` → `WeaponGunSwayTable.GSCamera`: rotation curve `gunsway_Idle_11` × `RotationAmplitude` 0.1, `ZoomScale` 2. `GSAimingIdle` plays the same curve (procedure animation 8008) at `Intensity` 0.008.
+- **Curve:** 2.7 s of keys, `AnimDuration` 19 s. Its first axis runs -0.212 to 0.425, its third -0.650 to 0.458, the second is absent. Times 0.1 that spans 0.064 and 0.111.
+- **Confirmed on video (2026-12-25):** the curve repeats every 19 s; its first axis is vertical, its third horizontal ([clips](../research/2026-12-25-kick-fade-and-sway-tests.md#sway-video)). Its size follows our breath stat: D/C 1.13 measured, 1.13 predicted.
+- **Not settled:** the unit, and how native code applies `ZoomScale` and the factor. No product of these fields tried gives 0.4 (0.111 × 2 = 0.22), so the shown degrees stay inferred: use them to compare builds, not as measured sight travel.
+- **Guns differ only in size.** All 69 use the same curve, amplitude and `ZoomScale`; `StandBreathFactor` is the only standing difference found. It runs from 0.5775 (0.231°: SVD, SVCH, SV-98, AWM) to 1.2 (0.48°: CI-19, AR-57, MDR), median 1.0 (0.4°). The 66 weapons with rows in the Warfare and Detonation copies have the same factor there.
+- **Stance:** crouched is 0.5 to 0.57 × standing, prone 0.25 to 0.29 ×.
+- **Holding breath:** `HoldBreathScale` is 0.2, but 0.05 on the SV-98, AWM, R93, M700 and Compound Bow (`GunSwayId` 8013). The detail screen uses 0.15 for every gun (`LuaDisplayBreathFactor`), so our held value may be wrong for both groups (inferred, not checked in game).
+- **After holding:** `gunsway_UnholdBreath` peaks at 2.6 × after 0.2 s and is back to 1 × at 7 s; the detail screen shows 2 ×.
+
 <a id="fs-12-pump-mode"></a>**FS-12 pump mode (named limitation, checked 2026-12-20).** The FS-12's `TacticalEffective` ops are its `SinglePump` fire mode (the detail screen's `_bSinglePumpFireMode`). In the client only the FS-12 has `TacticalEffective` row swaps. In pump mode it swaps hip and ADS spread, damage, the Warfare bullet, fire shake (8012) and firing animation (66), and sets `ChamberTime` 0.45, `FireInterval`/`FireCD` 0.85. Packs model the `Single` mode consistently: firing animation 67 (FPSS半自动), the non-pump spread rows and 300 rpm. The kernel ignores the scoped timing ops even with `tacticalEffective: true`. Scoring pump mode needs a fire-mode choice, a feature rather than missing data.
 
 **Packs from the client alone (adopted 2026-12-22).** `tools/client_packs.py` builds all 69 packs from `data/client_*.json` and `data/pack_extras.json`; the dfttk snapshot frames nothing any more.

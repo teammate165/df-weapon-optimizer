@@ -880,8 +880,7 @@ fn run() -> Result<(), String> {
                         json!({"id": request.id, "ok": true, "loss": s.loss, "handling": s.handling, "cost": s.cost,
                             "components": {"pattern": s.components.pattern, "string_ms": s.components.string_ms, "camera": s.components.camera,
                                 "shake2": s.components.shake2, "kick": s.components.kick, "ads_seconds": s.components.ads_seconds,
-                                "sprint_to_fire_seconds": s.components.sprint_to_fire_seconds,
-                                "horizontal_speed": s.components.horizontal_speed},
+                                "sprint_to_fire_seconds": s.components.sprint_to_fire_seconds},
                             "limits": limits, "stats": mains,
                             "mounted": s.mounted.iter().map(|m| [&nodes[m.node].path, &nodes[m.node].item]).collect::<Vec<_>>()})
                     }

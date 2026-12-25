@@ -331,7 +331,7 @@ An unordered bucket fold with at most two nonidentity operands per
 completion also needs no regrouping allowance.
 
 At a resolved layout, the ordered horizontal interval alone determines the
-weighted horizontal distance including its speed tier. The vertical interval
+weighted horizontal distance. The vertical interval
 alone determines the excursion. The staged solver caches those two values
 by exact interval endpoints inside a request and for a fixed profile and
 timeline. Their sum uses the same arithmetic as the uncached bound.
@@ -834,10 +834,8 @@ intervals:
 - the vertical term max y − min y is at least y_b − y_a for any pair. With a
   the argmin and b the argmax of T, that is at least min(V·(T_b − T_a)) −
   m_a − m_b, floored at 0;
-- the speed tier multiplier is a nondecreasing step function of the fastest
-  horizontal speed, so a lower bound on that speed gives a lower bound on the
-  tier. The speed bound interpolates x linearly between shots, with error at
-  most the larger neighbour m.
+- the sideways weight is a positive constant (8 since 2026-12-25), so weighting
+  the horizontal lower bound keeps it a lower bound.
 
 Every operation rounds outward, so the result is a lower bound for every H
 and V in the box. The pointwise bound is another lower bound, so their

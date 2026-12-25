@@ -3,9 +3,8 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createDetailedStatEvaluator,addDetailedValues,ignoredStatLimits} from '../tools/detailed_stat_values.mjs';
 import {detailedStats,detailedValue} from '../builder/detailed-stats.mjs';
-import {presets} from '../tools/optimizer_presets.mjs';
+import {presets,SIDEWAYS_WEIGHT} from '../tools/optimizer_presets.mjs';
 import {recoveredPoints,timedRecoil} from '../tools/timed_recoil.mjs';
-import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from '../tools/horizontal_speed.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
 import {t as calculate} from '../.scratch/calibration-check/attributes.mjs';
@@ -77,9 +76,8 @@ for(const {id} of stockCatalog.weapons){
           // The score's chart points recover between shots.
           const points=recoveredPoints(pack,pack.handling.recoilProfiles[state.references.adsRecoilProfileId],pointsOnly,state.value('GRecoil_H',1),state.value('GRecoil_V',1));
           const x=points.map(p=>p.x),y=points.map(p=>p.y);
-          const peak=fastestHorizontalSpeed(points);
           const [mh,mv]=recoil.randomMultiplier(state.references.adsRecoilProfileId);  // random recoil (timed_recoil.mjs)
-          const expected=(Math.max(...y)-Math.min(...y))*mv+horizontalSpeedMultiplier(peak.speed)*(Math.max(...x.map(Math.abs))*mh);
+          const expected=(Math.max(...y)-Math.min(...y))*mv+SIDEWAYS_WEIGHT*(Math.max(...x.map(Math.abs))*mh);
           assert.equal(raw.pattern,expected,context);
           assert.equal(recoil.objectives(raw)[0],recoil.score(raw),context);
         }

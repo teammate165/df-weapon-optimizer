@@ -1,5 +1,5 @@
 //! Lower bounds of the loss and the handling tiebreak over a box of bucket values (spec §5.1: compose, then
-//! evaluate curves, clamps, the chart, speed tiers and the loss once).
+//! evaluate curves, clamps, the chart and the loss once).
 //!
 //! The box holds, for every scored target, enclosures of the float values of its four fold fields, and for
 //! every curve-mapped main attribute an integer range of its value. The evaluation follows the native
@@ -90,7 +90,7 @@ pub enum Timing {
     Known(Arc<ChartTiming>),
     /// Every completion fails to score (unmodeled or non-automatic schedule).
     Infeasible,
-    /// Not determined: no speed tier is assumed and both opening kinds are considered.
+    /// Not determined: both opening kinds are considered.
     Unknown,
 }
 
@@ -1108,7 +1108,6 @@ impl Evaluator {
             },
             ads_seconds: value(ADS).lo,
             sprint_to_fire_seconds: value(SPRINT).lo,
-            horizontal_speed: None,
         };
         (lower, pattern)
     }
@@ -1377,10 +1376,6 @@ impl Evaluator {
             }
             _ => &[false, true],
         };
-        let times = match timing {
-            Timing::Known(t) => Some(&t.times),
-            _ => None,
-        };
         let mut best = f64::INFINITY;
         // A box whose profile is decided bounds that profile's chart only; otherwise the least over every
         // reachable profile (a build's chart is one of them).
@@ -1395,8 +1390,8 @@ impl Evaluator {
                 _ => self.recovery.get(i).cloned().unwrap_or_else(|| vec![[Iv::new(0.0, 1.0); 2]; 20]),
             };
             for &single in singles {
-                let pointwise = pattern_lower(profile, h, v, single, times, &factors);
-                let affine = pattern_lower_affine(profile, h, v, single, times, &factors);
+                let pointwise = pattern_lower(profile, h, v, single, &factors);
+                let affine = pattern_lower_affine(profile, h, v, single, &factors);
                 best = best.min(pointwise.max(affine));
             }
         }
@@ -1756,12 +1751,11 @@ fn recovered(lo: f64, hi: f64, r: Iv) -> (f64, f64) {
     ((lo * r.lo).min(lo * r.hi), (hi * r.lo).max(hi * r.hi))
 }
 
-/// Lower bound of the chart pattern loss `vertical + tier(speed) · horizontal` for H in `h`, V in `v`, with each shot's
+/// Lower bound of the chart pattern loss `vertical + SIDEWAYS_WEIGHT · horizontal` for H in `h`, V in `v`, with each shot's
 /// recovery factors [H, V] in `factors`.
-fn pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bool, times: Option<&Vec<f64>>, factors: &[[Iv; 2]]) -> f64 {
+fn pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bool, factors: &[[Iv; 2]]) -> f64 {
     let coefficients = chart::shot_coefficients(profile, single, 20);
     let (mut p_lo, mut p_hi, mut m_lo, mut m_hi) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    let mut xs = Vec::with_capacity(20);
     let (mut y_max_lo, mut y_min_hi) = (f64::NEG_INFINITY, f64::INFINITY);
     let mut horizontal = 0.0f64;
     for (&(ch, cv), &[rh, rv]) in coefficients.iter().zip(factors) {
@@ -1779,16 +1773,11 @@ fn pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bo
         horizontal = horizontal.max(x.min_abs());
         y_max_lo = y_max_lo.max(y.lo);
         y_min_hi = y_min_hi.min(y.hi);
-        xs.push(x);
     }
     let vertical = (y_max_lo - y_min_hi).max(0.0);
-    let tier = match times {
-        Some(times) => speed_lower(times, &xs).map_or(1.0, |s| chart::speed_multiplier(s).unwrap_or(1.0)),
-        None => 1.0,
-    };
-    // The scorer's `vertical·m_v + tier·(horizontal·m_h)`, on non-negative lower values: monotone.
+    // The scorer's `vertical·m_v + SIDEWAYS_WEIGHT·(horizontal·m_h)`, on non-negative lower values: monotone.
     let [mh, mv] = profile.random;
-    vertical * mv + tier * (horizontal * mh)
+    vertical * mv + chart::SIDEWAYS_WEIGHT * (horizontal * mh)
 }
 
 /// Real interval of x/10 for a float x (division is correctly rounded: within one ulp).
@@ -1813,7 +1802,7 @@ fn mul_out(a: Iv, b: Iv) -> Iv {
 /// running sum plus the 5-decimal rounding). With recovery S_i = r_i·S_{i−1} + c_i/10; each r_i ≤ 1 only shrinks the
 /// earlier terms' errors and adds one rounding per shot. Tight when H and V are intervals (the per-shot enclosures of
 /// `pattern_lower` lose the correlation between shots).
-fn pattern_lower_affine(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bool, times: Option<&Vec<f64>>, factors: &[[Iv; 2]]) -> f64 {
+fn pattern_lower_affine(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bool, factors: &[[Iv; 2]]) -> f64 {
     let coefficients = chart::shot_coefficients(profile, single, 20);
     let n = coefficients.len();
     let hmax = h.lo.abs().max(h.hi.abs());
@@ -1855,126 +1844,8 @@ fn pattern_lower_affine(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, sin
     let b = (0..n).max_by(|&i, &j| mid(ts[i]).total_cmp(&mid(ts[j]))).unwrap_or(0);
     let d = Iv::new(down(ts[b].lo - ts[a].hi), up(ts[b].hi - ts[a].lo));
     let vertical = down(down(mul_out(v, d).lo - my[a]) - my[b]).max(0.0);
-    let tier = match times {
-        Some(times) => speed_lower_affine(times, h, &ss, &mx).map_or(1.0, |sp| chart::speed_multiplier(sp).unwrap_or(1.0)),
-        None => 1.0,
-    };
     let [mh, mv] = profile.random;
-    down(down(vertical * mv) + down(tier * down(horizontal * mh)))
-}
-
-/// `fastestHorizontalSpeed` lower bound with x_i = H·S_i + e_i, |e_i| ≤ m_i.
-fn speed_lower_affine(times: &[f64], h: Iv, ss: &[Iv], ms: &[f64]) -> Option<f64> {
-    let window = 200.0;
-    let count = times.len();
-    if count < 2 || ss.len() != count {
-        return None;
-    }
-    let first = times[0];
-    let last = times[count - 1] - window;
-    if last < first {
-        return None;
-    }
-    let scale = (h.lo.abs().max(h.hi.abs())) * ss.iter().fold(1.0f64, |m, x| m.max(x.lo.abs()).max(x.hi.abs()));
-    let margin = 1e-9 * (scale + 1.0);
-    // Position as a linear form in H plus an error bound.
-    let position = |time: f64, index: usize| -> Option<(Iv, f64)> {
-        let (ta, tb) = (times[index], times[index + 1]);
-        let w = (time - ta) / (tb - ta);
-        if !(0.0..=1.0).contains(&w) {
-            return None;
-        }
-        let w = Iv::new(down(w), up(w)).hull(Iv::point(w));
-        let k = add_out(ss[index], mul_out(Iv::new(down(ss[index + 1].lo - ss[index].hi), up(ss[index + 1].hi - ss[index].lo)), w));
-        Some((k, ms[index].max(ms[index + 1])))
-    };
-    let (mut unshifted, mut shifted, mut left, mut right) = (0usize, 0usize, 0usize, 0usize);
-    let mut speed = -1.0f64;
-    while unshifted < count || shifted < count {
-        let a = if unshifted < count { times[unshifted] } else { f64::INFINITY };
-        let b = if shifted < count { times[shifted] - window } else { f64::INFINITY };
-        let start = jsmath::or_zero(jsmath::min(a, b));
-        if start > last {
-            break;
-        }
-        if a == start {
-            unshifted += 1;
-        }
-        if b == start {
-            shifted += 1;
-        }
-        if start < first {
-            continue;
-        }
-        let end = start + window;
-        while left < count - 2 && times[left + 1] <= start {
-            left += 1;
-        }
-        while right < count - 2 && times[right + 1] <= end {
-            right += 1;
-        }
-        let ((ke, ee), (ks, es)) = (position(end, right)?, position(start, left)?);
-        let k = Iv::new(down(ke.lo - ks.hi), up(ke.hi - ks.lo));
-        let value = (down(down(mul_out(h, k).min_abs() - ee - es) - margin)).max(0.0) / (window / 1000.0);
-        speed = speed.max(value);
-    }
-    Some(down(speed.max(0.0)))
-}
-
-/// Lower bound of `fastestHorizontalSpeed(points, 200)` for exact shot times and x in the given ranges.
-/// The window walk depends on the times only, so it is replayed exactly; each window's net movement is
-/// bounded in real interval arithmetic and then shrunk by a margin far above the float formula's error.
-fn speed_lower(times: &[f64], xs: &[Iv]) -> Option<f64> {
-    let window = 200.0;
-    let count = times.len();
-    if count < 2 || xs.len() != count {
-        return None;
-    }
-    let first = times[0];
-    let last = times[count - 1] - window;
-    if last < first {
-        return None;
-    }
-    let scale = xs.iter().fold(1.0f64, |m, x| m.max(x.lo.abs()).max(x.hi.abs()));
-    let margin = 1e-9 * scale;
-    let position = |time: f64, index: usize| -> Iv {
-        let (ta, tb) = (times[index], times[index + 1]);
-        let w = (time - ta) / (tb - ta);
-        let (a, b) = (xs[index], xs[index + 1]);
-        let dx = Iv::new(b.lo - a.hi, b.hi - a.lo);
-        let t = dx.mul(Iv::new(w, w));
-        Iv::new(a.lo + t.lo - margin, a.hi + t.hi + margin)
-    };
-    let (mut unshifted, mut shifted, mut left, mut right) = (0usize, 0usize, 0usize, 0usize);
-    let mut speed = -1.0f64;
-    while unshifted < count || shifted < count {
-        let a = if unshifted < count { times[unshifted] } else { f64::INFINITY };
-        let b = if shifted < count { times[shifted] - window } else { f64::INFINITY };
-        let start = jsmath::or_zero(jsmath::min(a, b));
-        if start > last {
-            break;
-        }
-        if a == start {
-            unshifted += 1;
-        }
-        if b == start {
-            shifted += 1;
-        }
-        if start < first {
-            continue;
-        }
-        let end = start + window;
-        while left < count - 2 && times[left + 1] <= start {
-            left += 1;
-        }
-        while right < count - 2 && times[right + 1] <= end {
-            right += 1;
-        }
-        let d = Iv::new(position(end, right).lo - position(start, left).hi, position(end, right).hi - position(start, left).lo);
-        let value = (d.min_abs() - margin).max(0.0) / (window / 1000.0);
-        speed = speed.max(value);
-    }
-    Some(down(speed.max(0.0)))
+    down(down(vertical * mv) + down(chart::SIDEWAYS_WEIGHT * down(horizontal * mh)))
 }
 
 #[cfg(test)]

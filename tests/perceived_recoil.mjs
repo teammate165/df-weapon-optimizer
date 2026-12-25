@@ -24,7 +24,7 @@ const near = (actual, expected, tolerance, message) =>
 const contextOf = (pack, request) => ({pack, kernel, curves, calculate, mode, request, resolve: config => curves.o(pack, config, mode)});
 
 // The reference scale: frozen literals, never recomputed.
-assert.deepEqual({...PERCEIVED_REFERENCE}, {pattern: 28.30644688687803, shake2: 0.7274450000000001, kick2: 1.6769});
+assert.deepEqual({...PERCEIVED_REFERENCE}, {pattern: 45.70036596159056, shake2: 0.7274450000000001, kick2: 1.6769});
 assert(Object.isFrozen(PERCEIVED_REFERENCE));
 assert.equal(KICK_TO_UNITS2, 0.04);
 assert.deepEqual({...defaultRecoilWeights}, {pattern: 0.6, camera: 0.25, kick: 0.15});

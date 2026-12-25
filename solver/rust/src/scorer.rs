@@ -1,6 +1,6 @@
 //! Lowest Recoil scoring of one build: components (pattern, camera, kick, ADS, sprint to fire),
 //! the weighted loss and the handling tiebreak, as `presets.recoil` computes them.
-use crate::chart::{self, Point};
+use crate::chart;
 use crate::fire;
 use crate::fold::{self, State, Tunes};
 use crate::jsmath;
@@ -57,7 +57,6 @@ pub struct Components {
     pub string_ms: f64,
     pub ads_seconds: f64,
     pub sprint_to_fire_seconds: f64,
-    pub horizontal_speed: Option<f64>,
 }
 
 pub struct Scored {
@@ -226,7 +225,6 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
     let m = &p.model;
     let h = state.value(p.t.recoil_h, Some(1.0));
     let v = state.value(p.t.recoil_v, Some(1.0));
-    let mut horizontal_speed = None;
     let mut string_ms = 0.0;
     let pattern = match m.pattern.kind.as_str() {
         "chart" => {
@@ -246,17 +244,13 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
             let timing = chart_timing(p, state, 20)?;
             string_ms = timing.string_ms();
             let trace = chart::recovered_trajectory(profile, h, v, timing.single, &chart::recovery(profile, m, &timing.gaps));
-            let points: Vec<Point> =
-                trace.iter().zip(&timing.times).map(|(&(x, y), &time_ms)| Point { time_ms, x, y }).collect();
-            let horizontal = jsmath::max_of(points.iter().map(|q| q.x.abs()));
-            let vertical = jsmath::max_of(points.iter().map(|q| q.y)) - jsmath::min_of(points.iter().map(|q| q.y));
+            let horizontal = jsmath::max_of(trace.iter().map(|q| q.0.abs()));
+            let vertical = jsmath::max_of(trace.iter().map(|q| q.1)) - jsmath::min_of(trace.iter().map(|q| q.1));
             if !horizontal.is_finite() || !vertical.is_finite() {
                 return Err("Invalid recoil scoring trajectory".into());
             }
-            let speed = chart::fastest_horizontal_speed(&points)?;
-            horizontal_speed = Some(speed);
             let [mh, mv] = profile.random;
-            vertical * mv + chart::speed_multiplier(speed)? * (horizontal * mh)
+            vertical * mv + chart::SIDEWAYS_WEIGHT * (horizontal * mh)
         }
         "trigger" => {
             if m.pattern.chart == Some(true) {
@@ -294,7 +288,6 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
         kick: kick_score(p, &|id, fallback| state.value(id, Some(fallback)))?,
         ads_seconds: state.value(p.t.ads_time, Some(ads_fallback)),
         sprint_to_fire_seconds: state.value(p.t.sprint_to_fire, Some(m.fallbacks.sprint_to_fire)),
-        horizontal_speed,
     })
 }
 

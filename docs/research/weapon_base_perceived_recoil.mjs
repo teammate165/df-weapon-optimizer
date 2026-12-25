@@ -12,7 +12,7 @@ import {kickFade, kickTerm} from '../../tools/perceived_recoil.mjs';
 import {presets} from '../../tools/optimizer_presets.mjs';
 import {SHARED_SUPPRESSORS, fireTimingParts} from '../../tools/timed_recoil.mjs';
 
-export const COMPOUND_BOW = 'Compound Bow', CHART = 'ads-chart-speed-tier-v2';
+export const COMPOUND_BOW = 'Compound Bow', CHART = 'ads-chart-sideways-v3';
 export const {modules} = await loadRuntime();
 const {curves, kernel, calculate} = modules;
 export const readCatalog = data => JSON.parse(readFileSync(join(data, 'catalog.json'), 'utf8'));

@@ -12,7 +12,7 @@ For comparison only, retain 100, 200 and 300 ms diagnostics using the 90th perce
 
 P90 diagnostic method: piecewise linear interpolation of source post-shot coordinates; sample window starts every 1 ms from the first shot through the last valid full window. No padding, origin-to-first-shot interval, shortened windows or extrapolation. Use the linearly interpolated sample percentile at index `(n-1)*0.9`. Equal time sampling avoids weighting slow/fast fire sections equally by shot. Interpolation is an explicit analysis assumption, not a measured continuous recoil path.
 
-Source snapshot: `20261210-midseason-balance.1`. Units: model units/second. 36 weapons ranked; six short-magazine automatic weapons excluded. Three modes agree exactly. See the [optimizer contract](../optimization/recoil_generator.md#current-horizontal-speed-tiers-2026-11-16) for default normalization and unsupported-protocol fallback.
+Source snapshot: `20261210-midseason-balance.1`. Units: model units/second. 36 weapons ranked; six short-magazine automatic weapons excluded. Three modes agree exactly. See the [optimizer contract](../optimization/recoil_generator.md#sideways-weight-2026-12-25) for default normalization and unsupported-protocol fallback.
 
 Reproduce: `python tools/calculate_horizontal_recoil.py` (all reports), or `python tools/audit_horizontal_window_speed.py` (this trial from retained trajectories).
 
