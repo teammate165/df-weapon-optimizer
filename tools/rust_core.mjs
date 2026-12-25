@@ -240,7 +240,7 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
         : 'The search stopped before a qualifying ordinary build was found.'});
   }
   const solver = {...converted.solver, infeasible: searchComplete && !converted.results.length};
-  return {weapon_id: pack.weaponId, mode, preset: out.objective ? 'custom' : 'recoil', search_method: 'rust', weights,
+  return {weapon_id: pack.entryId ?? pack.weaponId, mode, preset: out.objective ? 'custom' : 'recoil', search_method: 'rust', weights,
     ...(out.objective && {objective: out.objective, objective_stock: out.objective_stock,
       ...(out.objective_note && {objective_note: out.objective_note})}),
     baseline: scorer.baseline, score_direction: 'higher',

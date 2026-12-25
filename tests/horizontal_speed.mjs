@@ -114,7 +114,7 @@ if(data){
 }
 assert(chart>108);
 assert(burst>0);
-assert.equal(chart+legacy+burst,207);
+assert.equal(chart+legacy+burst,210);  // 69 weapons and the FS-12 pump entry, three modes each
 // Parts the optimizer's fire-rate box excludes: rate, fire-mode and schedule changes, not a part whose rate effect is 0.
 const timing=weapon=>fireTimingParts(input.weapons.find(r=>r.pack.weaponId===weapon).pack,'sol');
 assert(timing('18010000014').includes('13130000169'));  // Silent Suppressor

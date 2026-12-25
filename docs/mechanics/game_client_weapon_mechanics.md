@@ -217,8 +217,7 @@ The Detonation redirect (`RedirectDataTables/BP`) does not override this table. 
   M4A1 parts: `13020000351`, `13130000229`, `13040000225`, `13140000043`, `13030000166`, `13330000002`, `13320000015`. PSG-1 parts: `13030000194`, `13020000486`, `13130000160`, `13040000110`, `13140000039`, `13320000001` twice. ADS time and the Stability curves end at or before 100 on every weapon.
 - **Calibration bonuses add to the part bonuses (one `Mult_A` sum).** The M4A1 of the first check with the three weight sliders at maximum (rear grip +50, stock +50, Dawn grip +20) shows vertical recoil 0.33: 0.6319 × (1 − 0.32 − 0.16). Multiplying each bonus would give 0.36. Slider step rounding is below the panel's two decimals and stays unchecked.
 
-**Row swaps.** Our packs carry every client `StaticAttributeReplace` on recoil, spread, bullet and movement rows (counts per target: ADS recoil 9 parts, hip recoil 9, hip spread 11, ADS spread 6 of 7, bullet 14 of 16, movement 7). The models resolve them through the calculator's references. Only two are missing:
-- the FS-12 `18030000006` pump-mode (`TacticalEffective`) row swaps, a [named limitation](#fs-12-pump-mode);
+**Row swaps.** Our packs carry every client `StaticAttributeReplace` on recoil, spread, bullet and movement rows (counts per target: ADS recoil 9 parts, hip recoil 9, hip spread 11, ADS spread 6 of 7, bullet 14 of 16, movement 7). The models resolve them through the calculator's references. Only one is missing (the FS-12's pump-mode swaps have [their own entry](#fs-12-pump-mode)):
 - the HVK Whirlwind Gas Block `13560000002` Warfare bullet swap. The client writes it as `BulletFlyingId` inside the Warfare function, which our import renames `BulletFlyingId_Breakthrough` on other parts.
 
 **Fire-mode conversions.** SVCH Carbon Fiber Long Barrel `13020000599` sets Auto as the only mode (`SuppportFireModes` = 0, `FireRateMode` 0). The M700 HVK Whirlwind Gas Block `13560000002` adds Auto (`DefaultFireMode` 0), takes 0.30715 s off `FireInterval` and `FireCD`, swaps damage and ADS/hip recoil rows, and sets shake 8003. Our rules match on fire rate and the swaps. The fire-mode fields are dropped, and the M700 conversion sets no `FireRateMode`. M700 Auto does fire at the shortened interval (0.45 − 0.30715 = 0.14285 s, 420 RPM).
@@ -239,7 +238,7 @@ The Detonation redirect (`RedirectDataTables/BP`) does not override this table. 
 - ASh-12 `18010000012` Detonation: own `DisplayAttrValues.2` 30 (dfttk 35).
 - `18010000023`: own `DisplayAttrValues.2` = 30 in Detonation, not Warfare.
 
-The rest are ops the pack does not model: animation, IK, view and reload rules; fire-mode rules, carried as special-fire overrides; and row swaps with no row profiles yet. The missing swaps are the FS-12 TacticalEffective swaps, damage on `13120000381`, sway on `13020000556`, and the `FiringAnimMode` switch on `13050000425`. That switch confirms the base-table reading of row 71. 12 item-modes (4 parts) are not in the client.
+The rest are ops the pack does not model: animation, IK, view and reload rules; fire-mode rules, carried as special-fire overrides; and row swaps with no row profiles yet. The missing swaps are damage on `13120000381`, sway on `13020000556`, and the `FiringAnimMode` switch on `13050000425`. That switch confirms the base-table reading of row 71. 12 item-modes (4 parts) are not in the client.
 
 **Recoil, spread, aiming and bullet rows (adopted 2026-12-20).** `tools/import_client_rows.py` finds the client row behind each pack profile and converts it to pack form (`data/client_rows.json`); `apply_client_rows` replaces dfttk's contents. It reads:
 - the weapon's attribute row, per mode: `RedirectDataTables/MP` is Warfare, `RedirectDataTables/BP` is Detonation, the plain table is Operations;
@@ -283,7 +282,24 @@ Of 728 weapon and part profiles, 723 were identical:
 - **Holding breath:** `HoldBreathScale` is 0.2, but 0.05 on the SV-98, AWM, R93, M700 and Compound Bow (`GunSwayId` 8013). The detail screen uses 0.15 for every gun (`LuaDisplayBreathFactor`), so our held value may be wrong for both groups (inferred, not checked in game).
 - **After holding:** `gunsway_UnholdBreath` peaks at 2.6 × after 0.2 s and is back to 1 × at 7 s; the detail screen shows 2 ×.
 
-<a id="fs-12-pump-mode"></a>**FS-12 pump mode (named limitation, checked 2026-12-20).** The FS-12's `TacticalEffective` ops are its `SinglePump` fire mode (the detail screen's `_bSinglePumpFireMode`). In the client only the FS-12 has `TacticalEffective` row swaps. In pump mode it swaps hip and ADS spread, damage, the Warfare bullet, fire shake (8012) and firing animation (66), and sets `ChamberTime` 0.45, `FireInterval`/`FireCD` 0.85. Packs model the `Single` mode consistently: firing animation 67 (FPSS半自动), the non-pump spread rows and 300 rpm. The kernel ignores the scoped timing ops even with `tacticalEffective: true`. Scoring pump mode needs a fire-mode choice, a feature rather than missing data.
+<a id="fs-12-pump-mode"></a>**FS-12 pump mode (scored since 2026-12-26).** The Workshop lists it as its own weapon, "FS-12 Shotgun (Pump)", id `18030000006-pump`.
+- **Source:** the FS-12's `TacticalEffective` ops are its `SinglePump` fire mode (the detail screen's `_bSinglePumpFireMode`). In the client only the FS-12 has such row swaps. The importers keep them under the entry's id; `tools/client_packs.py` `pump_pack` puts them in place of the semi-auto rows. Any later weapon with a pump mode gets an entry the same way.
+- **What changes:**
+
+  | | Semi-auto | Pump |
+  |---|---:|---:|
+  | Fire rate | 300 rpm | 71 rpm |
+  | Damage per pellet, Operations / Warfare / Detonation | 14 / 18 / 15 | 18 / 25 / 18 |
+  | Largest hip spread (Warfare) | 3.8° (6.0°) | 2.0° (2.5°) |
+  | Largest ADS spread | 1.0° | 0.4° |
+  | Firing animation row (kick) | 67 | 66 |
+
+  Warfare also swaps the bullet's range falloff. The recoil rows are the same, so the pattern per shot is too.
+- **Fire rate:** 60 / 0.85 s. The 0.45 s `ChamberTime` counts as part of that interval, as on the M870 (user decision 2026-12-26; not measured in game).
+- **Inferred:** the client swaps the Warfare hip spread twice (13062, then 13065); the last one is used.
+- **Not modeled:** the fire shake id 8012, as on every weapon.
+- **Build codes** open the normal FS-12: the code does not hold the fire mode.
+- **Result:** stock to best build certified in all three modes. Operations and Detonation pick the same parts as semi-auto; Warfare takes the UR Spec Ops Tactical Stock instead of the 416 Stable Stock.
 
 **Packs from the client alone (adopted 2026-12-22).** `tools/client_packs.py` builds all 69 packs from `data/client_*.json` and `data/pack_extras.json`; the dfttk snapshot frames nothing any more.
 - **Check:** with list order matched, 197 of 207 solver models equal the old packs'. The other 10: the M250 gains zero ops on the Monolith, the Compound Bow's retired magazine `13120000381` gains a damage swap dfttk left out, the M870 loses two unreachable parts (`13110000027`, `13120000228`) and an empty socket, and the MDR `18010000051` lists its two fire modes in another order. Evaluated stats of these builds are identical.

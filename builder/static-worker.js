@@ -31,7 +31,7 @@ async function loadCatalog() {
     const response=await fetch(`${DFAPI_WORKER}/prices.json`,{signal:AbortSignal.timeout(5000)});
     if(!response.ok)return data;
     const {updated_at,prices}=await response.json();
-    for(const weapon of data.weapons)if(Number.isFinite(prices[weapon.id]))weapon.price=prices[weapon.id];
+    for(const weapon of data.weapons){const price=prices[weapon.baseId??weapon.id];if(Number.isFinite(price))weapon.price=price;}
     for(const id of Object.keys(data.prices))if(Number.isFinite(prices[id]))data.prices[id]=prices[id];
     data.provenance.price_sources=[{type:'live',currency:'Koen',updated_at,source:'DeltaForceAPI Garena auction priceReference'},...data.provenance.price_sources];
   } catch {}

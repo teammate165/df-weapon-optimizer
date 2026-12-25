@@ -33,10 +33,10 @@ def use_data(data):
 def evaluate(cache, out, stock_only):
     use_data(cache)
     import builder_server as server
-    jobs = [(wid, mode, None) for wid in server.client_packs.weapons() for mode in MODES]
+    jobs = [(wid, mode, None) for wid in server.client_packs.entries() for mode in MODES]
     if not stock_only:
-        for wid in server.client_packs.weapons():
-            root = server.pack(wid)['assembly']['socketProviders'].get(wid, {}).get('sockets', [])
+        for wid in server.client_packs.entries():
+            root = server.pack(wid)['assembly']['socketProviders'].get(wid.removesuffix(server.client_packs.PUMP), {}).get('sockets', [])
             jobs += [(wid, mode, [{'slotPath': str(s['socketId']), 'itemId': item}])
                      for s in root for item in s.get('optionItemIds', []) for mode in MODES]
 

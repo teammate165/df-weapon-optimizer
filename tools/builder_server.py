@@ -29,14 +29,14 @@ prepare(REFERENCE)
 RUNTIME_VERSION = json.loads((ROOT / 'data/dfttk/manifest.json').read_text('utf-8'))['version']  # the pinned calculator's release
 
 
-@lru_cache(maxsize=69)
+@lru_cache(maxsize=None)
 def pack(weapon_id):
     return build_pack(weapon_id)
 
 
 def catalog():
     translations = json.loads((ROOT / 'translation/translations.json').read_text('utf-8'))
-    shop = client_packs._json('client_gunsmith.json')['shop']  # Detonation tiers, limits, prices and part costs (tools/import_client_gunsmith.py)
+    shop = {**client_packs._json('client_gunsmith.json')['shop']}  # Detonation tiers, limits, prices and part costs (tools/import_client_gunsmith.py)
     with sqlite3.connect(f'{(ROOT / "delta_force_weapons.sqlite").as_uri()}?mode=ro', uri=True) as db:
         weapon_prices = dict(db.execute("SELECT item_id,price_daily FROM prices WHERE item_type='weapon'"))
         prices = dict(db.execute("SELECT item_id,price_daily FROM prices WHERE item_type='part'"))
@@ -52,6 +52,10 @@ def catalog():
         name = items[i]['name']
         weapons.append(dict(id=i, name=translations.get(f'weapon:{i}:base', {}).get('english') or name, original=name,
                             category=categories.get(i[:4], ''), price=weapon_prices.get(i), tier=shop['weapons'].get(i)))
+    # A pump mode is an entry of its own with its weapon's price, tier and limits; `baseId` is the item it belongs to.
+    by_id, pumps = {w['id']: w for w in weapons}, client_packs.pump_entries()
+    weapons += [{**by_id[base], 'id': entry, 'name': f"{by_id[base]['name']} (Pump)", 'baseId': base} for entry, base in pumps.items()]
+    shop['weapons'] = {**shop['weapons'], **{entry: shop['weapons'][base] for entry, base in pumps.items()}}
     for i, entry in items.items():
         shown = client_packs.display(i, entry)
         if i not in names and shown['objectType'] == 'part' and shown['playerSelectable']:
@@ -83,7 +87,7 @@ def stop_run(run_id):
 def execute(action, request, on_progress=None):
     if action not in ('evaluate', 'optimize'):
         raise ValueError('Unknown action')
-    if request.get('weapon_id') not in client_packs.weapons():
+    if request.get('weapon_id') not in client_packs.entries():
         raise ValueError('Unknown weapon')
     if request.get('mode') not in ('bd', 'mp', 'sol'):
         raise ValueError('Unknown mode')

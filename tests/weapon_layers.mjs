@@ -18,7 +18,7 @@ for(const {pack} of input.weapons) {
  assert(poses.length>0&&poses.every(p=>catalog.parts[p]));checked++;
 }
 assert.equal(missing,0,'All weapon layer metadata must be present');
-assert.equal(checked,69);
+assert.equal(checked,70);  // 69 weapons and the FS-12's pump entry
 console.log(`${checked} base weapon assemblies resolve`);
 // Compare complex default and replacement mount graphs to the pinned source implementation, when it is present.
 if(!fs.existsSync('.scratch/laser-portrait/reference-assembly.mjs')){console.log('DFTTK reference assembly not present: parity skipped');process.exit(0);}

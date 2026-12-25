@@ -4383,6 +4383,11 @@
    "sol": 63,
    "mp": 63,
    "bd": 63
+  },
+  "18030000006-pump": {
+   "sol": 66,
+   "mp": 66,
+   "bd": 66
   }
  },
  "rows": {
@@ -4816,6 +4821,70 @@
       "max": 0.15
      },
      "fadeSeconds": 0.3
+    }
+   },
+   "axisScales": {
+    "randomYaw": 1.0,
+    "randomPitch": 1.0,
+    "randomHorizontal": 1.0,
+    "randomVertical": 1.0,
+    "stepRangeYaw": 1.0,
+    "stepRangePitch": 1.0,
+    "springUp": 1.0,
+    "springDown": 1.0,
+    "springLeftRight": 1.0,
+    "springHorizontal": 1.0,
+    "springVertical": 1.0,
+    "transHorizontal": 1.0,
+    "transVertical": 1.0
+   }
+  },
+  "66": {
+   "firingAnimId": 66,
+   "randomKick": {
+    "yaw": {
+     "min": -1.5,
+     "max": -1.0
+    },
+    "pitch": {
+     "min": 2.0,
+     "max": 3.0
+    },
+    "stepYaw": {
+     "min": -1.0,
+     "max": 1.0
+    },
+    "stepPitch": {
+     "min": -1.0,
+     "max": 1.0
+    },
+    "yawFadeSeconds": 0.4,
+    "pitchFadeSeconds": 0.5
+   },
+   "springKicks": {
+    "up": {
+     "kicksPerFire": 1,
+     "absRange": {
+      "min": 0.0,
+      "max": 2.0
+     },
+     "fadeSeconds": 0.6
+    },
+    "down": {
+     "kicksPerFire": 1,
+     "absRange": {
+      "min": 0.5,
+      "max": 2.0
+     },
+     "fadeSeconds": 0.6
+    },
+    "leftRight": {
+     "kicksPerFire": 1,
+     "absRange": {
+      "min": -0.25,
+      "max": 0.25
+     },
+     "fadeSeconds": 0.4
     }
    },
    "axisScales": {

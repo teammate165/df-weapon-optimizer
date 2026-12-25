@@ -15,6 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from client_packs import PUMP  # noqa: E402
 from client_table import export_root, load_rows, table_paths, variants  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -113,14 +114,16 @@ def build(content, version):
 
     swaps = {}
     for part in parts.values():
-        by_mode = {}
+        by_mode = defaultdict(dict)
         for mode, column in MODES.items():
             for op in functions.get(part.get(column), []):
-                # TacticalEffective rules apply only while the tactical device is active (FS-12 underbarrel).
-                if op['Param1'] == 'WeaponAppearanceTable.FiringAnimId' and op.get('PartFunctionDynamicType', '').endswith('NONE'):
-                    by_mode[mode] = int(op['Param3'])
-        if by_mode:
-            swaps[str(part['ItemId'])] = by_mode
+                if op['Param1'] == 'WeaponAppearanceTable.FiringAnimId':
+                    # A TacticalEffective swap is a pump mode's (FS-12): kept under the pump entry's id.
+                    pump = op.get('PartFunctionDynamicType', '').endswith('TacticalEffective')
+                    if pump or op.get('PartFunctionDynamicType', '').endswith('NONE'):
+                        by_mode[PUMP if pump else ''][mode] = int(op['Param3'])
+        for suffix, rows_by_mode in by_mode.items():
+            swaps[str(part['ItemId']) + suffix] = rows_by_mode
 
     selected = sorted({row for by_mode in swaps.values() for row in by_mode.values()})
     missing = [row for row in selected if row not in anim]

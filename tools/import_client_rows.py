@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_client_part_effects import client_effects  # noqa: E402
-from client_packs import fold_random_drift, reachable, weapons  # noqa: E402
+from client_packs import PUMP, fold_random_drift, reachable, weapons  # noqa: E402
 from client_table import CONFLICTS, MODE_PREFIX, export_root, merged, table_paths  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -169,9 +169,11 @@ class Client:
         for item, modes in client_effects(content).items():
             for mode, ops in modes.items():
                 for op in ops:
-                    # Scoped swaps (FS-12 TacticalEffective) apply only in that state: not the part's standing row.
-                    if op[0] == 'StaticAttributeReplace' and op[2] == 'Initial' and isinstance(op[3], float) and op[4] == 'NONE':
-                        self.swaps[(item, mode)][op[1]] = int(op[3])
+                    # Scoped swaps are a pump mode (FS-12): kept under the pump entry's id, not as the item's standing row.
+                    # Where one target is swapped twice (Warfare hip spread 13062, 13065) the last wins (inferred).
+                    if op[0] == 'StaticAttributeReplace' and op[2] == 'Initial' and isinstance(op[3], float) \
+                            and op[4] in ('NONE', 'TacticalEffective'):
+                        self.swaps[(item if op[4] == 'NONE' else item + PUMP, mode)][op[1]] = int(op[3])
 
     def row_id(self, profile_id):
         """Client row id for a pack profile id, or None (ammo profiles, unknown kinds)."""
@@ -281,7 +283,7 @@ def main():
     sys.stdout.reconfigure(encoding='utf-8')
     client = Client(Path(args.content) if args.content else export_root())
     profiles, swaps = {family: {} for family in FAMILIES}, {}
-    items = sorted(set().union(*map(reachable, weapons())))
+    items = sorted(set().union(*map(reachable, weapons())) | {weapon + PUMP for weapon in weapons()})
     for item in items:
         by_mode = {mode: list(client.part_profiles(item, mode)) for mode in MODE_PREFIX}
         if any(by_mode.values()):

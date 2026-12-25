@@ -8,10 +8,11 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import builder_server  # noqa: E402
 import client_packs  # noqa: E402
-from client_packs import build_pack, weapons, without_legacy  # noqa: E402
+from client_packs import build_pack, entries, weapons, without_legacy  # noqa: E402
 from import_client_rails import grid  # noqa: E402
 
 M4A1, NEW_PART, NEW_WEAPON = '18010000001', '13120009999', '18010009999'
+FS12 = '18030000006'
 
 
 def offered(pack):
@@ -21,13 +22,34 @@ def offered(pack):
 class ClientPacks(unittest.TestCase):
     def test_every_pack_is_complete(self):
         self.assertEqual(len(weapons()), 69)
-        for weapon in weapons():
+        self.assertEqual(set(entries()) - set(weapons()), {FS12 + '-pump'})
+        for weapon in entries():
             pack = build_pack(weapon)
             for item in offered(pack) | {r['mountedItemId'] for c in pack['assembly']['coupling'].values() for r in c['rules']}:
                 self.assertIn(item, pack['parts'], weapon)
             for part in pack['parts'].values():
                 for tuning in part['tuneIds']:
                     self.assertTrue(all(f['curveId'] in pack['curves'] for f in pack['tunes'][tuning]['functions']), tuning)
+
+    def test_pump_mode_is_its_own_entry(self):
+        run = lambda weapon, mode: builder_server.execute('evaluate', dict(weapon_id=weapon, mode=mode))
+        stock = {mode: (run(FS12, mode), run(FS12 + '-pump', mode)) for mode in ('sol', 'mp', 'bd')}
+        # Hip and ADS spread rows 13062/13063 (Warfare hip 13065), against 13060/13061 (Warfare hip 13064).
+        for mode, damage, hip, ads in (('sol', 18, 2.0, 0.4), ('mp', 25, 2.5, 0.4), ('bd', 18, 2.0, 0.4)):
+            pack, (semi, pump) = build_pack(FS12 + '-pump'), stock[mode]
+            self.assertEqual(pack['damageByMode'][mode]['flesh'], damage)
+            hip_row = pack['handling']['spreadProfiles'][f'authoring:part:{FS12}:mp:hipSpread' if mode == 'mp' else f'authoring:weapon:{FS12}:hipSpread']
+            self.assertEqual(hip_row['maximumSpreadDegrees']['horizontal'], hip)
+            self.assertEqual(pack['handling']['spreadProfiles'][f'authoring:weapon:{FS12}:adsSpread']['maximumSpreadDegrees']['horizontal'], ads)
+            self.assertEqual((semi['stats']['weaponId'], pump['stats']['weaponId'], pump['stats']['itemId']), (FS12, FS12 + '-pump', FS12))
+            self.assertAlmostEqual(semi['stats']['current']['weaponStats']['fireRateRpm'], 300, places=1)
+            self.assertAlmostEqual(pump['stats']['current']['weaponStats']['fireRateRpm'], 60 / 0.85, places=1)
+            self.assertEqual(pump['tier'], semi['tier'])
+        self.assertEqual(build_pack(FS12 + '-pump')['firingKickProfile']['firingAnimId'], 66)
+        self.assertEqual(build_pack(FS12)['firingKickProfile']['firingAnimId'], 67, 'the normal FS-12 is unchanged')
+        catalog = {w['id']: w for w in builder_server.catalog()['weapons']}
+        base, pump = catalog[FS12], catalog[FS12 + '-pump']
+        self.assertEqual((pump['baseId'], pump['name'], pump['price'], pump['tier']), (FS12, base['name'] + ' (Pump)', base['price'], base['tier']))
 
     def test_rail_positions_follow_the_notch_count(self):
         self.assertEqual([grid(n) for n in (3, 5, 6, 7, 9, 11, 13, 15)],

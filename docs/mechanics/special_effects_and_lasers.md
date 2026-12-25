@@ -34,7 +34,7 @@ Open calculator/modeling gaps:
 | Incoming-hit sway | Fixed 2026-12-20: `hitCameraSway` and `hitGunSway` read the client's two attributes, so `13540000003`, `13050000370` and `13050000334` count. |
 | Unconsumed numeric targets | Supersprint-to-fire (`13020000355`), velocity-only range (`13020000572`), bow charge (`13470000002`), optic zoom (`13370000001`), crouch/prone breath factors. |
 | Combat profile/shot behavior | Head multiplier (`13020000173`), attacker damage-profile replacements, projectile/ammo/hit-count changes (`13020000603`). |
-| Weapon timing | Weapon `18030000006` reports `legacySourceHasNoSinglePumpSchedule` (unmodeled). |
+| Weapon timing | The FS-12's pump mode is [its own entry](game_client_weapon_mechanics.md#fs-12-pump-mode) (2026-12-26). |
 | Capability captions | Optical zoom/clarity, sound/flash suppression, laser visibility, tactical stance, and active flash/blinding are unmodeled and not shown in the picker. |
 
 ## Reproduce and validate

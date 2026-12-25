@@ -162,5 +162,7 @@ export async function executeModel(input,modules) {
   for(const m of build.mounted.filter(m=>m.source==='equipped')) {
     if(!Number.isFinite(costs[m.itemId])) missing.push(m.itemId);else total+=costs[m.itemId];
   }
+  // A pump entry (tools/client_packs.py pump_pack) reports its own id; itemId is the weapon item, for its picture.
+  stats.itemId=pack.weaponId;stats.weaponId=pack.entryId??pack.weaponId;
   return {build,stats,effective_stats,ignored_stat_ids:ignoredStatIds(pack),fire_timing_parts:fireTimingParts(pack,r.mode),controls,tunes,comparisons,response_curve,optimization,display:pack.display.objects,cost:r.mode==='mp'||missing.length?null:total,missing,tier:shop.weapons[pack.weaponId],provenance:input.provenance};
 }

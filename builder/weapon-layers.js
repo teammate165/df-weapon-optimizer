@@ -172,7 +172,7 @@ export function createWeaponImage({canvas,fallback,caption}) {
   caption.textContent='';caption.title='';canvas.parentElement.classList.add('assembly-loading');
   caption.tabIndex=-1;caption.removeAttribute('role');
   try {
-   const result=await composeWeapon(model.stats.weaponId,mounted);if(current!==serial)return;
+   const result=await composeWeapon(model.stats.itemId,mounted);if(current!==serial)return;
    canvas.width=result.width;canvas.height=result.height;canvas.getContext('2d').drawImage(result,0,0);
    canvas.hidden=false;fallback.hidden=true;canvas.dataset.status='ready';canvas.dataset.assemblyKey=next;
    canvas.setAttribute('aria-label',`${weaponName} current attachment configuration`);

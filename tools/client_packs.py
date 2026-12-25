@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / 'data'  # tools/compare_client_release.py points it at an older copy
 OUT = DATA / 'client_frame.json'
 MODES = ('sol', 'mp', 'bd')
+PUMP = '-pump'  # a weapon's pump mode is its own entry: '<weapon id>-pump'
 FIRE_MODES = ('Single', 'Auto', 'Burst')  # the order packs list them in
 RARITY = {1: '白', 2: '绿', 3: '蓝', 4: '紫', 5: '橙', 6: '红'}
 WEAPON_CATEGORIES = {'1801': 'assaultRifle', '1802': 'submachineGun', '1803': 'shotgun', '1804': 'lightMachineGun',
@@ -200,7 +201,59 @@ def assembly(weapon_id, parts):
             'extraOccupancy': {i: {'occupiedSocketIds': client['extraOccupancy'][i]} for i in parts if i in client['extraOccupancy']}}
 
 
+def pump_entries():
+    """{entry id: weapon id} of the pump modes scored as weapons of their own (FS-12)."""
+    return {entry: entry.removesuffix(PUMP) for entry in _json('client_rows.json')['swaps'] if entry.endswith(PUMP)}
+
+
+def entries():
+    """Everything the Workshop offers: the weapons and their pump modes."""
+    return weapons() + sorted(pump_entries())
+
+
+def pump_pack(entry_id):
+    """The weapon's pack with its pump mode's rows and timing (the client's TacticalEffective swaps) as its own.
+    `weaponId` stays the item's, so sockets, prices and limits need nothing; `entryId` names the entry."""
+    weapon_id = pump_entries()[entry_id]
+    pack, rows, kick = build_pack(weapon_id), _json('client_rows.json'), _json('client_firing_anim.json')
+    pack['entryId'] = entry_id
+    ref, seen = f'authoring:weapon:{weapon_id}:', {}
+    tables = [pack[section][table] for section, table in TABLES.values()]
+    for mode, swaps in rows['swaps'][entry_id].items():
+        for _, pid in swaps:
+            kind = pid.split(':')[-1]
+            row = next(r[pid] for r in rows['profiles'].values() if pid in r)
+            # The row in force in this mode: the weapon's own swap for it, its per-mode row, or the row all modes share.
+            own = (f'authoring:part:{weapon_id}:{mode}:{kind}', f'{ref}{mode}:{kind}', ref + kind)
+            place, table = next((p, t) for p in own for t in tables if p in t)
+            if seen.setdefault(place, row) != row:
+                raise ValueError(f'{entry_id}: modes disagree on {place}')
+            table[place] = copy.deepcopy(row)
+        damage = pack['combat']['damageProfiles'][f'{ref}{mode}:damage']
+        pack['damageByMode'][mode].update(flesh=damage['baseDamage'], armor=damage['baseArmorDamage'])
+
+    timing = {tuple(sorted((t, v) for _, t, _, v, scope in ops
+                           if scope == 'TacticalEffective' and t in ('FireInterval', 'FireCD', 'ChamberTime')))
+              for ops in _json('client_part_effects.json')['items'][weapon_id].values()}
+    kicks = set(kick['swaps'][entry_id].values())
+    if len(timing) != 1 or len(kicks) != 1:
+        raise ValueError(f'{entry_id}: modes disagree on timing or kick')
+    timing, control = dict(timing.pop()), pack['weapon']['fireControl']
+    # The interval already holds the pump, as on the M870 (71 rpm for the FS-12; user decision 2026-12-26).
+    control['fireIntervalSeconds'] = control['sdkTiming']['fireInterval'] = timing['FireInterval']
+    control['sdkTiming'].update(fireCd=timing['FireCD'], chamberTime=timing['ChamberTime'])
+    control['supportedModes'] = ['Single']
+    pack['combat']['specialFire'].update(weaponProfile={'supportedModes': ['Single'], 'scheduleStatus': 'ordinary'},
+                                         explicitlyUnmodeled={'weapon': None, 'items': {}})
+    pack['firingKickProfile'] = copy.deepcopy(kick['rows'][str(kicks.pop())])
+    for mode, ops in pack['effectsByItemId'][weapon_id].items():
+        pack['effectsByItemId'][weapon_id][mode] = [op for op in ops if op['scope'] != 'TacticalEffective']
+    return pack
+
+
 def build_pack(weapon_id):
+    if weapon_id.endswith(PUMP):
+        return pump_pack(weapon_id)
     data, extra = _json('client_frame.json'), extras()
     numeric, rows = _json('client_part_effects.json'), _json('client_rows.json')
     fields = _json('client_weapons.json')['weapons'][weapon_id]
