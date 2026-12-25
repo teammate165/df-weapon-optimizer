@@ -19,7 +19,7 @@ import {spawn} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve as resolvePath} from 'node:path';
 import {exportModel} from './export_rust_model.mjs';
-import {addQuickBuild, checkResult, firstRequest, exactOrdinaryResult, prepareSolve, replayRow} from './rust_core.mjs';
+import {exactOrdinaryResult, prepareSolve, replayRow, solveAndCheck} from './rust_core.mjs';
 
 // Moved to the host-neutral core (2026-12-08); re-exported for existing callers.
 export {exactOrdinaryResult, replayRow};
@@ -111,21 +111,23 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
   if (checkpoint) args.push('--checkpoint', checkpoint);
   if (resume) args.push('--resume', resume);
   if (progress || onProgress) args.push('--progress', '--progress-seconds', String(progressSeconds));
-  const solveStarted = performance.now();
   // Diagnostics asked for through ACCEL_* variables always show.
   const onLog = progress || Object.keys(process.env).some(key => key.startsWith('ACCEL_') && key !== 'ACCEL_SCRATCH') ? chunk => process.stderr.write(chunk) : undefined;
-  const out = await runSolver(binary, args, {model, request: JSON.stringify(quick ? firstRequest(solverRequest) : solverRequest)}, {
-    onProgress: onProgress ?? (progress ? row => console.error(JSON.stringify(row)) : undefined),
-    onLog, stopOnSigint, signal});
-  out.solve_wall_ms = Math.round(performance.now() - solveStarted);
-  checkResult(out, {pack, mode, weights, modules, shop, prices, limits, minimums, patternConstraint, objective, stock});
-  if (quick) {
-    const step = (quickRequest, limit) => runSolver(binary, ['solve', '--stdin', '--seconds', String(limit), ...extraArgs,
-      ...(threads ? ['--threads', String(threads)] : []), ...(onProgress ? ['--progress', '--progress-seconds', String(progressSeconds)] : [])],
-    {model, request: JSON.stringify(quickRequest)}, {onProgress: onProgress && (line => onProgress({...line, ph: 'quick'})), onLog, stopOnSigint, signal});
-    await addQuickBuild(out, {solve: step, pack, mode, weights, modules, shop, prices, solverRequest, limits, minimums, patternConstraint, signal,
-      seconds: seconds > 0 ? seconds - out.solve_wall_ms / 1e3 || -1 : 0});
-  }
+  const report = onProgress ?? (progress ? row => console.error(JSON.stringify(row)) : undefined);
+  let wallMs;
+  const solve = async (request, limit, isQuick) => {
+    const solveStarted = performance.now();
+    args[args.indexOf('--seconds') + 1] = String(limit);
+    // A checkpoint belongs to the first search.
+    const own = isQuick ? args.filter((arg, i) => !['--checkpoint', '--resume'].some(flag => arg === flag || args[i - 1] === flag)) : args;
+    const out = await runSolver(binary, own, {model, request: JSON.stringify(request)}, {onLog, stopOnSigint, signal,
+      onProgress: report && isQuick ? line => report({...line, ph: 'quick'}) : report});
+    wallMs ??= Math.round(performance.now() - solveStarted);
+    return out;
+  };
+  const out = await solveAndCheck({solve, quick, seconds, signal, pack, mode, weights, modules, shop, prices, solverRequest,
+    limits, minimums, patternConstraint, objective, stock});
+  out.solve_wall_ms = wallMs;
   out.export_ms = Math.round(exportMs);
   out.model_file = modelFile;
   return out;

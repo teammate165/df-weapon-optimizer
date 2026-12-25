@@ -163,7 +163,7 @@ def todo_budget_errors(staged):
 
 
 # GLOSSARY.md "Retired terms" that read as current solver names. Partition is left out: it is also an ordinary word.
-RETIRED_TERMS = re.compile(r'\b(Exact ordinary|Accelerated solver|Hardware acceleration|WebGPU starts)\b|\bAnytime (search|optimizer|method)\b', re.I)
+RETIRED_TERMS = re.compile(r'\b(Exact ordinary|Lowest Recoil|Accelerated solver|Hardware acceleration|WebGPU starts)\b|\bAnytime (search|optimizer|method)\b', re.I)
 HISTORY_WORDS = re.compile(r'\b(retired|historical|formerly|renamed|superseded|archived)\b', re.I)
 HISTORY_DOCS = re.compile(r'(^|/)archive/|^docs/(superpowers|research|adr)/|^docs/sweeps/|^GLOSSARY\.md$|retro')
 

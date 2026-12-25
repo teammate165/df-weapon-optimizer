@@ -53,7 +53,9 @@ node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <dir>] [--request 
 node tools/bench_rust.mjs [--only <name,...>] [--runs N] [--baseline <json>] [--out <json>]   # benchmark cases (data/rust_benchmarks.json) with replay; --runs adds a min/max/SD spread line; waits for other proofs
 node tools/verify_rust.mjs [--data <dir>] [--accept]   # build + every Rust check in parallel, printing each as it finishes and flagging slow ones; certificates vs the standing baseline; --accept takes deliberate certificate changes, at once when the last run already checked the same code and data
 node tools/diff_rust.mjs --control <old exe> [--weapons bench|all|ids] [--modes bd,sol,mp] [--weights default,pattern,camera,kick | --objectives grid] [--limits adsTime:-4%,adsTime:-10%]   # two builds over a request grid (Custom lists with --objectives): identical/tie/different/new/lost
-ACCEL_WHY=1 ACCEL_PROFILE=1   # solver env: why nodes are kept and fail to pin; time split (stderr)
+ACCEL_WHY=1 ACCEL_PROFILE=1   # any ACCEL_ variable also shows the solver's log, quick-search steps included; solver env: why nodes are kept and fail to pin; time split (stderr)
+python tools/file_users.py <file>   # which program holds a file open, when a build fails with "os error 32" (the game holds solver.exe while it runs)
+node tools/bench_wasm.mjs --weapons <id,...>   # what the site returns in 30 s (Quick and alternates, one thread); run before and after a solver or legality change
 ACCEL_TEST_NODE_DELAY_US=1000   # solver env for tests: sleep per node, so a stop lands mid-search on any weapon
 python tools/run_sweep.py new <name> [--threads N] ...           # sweep on the Rust solver (binary frozen into the snapshot)
 node tests/rust_workshop_browser.cjs          # local Workshop: Rust (local) MP5 certified, stopped CI-19 (starts its own server)

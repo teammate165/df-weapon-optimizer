@@ -5,6 +5,7 @@ import io
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -71,6 +72,15 @@ class UnbuiltSolverTest(unittest.TestCase):
         finally:
             run_tests.RUST_BINARY = binary
         self.assertEqual((jobs, not_run), ([('kick_score', [])], ['rust_scoring']))
+
+
+    def test_a_build_older_than_its_source_is_not_current(self):
+        with tempfile.TemporaryDirectory() as folder:
+            binary = Path(folder) / 'solver'
+            binary.write_bytes(b'')
+            self.assertTrue(run_tests.is_current(binary))
+            os.utime(binary, (0, 0))
+            self.assertFalse(run_tests.is_current(binary))
 
 
 class TimeoutTest(unittest.TestCase):

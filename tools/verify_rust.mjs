@@ -132,7 +132,13 @@ const started = performance.now();
 if (!flags['skip-build']) {
   const build = await run('build', 'cargo', ['build', '--release', '--manifest-path', 'solver/Cargo.toml']);
   results.push(build);
-  if (build.code !== 0) report();
+  if (build.code !== 0) {
+    if (process.platform === 'win32' && readFileSync(build.log, 'utf8').includes('os error 32')) {
+      const users = spawnSync('python', ['tools/file_users.py', DEFAULT_BINARY], {cwd: REPO, encoding: 'utf8'});
+      console.log(`solver.exe is held open by: ${(users.stdout || users.stderr).trim()}`);
+    }
+    report();
+  }
 }
 const key = inputsKey();
 if (flags.accept && !flags.baseline && existsSync(lastRun)) {

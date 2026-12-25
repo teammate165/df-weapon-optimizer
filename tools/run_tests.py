@@ -194,10 +194,16 @@ def run(args, default_data):
             server.terminate()
 
 
+def is_current(binary):
+    """Built since the last solver edit? A locked solver.exe once kept its old build through a day of edits."""
+    sources = [*(ROOT / 'solver/rust/src').rglob('*.rs'), ROOT / 'solver/Cargo.lock']
+    return binary.exists() and binary.stat().st_mtime >= max(path.stat().st_mtime for path in sources)
+
+
 def split_unbuilt(jobs):
-    """(jobs that can run, names of those whose solver build is missing)."""
+    """(jobs that can run, names of those whose solver build is missing or older than its source)."""
     missing = [name for name, _ in jobs if name in NEEDS_SOLVER
-               and not (RUST_BINARY.exists() and (name != WASM_SOLVER or WASM_SOLVER_FILE.exists()))]
+               and not (is_current(RUST_BINARY) and (name != WASM_SOLVER or is_current(WASM_SOLVER_FILE)))]
     return [job for job in jobs if job[0] not in missing], missing
 
 
@@ -405,7 +411,7 @@ def finish(new_failures, data, browser, stamp, count, not_run=(), gates=()):
         print(f'SKIPPED {len(NODE_DATA) + len(NEEDS_SOLVER)} data-dependent solver tests (Rust, stat registry):'
               ' pass --data to run them')
     print(('FAILED: ' + ', '.join(new_failures) if new_failures else 'OK')
-          + (f'; NOT RUN, solver not built: {", ".join(not_run)} (cargo build --release --manifest-path solver/Cargo.toml; '
+          + (f'; NOT RUN, solver not built since its last edit: {", ".join(not_run)} (cargo build --release --manifest-path solver/Cargo.toml; '
              'tools/build_github_pages.py builds the WebAssembly one)' if not_run else '')
           + (f'; STILL TO RUN: {"; ".join(gates)}' if gates else ''))
     if stamp and not new_failures:

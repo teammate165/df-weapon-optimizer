@@ -41,8 +41,11 @@ A part that counts when two Operations builds are compared, such as a barrel, mu
 
 ## Objectives
 
-**Lowest Recoil**:
-The objective that minimizes the perceived recoil score. Handling breaks exact ties, then price.
+**Low Recoil**:
+The preset whose Max is the quick build. The lowest recoil itself is Custom with Perceived recoil.
+
+**Quick build**:
+The build that aims fastest while its felt recoil stays within 2% of the lowest ([rule](docs/optimization/category_rules.md#quick-build-2026-12-26)). The page shows it as Max; tools label it `Quick` and the lowest-recoil build `Max`.
 
 **Custom**:
 The objective that ranks builds on a player's ordered list of stats, each later stat breaking exact ties.
@@ -127,6 +130,9 @@ These appear in older documents, saved builds and request values. Do not use the
 
 **Exact ordinary**:
 The Node exact solver that the Rust solver replaced on 2026-12-21. The request value `exact_ordinary_staged` still means "exact search".
+
+**Lowest Recoil**:
+Low Recoil's name before 2026-12-26, when its Max was the lowest-recoil build. Handling broke exact ties, then price.
 
 **Accelerated solver**:
 The Rust solver's name before 2026-12-21.

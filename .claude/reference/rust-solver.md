@@ -41,13 +41,24 @@ Read these when the task needs them:
 
 ## Changing a score term
 
-Lowest Recoil's score lives in several places; a change is done when each has been updated or ruled out:
+Low Recoil's score lives in several places; a change is done when each has been updated or ruled out:
 
 - **Score:** `perceivedSum` (`tools/perceived_recoil.mjs`), its scale in `tools/optimizer_presets.mjs`, and `perceived_sum` (`scorer.rs`) in the same operation order.
 - **Model:** the `perceived` fields in `tools/rust_model.mjs` and `model.rs`, with both schema numbers.
 - **Bound:** the term is monotone in each input at its bounded side (`boxeval.rs`). `uses_timing` is true when a term reads the firing schedule, and `core_loss_targets` covers every target it reads. Argue it in the pruning proofs.
 - **Stamp:** `RECOIL_SCORING`, once per released change.
 - **Readers:** both scripts in `docs/research/weapon_*.mjs`, the help text in `builder/app.js`, `recoil_generator.md`, `tests/perceived_recoil.mjs`.
+
+## Changing which builds are legal
+
+A rule that forbids or allows builds lives in several places; a change is done when each has been updated or ruled out:
+
+- **Exact:** `compileMounts` (`tools/scip_mount_model.mjs`), which the exporter calls.
+- **Coordinate passes:** `evaluate` in `tools/pass_optimizer.mjs`.
+- **Brute force:** all four `selections(sockets)` loops in `tests/native_oracle.mjs`. Left out, the oracle reports a better build that the rule forbids.
+- **Tests and docs:** `tests/special_effects.mjs`, `tests/test_special_effects.py`, `docs/mechanics/special_effects_and_lasers.md`.
+- **Baseline:** check that every changed benchmark row's old build broke the rule, then `verify_rust.mjs --accept`.
+- **Speed:** `tools/bench_wasm.mjs` before and after. The riser rule slowed proofs on hard weapons with every gate green.
 
 ## Search
 
@@ -65,7 +76,7 @@ Lowest Recoil's score lives in several places; a change is done when each has be
 - **Constraints:** `stat_limits` on any registered detailed stat, `minimum_stats` floors, and the pattern cap, which the front door computes with `createPatternConstraint`.
 - **Budget** is the attachment budget. Operations defaults to 300,000 here (`OPERATIONS_BUDGET`); the page sends its total budget minus the weapon's price.
 - **Operations alternates** ([design](../../docs/superpowers/specs/2026-12-22-operations-max-alternates-design.md), [proof](../../docs/optimization/pruning_proofs.md#operations-alternates-2026-12-22)): `alternates: true`, set by `prepareSolve` for `sol` unless `max_only`. `tools/build_difference.mjs` decides what counts as different, for Coordinate passes too; `checkResult` counts it again.
-- **Quick build** ([rule](../../docs/optimization/category_rules.md#quick-build-2026-12-26)): `quick: {stat, precision}` with `recoil_max` bisects one stat limit in `quick_search` (`main.rs`). `tools/quick_build.mjs` builds the request from Max.
+- **Quick build** ([rule](../../docs/optimization/category_rules.md#quick-build-2026-12-26)): `quick: {stat, precision}` with `recoil_max` bisects one stat limit in `quick_search` (`main.rs`). `tools/quick_build.mjs` builds the request from Max. With `quick.alternates`, `quick_alternates_search` then finds each alternate as the quick build among those that differ enough (`Options::apart`); the first solve runs as `firstRequest` (Max only).
 - **Custom** ([design](../../docs/superpowers/specs/2026-12-12-priority-objective-design.md)): `objective: [{stat, direction}]`, 1–8 main or registered detailed stats.
   - A row ranks as `(loss, tail)`. The loss is priority 1's `100·v/stock` (when higher is better, `200 − 100·v/stock`), and the tail holds every entry's raw key.
   - A stock value ≤ 0 runs Max only; an entry with no stock value is refused.

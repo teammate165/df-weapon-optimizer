@@ -7,7 +7,6 @@ import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_p
 import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs';
 import {timedRecoil} from './timed_recoil.mjs';
 import {firstRequest, solveQuick} from './quick_build.mjs';
-export {firstRequest};
 import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs';
 
 // The request keys the Rust solver models: Lowest Recoil with every constraint Exact ordinary accepts
@@ -158,7 +157,7 @@ export function checkResult(out, {pack, mode, weights, modules, shop, prices, li
 /** Add the quick build to a checked Lowest Recoil result, as a row labelled Quick; without one, `out.quick_note` says why.
  * In Operations its alternates follow: each differs enough from the quick build (Max without one) and the alternate before.
  * `solve(request, seconds)`; `seconds`: what is left of the search time (0: no limit). */
-export async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, prices, solverRequest, limits, minimums, patternConstraint,
+async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, prices, solverRequest, limits, minimums, patternConstraint,
   seconds, signal}) {
   const max = out.results.find(row => row.label === 'Max');
   if (!max || out.objective || out.exit === 1) return out;
@@ -194,6 +193,21 @@ export async function addQuickBuild(out, {solve, pack, mode, weights, modules, s
     shown.push(alternate.row);
   }
   if (shown.length < 3) out.alternates_note = alternatesNote(shown.length - 1, quick.complete === true && certified);
+  return out;
+}
+
+/** One whole search, the same for the site, the local solver and tools/bench_wasm.mjs: solve, check every row, then with
+ * `quick` the quick build in what is left of `seconds` (0: no limit). `solve(solverRequest, seconds, isQuick)` runs the
+ * solver once; `context`: what `checkResult` takes, plus `solverRequest`. */
+export async function solveAndCheck({solve, quick = false, seconds = 0, signal, ...context}) {
+  const started = performance.now(), {solverRequest} = context;
+  const out = await solve(quick ? firstRequest(solverRequest) : solverRequest, seconds, false);
+  if (out.stopped) out.ignored_stat_limits = ignoredStatLimits(context.pack, context.limits);
+  checkResult(out, context);
+  if (quick) {
+    await addQuickBuild(out, {...context, signal, solve: (request, left) => solve(request, left, true),
+      seconds: seconds > 0 ? seconds - (performance.now() - started) / 1e3 || -1 : 0});
+  }
   return out;
 }
 

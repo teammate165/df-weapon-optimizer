@@ -50,9 +50,9 @@ async function rustSolve(input,runId){
   rustStop=controller;
   try{
     const {request,pack,shop,prices,provenance,onProgress}=input;
-    const [wasm,core,{buildRustModel},{defaultRecoilWeights},{ignoredStatLimits}]=await Promise.all([
+    const [wasm,core,{buildRustModel},{defaultRecoilWeights}]=await Promise.all([
       import('./wasm-solver.mjs'),import('./model/rust_core.mjs'),import('./model/rust_model.mjs'),
-      import('./optimizer_weights.mjs'),import('./model/detailed_stat_values.mjs')]);
+      import('./optimizer_weights.mjs')]);
     rustModule??=wasm.compileWasm(new URL('./solver.wasm',import.meta.url))
       .catch(error=>{throw Error(`WebAssembly did not load: ${error.message}`);});
     const module=await rustModule;
@@ -64,15 +64,10 @@ async function rustSolve(input,runId){
     const dataVersion=provenance?.data_version??null;
     const runtimeHash=new URL(import.meta.url).searchParams.get('v')??dataVersion;
     const model=buildRustModel({pack,shop,prices,mode,modules,request:constraints,stamp:{runtimeHash,dataVersion}});
-    const seconds=request.time_limit_seconds??30,started=performance.now();
-    const out=await wasm.solveWasm({module,model,solverRequest:request.quick_build===true?core.firstRequest(solverRequest):solverRequest,seconds,hookMs:250,
-        signal:controller.signal,onProgress:line=>onProgress(core.workshopProgress(line.hook))});
-    if(out.stopped)out.ignored_stat_limits=ignoredStatLimits(pack,limits);
-    core.checkResult(out,{pack,mode,weights,modules,shop,prices,limits,minimums,patternConstraint,objective,stock});
-    if(request.quick_build===true)await core.addQuickBuild(out,{pack,mode,weights,modules,shop,prices,solverRequest,limits,minimums,patternConstraint,
-      signal:controller.signal,seconds:seconds>0?seconds-(performance.now()-started)/1e3||-1:0,
-      solve:(solverRequest,seconds)=>wasm.solveWasm({module,model,solverRequest,seconds,hookMs:250,signal:controller.signal,
-        onProgress:line=>onProgress(core.workshopProgress({...line.hook,ph:'quick'}))})});
+    const out=await core.solveAndCheck({pack,mode,weights,modules,shop,prices,solverRequest,limits,minimums,patternConstraint,objective,stock,
+      quick:request.quick_build===true,seconds:request.time_limit_seconds??30,signal:controller.signal,
+      solve:(solverRequest,seconds,isQuick)=>wasm.solveWasm({module,model,solverRequest,seconds,hookMs:250,signal:controller.signal,
+        onProgress:line=>onProgress(core.workshopProgress(isQuick?{...line.hook,ph:'quick'}:line.hook))})});
     if(out.exit===1){
       const bad=out.results.find(row=>row.replay!=='identical');
       throw Error(`WebAssembly result failed native replay: ${bad?.label} ${JSON.stringify(bad?.replay)}`);

@@ -27,7 +27,7 @@ The request value `exact_ordinary_staged` means "exact search" and is the Worksh
 1. `static-client.js` `wasmRoute` sends worker action `rust-solve`.
 2. `tools/rust_core.mjs` (`workshopConstraints`, `prepareSolve`) and `rust_model.mjs` build the model. Both are host-neutral.
 3. `builder/wasm-solver.mjs` runs `solver.wasm` in a nested worker, over a hand-written WASI shim.
-4. `checkResult` replays every row; `workshopResult` returns them with `solver.engine: 'wasm'`.
+4. `solveAndCheck` (`rust_core.mjs`) runs the steps, shared with `rust_solve.mjs` and `bench_wasm.mjs`: solve, `checkResult`, then the quick build. `checkResult` replays every row; `workshopResult` returns them with `solver.engine: 'wasm'`.
 
 - **Stop:** `client.stop(run_id)` sends `rust-stop` outside the worker's queue, which terminates the nested worker and keeps the last `--hook-ms` rows as Best found.
 - **Failure** (load, refusal, replay mismatch) is the search's error. No other exact solver exists to fall back to.
