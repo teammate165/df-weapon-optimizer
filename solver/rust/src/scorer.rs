@@ -310,7 +310,7 @@ pub fn default_weights(p: &Perceived) -> Vec<(String, f64)> {
 }
 
 /// `tools/perceived_recoil.mjs` `kickFade`: the kick's scale at this 20-shot time, 1 at stock.
-fn kick_fade(string_ms: f64, s: &Perceived) -> f64 {
+pub(crate) fn kick_fade(string_ms: f64, s: &Perceived) -> f64 {
     if !(string_ms > 0.0) || !(s.fade_ms > 0.0) {
         return 1.0;
     }

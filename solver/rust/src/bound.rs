@@ -634,8 +634,8 @@ pub struct NodeInfo {
     pub contrib: Contrib,
     pub fixed: Contrib,
     pub controls: Vec<TuneControl>,
-    child: Option<usize>,
-    active: Atom,
+    pub(crate) child: Option<usize>,
+    pub(crate) active: Atom,
     timing_writer: bool,
     /// Tuning that writes a timing target makes the schedule depend on positions (no fixed schedule).
     pub timing_tuned: bool,
@@ -649,9 +649,9 @@ pub struct Bounder {
     pub levels: Levels,
     pub budget: f64,
     /// Group index by key, root group.
-    root: usize,
+    pub(crate) root: usize,
     /// Per group: per slot, (decision group or None, node indices).
-    slots: Vec<Vec<(Option<usize>, Vec<usize>)>>,
+    pub(crate) slots: Vec<Vec<(Option<usize>, Vec<usize>)>>,
     /// Summary table per (group, slot).
     tables: Vec<Vec<Table>>,
     /// Native mount order rank of each node.

@@ -871,6 +871,7 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
         }
     }
     let mut attempts = 0usize;
+    let (mut priced, mut na) = (None, 0usize);
     while checked < samples && attempts < samples * 50 {
         attempts += 1;
         // A random legal layout: each group in order takes a random choice that keeps the assignment possible.
@@ -971,6 +972,29 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
                 eprintln!("PARTIAL SLIDERS VIOLATION depth {cut} {:?}: refuted, exact {loss}", config);
             }
         }
+        {
+            // The sample, and the layout's best tuning: there the bound is tight, so an error shows.
+            let tuned = best_tuning(p, b, &config, &mounted, cost, &mut TuneStats::default(), None)?;
+            let rows: Vec<(&solver::fold::Tunes, f64)> = [(&_tunes, loss)].into_iter().chain(tuned.iter().map(|r| (&r.tunes, r.loss))).collect();
+            for (tunes, loss) in rows {
+            let state = solver::fold::evaluate(p, &mounted, tunes)?;
+            let own = b.eval.limits.stats.iter().map(|x| Ok(solver::stats::value(p, &state, &p.model.detailed_stats[x.stat].value)?.num())).collect::<Result<Vec<f64>, String>>()?;
+            let priced = priced.get_or_insert_with(|| solver::priced::Priced::new(p, b, legality));
+            // This prefix, and the whole build.
+            for (at, cost) in [(prefix.clone(), pc), (assign.clone(), cost)] {
+                s.set(&at);
+                match priced.refutes(p, b, &mut s, cost, Some(loss), Some(&own)) {
+                    Some(true) => {
+                        violations += 1;
+                        eprintln!("PRICED VIOLATION depth {cut} refuted, exact {loss} own {own:?} {} {:?}", solver::priced::LAST.with(|l| l.borrow().clone()), config);
+                    }
+                    None => na += 1,
+                    _ => {}
+                }
+            }
+            }
+            s.set(&prefix);
+        }
         // A pinned prefix: the layout's best loss must equal the decided purchases' best loss, its best row must
         // use a listed loss-optimal tuning, and its handling must not be below the tie-set handling bound.
         if nb.feasible && nb.core.is_some() {
@@ -1031,7 +1055,7 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
             }
         }
     }
-    println!("{}", serde_json::json!({"samples": checked, "prefix_checks": prefix_checks, "pinned_checks": pinned_checks, "tune_checks": tune_checks, "violations": violations, "min_gap": worst_gap, "mean_loss": loss_sum / checked as f64, "mean_gap": gap_sum / checked as f64, "weapon": p.model.weapon_id}));
+    println!("{}", serde_json::json!({"samples": checked, "priced_na": na, "prefix_checks": prefix_checks, "pinned_checks": pinned_checks, "tune_checks": tune_checks, "violations": violations, "min_gap": worst_gap, "mean_loss": loss_sum / checked as f64, "mean_gap": gap_sum / checked as f64, "weapon": p.model.weapon_id}));
     Ok(if violations == 0 { 0 } else { 1 })
 }
 

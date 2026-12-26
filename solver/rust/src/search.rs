@@ -970,6 +970,8 @@ struct Worker<'a> {
     refutes: Vec<(u64, u64, u64)>,
     /// The setting that last kept a node, by its mounted items with sliders (`tune::refuted`).
     settings: HashMap<Vec<usize>, Vec<usize>>,
+    /// `ACCEL_PRICED` (diagnostic).
+    priced: Option<crate::priced::Priced>,
     id: usize,
     p: &'a Prepared,
     b: &'a Bounder,
@@ -1579,6 +1581,50 @@ impl<'a> Worker<'a> {
         if n.pinned || !self.b.eval.limits.any() {
             return false;
         }
+        use crate::priced::{self, Mode};
+        let mode = priced::mode();
+        if mode != Mode::Unset {
+            if mode == Mode::Neither || self.b.eval.limits.recoil_max.is_none() {
+                return false;
+            }
+            // Count mode tests a sample of the nodes; the rest get today's sampled slider check.
+            static EVERY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+            let every = *EVERY.get_or_init(|| std::env::var("ACCEL_PRICED_EVERY").ok().and_then(|x| x.parse().ok()).unwrap_or(1));
+            self.rng = self.rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            if mode == Mode::Count && (self.rng >> 33) % every != 0 {
+                return self.sliders_today(n);
+            }
+            self.s.assignment.copy_from_slice(&n.assign);
+            self.s.touch();
+            let t = Instant::now();
+            let out = self.priced.get_or_insert_with(|| priced::Priced::new(self.p, self.b, self.legality))
+                .refutes(self.p, self.b, &mut self.s, n.selected_cost, self.b.eval.limits.recoil_max, None);
+            priced::add(4, t.elapsed().as_nanos() as u64);
+            let hit = out == Some(true);
+            if out.is_none() {
+                priced::add(8, 1);
+            }
+            if mode == Mode::Only || mode == Mode::Both && hit {
+                priced::add(if hit { 1 } else { 3 }, 1);
+                return hit;
+            }
+            let t = Instant::now();
+            let sliders = self.b.open_part(self.p, &mut self.s, n.selected_cost).is_some_and(|(open, timing, items)| {
+                let last = self.settings.entry(items.clone()).or_default();
+                crate::tune::refuted(self.p, self.b, &open, &timing, &items, REFUTE_BUDGET, &mut self.tune.bounds, last)
+            });
+            priced::add(5, t.elapsed().as_nanos() as u64);
+            priced::add(match (hit, sliders) { (true, true) => 0, (true, false) => 1, (false, true) => 2, _ => 3 }, 1);
+            if std::env::var_os("ACCEL_PRICED_TRACE").is_some() {
+                priced::LAST.with(|l| eprintln!("T {} {} d{} {}", hit as u8, sliders as u8, n.depth, l.borrow()));
+            }
+            // Count: the tree is the one an unsampled slider check leaves.
+            return sliders;
+        }
+        self.sliders_today(n)
+    }
+
+    fn sliders_today(&mut self, n: &Node) -> bool {
         let (seen, checked, refuted) = &mut self.refutes[n.depth];
         *seen += 1;
         if *checked >= 2 && *refuted * 3 < *checked && *seen % REFUTE_SAMPLE != 0 {
@@ -2241,6 +2287,7 @@ impl<'a> Search<'a> {
                 goal_floors: HashMap::new(),
                 refutes: vec![(0, 0, 0); self.legality.groups.len() + 1],
                 settings: HashMap::new(),
+                priced: None,
                 pinned: &pinned,
                 s: self.legality.session(),
                 tune: TuneStats {
@@ -2523,6 +2570,9 @@ impl<'a> Search<'a> {
                 total_nodes: out.total_nodes,
                 frontier_peak: out.frontier_peak,
             });
+        }
+        if crate::priced::mode() != crate::priced::Mode::Unset {
+            eprintln!("{}", crate::priced::report());
         }
         if crate::why::on() {
             eprintln!("{}", crate::why::report());

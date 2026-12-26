@@ -188,13 +188,13 @@ pub struct BoxIn {
     pub ratios: [Iv; NSCALES],
 }
 
-struct Mapping {
-    main: usize,
-    target: usize,
-    kind: MappingType,
+pub(crate) struct Mapping {
+    pub(crate) main: usize,
+    pub(crate) target: usize,
+    pub(crate) kind: MappingType,
     /// Curve value per integer main value, from `lo`.
-    table: Vec<f64>,
-    lo: i64,
+    pub(crate) table: Vec<f64>,
+    pub(crate) lo: i64,
 }
 
 /// Per-request bound evaluator: scored target ids, relevant mappings and their curve tables.
@@ -203,11 +203,11 @@ pub struct Evaluator {
     /// Bucket ids of the main attributes that feed a scored target, and their bases.
     pub mains: Vec<u32>,
     pub main_bases: Vec<f64>,
-    mappings: Vec<Mapping>,
-    fallbacks: [Iv; SCORED],
+    pub(crate) mappings: Vec<Mapping>,
+    pub(crate) fallbacks: [Iv; SCORED],
     pub profiles: Vec<String>,
     pub weights: Vec<(String, f64)>,
-    pattern_kind: String,
+    pub(crate) pattern_kind: String,
     /// Does the kick term read the firing schedule (`kickFade`)?
     kick_fades: bool,
     /// Reachable main-attribute range the curve tables cover.
@@ -216,7 +216,7 @@ pub struct Evaluator {
     /// Velocity-tuning layer slot of each target that has one (bucket id, slot).
     pub velocity_layers: Vec<(u32, usize)>,
     /// Each limited detailed stat as an interval expression over a box, with its limit.
-    stat_bounds: Vec<(BExpr, f64, bool)>,
+    pub(crate) stat_bounds: Vec<(BExpr, f64, bool)>,
     /// Box slots each limited stat reads, in `stat_bounds` order.
     stat_slots: Vec<Vec<usize>>,
     /// Floors: (index into `mains`, base, minimum), in request order.
@@ -268,10 +268,10 @@ enum ObjBound {
 /// A value set of a JavaScript expression over a box: finite or infinite numbers inside `iv` (None: no number),
 /// and whether NaN or undefined is possible.
 #[derive(Clone, Copy, Debug)]
-struct JIv {
-    iv: Option<Iv>,
-    nan: bool,
-    undef: bool,
+pub(crate) struct JIv {
+    pub(crate) iv: Option<Iv>,
+    pub(crate) nan: bool,
+    pub(crate) undef: bool,
 }
 
 impl JIv {
@@ -310,7 +310,7 @@ impl JIv {
 
 /// A stat expression compiled against a box layout (`StatExpr` with slots and reachable profile data resolved).
 #[derive(Clone, Debug)]
-enum BExpr {
+pub(crate) enum BExpr {
     Const(JIv),
     /// read(reference, values) with more than one reachable profile: each profile's value, and their hull.
     Read { reference: String, values: Vec<(String, JIv)>, hull: JIv },
@@ -344,7 +344,7 @@ fn div_iv(a: Iv, d: Iv) -> Option<Iv> {
 }
 
 /// The fold of one bucket over a start range (`Buckets::value`): initial (or the start), then the fold fields.
-fn fold_box(t: &TargetBox, start: Iv) -> Iv {
+pub(crate) fn fold_box(t: &TargetBox, start: Iv) -> Iv {
     let s = match (t.initial, t.forced) {
         (Some(v), true) => v,
         (Some(v), false) => v.hull(start),
@@ -366,7 +366,7 @@ impl BExpr {
         }
     }
 
-    fn eval(&self, tb: &[TargetBox; SCORED], profile: Option<usize>, refs: Option<&Refs>) -> JIv {
+    pub(crate) fn eval(&self, tb: &[TargetBox; SCORED], profile: Option<usize>, refs: Option<&Refs>) -> JIv {
         match self {
             BExpr::Const(v) => *v,
             // A decided reference reads its own profile's value; otherwise the hull over every reachable profile.
@@ -794,7 +794,7 @@ impl Evaluator {
         Ok(e)
     }
 
-    fn weight(&self, key: &str) -> f64 {
+    pub(crate) fn weight(&self, key: &str) -> f64 {
         // Custom objectives score no recoil term unless they list perceived recoil (the request's weights are then
         // the default ones, set by the caller).
         if self.objective.custom && !self.objective.has_recoil() {
@@ -1035,7 +1035,7 @@ impl Evaluator {
 
     /// The box's targets with the main-attribute curve mappings applied, after the fold in model order. None when a
     /// main leaves its curve table.
-    fn mapped(&self, b: &BoxIn) -> Option<[TargetBox; SCORED]> {
+    pub(crate) fn mapped(&self, b: &BoxIn) -> Option<[TargetBox; SCORED]> {
         let mut tb = b.targets;
         for map in &self.mappings {
             let (lo, hi) = b.mains[map.main];
@@ -1063,7 +1063,7 @@ impl Evaluator {
     }
 
     /// Narrow the box to what the stat limits allow. False: no build in it meets them.
-    fn narrow(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn) -> bool {
+    pub(crate) fn narrow(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn) -> bool {
         !self.limits.any()
             || (self.limits_possible(tb, b)
                 && self.shave(tb, b)
@@ -1637,7 +1637,7 @@ impl Evaluator {
         if best.is_finite() { best } else { 0.0 }
     }
 
-    fn chart_lower(&self, p: &Prepared, h: Iv, v: Iv, timing: &Timing, profile: Option<usize>) -> f64 {
+    pub(crate) fn chart_lower(&self, p: &Prepared, h: Iv, v: Iv, timing: &Timing, profile: Option<usize>) -> f64 {
         let singles: &[bool] = match timing {
             Timing::Known(t) => {
                 if t.single {

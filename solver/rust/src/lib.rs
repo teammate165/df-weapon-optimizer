@@ -14,6 +14,7 @@ pub mod model;
 pub mod mounts;
 pub mod objective;
 pub mod packages;
+pub mod priced;
 pub mod scorer;
 pub mod search;
 pub mod shard;
