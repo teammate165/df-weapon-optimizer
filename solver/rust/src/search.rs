@@ -146,12 +146,6 @@ impl PinCache {
     }
 }
 
-/// Experiment switches (`ACCEL_PRICED_OFF`): 1 the whole test, 2 before pins, 4 this phase's cutoff, 8 also run without limits.
-fn priced_off() -> u32 {
-    static OFF: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *OFF.get_or_init(|| std::env::var("ACCEL_PRICED_OFF").ok().and_then(|x| x.parse().ok()).unwrap_or(0))
-}
-
 /// Diagnostic (`ACCEL_CHECK_LEGALITY`): compare every incremental legality check with the full one.
 fn check_legality() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -966,17 +960,8 @@ impl Shared {
 }
 
 /// One worker's own state: its legality session, tuning state, counters and buffers.
-/// Bounds one `Worker::sliders_refute` may spend: most refutations take fewer, and a node that survives uses them up.
-const REFUTE_BUDGET: u64 = 60;
-const REFUTE_SAMPLE: u64 = 64;
-
 struct Worker<'a> {
     goal_floors: HashMap<Vec<usize>, Option<(f64, f64)>>,
-    /// `sliders_refute` per depth: (nodes seen, checked, refuted).
-    refutes: Vec<(u64, u64, u64)>,
-    /// The setting that last kept a node, by its mounted items with sliders (`tune::refuted`).
-    settings: HashMap<Vec<usize>, Vec<usize>>,
-    /// `ACCEL_PRICED` (diagnostic).
     priced: Option<crate::priced::Priced>,
     id: usize,
     p: &'a Prepared,
@@ -1100,18 +1085,10 @@ impl<'a> Worker<'a> {
             };
             let t_pin = std::time::Instant::now();
             let claim = self.pinned.claim(&core, reuse);
-            // Most tunings of a Quick proof only showed that nothing fits; the priced test often shows it for far less.
-            if matches!(claim, Claim::Mine(_)) && priced_off() & 2 == 0 {
-                let (cap, phase) = self.priced_cap(assign, selected_cost);
-                if self.priced_refutes(selected_cost, cap) == Some(true) {
-                    self.pinned.finish(&core, None);
-                    if !phase {
-                        return None;
-                    }
-                    let node = Node { assign: assign.into(), depth, selected_cost, pinned: false, ties: None, loss: loss.max(next_up(cap.unwrap())), tail,
-                        open_costs: nb.costs.0.into_boxed_slice(), deferred: false };
-                    return Some(node);
-                }
+            // Most tunings of a Quick proof only showed that nothing fits; the priced bound often shows it for far less.
+            if matches!(claim, Claim::Mine(_)) && self.limits_refute(selected_cost) {
+                self.pinned.finish(&core, None);
+                return None;
             }
             let exact = match claim {
                 Claim::Hit(v) => v,
@@ -1593,71 +1570,28 @@ impl<'a> Worker<'a> {
         out
     }
 
-    /// `Priced::refutes` on the session's assignment, which may hold a node this phase could still use: does every
-    /// completion break a limit or lose more recoil than `cap`? None: the test does not apply.
-    fn priced_refutes(&mut self, selected_cost: f64, cap: Option<f64>) -> Option<bool> {
-        if priced_off() & 1 != 0 || !self.b.eval.limits.any() && priced_off() & 8 == 0 {
-            return None;
+    /// Do the stat limits and the recoil cap together leave no completion of the session's assignment
+    /// (`Priced::refutes`)? The node bound takes each stat's best on its own, so QBZ95-1 walked 170,000 nodes of sights
+    /// and patches under main parts whose sliders already ruled each other out.
+    fn limits_refute(&mut self, selected_cost: f64) -> bool {
+        if !self.b.eval.limits.any() {
+            return false;
         }
         let t = Instant::now();
         let out = self.priced.get_or_insert_with(|| crate::priced::Priced::new(self.p, self.b, self.legality))
-            .refutes(self.p, self.b, &mut self.s, selected_cost, if self.b.eval.objective.custom { None } else { cap }, None);
-        if let (Some(true), Some(target)) = (out, target_build()) {
-            let config = self.config_of(&self.s.assignment.clone());
-            if config.iter().all(|(slot, item)| target.iter().any(|t| *t == format!("{slot}={item}"))) {
-                eprintln!("priced drops target: cap {cap:?} cost {selected_cost} {} {config:?}", crate::priced::LAST.with(|l| l.borrow().clone()));
-            }
-        }
+            .refutes(self.p, self.b, &mut self.s, selected_cost, self.b.eval.limits.recoil_max, None);
         self.prof[8] += t.elapsed().as_secs_f64();
-        crate::priced::add(4, t.elapsed().as_nanos() as u64);
-        crate::priced::add(match out { None => 8, Some(true) => 1, _ => 3 }, 1);
-        out
+        out == Some(true)
     }
 
-    /// The recoil a node must beat to be used in this phase, and whether that is only this phase's.
-    fn priced_cap(&self, assign: &[u16], selected_cost: f64) -> (Option<f64>, bool) {
-        let hard = self.b.eval.limits.recoil_max;
-        let cut = if priced_off() & 4 != 0 { hard } else { self.view.loss_cutoff(assign, selected_cost).filter(|c| *c > 0.0) };
-        (cut, cut != hard)
-    }
-
-    /// Before a node is expanded: do its limits and recoil together leave no build (`Priced::refutes`)?
+    /// Before a node is expanded; a pinned one has its exact loss under the limits.
     fn sliders_refute(&mut self, n: &Node) -> bool {
-        if n.pinned {
+        if n.pinned || !self.b.eval.limits.any() {
             return false;
         }
-        self.refresh_view();
-        let (cap, phase) = self.priced_cap(&n.assign, n.selected_cost);
         self.s.assignment.copy_from_slice(&n.assign);
         self.s.touch();
-        match self.priced_refutes(n.selected_cost, cap) {
-            Some(true) if phase => {
-                // Too much recoil for this phase alone: a later one may still want it.
-                self.park(Node { loss: n.loss.max(next_up(cap.unwrap())), ..n.clone() });
-                true
-            }
-            Some(x) => x,
-            None => self.b.eval.limits.any() && self.sliders_today(n),
-        }
-    }
-
-    fn sliders_today(&mut self, n: &Node) -> bool {
-        let (seen, checked, refuted) = &mut self.refutes[n.depth];
-        *seen += 1;
-        if *checked >= 2 && *refuted * 3 < *checked && *seen % REFUTE_SAMPLE != 0 {
-            return false;
-        }
-        *checked += 1;
-        let t = Instant::now();
-        self.s.assignment.copy_from_slice(&n.assign);
-        self.s.touch();
-        let out = self.b.open_part(self.p, &mut self.s, n.selected_cost).is_some_and(|(open, timing, items)| {
-            let last = self.settings.entry(items.clone()).or_default();
-            crate::tune::refuted(self.p, self.b, &open, &timing, &items, REFUTE_BUDGET, &mut self.tune.bounds, last)
-        });
-        self.refutes[n.depth].2 += out as u64;
-        self.prof[8] += t.elapsed().as_secs_f64();
-        out
+        self.limits_refute(n.selected_cost)
     }
 
     /// Every legal completion of groups d..end within the budget, each bounded once as one composite choice.
@@ -2302,8 +2236,6 @@ impl<'a> Search<'a> {
                 shared: &shared,
                 pool: &pool,
                 goal_floors: HashMap::new(),
-                refutes: vec![(0, 0, 0); self.legality.groups.len() + 1],
-                settings: HashMap::new(),
                 priced: None,
                 pinned: &pinned,
                 s: self.legality.session(),
@@ -2587,9 +2519,6 @@ impl<'a> Search<'a> {
                 total_nodes: out.total_nodes,
                 frontier_peak: out.frontier_peak,
             });
-        }
-        if std::env::var_os("ACCEL_PROFILE").is_some() {
-            eprintln!("{}", crate::priced::report());
         }
         if crate::why::on() {
             eprintln!("{}", crate::why::report());

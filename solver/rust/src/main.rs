@@ -966,12 +966,6 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
             violations += 1;
             eprintln!("NODE VIOLATION depth {cut} {:?}: bound {} exact {loss}", config, nb.loss);
         }
-        if let Some((open, timing, items)) = b.open_part(p, &mut s, pc) {
-            if solver::tune::refuted(p, b, &open, &timing, &items, 2000, &mut 0, &mut Vec::new()) {
-                violations += 1;
-                eprintln!("PARTIAL SLIDERS VIOLATION depth {cut} {:?}: refuted, exact {loss}", config);
-            }
-        }
         {
             // The sample, and the layout's best tuning: there the bound is tight, so an error shows.
             let tuned = best_tuning(p, b, &config, &mounted, cost, &mut TuneStats::default(), None)?;
@@ -986,7 +980,7 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
                 match priced.refutes(p, b, &mut s, cost, Some(loss), Some(&own)) {
                     Some(true) => {
                         violations += 1;
-                        eprintln!("PRICED VIOLATION depth {cut} refuted, exact {loss} own {own:?} {} {:?}", solver::priced::LAST.with(|l| l.borrow().clone()), config);
+                        eprintln!("PRICED VIOLATION depth {cut} refuted, exact {loss} own {own:?} {:?}", config);
                     }
                     None => na += 1,
                     _ => {}
