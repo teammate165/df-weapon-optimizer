@@ -1314,6 +1314,32 @@ impl Evaluator {
         self.links = links;
     }
 
+    /// The factors one main-attribute curve can put on `target` ([1.0] when none writes it); None when a mapping sets
+    /// or adds to it, or two scale it, or the target has a velocity layer.
+    pub fn goal_curve(&self, target: u32) -> Option<Vec<f64>> {
+        let slot = self.target_ids.iter().position(|&t| t == target)?;
+        if self.velocity_layers.iter().any(|&(t, _)| t == target) {
+            return None;
+        }
+        let maps: Vec<&Mapping> = self.mappings.iter().filter(|m| m.target == slot).collect();
+        match maps[..] {
+            [] => Some(vec![1.0]),
+            [m] if matches!(m.kind, MappingType::DeltaThenScale) && m.table.iter().all(|v| v.is_finite()) => Some(m.table.clone()),
+            _ => None,
+        }
+    }
+
+    /// The (loss, first key) of a build whose only write to `target`, the one target the first entry reads, is the
+    /// Mult_C product `c`; None when that does not fix them.
+    pub fn goal_at(&self, target: u32, c: f64) -> Option<(f64, f64)> {
+        let Some((ObjBound::Expr(e), higher)) = self.obj_terms.first() else { return None };
+        let mut tb = [TargetBox::default(); SCORED];
+        tb[self.target_ids.iter().position(|&t| t == target)?].mult_c = Iv::point(c);
+        let v = e.eval(&tb, None, None);
+        let iv = v.iv.filter(|iv| iv.lo == iv.hi && !v.nan && !v.undef)?;
+        Some((self.objective.primary_loss(iv.lo), if *higher { -iv.lo } else { iv.lo }))
+    }
+
     /// Do the same main-attribute curves (at least one) scale both targets? Targets with a velocity layer never pair.
     pub fn same_scale(&self, x: usize, y: usize) -> bool {
         let of = |t: usize| -> Vec<&Mapping> {

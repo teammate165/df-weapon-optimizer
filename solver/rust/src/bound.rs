@@ -384,6 +384,9 @@ impl Levels {
     }
 }
 
+/// Most goal values, and products on the way to them, that `Bounder::list_goal_values` lists.
+const GOAL_VALUES: usize = 100_000;
+
 /// Rounds of `dearest` per node bound (one loss bound each).
 const DEAREST_STEPS: usize = 6;
 
@@ -581,7 +584,7 @@ pub struct NodeInfo {
     active: Atom,
     timing_writer: bool,
     /// Tuning that writes a timing target makes the schedule depend on positions (no fixed schedule).
-    timing_tuned: bool,
+    pub timing_tuned: bool,
     /// Writes a reference (a recoil or aiming profile, say): never loss-free.
     writes_reference: bool,
 }
@@ -613,6 +616,8 @@ pub struct Bounder {
     /// The weapon's own operations (fold order: before every item), enclosed like an item's.
     pub weapon: Contrib,
     pub root_table: Option<Table>,
+    /// Every (loss, first key) a build can have, ascending, when few enough to list (`list_goal_values`).
+    goal_values: Option<Vec<(f64, f64)>>,
     /// Diagnostics: treat this decision group's open slots as empty.
     pub skip: Option<usize>,
     /// Ablation (spec §5.1 measurement): read every open cell at the full budget, i.e. the per-slot hull bound
@@ -986,6 +991,7 @@ impl Bounder {
             relevant_mains: router.mains.len(),
             weapon,
             root_table: None,
+            goal_values: None,
             skip: None,
             per_slot_only: false,
             node_loss_free: Vec::new(),
@@ -995,6 +1001,7 @@ impl Bounder {
             node_main_only: Vec::new(),
             table_main_only: Vec::new(),
         };
+        b.goal_values = b.list_goal_values(p);
         b.setup_joint(p);
         (b.eval.slowest_ms, b.eval.recovery) = b.slowest_string(p);
         // Summary tables, bottom-up with memoization over groups.
@@ -1419,6 +1426,14 @@ impl Bounder {
                 b.loss = b.loss.max(x.loss);
             }
         }
+        // The bound sits just below an exact value, so builds that only tie the best row stayed alive (M4A1 lowest
+        // shake under a band: 2.2M nodes, gap 1e-12): raise it to the least value a build can have.
+        if let (Some(values), Some(b)) = (&self.goal_values, bound.as_mut()) {
+            let key = b.tail.values()[0];
+            let Some(&(loss, key)) = values.get(values.partition_point(|v| v.0 < b.loss || v.1 < key)) else { return NodeBound::infeasible() };
+            b.loss = loss;
+            b.tail = b.tail.lift_first(key);
+        }
         match bound {
             None => NodeBound::infeasible(),
             Some(b) => NodeBound {
@@ -1436,6 +1451,67 @@ impl Bounder {
                 }),
             },
         }
+    }
+
+    /// Every (loss, first key) a build can have, ascending, when the first entry reads one target that only fixed Mult_C
+    /// factors and at most one main-attribute curve write (camera shake): the factors' float products in mount order,
+    /// at most one part per slot, times each curve value. None when anything else writes the target, or there are more
+    /// than `GOAL_VALUES` (proof in `docs/optimization/pruning_proofs.md`, "Goal values").
+    fn list_goal_values(&self, p: &Prepared) -> Option<Vec<(f64, f64)>> {
+        let m = &p.model;
+        let reads = self.eval.primary_reads();
+        let [target] = reads[..] else { return None };
+        let curve = self.eval.goal_curve(target)?;
+        let factors = |ops: &[crate::model::Op]| -> Option<Vec<f64>> {
+            ops.iter().filter(|op| op.writes.contains(&target))
+                .map(|op| (op.modifier == Modifier::MultC && op.laser.is_none() && op.value.is_finite()).then_some(op.value))
+                .collect()
+        };
+        let tuned = |control: &crate::model::Control| control.functions.iter().any(|f| f.writes.contains(&target));
+        if m.controls.values().flatten().any(tuned) {
+            return None;
+        }
+        let mut writers = Vec::new();
+        for (i, n) in m.mounts.nodes.iter().enumerate() {
+            let f = factors(&m.items.get(&n.item)?.ops)?;
+            if !f.is_empty() {
+                writers.push((self.rank[i], n.path.as_str(), f));
+            }
+        }
+        writers.sort_by_key(|w| w.0);
+        let mut paths: Vec<&str> = writers.iter().map(|w| w.1).collect();
+        paths.sort();
+        paths.dedup();
+        if paths.len() > 64 || writers.iter().any(|w| w.0 == usize::MAX) {
+            return None;
+        }
+        // (product's bits, slots used)
+        let start = factors(&m.weapon_ops)?.iter().fold(1.0, |x, f| x * f);
+        let mut products = std::collections::HashSet::from([(start.to_bits(), 0u64)]);
+        for (_, path, f) in &writers {
+            let bit = 1u64 << paths.binary_search(path).unwrap();
+            let with: Vec<(u64, u64)> = products.iter().filter(|x| x.1 & bit == 0)
+                .map(|x| (f.iter().fold(f64::from_bits(x.0), |x, f| x * f).to_bits(), x.1 | bit)).collect();
+            products.extend(with);
+            if products.len() > GOAL_VALUES {
+                return None;
+            }
+        }
+        let mut products: Vec<u64> = products.into_iter().map(|x| x.0).collect();
+        products.sort_unstable();
+        products.dedup();
+        if products.len() * curve.len() > GOAL_VALUES {
+            return None;
+        }
+        let mut out = Vec::with_capacity(products.len() * curve.len());
+        for x in products {
+            for c in &curve {
+                out.push(self.eval.goal_at(target, f64::from_bits(x) * c)?);
+            }
+        }
+        out.sort_by(|a, b| a.1.total_cmp(&b.1));
+        out.dedup();
+        Some(out)
     }
 
     /// The mounted items that decide the Custom goal's value, when nothing open can change it, stat limits aside: every

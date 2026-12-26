@@ -353,3 +353,25 @@ Proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#rust-solver-shared
 - *Kick lower:* the gap of 0.03 did not move, so the undecided Control value was not its cause.
 
 **Gate:** `verify_rust` 25/25, every benchmark certificate identical. `diff_rust` against `ff0dd0d`, benchmark weapons × Detonation and Operations at the default weights, unlimited and with ADS time −4%, vertical shake −10% or vertical −5%, 6 s cap: 104 cases, 95 identical, 8 open in both, 1 lost at the cutoff, 0 different; wall time ×0.96. The lost case (M4A1 Operations, ADS −4%) certified in all four solo reruns, and on one thread both builds take exactly 362,956 nodes, so it was thread timing. The sampled bound check (`tests/rust_bounds.mjs --band`, ±20%, Operations, 8 to 60 builds a check) found 0 violations on all 68 weapons for shake and pattern, and on 59 for kick; 8 have no random-kick value, and on 1 too few random builds met the band. Full ±5% searches were run on M4A1 only.
+
+## 2026-12-26 (later): exact shake values and tied tails
+
+Proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#rust-solver-goal-values-and-fixed-tails-2026-12-26). Same 18 cases, 8 s.
+
+- *Shake ties.* No slider writes camera shake, so a build's shake is one of a short list of exact values. Raising each node's bound to the next value on the list lets equal builds fall to the price.
+- *Tied tails in kick.* Random and spring kick move as one factor, so the second entry is fixed with the first. The leaf still walked every tuning of the limit controls (1.2M in 7 s), each looking 1e-14 better. It now takes the first that meets the limits.
+
+| Case | Before | After |
+|---|---|---|
+| Shake V / H lower | open, gap 1.2e-12 | certified 1.4 s |
+| Shake V / H higher | open, gaps 1.14 / 0.52 | certified 2.3 / 2.4 s |
+| Kick V / H lower | best 95.023 | best 95.013, open |
+| Kick V / H higher | best 95.0016 / 95.0349 | best 95.0016, open |
+| M4A1 Operations, vertical shake lower, no limits | 8.8 s, 9.2M nodes | 0.03 s, 20k nodes, same certificate |
+
+**11 of 18 certify. Still open:**
+- *Kick lower (2):* sliders reach values densely above the 0.95 floor, so almost every part combination can come within the gap of 0.02.
+- *Kick higher (2), pattern V higher:* pins and leaves cannot find or refute a tuning that meets about 18 limits (deferred pins hold the bound at 80.7 and 44.7). Needs a joint feasibility test over the sliders.
+- *Pattern lower (2):* the time goes to node bounds with loss slots open (gaps 0.24 and 2.67).
+
+**Gate:** `verify_rust` 25/25, benchmark certificates identical; the WASM build equals native. `diff_rust` on the Custom grid against `97aab76` (M4A1, AKM, MP5, CI-19, Detonation and Operations, unlimited and ADS time −4%, 4 s cap): 272 cases, 206 identical, 5 new, 58 open in both, 2 errors in both (no baseline to set the limit from), 1 lost, 0 different. The lost case (CI-19, fire rate then ADS time) certifies in 0.3 to 2.0 s alone with the same certificate, and takes 1,815,923 nodes in both builds on one thread.

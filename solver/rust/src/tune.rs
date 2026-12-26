@@ -109,6 +109,7 @@ struct Slot<'a> {
     loss: bool,
     limit: bool,
     limited: bool,
+    handling: bool,
 }
 
 #[derive(Default)]
@@ -165,7 +166,7 @@ fn layout_slots<'a>(p: &'a Prepared, b: &'a Bounder, mounted: &[MountedNode]) ->
         let path = m.mounts.nodes[mn.node].path.as_str();
         for (ci, c) in info.controls.iter().enumerate() {
             let groups = c.distinct.clone();
-            slots.push(Slot { node: mn.node, control: ci, path, tune_id: &c.tune_id, positions: groups, grid: &c.grid, points: &c.points, blocks: &c.blocks, hull: c.hull, loss: c.loss, limit: c.limit, limited: c.limited });
+            slots.push(Slot { node: mn.node, control: ci, path, tune_id: &c.tune_id, positions: groups, grid: &c.grid, points: &c.points, blocks: &c.blocks, hull: c.hull, loss: c.loss, limit: c.limit, limited: c.limited, handling: c.handling });
         }
     }
     // Loss controls first, then controls that write only stat-limit inputs, then handling-only controls (larger
@@ -398,6 +399,8 @@ fn restrict(
 /// pruning; pass 2 walks the controls in `tunes_key` order (sorted path, then tune id; each position's key text
 /// with the separator that follows it) and stops at the first tuning that reaches that tail, the smallest key among
 /// them. The other controls are fixed here, so the row equals what the full walk keeps.
+/// `known`: the tail every completion has, when none of these controls writes a tail input: pass 1 is skipped, and a
+/// walk that reaches no tuning means none meets the limits.
 #[allow(clippy::too_many_arguments)]
 fn tail_tuning(
     start: usize,
@@ -416,6 +419,7 @@ fn tail_tuning(
     config_key: &str,
     cost: f64,
     loss: f64,
+    known: Option<Tail>,
 ) -> Result<(), String> {
     let n = slots.len();
     // Key order of the controls; a value is followed by `]` when it is its path's last tune id, else `,`.
@@ -515,7 +519,10 @@ fn tail_tuning(
     let ceiling = best.as_ref().filter(|bst| bst.loss == loss).map(|bst| bst.tail);
     let w = Walk { order: &order, keyed: &keyed, suffix: &suffix, ceiling };
     let mut bt: Option<Tail> = None;
-    walk(0, acc, &w, None, &mut bt, slots, chosen, stats, p, b, timing, mains, tunes_of, exact)?;
+    match known {
+        Some(t) => bt = Some(t),
+        None => _ = walk(0, acc, &w, None, &mut bt, slots, chosen, stats, p, b, timing, mains, tunes_of, exact)?,
+    }
     let Some(t) = bt else { return Ok(()) };
     if stats.stopped {
         return Ok(());
@@ -527,7 +534,7 @@ fn tail_tuning(
     }
     if !walk(0, acc, &w, Some(&t), &mut None, slots, chosen, stats, p, b, timing, mains, tunes_of, exact)? {
         // A stop during this pass leaves the walk short of the tail: nothing found, not an error.
-        if stats.stopped {
+        if stats.stopped || known.is_some() {
             return Ok(());
         }
         return Err("tail tuning: no tuning reaches the best tail".into());
@@ -571,6 +578,10 @@ pub fn best_tuning(
 
     struct Ctx<'c> {
         exact_loss: Option<f64>,
+        /// No control after the loss controls writes a tail input, so each loss leaf fixes its whole tail.
+        tail_fixed: bool,
+        /// That tail, below a loss leaf.
+        known: Option<Tail>,
         limit_end: usize,
         exact_loss_fn: &'c dyn Fn(&Tunes) -> Result<Option<(f64, Tail)>, String>,
         _p: std::marker::PhantomData<&'c ()>,
@@ -621,6 +632,7 @@ pub fn best_tuning(
                         }
                     }
                     ctx.exact_loss = Some(loss);
+                    ctx.known = ctx.tail_fixed.then_some(tail);
                 }
             }
         }
@@ -638,7 +650,7 @@ pub fn best_tuning(
                     }
                 }
             } else if !(stats.stopped || stats.over_budget) {
-                tail_tuning(depth, acc, slots, chosen, best, stats, p, b, timing, mains, tunes_of, exact, config, config_key, cost, ctx.exact_loss.unwrap())?;
+                tail_tuning(depth, acc, slots, chosen, best, stats, p, b, timing, mains, tunes_of, exact, config, config_key, cost, ctx.exact_loss.unwrap(), ctx.known)?;
             }
             return Ok(());
         }
@@ -747,9 +759,9 @@ pub fn best_tuning(
                 if let Some(exact_loss) = ctx.exact_loss {
                     // Pins (`pinned_loss`: loss-only, recording ties) read only the loss and the primary key it
                     // fixes: once a row meets the limits at this loss, the other completions only change later
-                    // entries. Proposals keep the full tail, whose value prunes, unless the loss fixes all of it (one
-                    // Custom entry): then any tuning that meets the limits is as good.
-                    if depth >= loss_controls && exact_loss == bst.loss && ((stats.loss_only && (stats.record_ties || b.eval.objective.custom && bst.tail.len() == 1)) || bst.tail.cmp_lex(&tail_lb) == Ordering::Less) {
+                    // entries. Proposals keep the full tail, whose value prunes, unless the loss fixes all of it
+                    // (`tail_fixed`): then any tuning that meets the limits is as good.
+                    if depth >= loss_controls && exact_loss == bst.loss && ((stats.loss_only && (stats.record_ties || ctx.tail_fixed)) || bst.tail.cmp_lex(&tail_lb) == Ordering::Less) {
                         continue;
                     }
                 }
@@ -777,7 +789,9 @@ pub fn best_tuning(
         }
         Ok(())
     }
-    let mut ctx = Ctx { exact_loss: None, limit_end, exact_loss_fn: &exact_loss, _p: std::marker::PhantomData };
+    let tail_fixed = b.eval.objective.custom && !slots[loss_controls..].iter().any(|s| s.handling)
+        && !mounted.iter().any(|n| b.nodes[n.node].timing_tuned);
+    let mut ctx = Ctx { exact_loss: None, tail_fixed, known: None, limit_end, exact_loss_fn: &exact_loss, _p: std::marker::PhantomData };
     let (t0, bounds0, leaves0) = (std::time::Instant::now(), stats.bounds, stats.loss_leaves);
     let trace = |best: &Option<Row>, stats: &TuneStats, kind: &str| {
         if std::env::var_os("ACCEL_TRACE_TUNE").is_some() && t0.elapsed().as_millis() >= 100 {
