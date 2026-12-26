@@ -323,3 +323,33 @@ All certificates are identical.
 - **The slowdown is still there, inside the suppressed builds.** With the suppressor locked, AKM at 300 ms is open after 25 s (Max gap 0.26) and M4A1 at 320 ms leaves its alternates open. Without an ADS limit six locked weapons certify in under 0.2 s (AKM, M4A1, CI-19, M250, PTR-32, MP5). AKM locked at 300 ms by weights: pattern only 0.1 s, kick only 0.2 s, shake only 1.1 s, pattern and shake without kick 11.7 s, all three open. So the kick is not the cause alone; the trade between pattern and shake under the limit is what the bound misses.
 - **QJB201 benchmark (Detonation, 50/50 pattern and kick), 0.16 to 2.0 s:** the kick fade times the choice of fire rate. Median of 3, suppressor forbidden: 2.1 s; without the fade 0.5 s; with the gas blocks and feed kit forbidden too, 0.1 s with or without the fade. While the fire rate is undecided, the bound takes the slowest schedule for the kick. Still certified.
 - **Not affected:** 42 default solves (Operations, no limit) all certify, with and without the fade.
+
+## 2026-12-26: two-sided bands, shared curves
+
+Proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#rust-solver-shared-curves-and-curve-values-2026-12-26). Cases: the 18 M4A1 Operations ±5% band cases of 2026-12-22 on the current game data; requests and model in `.scratch/recoil-isolation/band-20261226`, runner `.scratch/recoil-isolation/bandrun.sh`.
+
+**Where it stood:** 7 of 18 certified before this change. The six with a constant objective or fire rate had been closed by the exact goal floor of 2026-12-23.
+
+**Cause.** One Stability curve scales vertical and horizontal shake, and one Control curve both pattern axes and both kick targets. The box linked their Mult_A sums but not their Mult_C products, so a band on horizontal shake never reached vertical shake.
+
+**Fixes:** *shared curves* carry the ratio of the two products, in which the curve cancels. *Curve values* test each integer value of a main against every target it scales, so a bound no longer sits between two reachable values.
+
+| Case (one run each) | Gap before (10 s) | Gap after (7 to 8 s) |
+|---|---|---|
+| Shake V lower | no build | 1.2e-12 |
+| Shake H lower | no build | 1.2e-12 |
+| Shake V higher | 17.6 | 1.14 |
+| Shake H higher | 17.6 | 0.52 |
+| Pattern H lower | 21.3 (loss 95.00) | 2.67 (loss 83.34) |
+| Pattern V lower | 2.45 | 0.24 |
+| Kick V lower, kick H lower | 0.03 | 0.03 |
+| Kick V higher, kick H higher | 14.4 | 14.3 |
+| Pattern V higher | 45.7 | 35.0 |
+| Seven certified cases | certified, 1.6 to 3.1 s in all | certified, same loss and price; search 0.04 to 1.1 s |
+
+**Still open (11 cases, none newly certified):**
+- *Shake lower:* exact ties. The bound sits 1.2e-12 below the best loss, and only a pinned node can prune a tie; the open stability parts prevent the pin.
+- *Kick higher, pattern V higher:* time goes to tunings under about 18 limits (227 of 240 core-s on pattern V higher before this change).
+- *Kick lower:* the gap of 0.03 did not move, so the undecided Control value was not its cause.
+
+**Gate:** `verify_rust` 25/25, every benchmark certificate identical. `diff_rust` against `ff0dd0d`, benchmark weapons × Detonation and Operations at the default weights, unlimited and with ADS time −4%, vertical shake −10% or vertical −5%, 6 s cap: 104 cases, 95 identical, 8 open in both, 1 lost at the cutoff, 0 different; wall time ×0.96. The lost case (M4A1 Operations, ADS −4%) certified in all four solo reruns, and on one thread both builds take exactly 362,956 nodes, so it was thread timing. The sampled bound check (`tests/rust_bounds.mjs --band`, ±20%, Operations, 8 to 60 builds a check) found 0 violations on all 68 weapons for shake and pattern, and on 59 for kick; 8 have no random-kick value, and on 1 too few random builds met the band. Full ±5% searches were run on M4A1 only.

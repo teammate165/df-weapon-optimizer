@@ -1603,6 +1603,20 @@ Stall report and numbers: [stall report](../sweeps/rust_profile_stalls.md#2026-1
 - *Proof:* `pinned_loss` reads the row's loss, the ties recorded at loss leaves (before this cutoff), and `tail[0]`, which the loss fixes. The skipped completions share the leaf's loss, so they change none of these.
 - *Checklist:* cache: the cached pin holds the loss and the ties, both unchanged. Ties: recorded at `depth == loss_controls`, before any skip. Proposals and full leaf tunings still search the whole tail: a proposal's tail prunes, and skipping it lost two Custom grid cases at 10 s.
 
+## Rust solver: shared curves and curve values (2026-12-26)
+
+Numbers: [stall report](../sweeps/rust_profile_stalls.md#2026-12-26-two-sided-bands-shared-curves). Both rules run only under stat limits, in `bound_with`, after `shave_products`. Below, a target's *factor* is the real `p = (1 + a)·M·(1 + θ)` of "Product shaving": the scorer's value is its start times `p`.
+
+**Shared curves** (`Links::scales`, `Contrib::ratio`, `Evaluator::scale_ratios`, `couple_scales`).
+- *Claim:* let `x` and `y` be targets that the same main-attribute curves scale (`same_scale`: same mains, bit-equal tables). Each `Contrib` carries `ratio`, the product of its other Mult_C factors for `y` over that for `x`. Then `p_y / p_x` lies in `R = ratio · (1 + a_y)/(1 + a_x)`, and intersecting `p_y` with `p_x·R` and `p_x` with `p_y/R` drops no limit-meeting build.
+- *Proof:* a build has one value of each main, so both Mult_C products hold the same curve factors, which cancel in the real quotient. An item's or a tuning position's ratio is set from its own products by outward division; `plus` multiplies and `hull` takes the hull, so a box's ratio encloses the real one. Its count is both products' counts added, so `Prod::widen` covers both float products. `(1 + a_y)/(1 + a_x)` is enclosed directly, and for a coupled pair also as `1 + d/(1 + a_x)` with `d` from "Coupled targets", monotone in `d` and in `a_x > −1`. The curve multiplications and the scorer's roundings are a few ulp on each side; `R` is widened by 32 EPS. Both factors must be positive, else the pair is skipped.
+
+**Curve values** (`Evaluator::curve_values`, `product_at`).
+- *Claim:* a main is an integer. A value `v` in the box's range at which some target its curve scales cannot have a factor inside its narrowed range belongs to no limit-meeting build. Each factor range may then be replaced by the hull, over the values left, of what the target reaches there inside its range.
+- *Proof:* every limit-meeting build has one `v`, and there each target's factor is `(1 + a)·c·curve(v)`, with `a` and `c` in the box as it was before `shave_products`. `product_at` encloses that set (32 EPS for the roundings) and intersects it with the target's range, which already holds every limit-meeting build. With `v` fixed, `a` is first cut to what the range allows and rounded inward to its Mult_A lattice. No reachable factor for one target rules `v` out for all of them, because they share `v`. A target that two curves scale is left out.
+
+*Checklist (both):* inputs: Mult_A, Mult_C and mains of slots already loss, tail or limit inputs; an undecided main is covered by its whole range. Zero weights: pairs come from the same slot sets as the coupled targets. Cache keys and representatives: unchanged; the narrowed box feeds the bound only. Ties: losses still compare exactly at leaves. Rounding: outward. Scope: stat limits only (`links` is read nowhere else); targets with a velocity layer never pair. *Evidence:* `tests/rust_bounds.mjs --band` samples both rules in the gate, and reports about 50 violations when the ratio's low end is raised by 10%.
+
 ## Operations alternates (2026-12-22)
 
 Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `differ.rs`; the counting rules are in `tools/build_difference.mjs`). Order builds by `compare_rows`. Max `M` is the first; Alternate 1 `A` is the first that differs from `M` in at least 3 part families; Alternate 2 `C` is the first that differs so from both. One search proves all three.

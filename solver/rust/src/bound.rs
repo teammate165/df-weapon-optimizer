@@ -10,7 +10,7 @@
 //! - A search node's bound walks the mount tree under the current assignment: decided slots contribute their
 //!   possible mounted items (a hull when activation is still open), undecided slots contribute their table at
 //!   the remaining budget. The composed box is evaluated once (`boxeval`).
-use crate::boxeval::{BoxIn, Evaluator, JointKick, Links, Sched, Split, TargetBox, Timing, KICK6, NJ, NPAIRS, SCORED};
+use crate::boxeval::{BoxIn, Evaluator, JointKick, Links, Sched, Split, TargetBox, Timing, KICK6, NJ, NPAIRS, NSCALES, SCORED};
 use crate::fold::{self, Tunes};
 use crate::interval::{down, up, Iv, Prod, Sum};
 use crate::legal::{Atom, Legality, Session, UNDECIDED};
@@ -36,6 +36,8 @@ pub struct Contrib {
     /// Per coupled pair (x, y, k) (`Evaluator::pairs`): Mult_A of y minus k times Mult_A of x, as its own sum (`fill_diffs`);
     /// the last entry is the `Split` sum.
     pub diff: [Sum; NPAIRS],
+    /// Per `Links::scales` pair (x, y): Mult_C of y over Mult_C of x, as its own product (`fill_diffs`).
+    pub ratio: [Prod; NSCALES],
 }
 
 impl Contrib {
@@ -49,6 +51,7 @@ impl Contrib {
             mains: [(0, 0); MAX_MAINS],
             joint: [0.0; NJ],
             diff: [Sum::default(); NPAIRS],
+            ratio: [Prod::default(); NSCALES],
         }
     }
 
@@ -71,6 +74,9 @@ impl Contrib {
         for j in 0..NPAIRS {
             r.diff[j] = self.diff[j].add(&o.diff[j]);
         }
+        for j in 0..NSCALES {
+            r.ratio[j] = self.ratio[j].mul(&o.ratio[j]);
+        }
         r
     }
 
@@ -92,6 +98,9 @@ impl Contrib {
         }
         for j in 0..NPAIRS {
             r.diff[j] = self.diff[j].hull(&o.diff[j]);
+        }
+        for j in 0..NSCALES {
+            r.ratio[j] = self.ratio[j].hull(&o.ratio[j]);
         }
         r
     }
@@ -121,7 +130,7 @@ impl Contrib {
             };
         }
         BoxIn { targets, mains: self.mains[..mains].to_vec(), timing: sched.chart, profile: sched.profile, refs: sched.refs, joint: self.joint,
-            diffs: std::array::from_fn(|j| self.diff[j].widen()) }
+            diffs: std::array::from_fn(|j| self.diff[j].widen()), ratios: std::array::from_fn(|j| self.ratio[j].widen()) }
     }
 }
 
@@ -162,7 +171,8 @@ fn block_hulls(points: &[Contrib], distinct: &[usize]) -> Vec<Contrib> {
     distinct.chunks(crate::tune::BLOCK).map(|run| run[1..].iter().fold(points[run[0]], |a, &k| a.hull(&points[k]))).collect()
 }
 
-/// Set an item's or a tuning position's pair differences from its own Mult_A sums (each encloses its real sum). The
+/// Set an item's or a tuning position's pair differences from its own Mult_A sums (each encloses its real sum), and its
+/// Mult_C ratios from its own products (likewise; the term counts add, so `widen` covers both float products). The
 /// difference's magnitude and term count add both sides', so its `widen` also covers both float running sums.
 fn fill_diffs(c: &mut Contrib, links: &Links) {
     for (j, &(x, y, k)) in links.pairs.iter().enumerate() {
@@ -186,6 +196,16 @@ fn fill_diffs(c: &mut Contrib, links: &Links) {
         };
         c.diff[NPAIRS - 1] = scaled(s.y1, s.c1).add(&scaled(s.y2, s.c2)).add(&scaled(s.x, s.sign));
     }
+    for (j, &(x, y)) in links.scales.iter().enumerate() {
+        let (a, b) = (c.mult_c[x], c.mult_c[y]);
+        c.ratio[j] = if a.n == 0 && b.n == 0 {
+            Prod::default()
+        } else if a.lo > 0.0 && b.lo > 0.0 {
+            Prod { lo: down(b.lo / a.hi), hi: up(b.hi / a.lo), n: a.n + b.n }
+        } else {
+            Prod { lo: f64::NEG_INFINITY, hi: f64::INFINITY, n: a.n + b.n }
+        };
+    }
 }
 
 /// Coupled pairs (`Evaluator::pairs`): two read targets, at least one limited, that every present tuning control
@@ -194,6 +214,7 @@ fn fill_diffs(c: &mut Contrib, links: &Links) {
 /// controls first. Without them the bound let each such control take its best y and its best x at once.
 /// Last, two trades of the same x that no control makes together form the `Split`, and the targets written like its
 /// y1 or y2 are paired with them, so a slice of y1 or y2 narrows those too.
+/// `scales`: read targets, at least one limited, that the same main-attribute curves scale.
 fn alike_pairs(p: &Prepared, eval: &Evaluator, router: &Router) -> Links {
     let m = &p.model;
     let mut read: Vec<usize> = eval.loss_targets();
@@ -271,7 +292,15 @@ fn alike_pairs(p: &Prepared, eval: &Evaluator, router: &Router) -> Links {
             }
         }
     }
-    Links { pairs, split }
+    let mut scales = Vec::new();
+    for (i, &x) in read.iter().enumerate() {
+        for &y in &read[i + 1..] {
+            if scales.len() < NSCALES && (limited.contains(&x) || limited.contains(&y)) && eval.same_scale(x, y) {
+                scales.push((x, y));
+            }
+        }
+    }
+    Links { pairs, split, scales }
 }
 
 /// Per slot, the largest step (at least 1e-5) that every Mult_A term the model can write there is a whole multiple of,

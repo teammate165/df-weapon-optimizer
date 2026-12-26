@@ -39,6 +39,10 @@ pub const KICK6: [usize; 6] = [KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_
 pub const NJ: usize = 8;
 /// Most coupled target pairs (`Links::pairs`), plus one entry for the `Split` sum.
 pub const NPAIRS: usize = 8;
+/// Most pairs of targets scaled by the same curves (`Links::scales`).
+pub const NSCALES: usize = 3;
+/// Most targets of one main's curves that `Evaluator::curve_values` tests together.
+const CURVED: usize = 4;
 
 /// Linear relations between Mult_A sums that a box carries (`bound.rs` `alike_pairs`).
 #[derive(Clone, Debug, Default)]
@@ -46,6 +50,9 @@ pub struct Links {
     /// Coupled targets (`Evaluator::couple`): (x, y, k), carrying y − k·x.
     pub pairs: Vec<(usize, usize, f64)>,
     pub split: Option<Split>,
+    /// Targets (x, y) that the same main-attribute curves scale (`Evaluator::couple_scales`), carrying the ratio of
+    /// their other Mult_C factors, y over x.
+    pub scales: Vec<(usize, usize)>,
 }
 
 /// Two loss inputs y1 and y2 that different controls trade against the same limited x: the box carries
@@ -59,6 +66,21 @@ pub struct Split {
     pub c1: f64,
     pub c2: f64,
     pub sign: f64,
+}
+
+/// `m` rounded inward to the whole multiples of `step`, `LATTICE_TOL` kept each way (`Evaluator::snap`). None: none left.
+fn on_lattice(m: Iv, step: f64) -> Option<Iv> {
+    let lo = m.lo.max(down(step * ((m.lo - LATTICE_TOL) / step).ceil() - LATTICE_TOL));
+    let hi = m.hi.min(up(step * ((m.hi + LATTICE_TOL) / step).floor() + LATTICE_TOL));
+    (lo <= hi).then(|| Iv::new(lo, hi))
+}
+
+/// An enclosure of (1 + Mult_A)·Mult_C, widened by 4 ulp of relative error for the scorer's two roundings
+/// (`Evaluator::shave_products`).
+fn product(t: &TargetBox) -> Iv {
+    let p = Iv::point(1.0).add(t.mult_a).mul(t.mult_c);
+    let w = 4.0 * EPS;
+    Iv::new(down(p.lo - w * p.lo.abs()), up(p.hi + w * p.hi.abs()))
 }
 
 /// Halvings of y1's range per `split_loss` call (two bounds each).
@@ -134,6 +156,8 @@ pub struct BoxIn {
     /// Per coupled pair (x, y, k) of `Links::pairs`: an enclosure of every build's float Mult_A of y minus k times
     /// that of x; the last entry encloses the `Split` sum.
     pub diffs: [Iv; NPAIRS],
+    /// Per `Links::scales` pair (x, y): an enclosure of Mult_C of y over that of x, curve mappings left out.
+    pub ratios: [Iv; NSCALES],
 }
 
 struct Mapping {
@@ -176,6 +200,8 @@ pub struct Evaluator {
     /// Coupled targets (`couple`): slot pairs (x, y) that every tuning control writes with the same Mult_A values, so
     /// within a layout their Mult_A sums differ by a constant (`Bounder::new` sets them).
     pub links: Links,
+    /// Per main (index into `mains`), the mappings of its curves onto `scales` targets (`curve_values`).
+    curve_groups: Vec<(usize, Vec<usize>)>,
     /// Per slot, a step every Mult_A term written to it is a whole multiple of (0: none; `Bounder::new` sets them).
     pub lattice: [f64; SCORED],
     /// The joint kick bound's parameters, when it applies (`Bounder::new` sets them).
@@ -732,6 +758,7 @@ impl Evaluator {
             tail_span,
             shave_slots: Vec::new(),
             links: Links::default(),
+            curve_groups: Vec::new(),
             lattice: [0.0; SCORED],
         };
         let (loss, tail) = (e.core_loss_targets(), e.tail_targets());
@@ -1044,7 +1071,8 @@ impl Evaluator {
             return None;
         }
         let split = tb;
-        if !self.shave_products(&mut tb, b) {
+        let ratios = self.scale_ratios(&tb, b);
+        if !self.shave_products(&mut tb, b) || !self.couple_scales(&mut tb, &ratios) || !self.curve_values(&mut tb, &split, b) {
             return None;
         }
         let mut bound = self.box_bound(p, &tb, b, true)?;
@@ -1176,13 +1204,7 @@ impl Evaluator {
         if step == 0.0 || !(m.lo.is_finite() && m.hi.is_finite()) {
             return true;
         }
-        let lo = m.lo.max(down(step * ((m.lo - LATTICE_TOL) / step).ceil() - LATTICE_TOL));
-        let hi = m.hi.min(up(step * ((m.hi + LATTICE_TOL) / step).floor() + LATTICE_TOL));
-        if lo > hi {
-            return false;
-        }
-        tb[t].mult_a = Iv::new(lo, hi);
-        true
+        on_lattice(m, step).map(|m| tb[t].mult_a = m).is_some()
     }
 
     /// Shave each shaved target's Mult_A·Mult_C product (proof in `docs/optimization/pruning_proofs.md`, "Limit
@@ -1197,9 +1219,7 @@ impl Evaluator {
             if !(c.hi > c.lo) {
                 continue;
             }
-            let p = Iv::point(1.0).add(tb[t].mult_a).mul(c);
-            let w = 4.0 * EPS;
-            let p = Iv::new(down(p.lo - w * p.lo.abs()), up(p.hi + w * p.hi.abs()));
+            let p = product(&tb[t]);
             if !(p.lo.is_finite() && p.hi.is_finite()) {
                 continue;
             }
@@ -1274,7 +1294,158 @@ impl Evaluator {
                 }
             }
         }
+        for &(x, y) in &links.scales {
+            for t in [x, y] {
+                if limited.contains(&t) && !self.shave_slots.contains(&t) {
+                    self.shave_slots.push(t);
+                }
+            }
+        }
+        // A target that two curves scale is left out: one curve's values alone do not fix its factor.
+        let scaled = |t: usize| links.scales.iter().any(|&(x, y)| t == x || t == y)
+            && self.mappings.iter().filter(|m| m.target == t && matches!(m.kind, MappingType::DeltaThenScale)).count() == 1;
+        self.curve_groups = (0..self.mains.len())
+            .map(|k| (k, (0..self.mappings.len())
+                .filter(|&i| self.mappings[i].main == k && matches!(self.mappings[i].kind, MappingType::DeltaThenScale) && scaled(self.mappings[i].target))
+                .take(CURVED)
+                .collect::<Vec<_>>()))
+            .filter(|(_, maps)| !maps.is_empty())
+            .collect();
         self.links = links;
+    }
+
+    /// Do the same main-attribute curves (at least one) scale both targets? Targets with a velocity layer never pair.
+    pub fn same_scale(&self, x: usize, y: usize) -> bool {
+        let of = |t: usize| -> Vec<&Mapping> {
+            self.mappings.iter().filter(|m| m.target == t && matches!(m.kind, MappingType::DeltaThenScale)).collect()
+        };
+        let (a, b) = (of(x), of(y));
+        let layered = |t: usize| self.velocity_layers.iter().any(|&(id, s)| s == t || id == self.target_ids[t]);
+        !a.is_empty() && a.len() == b.len() && !layered(x) && !layered(y)
+            && a.iter().zip(&b).all(|(m, n)| m.main == n.main && m.lo == n.lo && m.table == n.table)
+    }
+
+    /// Keep only the main-attribute values at which every target the curve scales can lie in its narrowed
+    /// (1 + Mult_A)·Mult_C range, and cut those ranges to what the kept values reach (proof in
+    /// `docs/optimization/pruning_proofs.md`, "Curve values"). A main is an integer, so its curve takes few values,
+    /// and with one value fixed the Mult_A lattice applies again; as one interval every box across a band edge kept
+    /// the edge as its bound. `whole` is the box before `shave_products` rewrote its Mult_A. False: no value is left.
+    fn curve_values(&self, tb: &mut [TargetBox; SCORED], whole: &[TargetBox; SCORED], b: &BoxIn) -> bool {
+        for (main, maps) in &self.curve_groups {
+            let (lo, hi) = b.mains[*main];
+            if lo == hi {
+                continue;
+            }
+            let base = self.main_bases[*main] as i64;
+            let ranges: [Iv; CURVED] = std::array::from_fn(|i| maps.get(i).map_or(Iv::point(0.0), |&m| product(&tb[self.mappings[m].target])));
+            let mut kept: [Option<Iv>; CURVED] = [None; CURVED];
+            for v in lo..=hi {
+                let mut reach = [Iv::point(0.0); CURVED];
+                let possible = maps.iter().enumerate().all(|(i, &m)| {
+                    let map = &self.mappings[m];
+                    let t = map.target;
+                    let c = b.targets[t].mult_c.mul(Iv::point(map.table[(base + v - map.lo) as usize]));
+                    match self.product_at(whole[t].mult_a, c, self.lattice[t], ranges[i]) {
+                        Some(r) => {
+                            reach[i] = r;
+                            true
+                        }
+                        None => false,
+                    }
+                });
+                if possible {
+                    for i in 0..maps.len() {
+                        kept[i] = Some(kept[i].map_or(reach[i], |k| k.hull(reach[i])));
+                    }
+                }
+            }
+            for (i, &m) in maps.iter().enumerate() {
+                let Some(r) = kept[i] else { return false };
+                if r.lo > ranges[i].lo || r.hi < ranges[i].hi {
+                    let t = &mut tb[self.mappings[m].target];
+                    t.mult_a = Iv::point(0.0);
+                    t.mult_c = r;
+                }
+            }
+        }
+        true
+    }
+
+    /// The part of `range` that (1 + a)·c can reach for a in `a` on the lattice `step` (0: none). None: nothing.
+    fn product_at(&self, a: Iv, c: Iv, step: f64, range: Iv) -> Option<Iv> {
+        // The curve factor's and the scorer's roundings.
+        let w = 32.0 * EPS;
+        let c = Iv::new(down(c.lo * (1.0 - w)), up(c.hi * (1.0 + w)));
+        if !(c.lo > 0.0 && c.hi.is_finite() && a.lo > -1.0 && a.hi.is_finite() && range.lo > 0.0) {
+            return Some(range);
+        }
+        let mut a = a;
+        if step > 0.0 {
+            let lo = down(down(range.lo / c.hi) - 1.0);
+            let hi = up(up(range.hi / c.lo) - 1.0);
+            a = on_lattice(Iv::new(a.lo.max(lo), a.hi.min(hi)), step)?;
+        }
+        let r = Iv::new(range.lo.max(down(down(1.0 + a.lo) * c.lo)), range.hi.min(up(up(1.0 + a.hi) * c.hi)));
+        (r.lo <= r.hi).then_some(r)
+    }
+
+    /// Per `Links::scales` pair (x, y), an enclosure of (1 + Mult_A)·Mult_C of y over that of x (proof in
+    /// `docs/optimization/pruning_proofs.md`, "Shared curves"); None when it is not narrower than the whole line.
+    /// Run before `shave_products`, which rewrites the Mult_A it reads.
+    fn scale_ratios(&self, tb: &[TargetBox; SCORED], b: &BoxIn) -> [Option<Iv>; NSCALES] {
+        std::array::from_fn(|j| {
+            let &(x, y) = self.links.scales.get(j)?;
+            // With both Mult_C products known to rounding, no open curve is left to cancel (speed only).
+            let known = |t: usize| tb[t].mult_c.hi - tb[t].mult_c.lo <= 1e-9 * tb[t].mult_c.hi;
+            if known(x) && known(y) {
+                return None;
+            }
+            let c = b.ratios[j];
+            let one = |t: usize| Iv::new(down(1.0 + tb[t].mult_a.lo), up(1.0 + tb[t].mult_a.hi));
+            let (ax, ay) = (one(x), one(y));
+            if !(c.lo > 0.0 && ax.lo > 0.0 && ay.lo > 0.0 && c.hi.is_finite() && ax.hi.is_finite() && ay.hi.is_finite()) {
+                return None;
+            }
+            let mut a = Iv::new(down(ay.lo / ax.hi), up(ay.hi / ax.lo));
+            // A coupled pair: (1 + a_y) / (1 + a_x) = 1 + d / (1 + a_x).
+            if let Some(i) = self.links.pairs.iter().position(|&p| p == (x, y, 1.0)) {
+                let d = b.diffs[i];
+                let lo = down(1.0 + down((d.lo / ax.lo).min(d.lo / ax.hi)));
+                let hi = up(1.0 + up((d.hi / ax.lo).max(d.hi / ax.hi)));
+                a = Iv::new(a.lo.max(lo), a.hi.min(hi));
+            }
+            if !(a.lo > 0.0 && a.hi >= a.lo) {
+                return None;
+            }
+            // The curve factors' and the scorer's roundings on both sides.
+            let w = 32.0 * EPS;
+            Some(Iv::new(down(down(c.lo * a.lo) * (1.0 - w)), up(up(c.hi * a.hi) * (1.0 + w))))
+        })
+    }
+
+    /// Intersect each scaled pair's (1 + Mult_A)·Mult_C ranges through their ratio (`scale_ratios`): the shared curve
+    /// cancels, so a limit on one bounds the other. Without it a limit on horizontal shake never reached vertical
+    /// shake (M4A1, node bound 30 under a true floor near 95: 2026-12-26). False: no build meets the limits.
+    fn couple_scales(&self, tb: &mut [TargetBox; SCORED], ratios: &[Option<Iv>; NSCALES]) -> bool {
+        for (&(x, y), r) in self.links.scales.iter().zip(ratios) {
+            let Some(r) = r else { continue };
+            let (px, py) = (product(&tb[x]), product(&tb[y]));
+            if !(px.lo > 0.0 && py.lo > 0.0 && px.hi.is_finite() && py.hi.is_finite()) {
+                continue;
+            }
+            let nx = Iv::new(px.lo.max(down(py.lo / r.hi)), px.hi.min(up(py.hi / r.lo)));
+            let ny = Iv::new(py.lo.max(down(px.lo * r.lo)), py.hi.min(up(px.hi * r.hi)));
+            if nx.lo > nx.hi || ny.lo > ny.hi {
+                return false;
+            }
+            for (t, old, new) in [(x, px, nx), (y, py, ny)] {
+                if new != old {
+                    tb[t].mult_a = Iv::point(0.0);
+                    tb[t].mult_c = new;
+                }
+            }
+        }
+        true
     }
 
     /// Intersect each coupled pair's Mult_A ranges through their difference (proof in
