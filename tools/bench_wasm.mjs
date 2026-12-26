@@ -4,6 +4,7 @@
 // Weapons run one after another; start up to four processes for more. Compare with a control --wasm of the older solver.
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
+import {constants, setPriority} from 'node:os';
 import {join} from 'node:path';
 import {runWasm} from '../builder/wasm-solver.mjs';
 import {defaultRecoilWeights as weights} from '../builder/optimizer_weights.mjs';
@@ -15,6 +16,9 @@ const usage = 'node tools/bench_wasm.mjs --weapons <id,...> [--seconds 30] [--da
 const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {weapons: undefined, seconds: '30', data: DEFAULT_DATA,
   wasm: join(REPO, 'solver/target/wasm32-wasip1/release/solver.wasm')}});
 if (!flags.weapons) fail('Missing --weapons', usage);
+// Windows moves a windowless process of normal priority to the efficiency cores after about 3 s (half speed); a page
+// in front runs on the performance cores.
+setPriority(constants.priority.PRIORITY_ABOVE_NORMAL);
 const mode = 'sol', limit = Number(flags.seconds), module = await WebAssembly.compile(readFileSync(flags.wasm));
 const cases = JSON.parse(spawnSync(process.execPath, [join(REPO, 'tools/sweep_cases.mjs'), '--data', flags.data, '--modes', mode],
   {encoding: 'utf8', maxBuffer: 1 << 28}).stdout);

@@ -453,6 +453,8 @@ struct View {
     differ: Option<Arc<Differ>>,
     horizon: f64,
     apart: Option<Arc<Apart>>,
+    /// The recoil cap (`Limits::recoil_max`): no build above it is offered, so it is a cutoff before any row exists.
+    recoil_max: Option<f64>,
 }
 
 impl View {
@@ -489,6 +491,12 @@ impl View {
     /// phase tests are nonincreasing in the loss), or None when no loss is too large. A core whose every tuning
     /// has a larger loss can only make its nodes dead, so its pinned tuning may stop there.
     fn loss_cutoff(&self, assign: &[u16], selected_cost: f64) -> Option<f64> {
+        let phase = self.phase_cutoff(assign, selected_cost);
+        phase.into_iter().chain(self.recoil_max).reduce(f64::min)
+    }
+
+    /// `loss_cutoff` from the incumbents alone.
+    fn phase_cutoff(&self, assign: &[u16], selected_cost: f64) -> Option<f64> {
         if self.stage == Stage::Top {
             let mut cutoff = -f64::MAX;
             for (pick, _) in self.top.iter().zip(self.reach(assign)).filter(|(_, reach)| *reach) {
@@ -865,6 +873,7 @@ impl Shared {
             differ: self.differ.clone(),
             horizon: self.horizon,
             apart: self.apart.clone(),
+            recoil_max: if b.eval.objective.custom { None } else { b.eval.limits.recoil_max },
         }
     }
 
@@ -1183,6 +1192,10 @@ impl<'a> Worker<'a> {
                 }
             }
         }
+        // Every completion's loss is at least this one, and `Bounder::exact` refuses rows above the cap.
+        if self.view.recoil_max.is_some_and(|cap| loss > cap) {
+            return None;
+        }
         let node = Node {
             assign: assign.into(),
             depth,
@@ -1265,10 +1278,7 @@ impl<'a> Worker<'a> {
         };
         let (Some(config), Some((_, min_cost, _, max_cost))) = (start, self.view.line) else { return };
         let legality = self.legality;
-        let mut at: Vec<u16> = legality.groups.iter()
-            .map(|g| config.iter().find(|(path, _)| *path == g.path)
-                .and_then(|(_, item)| g.choices.iter().position(|c| c.item == *item)).map_or(0, |i| i as u16 + 1))
-            .collect();
+        let mut at = assignment_of(legality, &config);
         loop {
             // Every neighbour by its plain merit bound, best first.
             let mut near: Vec<(f64, f64, Vec<u16>)> = Vec::new();
@@ -1930,6 +1940,93 @@ fn progress_line(g: &Shared, pool: &Pool, elapsed: f64, done: bool, prev: &mut (
         if done { ",\"done\":1" } else { "" }
     )
 }
+
+/// A full build's assignment.
+fn assignment_of(legality: &Legality, config: &[(String, String)]) -> Vec<u16> {
+    legality.groups.iter()
+        .map(|g| config.iter().find(|(path, _)| *path == g.path)
+            .and_then(|(_, item)| g.choices.iter().position(|c| c.item == *item)).map_or(0, |i| i as u16 + 1))
+        .collect()
+}
+
+/// A quick search's local step: from a found build, tighten the `i`th stat limit while its own parts can be tuned to
+/// meet it, then while a build one slot away can (a swapped host keeps its attachments, else loses them), until none
+/// can or `over`. The proof that follows starts near its end: a found build otherwise sits just under the step's limit,
+/// as its tuning seeks the least recoil. Every row is scored exactly, so this never changes what is proven.
+/// Leaves the limit moved; returns the last build and its value.
+#[allow(clippy::too_many_arguments)]
+pub fn quicken(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: &Options, i: usize, mut row: Row, mut value: f64,
+    value_of: &dyn Fn(&Bounder, &Row) -> Result<f64, String>, over: &dyn Fn() -> bool) -> Result<(Row, f64), String> {
+    let mut s = legality.session();
+    let mut tuning = TuneStats { stop: Some(opts.stop.clone()), loss_only: true, ..TuneStats::default() };
+    let mut tuned = |b: &Bounder, assign: &[u16], cost: f64| -> Result<Option<Row>, String> {
+        let config = config_from(legality, assign);
+        let Ok((mounted, _)) = p.graph.mount(&p.model.mounts, &config) else { return Ok(None) };
+        tuning.cutoff = b.eval.limits.recoil_max;
+        tuning.budget = Some(tuning.bounds + QUICKEN_BUDGET);
+        tuning.over_budget = false;
+        best_tuning(p, b, &config, &mounted, cost, &mut tuning, None)
+    };
+    let price = |assign: &[u16]| -> f64 { assign.iter().zip(&legality.groups).map(|(&c, g)| if c == 0 { 0.0 } else { g.choices[c as usize - 1].cost }).sum() };
+    let mut at = assignment_of(legality, &row.config);
+    let slots = legality.groups.len();
+    // `quiet`: slots tried since the last faster build.
+    let (mut g, mut quiet) = (0, 0);
+    let mut own = true;
+    while !over() {
+        if own {
+            own = false;
+            let mut cut = 0.08;
+            while cut > QUICKEN_STEP && !over() {
+                b.eval.set_limit(i, value * (1.0 - cut));
+                match tuned(b, &at, row.cost)? {
+                    Some(r) => (value, row) = (value_of(b, &r)?, r),
+                    None => cut *= 0.5,
+                }
+            }
+            b.eval.set_limit(i, value * (1.0 - QUICKEN_STEP));
+        }
+        if quiet == slots {
+            break;
+        }
+        let hosted = format!("{}/", legality.groups[g].path);
+        let below: Vec<usize> = (0..slots).filter(|&k| at[k] != 0 && legality.groups[k].path.starts_with(&hosted)).collect();
+        'slot: for c in (0..=legality.groups[g].choices.len() as u16).filter(|&c| c != at[g]) {
+            for keep in [true, false] {
+                if !keep && below.is_empty() || over() {
+                    break;
+                }
+                let mut next = at.clone();
+                next[g] = c;
+                if !keep {
+                    below.iter().for_each(|&k| next[k] = 0);
+                }
+                let cost = price(&next);
+                if cost > b.budget || opts.apart.as_ref().is_some_and(|a| !a.reaches(&next)) {
+                    continue;
+                }
+                s.assignment.copy_from_slice(&next);
+                s.touch();
+                if !s.possible() || !b.node(p, &mut s, cost).feasible {
+                    continue;
+                }
+                if let Some(r) = tuned(b, &next, cost)? {
+                    (value, row, at, own, quiet) = (value_of(b, &r)?, r, next, true, 0);
+                    break 'slot;
+                }
+            }
+        }
+        if !own {
+            quiet += 1;
+            g = (g + 1) % slots;
+        }
+    }
+    Ok((row, value))
+}
+
+/// `quicken`: bounds per tuning, and the least relative gain worth a step.
+const QUICKEN_BUDGET: u64 = 4_000;
+const QUICKEN_STEP: f64 = 0.004;
 
 pub struct Search<'a> {
     p: &'a Prepared,

@@ -63,9 +63,17 @@ for (const [weapon, mode] of [['18010000006', 'sol'], ['18020000001', 'sol'], ['
 // A sway limit the user sets replaces the default one.
 const tight = await solve('18010000006', 'sol', {budget: 266456, stat_limits: {breath: 0.2}}, {quick: true});
 assert(row(tight, 'Quick').status === 'certified' && row(tight, 'Quick').replay === 'identical');
+// The alternates' least recoil is searched on tables without the default limits; the user's own must stay.
+const akm = loadWeapon(flags.data, '18010000006').pack, others = tight.results.filter(r => r.label.startsWith('Alternate'));
+assert(others.length > 0);
+for (const r of others) assert(detailedStatValues(akm, 'sol', modules.curves.o(akm, r.config, 'sol'), r.tunes, modules).breath <= 0.2, r.label);
 
-// Out of time (M4A1's proof alone needs about 20 thread-seconds): never called certified, and Max keeps its certificate.
-const short = await solve('18010000001', 'sol', {budget: 266456}, {quick: true, seconds: 4, threads: 2});
+// The site has one thread and 30 s. CI-19 takes about 11 s; it ended Best found until 2026-12-26 (`restrict`, tune.rs).
+const site = await solve('18010000038', 'sol', {budget: 266456}, {quick: true, seconds: 30, threads: 1});
+for (const name of ['Quick', 'Alternate 1', 'Alternate 2']) assert.equal(row(site, name)?.status, 'certified', `CI-19 on one thread: ${name}`);
+
+// Out of time (M4A1's quick proof alone needs about 7 s on one thread): never called certified, and Max keeps its certificate.
+const short = await solve('18010000001', 'sol', {budget: 266456}, {quick: true, seconds: 3, threads: 1});
 assert.equal(row(short, 'Max').status, 'certified');
 assert(short.results.every(r => r.label === 'Max' || r.status === 'best_found'));
 assert(row(short, 'Quick') ? row(short, 'Quick').status === 'best_found' : /before the search ended/.test(short.quick_note));

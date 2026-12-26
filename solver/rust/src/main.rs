@@ -333,7 +333,8 @@ fn solve(args: &[String]) -> Result<i32, String> {
         v
     };
     let reachable: HashMap<String, Vec<String>> = m.references.keys().map(|k| (k.clone(), gather(k))).collect();
-    let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits.clone(), &reachable, objective.clone())?;
+    let evaluator = |limits: Limits| Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits, &reachable, objective.clone());
+    let eval = evaluator(limits.clone())?;
     // Warfare has no prices (every cost 0, no budget): the budget is 0 and only Max is searched.
     let priceless = m.mode == "mp";
     let budget = if priceless { 0.0 } else { m.mounts.budget.ok_or("Detonation or Operations budget required")? };
@@ -356,7 +357,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         };
         // Influence reads the plain bound (no joint kick bound): a joint-aware order took M4A1 kick-only Max from 45k to
         // 3.7k nodes but QJB 201 50/50 from 7.5M to 9.6M (1 thread, 2026-12-07); the order is its own experiment.
-        bounder.eval.joint = None;
+        let joint = bounder.eval.joint.take();
         let influence: Vec<f64> = (0..n).map(|g| bounder.slot_influence(&prepared, g)).collect();
         // At equal influence, groups that can change the loss go first: a node pins (exact loss, so loss ties fall to
         // the Handling tiebreak) only once every such group is decided. M4A1 camera-only, 2026-12-07.
@@ -439,8 +440,8 @@ fn solve(args: &[String]) -> Result<i32, String> {
         let report: Vec<String> = order.iter().map(|&g| format!("{}:{:.2}{}", legality.groups[g].path, influence[g], if gates[g].is_empty() { "" } else { "*" })).collect();
         eprintln!("decision order {}", report.join(" "));
         legality.reorder(&order);
-        let eval = Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits.clone(), &reachable, objective.clone())?;
-        bounder = Bounder::new(&prepared, &legality, eval, budget)?;
+        bounder.reorder(&order);
+        bounder.eval.joint = joint;
     }
     let prep_ms = started.elapsed().as_secs_f64() * 1e3;
     let (vars, rows, terms) = legality.size();
@@ -619,7 +620,13 @@ fn solve(args: &[String]) -> Result<i32, String> {
             if let (Some(a), Some(max)) = (quick_alternates, &out.max) {
                 let seconds = if opts.seconds > 0.0 { (opts.seconds - begun.elapsed().as_secs_f64()).max(0.01) } else { 0.0 };
                 let differ = solver::differ::Differ::new(&prepared.model.mounts, &legality)?;
-                quick_rows = quick_alternates_search(&prepared, &mut bounder, &legality, Options { seconds, ..opts }, q, a, differ, (max, out.proven[0]))?;
+                // The least recoil of an alternate is free of the pace and the default sway limits (the user's own stay).
+                // Its own tables: any limit, however loose, makes every part that writes the stat count as a loss input.
+                let mut own = limits.clone();
+                own.recoil_max = None;
+                own.stats.retain(|s| s.minimum || s.id != q.stat && !a.limits.iter().any(|(id, _)| *id == s.id));
+                let free = Bounder::new(&prepared, &legality, evaluator(own)?, budget)?;
+                quick_rows = quick_alternates_search(&prepared, &mut bounder, &free, &legality, Options { seconds, ..opts }, q, a, differ, (max, out.proven[0]))?;
             }
             (out, json!({"stat": q.stat, "limit": limit, "none_below": below, "alternates_complete": quick_rows.1}))
         }
@@ -723,47 +730,41 @@ fn quick_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         Search::new(p, b, legality, Options { first, seconds, ..opts.clone() }).run()
     };
     let mut value = b.eval.limits.stats[i].limit;
-    // `tried`: nothing found at or below it, proven or not.
-    let (mut tried, mut below, mut best) = (0.0f64, 0.0f64, None);
-    while value > tried * q.precision && !over() {
-        let limit = if tried > 0.0 { 0.5 * (tried + value) } else { value * 0.85 };
+    let (mut below, mut best) = (0.0f64, None);
+    // Relative slack for the division by the precision; far below what it promises.
+    let reach = q.precision * (1.0 + 1e-12);
+    // Each step proves that nothing fits at value / precision, or finds a build there, which `quicken` takes as far as it can.
+    while value > below * reach && !over() {
+        let limit = value / q.precision;
         b.eval.set_limit(i, limit);
-        let out = step(b, true, 0.2)?;
+        let mut out = step(b, true, 1.0)?;
+        clear_own_stop(&opts);
         eprintln!("quick {label}: limit {limit:.3} found {} proven {} {:.1} s", out.max.is_some(), out.proven[0], started.elapsed().as_secs_f64());
-        if let Some(row) = &out.max {
-            value = limited_value(p, b, i, row)?;
-            if opts.hook_every > 0.0 {
-                println!("{}", json!({"found": solver::search::row_json(row), "label": label}));
-            }
-            best = Some(out);
-        } else {
+        let Some(row) = out.max.take() else {
             if out.proven[0] {
                 below = limit;
             }
-            tried = limit;
+            break;
+        };
+        value = limited_value(p, b, i, &row)?;
+        let (row, faster) = solver::search::quicken(p, b, legality, &opts, i, row, value, &|b, r| limited_value(p, b, i, r), &over)?;
+        value = faster;
+        eprintln!("quick {label}: quickened to {value:.3} {:.1} s", started.elapsed().as_secs_f64());
+        if opts.hook_every > 0.0 {
+            println!("{}", json!({"found": solver::search::row_json(&row), "label": label}));
         }
-        clear_own_stop(&opts);
-    }
-    // A step near the edge that ran out of time proves nothing: prove the promised precision itself.
-    if value > below * q.precision && !over() {
-        let limit = value / q.precision;
-        b.eval.set_limit(i, limit);
-        let out = step(b, false, 1.0)?;
-        eprintln!("quick {label}: proof {limit:.3} found {} proven {} {:.1} s", out.max.is_some(), out.proven[0], started.elapsed().as_secs_f64());
-        if out.max.is_none() && out.proven[0] {
-            below = limit;
-        } else if let Some(row) = &out.max {
-            value = limited_value(p, b, i, row)?;
-            best = Some(out);
-        }
+        out.max = Some(row);
+        best = Some(out);
     }
     b.eval.set_limit(i, value);
-    // Relative slack for the division above; far below what the precision promises.
-    let tight = value <= below * q.precision * (1.0 + 1e-12);
+    let tight = value <= below * reach;
+    let best_found = best.is_some();
     let mut out = match best {
         Some(found) if over() => found,
         found => {
-            let last = step(b, false, 1.0)?;
+            // Less recoil at this pace is a bonus outside the claim: it must not take the alternates' time.
+            let last = step(b, false, if best_found { 0.05 } else { 1.0 })?;
+            eprintln!("quick {label}: least recoil {:?} proven {} {:.1} s", last.max.as_ref().map(|r| r.loss), last.proven[0], started.elapsed().as_secs_f64());
             match found {
                 Some(f) if last.max.as_ref().is_none_or(|r| r.loss > f.max.as_ref().unwrap().loss) => f,
                 _ => last,
@@ -790,10 +791,8 @@ fn clear_own_stop(opts: &Options) {
 /// enough from every build so far, then the quick build among those, capped at `loss_ratio` times that recoil. Returns
 /// their rows (with the recoil cap and limits they were held to), and whether a missing one is proven not to exist.
 #[allow(clippy::too_many_arguments)]
-fn quick_alternates_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options, q: &QuickSpec, a: &QuickAlternates,
+fn quick_alternates_search(p: &Prepared, b: &mut Bounder, free: &Bounder, legality: &Legality, opts: Options, q: &QuickSpec, a: &QuickAlternates,
     differ: solver::differ::Differ, max: (&solver::tune::Row, bool)) -> Result<(Vec<Value>, bool), String> {
-    // Above every value, yet finite, as the bounds compute with limits.
-    const FREE: f64 = 1e300;
     let at = |b: &Bounder, id: &str| b.eval.limits.stats.iter().position(|s| s.id == id && !s.minimum);
     let pace = at(b, &q.stat).ok_or("quick needs a stat limit on its stat")?;
     // A limit ignored on this weapon has no index.
@@ -810,12 +809,8 @@ fn quick_alternates_search(p: &Prepared, b: &mut Bounder, legality: &Legality, o
         let share = if opts.seconds > 0.0 { if rows.is_empty() { left / 2.0 } else { left } } else { 0.0 };
         let begun = std::time::Instant::now();
         let here = Arc::new(apart);
-        for i in raised.iter().map(|x| x.0).chain([pace]) {
-            b.eval.set_limit(i, FREE);
-        }
-        b.eval.limits.recoil_max = None;
         clear_own_stop(&opts);
-        let least = Search::new(p, b, legality, Options { apart: Some(here.clone()), seconds: share / 2.0, ..opts.clone() }).run()?;
+        let least = Search::new(p, free, legality, Options { apart: Some(here.clone()), seconds: share / 2.0, ..opts.clone() }).run()?;
         clear_own_stop(&opts);
         eprintln!("quick {label}: least {:?} proven {} {:.1} s", least.max.as_ref().map(|r| r.loss), least.proven[0], begun.elapsed().as_secs_f64());
         let Some(row) = least.max else { return Ok((rows, least.proven[0])) };

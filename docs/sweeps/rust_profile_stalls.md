@@ -412,3 +412,44 @@ Proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#rust-solver-lasers
 **Still open:** MP5 gun kick then perceived recoil. Every build ties on the first entry, 120,000 pins in 12 s are tuned, and the perceived recoil of a tuning is bounded about 1.5 below what it can reach.
 
 **Checks:** `verify_rust` 25/25. `diff_rust` against `a724009`: four weight sets with ADS limits, 156 cases, 8 new, 0 lost, 0 different; Custom grid on four weapons, 272 cases, 17 new, 0 different, 1 lost at the 4 s cutoff that both builds certify alone in 1.6 s. Sampled bounds under an ADS limit at stock: 0 violations on all 69 weapons; a copy with the rail sums one point too tight fails on all 69.
+
+## 2026-12-26: the site's 30 seconds
+
+Low Recoil in Operations on the site (WebAssembly, one thread, 30 s): 3 of 8 test weapons certified Quick and both alternates. Proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#rust-solver-slider-ends-and-the-recoil-cap-2026-12-26).
+
+**Cause.** 85 to 97% of the time went to pinned tunings, and nearly all of that to `restrict`, which tested all of about 101 positions of every limited slider, up to 8 passes, for a hull that only needs the outermost two. Splitting the work over browser workers would have shared that waste out, so it was not built.
+
+| Fix | Effect |
+|---|---|
+| `restrict` cuts from the slider ends, block by block | Bounds per proof 20 times fewer, same nodes (CI-19 2.1M to 0.1M) |
+| Tables built once, not again for the decision order; positions compared by bits, not text | WebAssembly setup 2.7 to 0.65 s (M4A1), 4.6 to 1.3 s (K416); it runs twice per search, outside the 30 s |
+| Fields a part never writes are skipped | About 10 to 15% in WebAssembly |
+| The recoil cap is a cutoff before any build is found | CI-19 8% fewer bounds, others none |
+| The last bisection step tests the promised 2%, not the midpoint | CI-19 0.9 s |
+
+That certified 50 of 69 weapons. On the other 19 a second round, 14 s native on one thread:
+
+| Cause | Fix | Effect |
+|---|---|---|
+| Bisection steps stopped at their 20% time share: 3 to 13 of about 19 per weapon proved nothing | Every step tests the promised 2%; `quicken` first takes the found build as far as swaps and retuning go | At most 3 steps out of time |
+| The alternates' least recoil ran on tables built for limits it does not have, so every part that writes ADS time was tuned | Its own `Bounder` without them | Under 0.5 s on M4A1 and G3, was over 2.3 s unfinished |
+| Less recoil at the final pace, which is not claimed, could take all the time left | 5% of it | Time goes to the alternates |
+| `restrict` ignored the recoil cap | Positions must leave room for it too | Half the tuning bounds on many proofs, about 4% less time |
+
+| `bench_wasm.mjs`, four at once | Before | After |
+|---|---|---|
+| AKM, MP5 | all certified, 18.8 and 14.1 s | all certified, 3.8 and 3.3 s |
+| K416 | all certified, 25.1 s | all certified, 16.9 s |
+| CI-19, RM277, QCQ171 | Best found, about 30 s | all certified, 16.7, 9.7 and 14.2 s |
+| M4A1, AK-12 | Best found | Quick certified, alternates Best found |
+| All 69 weapons | not run | 50 all certified, 65 Quick certified; median 11.7 s |
+
+After the second round: 66 of 69 certify every result, 68 Quick, median 6.0 s. M4A1 25.8 s, AK-12 19.7 s, CI-19 and K416 12.3 s, RM277 7.2 s, QCQ171 7.0 s, AKM 3.4 s, MP5 2.4 s.
+
+**The benchmark was wrong too.** Windows moved the windowless Node process to the efficiency cores after about 3 s: the same proof took 2.1, then 3.6 s. `bench_wasm.mjs` now runs above normal priority (1.9 s every time). Both columns use that; a slower computer than this one certifies fewer weapons.
+
+**Tried and dropped:** whole-program optimization and WebAssembly SIMD (3% together).
+
+**Still open:** M249 and .357 Revolver end with alternates Best found, QBZ95-1 with Quick too.
+
+**Checks:** `verify_rust` 25/25, certificates identical. `diff_rust` against `18a6174`: 392 cases, 4 new, 0 lost, 0 different, wall time about ×0.55. Sampled bounds under an ADS limit at stock: 69 of 69 weapons pass. Both ran before the second round, which only changes searches with a recoil cap. After it: `verify_rust` 25/25 again, and the quick requests of all 69 weapons against `18a6174` (12 s, 5 threads): neither solver found a build the other had proven impossible; 68 fully certified, was 32.

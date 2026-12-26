@@ -1689,10 +1689,31 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - **Nothing faster.** Fitting builds under pace limit t are a subset of those under any t' > t. So one finished search with no build at `none_below` proves every lower limit empty. The result is certified only when v ≤ `none_below` × precision.
 - **Shared tables.** Steps differ only in one limit's value. It is read by `stat_bounds` and `Limits::meets` alone, never while the `Bounder`'s tables, the decision order, symmetry or packages are built (those read which stats are limited, not how tightly), so one `Bounder` serves every step (`Evaluator::set_limit`). Each step has its own search state, so no pin or incumbent carries over.
 - **First build.** A step that stops at its first build proves nothing and only lowers v.
+- **Steps.** Every step tests v / precision itself: proving that empty is all the result promises. The comparison allows a relative 1e-12 for the division, or a step could repeat for ever.
+- **Local step** (`search.rs` `quicken`). Between proofs, a found build is taken faster by retuning it and by swapping one slot at a time. It only lowers v: each build is legal, within budget, far enough from the earlier builds, and scored exactly by `best_tuning` under the same limits and cap. Its tuning budget can miss a faster build but proves nothing, and `none_below` moves only on a finished search.
 
-- **Alternates** (`quick_alternates_search`). `Options::apart` keeps only builds that differ in at least 3 part families from each given build. A node is dropped when `Differ::most`, an upper bound over its completions and exact on a full build, is below 3 for one of them; every offered row is counted again. Symmetry, packages and decision order are built as for the [plain alternates](#operations-alternates-2026-12-22), so merged builds count alike. The first step's finished search gives the least loss of the allowed builds, which fixes the cap; the steps above then apply within the same set. A limit that is lifted for that step is 1e300, not removed, so the shared tables stay valid. An alternate is certified only when both searches finished and every better result is certified.
+- **Alternates** (`quick_alternates_search`). `Options::apart` keeps only builds that differ in at least 3 part families from each given build. A node is dropped when `Differ::most`, an upper bound over its completions and exact on a full build, is below 3 for one of them; every offered row is counted again. Symmetry, packages and decision order are built as for the [plain alternates](#operations-alternates-2026-12-22), so merged builds count alike. The first step's finished search gives the least loss of the allowed builds, which fixes the cap; the steps above then apply within the same set. That first step has no pace limit, no default sway limits and no cap, so it runs on a `Bounder` of its own built without them; the user's own limits and every floor stay. The decision order, symmetry and packages were built with the limits: the order never affects a proof, and merging decided with more limits only merges less. An alternate is certified only when both searches finished and every better result is certified.
 
-`tests/quick_build.mjs` checks the claim with plain solves that use neither the cap nor the bisection, and AKM's first alternate against the plain alternates search.
+`tests/quick_build.mjs` checks the claim with plain solves that use neither the cap nor the steps, and AKM's first alternate against the plain alternates search.
+
+## Rust solver: slider ends and the recoil cap (2026-12-26)
+
+**Slider ends** (`tune.rs` `restrict`; replaces the test of every position in [limit-restricted hulls](#rust-solver-stat-limits-gun-stability-bound-quantized-prices-and-symmetry)).
+- *Claim:* a control's narrowed hull may be the hull of the run between its first and last position not refuted, with the positions inside left untested.
+- *Proof:* only refuted positions are cut: each fails the box test itself, or lies in a block whose hull fails it, and a build at that position lies in that box. The run therefore holds every admissible position, so its hull contains the old one, and the bounds computed with it hold. An empty run means no admissible position. Runs carry over between passes because a later pass tests a smaller box. Where a position between two admissible ones is refuted, the hull may be wider than before: looser, never unsound.
+- *Checklist:* inputs, zero weights, cache keys, representatives and ties are untouched: only which positions are tested changed. Rounding: the same box test. *Evidence:* node counts on M4A1, CI-19 and QCQ171 proofs are the same as with every position tested.
+
+**Recoil cap in `restrict`.**
+- *Claim:* under a recoil cap a slider position may be cut when its box's loss bound exceeds the cap, and sliders that only write loss inputs may be narrowed too.
+- *Proof:* the box holds every build at that position (above), and `bound_until` returns None only when no build in it meets the limits and the cap. The target of minus infinity only stops its refinement early, which leaves a lower, still valid bound.
+
+**Recoil cap as a cutoff** (`View::recoil_max`).
+- *Claim:* with a recoil cap, no tuning above it needs exploring, and a node whose loss bound is above it holds no row.
+- *Proof:* `Bounder::exact` refuses every build whose loss exceeds the cap, so none can be offered. A pin cut off there returns `Above(cap)`, which holds for its core, and the node is then dropped by the same test. Custom lists have no cap.
+
+**Parts that write nothing** (`Contrib::plus`, `hull`): a field with no terms is exactly 0 or 1, so the other side's enclosure stands without rounding outward again.
+
+**One set of tables** (`Bounder::reorder`): contributions, prices, tables and activation variables do not depend on the decision order; only the slots name decisions, and they follow `Legality::reorder`.
 
 ## Rust solver: tight limits and price shaving (2026-12-23)
 

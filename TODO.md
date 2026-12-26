@@ -7,9 +7,10 @@ A source-model match and a client measurement establish different things. Code i
 
 ## Now
 
-- [ ] **Site: certify most searches within 30 s** (user, 2026-12-26, in place of a quality gate, which was refused). Low Recoil in Operations, one thread, `tools/bench_wasm.mjs`: AKM, K416 and MP5 certify all three builds; M4A1, CI-19, AK-12, RM277 and QCQ171 end Best found. Idea, untested: the slow part asks whether any build fits a limit, which needs no shared memory, so split the builds into disjoint groups (barrel, stock) over several browser workers. First test how evenly M4A1 and CI-19 split; M4A1's last proof took about 9 s on 8 threads. If badly, speed up the proof itself. Needs your approval: using several cores of a visitor's computer (proposed: half, at most 8). Done when most weapons certify Max and both alternates.
+Nothing open.
 
 Known gaps left by finished items:
+- Site, 30 s on one core: M249 and .357 Revolver leave the alternates *Best found*, QBZ95-1 also Quick. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
 - Two-sided ±5% limits (only the recoil research script asks for them): 7 of the 18 M4A1 cases stay *Best found* at 10 s. Kick lower, kick higher, pattern V higher and pattern lower ([causes](docs/sweeps/rust_profile_stalls.md#2026-12-26-later-exact-shake-values-and-tied-tails)); closed by the user 2026-12-26.
 - Rust: gun kick then perceived recoil under an ADS limit is still slow (MP5 at 230 ms: *Best found* after 12 s; [cause](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-open-slowdowns-six-causes)).
 - The Desert Eagle's visible firing animation (gun up and left, 2° camera roll) is a baked clip our exporter cannot read, so its kick score leaves it out ([recordings](docs/recoil/random_recoil.md#desert-eagle-recordings-2026-12-26)).
@@ -23,6 +24,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Site: certify most searches within 30 s** on one core (2026-12-26): 66 of 69 weapons certify every result, 68 Quick ([cause and numbers](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-sites-30-seconds)).
 - [x] **Slow solves: tight ADS limits, QJB201, Warfare** (2026-12-26). SG552 Warfare in WASM 432.7 to 1.8 s, QJB201 over 50 to 0.6 s on one thread (0.8 s at 50/50; the user accepted this over the 0.5 s target), AKM 300 ms with the suppressor locked 0.15 to 0.3 s, M4A1 260 to 320 ms certified in 4 to 11 s ([causes](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-open-slowdowns-six-causes)).
 - [x] A lock on a part hidden in Detonation ends as no build in the Rust solver, native and WASM; Coordinate passes already refused it (2026-12-26). The lock had become a constant rule that no slot change ever triggered (`legal.rs`).
 - [x] Sideways weight 4 kept for burst and single fire: the user preferred more climb over more sideways on the SKS, as scored (2026-12-26). [Tests](docs/optimization/recoil_generator.md#burst-and-single-fire-2026-12-25)

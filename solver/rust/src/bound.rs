@@ -66,15 +66,43 @@ impl Contrib {
         }
     }
 
+    /// Every field's exact bits: equal only for identical contributions (`tune::distinct_positions`).
+    pub fn bits(&self) -> Vec<u64> {
+        let Contrib { add, mult_a, mult_c, initial, forced, mains, plain, main_sums, lasers, joint, diff, ratio } = self;
+        let mut out = Vec::with_capacity(512);
+        for s in add.iter().chain(mult_a).chain(diff) {
+            out.extend([s.lo.to_bits(), s.hi.to_bits(), s.mag.to_bits(), s.n as u64]);
+        }
+        for p in mult_c.iter().chain(ratio) {
+            out.extend([p.lo.to_bits(), p.hi.to_bits(), p.n as u64]);
+        }
+        for i in initial {
+            out.extend(i.map_or([0; 3], |v| [1, v.lo.to_bits(), v.hi.to_bits()]));
+        }
+        out.extend(forced.iter().map(|&f| f as u64));
+        out.extend(mains.iter().chain(plain).chain(main_sums).chain(lasers).flat_map(|m| [m.0 as u64, m.1 as u64]));
+        out.extend(joint.iter().map(|x| x.to_bits()));
+        out
+    }
+
     /// Both parts present.
     pub fn plus(&self, o: &Contrib) -> Contrib {
         let mut r = *self;
+        // A field `o` never writes (no terms: exactly 0 or 1) stays as it is; most are, and this runs for every bound.
         for i in 0..SCORED {
-            r.add[i] = self.add[i].add(&o.add[i]);
-            r.mult_a[i] = self.mult_a[i].add(&o.mult_a[i]);
-            r.mult_c[i] = self.mult_c[i].mul(&o.mult_c[i]);
-            r.initial[i] = hull_opt(self.initial[i], o.initial[i]);
-            r.forced[i] = self.forced[i] || o.forced[i];
+            if o.add[i].n != 0 {
+                r.add[i] = self.add[i].add(&o.add[i]);
+            }
+            if o.mult_a[i].n != 0 {
+                r.mult_a[i] = self.mult_a[i].add(&o.mult_a[i]);
+            }
+            if o.mult_c[i].n != 0 {
+                r.mult_c[i] = self.mult_c[i].mul(&o.mult_c[i]);
+            }
+            if o.initial[i].is_some() {
+                r.initial[i] = hull_opt(self.initial[i], o.initial[i]);
+            }
+            r.forced[i] |= o.forced[i];
         }
         for k in 0..MAX_MAINS {
             r.mains[k] = (self.mains[k].0 + o.mains[k].0, self.mains[k].1 + o.mains[k].1);
@@ -88,10 +116,14 @@ impl Contrib {
             r.joint[j] = self.joint[j] + o.joint[j];
         }
         for j in 0..NPAIRS {
-            r.diff[j] = self.diff[j].add(&o.diff[j]);
+            if o.diff[j].n != 0 {
+                r.diff[j] = self.diff[j].add(&o.diff[j]);
+            }
         }
         for j in 0..NSCALES {
-            r.ratio[j] = self.ratio[j].mul(&o.ratio[j]);
+            if o.ratio[j].n != 0 {
+                r.ratio[j] = self.ratio[j].mul(&o.ratio[j]);
+            }
         }
         r
     }
@@ -100,9 +132,15 @@ impl Contrib {
     pub fn hull(&self, o: &Contrib) -> Contrib {
         let mut r = *self;
         for i in 0..SCORED {
-            r.add[i] = self.add[i].hull(&o.add[i]);
-            r.mult_a[i] = self.mult_a[i].hull(&o.mult_a[i]);
-            r.mult_c[i] = self.mult_c[i].hull(&o.mult_c[i]);
+            if (self.add[i].n | o.add[i].n) != 0 {
+                r.add[i] = self.add[i].hull(&o.add[i]);
+            }
+            if (self.mult_a[i].n | o.mult_a[i].n) != 0 {
+                r.mult_a[i] = self.mult_a[i].hull(&o.mult_a[i]);
+            }
+            if (self.mult_c[i].n | o.mult_c[i].n) != 0 {
+                r.mult_c[i] = self.mult_c[i].hull(&o.mult_c[i]);
+            }
             r.initial[i] = hull_opt(self.initial[i], o.initial[i]);
             r.forced[i] = self.forced[i] && o.forced[i];
         }
@@ -527,11 +565,16 @@ impl Table {
         Table { cells: vec![Contrib::zero(); levels], costs }
     }
 
-    fn hull(&mut self, o: &Table) {
-        for (a, b) in self.cells.iter_mut().zip(&o.cells) {
-            *a = a.hull(b);
+    /// Allow an item at `cost` levels with its subtree table `child` (None: nothing below it). The cells below `cost`
+    /// stay: they already hold the empty slot.
+    fn allow(&mut self, item: &Contrib, child: Option<&Table>, cost: usize) {
+        let n = self.cells.len();
+        for b in cost..n {
+            self.cells[b] = self.cells[b].hull(&child.map_or(*item, |t| item.plus(&t.cells[b - cost])));
+            if child.map_or(b == cost, |t| t.costs.get(b - cost)) {
+                self.costs.set(b);
+            }
         }
-        self.costs.or(&o.costs);
     }
 
     /// Min-plus composition within one subtree: level b holds the hull over every split b1 + b2 ≤ b.
@@ -563,27 +606,6 @@ impl Table {
             cells.push(acc.unwrap());
         }
         Table { cells, costs: self.costs.minkowski(&o.costs, n - 1) }
-    }
-
-    /// The table of an item at `cost` levels with its subtree table `child`.
-    fn shifted(item: &Contrib, child: &Table, cost: usize) -> Option<Table> {
-        let n = child.cells.len();
-        if cost >= n {
-            return None;
-        }
-        let mut cells = vec![Contrib::zero(); n];
-        let mut costs = Bits::new(n);
-        for b in 0..n {
-            if b >= cost {
-                cells[b] = item.plus(&child.cells[b - cost]);
-            }
-        }
-        for c in 0..n - cost {
-            if child.costs.get(c) {
-                costs.set(c + cost);
-            }
-        }
-        Some(Table { cells, costs })
     }
 }
 
@@ -1071,23 +1093,21 @@ impl Bounder {
             group_tables: &mut Vec<Option<Table>>,
             slot_tables: &mut Vec<Vec<Option<Table>>>,
             depth: usize,
-        ) -> Table {
-            if let Some(t) = &group_tables[g] {
-                return t.clone();
+        ) {
+            if group_tables[g].is_some() || depth > 16 {
+                return;
             }
             let levels = b.levels.count;
             let mut acc = Table::zero(levels);
-            if depth > 16 {
-                return acc;
-            }
             for s in 0..mounts.groups[g].slots.len() {
                 let mut slot = Table::zero(levels);
                 for &n in &mounts.groups[g].slots[s].nodes {
                     let node = &mounts.nodes[n];
-                    let child = match b.nodes[n].child {
-                        Some(c) => group_table(c, b, mounts, player_cost, group_tables, slot_tables, depth + 1),
-                        None => Table::zero(levels),
-                    };
+                    let child = b.nodes[n].child;
+                    if let Some(c) = child {
+                        group_table(c, b, mounts, player_cost, group_tables, slot_tables, depth + 1);
+                    }
+                    let child = child.and_then(|c| group_tables[c].as_ref());
                     let mut costs = Vec::new();
                     if let Some(Some(c)) = player_cost.get(&(node.path.as_str(), node.item.as_str())) {
                         costs.push(b.levels.of(*c));
@@ -1096,16 +1116,13 @@ impl Bounder {
                         costs.push(0);
                     }
                     for cost in costs {
-                        if let Some(t) = Table::shifted(&b.nodes[n].contrib, &child, cost) {
-                            slot.hull(&t);
-                        }
+                        slot.allow(&b.nodes[n].contrib, child, cost);
                     }
                 }
                 acc = acc.compose(&slot);
                 slot_tables[g][s] = Some(slot);
             }
-            group_tables[g] = Some(acc.clone());
-            acc
+            group_tables[g] = Some(acc);
         }
         group_table(root, &b, mounts, &player_cost, &mut group_tables, &mut slot_tables, 0);
         for g in 0..mounts.groups.len() {
@@ -1187,6 +1204,16 @@ impl Bounder {
             .map(|row| row.into_iter().map(|t| t.unwrap_or_else(|| Table::zero(levels.count))).collect())
             .collect();
         Ok(b)
+    }
+
+    /// Follow `Legality::reorder`: only the slots name decisions; contributions, prices, tables and activation
+    /// variables do not depend on their order.
+    pub fn reorder(&mut self, order: &[usize]) {
+        for (decision, _) in self.slots.iter_mut().flatten() {
+            if let Some(d) = decision {
+                *d = order.iter().position(|&old| old == *d).expect("order lists every decision");
+            }
+        }
     }
 
     /// Joint kick bound (`boxeval::JointKick`): applies when no mount writes a kick input other than by Mult_C (no
@@ -1987,7 +2014,7 @@ mod tests {
                 item.add[k % SCORED] = Sum::term(-0.1 * (k * seed) as f64, 0.3 * k as f64);
                 item.mains[0] = (-((k * seed % 7) as i64), (k * k) as i64);
                 item.joint[0] = -0.7 * (k * seed % 5) as f64;
-                t.hull(&Table::shifted(&item, &Table::zero(40), k * seed % 37).unwrap());
+                t.allow(&item, None, k * seed % 37);
             }
             t
         };

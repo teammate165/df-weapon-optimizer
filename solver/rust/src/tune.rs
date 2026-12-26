@@ -349,6 +349,8 @@ fn restrict(
 ) -> Option<(Vec<Contrib>, Vec<Contrib>)> {
     let n = slots.len();
     let mut h = hulls.to_vec();
+    // Per control, the run of `positions` not yet refuted: a later pass only tests smaller boxes.
+    let mut runs: Vec<(usize, usize)> = slots.iter().map(|s| (0, s.positions.len())).collect();
     // Repeat until no hull narrows (at most 8 passes): a narrowed hull tightens every other control's test. One pass
     // left two-sided bands (each limit with a floor) to an exhaustive walk: 2M bounds per pinned tuning (2026-12-21).
     for _ in 0..8 {
@@ -361,24 +363,47 @@ fn restrict(
         for j in depth + 1..end.min(n) {
             // Skipping a control only leaves its hull wider. One that writes no limit input is rarely narrowed (only
             // through a coupled pair), and testing those was most of a pinned tuning's time (AKM, ADS limit: 2026-12-22).
-            if !slots[j].limited && b.eval.limits.pattern_max.is_none() {
+            if !(slots[j].limited || b.eval.limits.recoil_max.is_some() && slots[j].loss) && b.eval.limits.pattern_max.is_none() {
                 pre = pre.plus(&h[j]);
                 continue;
             }
             let others = pre.plus(&post[j + 1]);
-            let mut hull: Option<Contrib> = None;
-            for &k in &slots[j].positions {
+            let s = &slots[j];
+            let mut possible = |part: &Contrib| {
                 *bounds += 1;
-                if b.eval.possible(p, &others.plus(&slots[j].points[k]).to_box(&b.weapon, timing.clone(), mains)) {
-                    hull = Some(match hull {
-                        None => slots[j].points[k],
-                        Some(x) => x.hull(&slots[j].points[k]),
-                    });
+                let bx = others.plus(part).to_box(&b.weapon, timing.clone(), mains);
+                // A recoil cap pulls the sliders against the limits: each position must leave room for both.
+                match b.eval.limits.recoil_max {
+                    Some(_) => b.eval.bound_until(p, &bx, f64::NEG_INFINITY).is_some(),
+                    None => b.eval.possible(p, &bx),
+                }
+            };
+            // Cut the refuted positions off each end, a whole block at a time where its hull is refuted. What lies
+            // between the outermost admissible positions stays untested: the hull spans it anyway.
+            let (from, to) = runs[j];
+            let (mut lo, mut hi) = (from, to);
+            while lo < hi && !possible(&s.points[s.positions[lo]]) {
+                lo += 1;
+                while lo < hi && lo % BLOCK == 0 && !possible(&s.blocks[lo / BLOCK]) {
+                    lo += BLOCK;
                 }
             }
-            let hull = hull?;
-            narrowed |= hull != h[j];
-            h[j] = hull;
+            while lo < hi && !possible(&s.points[s.positions[hi - 1]]) {
+                hi -= 1;
+                while lo < hi && hi % BLOCK == 0 && !possible(&s.blocks[hi / BLOCK - 1]) {
+                    hi = hi.saturating_sub(BLOCK);
+                }
+            }
+            if lo >= hi {
+                return None;
+            }
+            if (lo, hi) != (from, to) {
+                runs[j] = (lo, hi);
+                let run = &s.positions[lo..hi];
+                let hull = run[1..].iter().fold(s.points[run[0]], |x, &k| x.hull(&s.points[k]));
+                narrowed |= hull != h[j];
+                h[j] = hull;
+            }
             pre = pre.plus(&h[j]);
         }
         if !narrowed {
@@ -711,7 +736,7 @@ pub fn best_tuning(
         }
         let restricted;
         // After a control that writes no limit input, the parent's narrowed hulls stand (`restrict`).
-        let narrow = depth == 0 || slots[depth - 1].limited || b.eval.limits.pattern_max.is_some();
+        let narrow = depth == 0 || slots[depth - 1].limited || b.eval.limits.pattern_max.is_some() || b.eval.limits.recoil_max.is_some();
         let (hulls, suffix) = if narrow && b.eval.limits.any() && depth + 1 < ctx.limit_end {
             let Some(r) = restrict(p, b, &acc, slots, hulls, depth, ctx.limit_end, timing, mains, &mut stats.bounds) else { return Ok(()) };
             restricted = r;
@@ -870,18 +895,18 @@ fn key_text(v: f64) -> String {
 /// Grid indices with distinct contributions: of each set of identical contributions, the index whose key text
 /// sorts first, in grid order of first occurrence.
 pub fn distinct_positions(grid: &[f64], points: &[Contrib]) -> Vec<usize> {
-    let mut seen: HashMap<String, usize> = HashMap::new();
+    let mut seen: HashMap<Vec<u64>, usize> = HashMap::new();
     let mut groups: Vec<usize> = Vec::new();
     for k in 0..grid.len() {
-        let text = format!("{:?}", points[k]);
-        match seen.get(&text) {
+        let bits = points[k].bits();
+        match seen.get(&bits) {
             Some(&g) => {
                 if key_text(grid[k]) < key_text(grid[groups[g]]) {
                     groups[g] = k;
                 }
             }
             None => {
-                seen.insert(text, groups.len());
+                seen.insert(bits, groups.len());
                 groups.push(k);
             }
         }
