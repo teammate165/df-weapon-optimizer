@@ -1,12 +1,13 @@
 // Host-neutral core of the Rust solver's JavaScript side: request mapping, native replay of every returned row,
 // and conversion to Exact ordinary's and the Workshop's result shapes. Shared by the Node CLI (rust_solve.mjs,
 // rust_workshop.mjs) and the browser runner (builder/wasm-solver.mjs), so it imports nothing from node:*.
-import {presets} from './optimizer_presets.mjs?v=f45be45fbfd859a8';
-import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=f45be45fbfd859a8';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=f45be45fbfd859a8';
-import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=f45be45fbfd859a8';
-import {timedRecoil} from './timed_recoil.mjs?v=f45be45fbfd859a8';
-import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=f45be45fbfd859a8';
+import {presets} from './optimizer_presets.mjs?v=8bbb1255f372bbe5';
+import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=8bbb1255f372bbe5';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=8bbb1255f372bbe5';
+import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=8bbb1255f372bbe5';
+import {timedRecoil} from './timed_recoil.mjs?v=8bbb1255f372bbe5';
+import {firstRequest, solveQuick} from './quick_build.mjs?v=8bbb1255f372bbe5';
+import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=8bbb1255f372bbe5';
 
 // The request keys the Rust solver models: Lowest Recoil with every constraint Exact ordinary accepts
 // (user ruling 2026-12-05). Anything else would change the question.
@@ -21,7 +22,7 @@ export function prepareSolve({pack, mode, weights, request = {}, modules}) {
   if (unsupported.length) throw new Error(`The Rust solver does not model request keys: ${unsupported.join(', ')}`);
   // Exact ordinary's validation of the constraints (unknown stats, negative values, the pattern cap's preset).
   const settings = policy(request, {custom: true});
-  if (settings.preset !== 'recoil' && settings.preset !== 'custom') throw new Error('The Rust solver solves Lowest Recoil and Custom');
+  if (settings.preset !== 'recoil' && settings.preset !== 'custom') throw new Error('The Rust solver solves Low Recoil and Custom');
   const objective = settings.preset === 'custom' ? request.objective : null;
   if (objective) validateObjective(objective, pack);
   const limits = request.stat_limits ?? {};
@@ -153,6 +154,67 @@ export function checkResult(out, {pack, mode, weights, modules, shop, prices, li
   return out;
 }
 
+/** Add the quick build to a checked Lowest Recoil result, as a row labelled Quick; without one, `out.quick_note` says why.
+ * In Operations its alternates follow: each differs enough from the quick build (Max without one) and the alternate before.
+ * `solve(request, seconds)`; `seconds`: what is left of the search time (0: no limit). */
+async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, prices, solverRequest, limits, minimums, patternConstraint,
+  seconds, signal}) {
+  const max = out.results.find(row => row.label === 'Max');
+  if (!max || out.objective || out.exit === 1) return out;
+  if (signal?.aborted || seconds < 0) {
+    out.quick_note = 'Max is the lowest-recoil build: no faster one was looked for before the search ended.';
+    out.quick_proven = {quick: false, alternates: false};
+    if (solverRequest.alternates) out.alternates_note = alternatesNote(0, false);
+    return out;
+  }
+  const quick = await solveQuick({solve: request => solve(request, seconds), pack, mode, modules, solverRequest, limits, max});
+  let certified = max.status === 'certified';
+  const add = ({row, limits, recoilMax, versus, certified: own}, label, extra = {}, problems = []) => {
+    const replay = replayRow({row, pack, mode, weights, modules, shop, prices, limits, minimums,
+      patternMax: patternConstraint?.maximum ?? null, nativeValues: false});
+    if (!(row.loss <= recoilMax)) replay.problems.push(`loss ${row.loss} exceeds the cap ${recoilMax}`);
+    replay.problems.push(...problems);
+    const identical = replay.problems.length === 0;
+    certified &&= identical && own;
+    out.results.push({...row, label, ...extra, versus_max: versus, replay: identical ? 'identical' : replay.problems,
+      status: certified ? 'certified' : 'best_found'});
+    if (!identical) Object.assign(out, {replay_ok: false, exit: 1});
+  };
+  if (quick.note) out.quick_note = quick.note;
+  else add(quick, 'Quick');
+  // `out.quick_proven`: is the quick build (or that there is none), and are the alternates, proven? For the tools that compare solvers.
+  out.quick_proven = {quick: certified && quick.certified, alternates: false};
+  if (!solverRequest.alternates) return out;
+  const difference = createDifference({pack, mode, kernel: modules.kernel, costs: mode === 'bd' ? shop.partCosts : prices});
+  const shown = [out.results.find(row => row.label === 'Quick') ?? max];
+  for (const alternate of quick.alternates ?? []) {
+    const differences = shown.map(other => difference.count(alternate.row.config, other.config));
+    // Without a quick build the solver told them apart from its own last row, which an early stop can leave unlike Max.
+    if (quick.note && differences.some(n => n < MIN_DIFFERENCE)) break;
+    add(alternate, `Alternate ${shown.length}`, {differences},
+      differences.some(n => n < MIN_DIFFERENCE) ? [`differs from a better result in only ${Math.min(...differences)} parts`] : []);
+    shown.push(alternate.row);
+  }
+  if (shown.length < 3) out.alternates_note = alternatesNote(shown.length - 1, quick.complete === true && certified);
+  out.quick_proven.alternates = out.quick_proven.quick && certified && (shown.length === 3 || quick.complete === true);
+  return out;
+}
+
+/** One whole search, the same for the site, the local solver and tools/bench_wasm.mjs: solve, check every row, then with
+ * `quick` the quick build in what is left of `seconds` (0: no limit). `solve(solverRequest, seconds, isQuick)` runs the
+ * solver once; `context`: what `checkResult` takes, plus `solverRequest`. */
+export async function solveAndCheck({solve, quick = false, seconds = 0, signal, ...context}) {
+  const started = performance.now(), {solverRequest} = context;
+  const out = await solve(quick ? firstRequest(solverRequest) : solverRequest, seconds, false);
+  if (out.stopped) out.ignored_stat_limits = ignoredStatLimits(context.pack, context.limits);
+  checkResult(out, context);
+  if (quick) {
+    await addQuickBuild(out, {...context, signal, solve: (request, left) => solve(request, left, true),
+      seconds: seconds > 0 ? seconds - (performance.now() - started) / 1e3 || -1 : 0});
+  }
+  return out;
+}
+
 const PHASE_LABELS = {maximum: 'Max', minimum: 'Min', balanced: 'Balanced', alternate1: 'Alternate 1', alternate2: 'Alternate 2'};
 
 /** Today's Exact ordinary output shape for a Rust solve (spec §8), as prove_weapon --out and the sweep oracle
@@ -168,7 +230,7 @@ export function exactOrdinaryResult(out, {weights}) {
     ...(out.pattern_constraint ? {pattern_constraint: out.pattern_constraint} : {}),
     ...(out.alternates_note ? {alternates_note: out.alternates_note} : {}),
     // Rows in the Node solver's order (Max, Balanced, Min); Operations: Max, then its alternates.
-    results: ['Max', 'Alternate 1', 'Alternate 2', 'Balanced', 'Min'].flatMap(label => out.results.filter(row => row.label === label))
+    results: ['Quick', 'Max', 'Alternate 1', 'Alternate 2', 'Balanced', 'Min'].flatMap(label => out.results.filter(row => row.label === label))
       .map(({status, replay, ...row}) => ({...row, status: 'best_found', certified: status === 'certified',
         proof: status === 'certified' ? 'Proven optimal' : 'Best found', replay})),
     solver: {name: 'rust', exhausted: out.exit === 0, proven: out.proven, labels, phases,
@@ -180,8 +242,8 @@ export function exactOrdinaryResult(out, {weights}) {
 
 // Workshop request keys that are not constraints: the weapon, the display and the search knobs.
 const SEARCH_KEYS = ['weapon_id', 'mode', 'search_method', 'time_limit_seconds', 'shot_count',
-  'budgets', 'budget', 'weights', 'objective_weights'];
-const PHASES = {max: 'maximum', min: 'minimum', bal: 'balanced', top: 'alternates'};
+  'budgets', 'budget', 'weights', 'objective_weights', 'quick_build'];
+const PHASES = {max: 'maximum', min: 'minimum', bal: 'balanced', top: 'alternates', quick: 'quick'};
 const PHASE_OF_LABEL = Object.fromEntries(Object.entries(PHASE_LABELS).map(([phase, label]) => [label, phase]));
 
 /** One solver progress line (`t ph inc lb|ub gap n nps fr pk act`) as a Workshop progress event. */
@@ -229,7 +291,7 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
       : {loss, handling, score: 100 - loss}),
       stats: Object.fromEntries(Object.entries(statIds).map(([key, id]) => [key, state.numeric.mainAttr[id]])),
       components, config: build.config, tunes, mounted: build.mounted,
-      ...(details && {detailedValues: details.detailedValues}), label: row.label, ...(row.differences && {differences: row.differences}), budget: budget ?? null,
+      ...(details && {detailedValues: details.detailedValues}), label: row.label, ...(row.differences && {differences: row.differences}), ...(row.versus_max && {versus_max: row.versus_max}), budget: budget ?? null,
       status: 'best_found', proof: row.proof, certified: row.certified, gap,
       recoil_path: timedRecoil(pack, build, tunes, request, modules)};
   });
@@ -240,13 +302,14 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
         : 'The search stopped before a qualifying ordinary build was found.'});
   }
   const solver = {...converted.solver, infeasible: searchComplete && !converted.results.length};
-  return {weapon_id: pack.weaponId, mode, preset: out.objective ? 'custom' : 'recoil', search_method: 'rust', weights,
+  return {weapon_id: pack.entryId ?? pack.weaponId, mode, preset: out.objective ? 'custom' : 'recoil', search_method: 'rust', weights,
     ...(out.objective && {objective: out.objective, objective_stock: out.objective_stock,
       ...(out.objective_note && {objective_note: out.objective_note})}),
     baseline: scorer.baseline, score_direction: 'higher',
     proof_scope: 'Ordinary attachment identities and all legal tuning positions under the modeled catalog rules',
     ...(converted.pattern_constraint && {pattern_constraint: converted.pattern_constraint}),
     ...(converted.alternates_note && {alternates_note: converted.alternates_note}),
+    ...(out.quick_note && {quick_note: out.quick_note}),
     recoil_norm: scorer.normVersion,
     ...(detailedStatsFor && {stat_limits: limits}),
     ...(out.ignored_stat_limits?.length && {ignored_stat_limits: out.ignored_stat_limits}),

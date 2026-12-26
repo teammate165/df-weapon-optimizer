@@ -1387,10 +1387,11 @@ main {
   font: 600 17px var(--display);
 }
 .opt-group>summary h3 {
+  flex: none;
+  margin-right: auto;
   font-size: 14px;
 }
 .opt-group>summary :is(.opt-hint,.opt-summary) {
-  margin-left: auto;
   overflow: hidden;
   color: var(--muted);
   font-size: 12px;
@@ -1625,9 +1626,34 @@ main {
   border-top: 1px solid var(--line);
   background: var(--panel);
 }
-.opt-footer button {
+.opt-footer>button {
   width: 100%;
   min-height: 42px;
+}
+.keep-reminder {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 9px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--keep);
+  background: color-mix(in srgb,var(--keep) 14%,var(--panel));
+}
+.keep-reminder h4 {
+  margin: 0;
+  color: var(--keep);
+  font-size: 14px;
+}
+.keep-reminder>div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.keep-reminder button {
+  flex: none;
+  min-height: 30px;
+  padding: 3px 10px;
+  font-size: 12px;
 }
 #cancel-generate {
   border-color: color-mix(in srgb,var(--danger) 75%,white);

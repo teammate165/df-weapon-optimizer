@@ -1,4 +1,4 @@
-export {nativeTimingTargets} from './stat_targets.mjs?v=f45be45fbfd859a8';
+export {nativeTimingTargets} from './stat_targets.mjs?v=8bbb1255f372bbe5';
 
 export function firingTimingChoices(pack, mode, choices) {
   const overrides = pack.combat?.specialFire?.itemOverrides ?? {};
@@ -33,6 +33,10 @@ export function firingTimingChoices(pack, mode, choices) {
   }
   return [schedules,rates];
 }
+
+/** Shared suppressors that change fire rate: the Silent Suppressor, and in Warfare the Resonant Sniper Rifle Suppressor.
+ * Sweeps and solver benchmarks forbid them: slower fire wins Lowest Recoil on most weapons, so they would decide the cases. */
+export const SHARED_SUPPRESSORS = ['13130000169', '13130000181'];
 
 /** Every part that changes the weapon's fire rate, fire modes or firing schedule in this mode. */
 export function fireTimingParts(pack, mode) {
@@ -73,13 +77,26 @@ export function summarizePath(points) {
     window:'first post-shot chart point to last post-shot chart point; first impulse reported separately'};
 }
 
+// The fire rate and whether the calculator draws the single-shot opening (the weapon has no other fire mode).
+function chartSingle(pack, {appliedParts, value}, kernel) {
+  const interval = pack.weapon.fireControl.fireIntervalSeconds;
+  const baseRpm = interval > 0 ? 60 / interval : 0;
+  const legacy = kernel.s(pack, appliedParts).reduce(
+    (rate, row) => rate * (1 + (Number(row.override.baseStatModifiers?.fireRate) || 0)), 1);
+  const rpm = kernel.r({baseFireIntervalSeconds: interval, value, legacyFireRateMultiplier: legacy});
+  // The calculator chooses trajectory geometry before passing SDK timing to
+  // `timedRecoil`'s timeline. Preserve both calls and their distinct inputs.
+  const modes = kernel.n(pack, appliedParts, baseRpm > 0 ? rpm / baseRpm : 1).supportedModes;
+  return {rpm, single: modes.length === 1 && modes[0] === 'Single'};
+}
+
 // Read the same three fields from the pinned native source without computing
 // the stock comparison and unrelated display statistics for every layout.
 function projectedCurrent(pack, state, count, kernel, calculate) {
   const chart = calculate.screeningChartContract;
   if (chart?.version !== 1 || chart.calculate !== calculate ||
       !['s','r','n','t','d','u'].every(key => chart.kernel?.[key] === kernel[key])) return null;
-  const {references, appliedParts, value} = state;
+  const {references, value} = state;
   const weapon = pack.weapon;
   const h = pack.handling;
   const profile = h?.recoilProfiles?.[references.adsRecoilProfileId];
@@ -89,15 +106,7 @@ function projectedCurrent(pack, state, count, kernel, calculate) {
       !h?.spreadProfiles?.[references.waistSpreadProfileId] ||
       !h?.recoilProfiles?.[references.waistRecoilProfileId] ||
       !h?.spreadProfiles?.[references.adsSpreadProfileId] || !profile) return null;
-  const interval = weapon.fireControl.fireIntervalSeconds;
-  const baseRpm = interval > 0 ? 60 / interval : 0;
-  const legacy = kernel.s(pack, appliedParts).reduce(
-    (rate, row) => rate * (1 + (Number(row.override.baseStatModifiers?.fireRate) || 0)), 1);
-  const rpm = kernel.r({baseFireIntervalSeconds: interval, value, legacyFireRateMultiplier: legacy});
-  // The calculator chooses trajectory geometry before passing SDK timing to
-  // the timeline below. Preserve both calls and their distinct inputs.
-  const modes = kernel.n(pack, appliedParts, baseRpm > 0 ? rpm / baseRpm : 1).supportedModes;
-  const single = modes.length === 1 && modes[0] === 'Single';
+  const {rpm, single} = chartSingle(pack, state, kernel);
   return {
     references,
     weaponStats: {
@@ -145,10 +154,44 @@ export function randomMultipliers(profile, count, single = false) {
   });
 }
 
+// Aim recovery between shots (docs/mechanics/game_client_weapon_mechanics.md#recoil): once a shot's push (`easeMs`) and a
+// fitted delay are over, the weapon's recovery spring pulls the aim back from rest until the next shot.
+export const RECOVERY_DELAY_MS = 2;
+/** Share of the aim offset left when the next shot fires, in [0, 1]. Basic operations only, so Rust repeats it bit for bit:
+ * the unit-frequency spring's transition a*I + b*A over a tiny step, doubled 14 times. */
+export function recoveryFactor(gapMs, easeMs, [frequency, damping]) {
+  const rest = gapMs - easeMs - RECOVERY_DELAY_MS;
+  if (!(rest > 0)) return 1;
+  const h = 2 * Math.PI * frequency * rest / 1000 / 16384;
+  let a = 1 - h * h / 2 + damping * h * h * h / 3;
+  let b = h - damping * h * h + (4 * damping * damping - 1) * h * h * h / 6;
+  for (let i = 0; i < 14; i++) [a, b] = [a * a - b * b, 2 * a * b - 2 * damping * b * b];
+  return Math.max(0, Math.min(1, a));
+}
+
+/** The chart points of `path` (`timedRecoil`) with recovery between shots, under the recoil multipliers `h` and `v`. */
+export function recoveredPoints(pack, profile, path, h, v) {
+  const spring = pack.weapon.recoilRecovery, easeMs = profile.easeSeconds * 1000;
+  if (!spring || !(easeMs > 0) || !path.gaps.some(gap => gap > easeMs + RECOVERY_DELAY_MS)) return path.points;
+  const axis = (name, multiplier, sign) => {
+    let sum = 0;
+    return sourceChartCoefficients(profile, path.points.length, name, path.single).map((c, i) => {
+      if (i) sum *= recoveryFactor(path.gaps[i], easeMs, spring[name]);
+      sum += sign * (c * multiplier / 10);
+      return Math.round((sum + 2 ** -52) * 1e5) / 1e5;
+    });
+  };
+  const xs = axis('horizontal', h, 1), ys = axis('vertical', v, -1);
+  return path.points.map((p, i) => ({...p, x: xs[i], y: ys[i]}));
+}
+
 // Score the post-shot trace for one trigger pull, starting at settled aim. Every shot reads the client's
 // SingleOrBurstShootRecoil: its values in order, the last one repeated, never the loop section
 // (docs/mechanics/game_client_weapon_mechanics.md#m16a4-burst-check-2026-12-22), times the recoil multipliers with the
 // `GRecoil_*_singleorburst` bonuses added.
+// Sideways recoil counts this many times vertical (user's in-game M16A4 test, 2026-12-25;
+// docs/optimization/recoil_generator.md#burst-and-single-fire-2026-12-25). `TRIGGER_SIDEWAYS_WEIGHT` in chart.rs repeats it.
+export const TRIGGER_SIDEWAYS_WEIGHT = 4;
 export function createTriggerPattern(pack, stockState, fireControl, calculate, kernel, norm) {
   const chart = calculate?.screeningChartContract;
   const profiles = Object.fromEntries(Object.entries(pack.handling.recoilProfiles)
@@ -165,20 +208,6 @@ export function createTriggerPattern(pack, stockState, fireControl, calculate, k
     chart?.version === 1 && chart.calculate === calculate && chart.kernel?.u === kernel.u && stockProfile &&
     trajectory(stockProfile, multiplier(stockState, 'H'), multiplier(stockState, 'V'))
       .some(({x, y}) => x !== 0 || y !== 0);
-  const coefficients = new Map();
-  const round = value => Math.round((value + 2 ** -52) * 1e5) / 1e5;
-  const absoluteMin = (lo, hi) => lo <= 0 && hi >= 0 ? 0 : Math.min(Math.abs(lo), Math.abs(hi));
-  function displacementFloor(values, range, direction) {
-    let lo = 0, hi = 0, floor = 0;
-    for (const value of values) {
-      const a = value * range[0] / 10, b = value * range[1] / 10;
-      const lower = Math.min(a, b), upper = Math.max(a, b);
-      lo = direction === 1 ? lo + lower : lo - upper;
-      hi = direction === 1 ? hi + upper : hi - lower;
-      floor = Math.max(floor, absoluteMin(round(lo), round(hi)));
-    }
-    return Number.isFinite(floor) ? floor : 0;
-  }
   const multipliers = new Map();
   const randomMultiplier = id => {
     if (!usesChart || !profiles[id]) return [1, 1];
@@ -186,31 +215,25 @@ export function createTriggerPattern(pack, stockState, fireControl, calculate, k
     return multipliers.get(id);
   };
   return {
-    kind: (single ? 'single' : 'burst') + (usesChart ? '-trigger-chart-v2' : '-trigger-multiplier-v2'),
+    kind: (single ? 'single' : 'burst') + (usesChart ? '-trigger-chart-v3' : '-trigger-multiplier-v2'),
     shots: Number.isInteger(shots) && shots > 0 ? shots : null,
     randomMultiplier,
+    // The largest sideways and vertical displacement of one trigger pull, random recoil included.
+    axes(state) {
+      const horizontal = multiplier(state, 'H'), vertical = multiplier(state, 'V');
+      if (!usesChart) return {horizontal, vertical};
+      const id = state.references.adsRecoilProfileId, [mh, mv] = randomMultiplier(id);
+      const points = trajectory(profiles[id], horizontal, vertical), ys = points.map(({y}) => y);
+      return {horizontal: Math.max(0, ...points.map(({x}) => Math.abs(x))) * mh, vertical: (Math.max(0, ...ys) - Math.min(0, ...ys)) * mv};
+    },
     score(state) {
       const horizontal = multiplier(state, 'H'), vertical = multiplier(state, 'V');
       if (!usesChart) return norm(horizontal, vertical);
       const id = state.references.adsRecoilProfileId, [mh, mv] = randomMultiplier(id);
       const points = trajectory(profiles[id], horizontal, vertical);
-      // At m = 1 this is (mx + my) - ny bit for bit.
-      return Math.max(0, ...points.map(({x}) => Math.abs(x))) * mh +
+      // Rust repeats this operation order bit for bit.
+      return TRIGGER_SIDEWAYS_WEIGHT * (Math.max(0, ...points.map(({x}) => Math.abs(x))) * mh) +
         Math.max(0, ...points.map(({y}) => y)) * mv - Math.min(0, ...points.map(({y}) => y)) * mv;
-    },
-    lower(profileId, horizontal, vertical) {
-      if (!usesChart) {
-        return horizontal[0] === horizontal[1] && vertical[0] === vertical[1]
-          ? norm(horizontal[0], vertical[0]) : 0;
-      }
-      if (!profiles[profileId]) return 0;
-      if (!coefficients.has(profileId)) {
-        coefficients.set(profileId, ['horizontal', 'vertical']
-          .map(axis => sourceChartCoefficients(profiles[profileId], shots, axis, true)));
-      }
-      const [x, y] = coefficients.get(profileId);
-      const lower = displacementFloor(x, horizontal, 1) + displacementFloor(y, vertical, -1);
-      return Math.max(0, lower - 1e-12 * Math.max(1, lower));
     },
   };
 }
@@ -245,11 +268,13 @@ export function timedRecoil(pack, build, tunes, request, modules, {
   if(rules.some(r=>!['firstShotsRpm','intervalScaleSequence','repeatedBurst'].includes(r.mode))) return {...common,status:'unavailable',reason:'Unknown schedule rule'};
   const timeline={...fc,fireRate:rpm};
   let elapsed=0;
+  const gaps=[0];
   const points=current.recoil.adsTrajectory.map((p,index)=> {
     if(index) {
       const interval=curves.u(timeline,index+1);
       if(!(Number.isFinite(interval)&&interval>0)) throw Error('Invalid source firing interval');
       elapsed+=interval;
+      gaps.push(interval);
     }
     if(pointsOnly)return {time_ms:elapsed,x:p.x,y:p.y};
     const previous=index?current.recoil.adsTrajectory[index-1]:{x:0,y:0};
@@ -257,7 +282,7 @@ export function timedRecoil(pack, build, tunes, request, modules, {
       pre_shot_aim_proxy:{x:previous.x,y:previous.y}};
   });
   if(points.length!==count) throw Error('Source trajectory count mismatch');
-  if(pointsOnly)return {status:'modeled',points};
+  if(pointsOnly)return {status:'modeled',points,gaps,single:chartSingle(pack,state,kernel).single};
   const opening=rules.find(r=>r.mode==='firstShotsRpm');
   return {...common,status:'modeled',points,metrics:summarizePath(points),
     pre_shot_aim_proxy_note:'Previous cumulative impulse before this shot, starting at zero. Consistent with lab hit-before-kick ordering; omits smoothing, spread, jitter and between-shot recovery. Not a measured impact simulation.',

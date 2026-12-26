@@ -1,10 +1,14 @@
-import {isOptic} from './optimizer_mounts.mjs?v=f45be45fbfd859a8';
+import {isOptic} from './optimizer_mounts.mjs?v=8bbb1255f372bbe5';
 
 const patchSockets=new Set([30,32,33,34,35]);
 const viewOnlyTargets=new Set(['ScopeCameraTuneDistance','ScopeZoomTuneRate']);
 // Catalog identity: Collapsible Bipod Grip. Automatic search policy; exact
 // user locks and manual mounting remain supported.
 const bipodGripIds=new Set(['13140000038']);
+const accessorySockets=['10','31','36','45'];
+/** Is this mount outside the Rust solver's automatic search (an accessory socket or the bipod grip, neither locked)? */
+export const outsideAutomaticSearch=({slotPath,itemId},fixed=[])=>!fixed.some(f=>f.slotPath===slotPath||f.slotPath.startsWith(slotPath+'/'))&&
+ (bipodGripIds.has(itemId)||slotPath.split('/').some(socket=>accessorySockets.includes(socket)));
 const noop=op=>op.operation==='StaticAttributeModify'&&((['Addend','Mult_A'].includes(op.modifier)&&Number(op.value)===0)||(op.modifier==='Mult_C'&&Number(op.value)===1));
 const pathOrder=(a,b)=>a.localeCompare(b);
 
@@ -18,7 +22,7 @@ export function createChoiceGroups({pack,mode,shop,prices,kernel,curves,preset,f
  const locked=path=>fixed.some(f=>f.slotPath===path||f.slotPath.startsWith(path+'/'));
  // These optional accessories are outside automatic search. Explicit
  // locks still preserve them, and the manual builder remains unchanged.
- const excluded=path=>!locked(path)&&path.split('/').some(socket=>['10','31','36','45'].includes(socket));
+ const excluded=path=>!locked(path)&&path.split('/').some(socket=>accessorySockets.includes(socket));
  const collectIds=value=>{if(Array.isArray(value)){for(const x of value)collectIds(x);}else if(value&&typeof value==='object'){for(const [k,v] of Object.entries(value)){if(pack.parts[k])sensitive.add(k);collectIds(v);}}else if(['string','number'].includes(typeof value)&&pack.parts[String(value)])sensitive.add(String(value));};
  collectIds(pack.assembly.coupling);collectIds(pack.assembly.extraOccupancy);collectIds(pack.combat?.specialFire);
  for(const provider of Object.values(pack.assembly.socketProviders))for(const socket of provider.sockets??[])if(patchSockets.has(Number(socket.socketId))&&(!socket.modes||socket.modes.includes(mode)))for(const id of socket.optionItemIds??[])patchIds.add(String(id));

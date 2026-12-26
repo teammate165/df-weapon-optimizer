@@ -1,19 +1,20 @@
-import {createTriggerPattern,randomMultipliers,timedRecoil} from './timed_recoil.mjs?v=f45be45fbfd859a8';
-import {fastestHorizontalSpeed,horizontalSpeedMultiplier} from './horizontal_speed.mjs?v=f45be45fbfd859a8';
-import {defaultRecoilWeights,validateWeights} from '../optimizer_weights.mjs?v=f45be45fbfd859a8';
-import {kickCoefficients,kickScore} from './kick_score.mjs?v=f45be45fbfd859a8';
-import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs?v=f45be45fbfd859a8';
+import {createTriggerPattern,TRIGGER_SIDEWAYS_WEIGHT,randomMultipliers,recoveredPoints,timedRecoil} from './timed_recoil.mjs?v=8bbb1255f372bbe5';
+import {defaultRecoilWeights,validateWeights} from '../optimizer_weights.mjs?v=8bbb1255f372bbe5';
+import {kickCoefficients,kickFadeSeconds,kickScore} from './kick_score.mjs?v=8bbb1255f372bbe5';
+import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs?v=8bbb1255f372bbe5';
 // Each preset supplies lower-is-better normalized loss plus diagnostic components.
 // The engine is independent of the particular game metrics being optimized.
-export const horizontalPatternLoss=(vertical,horizontal,speed)=>vertical+horizontalSpeedMultiplier(speed)*horizontal;
+// Sideways recoil counts this many times vertical recoil (user's in-game grip tests, 2026-12-25; docs/optimization/recoil_generator.md#sideways-weight-2026-12-25). `SIDEWAYS_WEIGHT` in chart.rs repeats it.
+export const SIDEWAYS_WEIGHT=8;
+export const horizontalPatternLoss=(vertical,horizontal)=>vertical+SIDEWAYS_WEIGHT*horizontal;
 const handlingLoss=(components,baseline)=>{
   const ratio=(value,base)=>base>0?value/base:value;
   return 50*(ratio(components.ads_seconds,baseline.ads_seconds)+ratio(components.sprint_to_fire_seconds,baseline.sprint_to_fire_seconds));
 };
 export const presets = {
   recoil: {
-    label:'Lowest Recoil',
-    description:'Perceived recoil: the 20-point ADS Recoil Pattern, ADS Camera Shake (the recoil row\'s amplitude) and Kick (units), each squared against the stock AKM as a fixed reference scale, weighted 60/25/15 by default; the loss is relative to this weapon\'s stock build. Recoil ties break by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
+    label:'Low Recoil',
+    description:'Perceived recoil: the 20-point ADS Recoil Pattern, ADS Camera Shake (the recoil row\'s amplitude) and Kick (units), each squared against the stock AKM as a fixed reference scale, weighted 60/25/15 by default, with slower fire leaving less kick; the loss is relative to this weapon\'s stock build. Recoil ties break by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
     create({pack,request:r,kernel,resolve,mode,calculate,curves,recoilNorm=null}) {
       const norm = recoilNorm?.evaluate ?? Math.hypot;
       const normVersion = recoilNorm?.version ?? 'native-math-hypot';
@@ -33,7 +34,7 @@ export const presets = {
       const mixedFireModes=basePath?.status==='modeled'&&Object.entries(pack.combat?.specialFire?.itemOverrides??{})
         .some(([id,override])=>pack.parts?.[id]&&Array.isArray(override.supportedModes)&&!override.supportedModes.includes('Auto'));
       const chartPattern=basePath?.status==='modeled'&&!mixedFireModes;
-      const patternModel=triggerPattern?.kind??(chartPattern?'ads-chart-speed-tier-v2':'legacy-multiplier-v1');
+      const patternModel=triggerPattern?.kind??(chartPattern?'ads-chart-sideways-v3':'legacy-multiplier-v1');
       // Kick: squared against the felt level in units, or relative to stock without a firing-kick profile
       // (tools/kick_score.mjs). It is never divided by the stock baseline in `score`.
       const kickModel=(pack.firingKickProfile?.randomKick?'felt-v2':'gunkick-v1')+(pack.firingKickRows?'+rows':'');
@@ -62,42 +63,37 @@ export const presets = {
         if(!chartMultipliers.has(id))chartMultipliers.set(id,randomMultipliers(profile,20));
         return chartMultipliers.get(id);
       };
-      const preparedPatterns = new WeakMap();
-      const raw = (build,tunes,s=kernel.u(pack,build,{tacticalEffective:true,mode,tunes}),preparedChart=null) => {
+      const raw = (build,tunes,s=kernel.u(pack,build,{tacticalEffective:true,mode,tunes})) => {
         const single=r.firing==='spam';
         const recoil=axis=>single?kernel.j(s.numeric.buckets,`GRecoil_${axis}`,`GRecoil_${axis}_singleorburst`,1):s.value(`GRecoil_${axis}`,1);
-        let pattern,diagnostics={pattern_model:patternModel};
+        let pattern,diagnostics={pattern_model:patternModel,string_ms:0};
         if(triggerPattern){
           pattern=triggerPattern.score(s);
-          diagnostics={pattern_model:patternModel,pattern_shots:triggerPattern.shots};
+          diagnostics={pattern_model:patternModel,string_ms:0,pattern_shots:triggerPattern.shots};
         }else if(chartPattern){
-          const prepared=preparedChart?.(s);
-          const cached=prepared && preparedPatterns.get(prepared);
-          if(cached)return {...cached,...otherComponents(s)};
-          const path=prepared??timedRecoil(pack,build,tunes,{mode,firing:r.firing,shot_count:20},{calculate,curves,kernel},{abstractProfile:true,state:s,pointsOnly:true});
+          const path=timedRecoil(pack,build,tunes,{mode,firing:r.firing,shot_count:20},{calculate,curves,kernel},{abstractProfile:true,state:s,pointsOnly:true});
           if(path.status!=='modeled')throw Error(`Candidate scoring protocol unavailable: ${path.reason}`);
-          const points=path.points;
+          const points=recoveredPoints(pack,pack.handling.recoilProfiles[s.references.adsRecoilProfileId],path,recoil('H'),recoil('V'));
           if(points.length!==20)throw Error('Recoil scoring requires 20 source-chart points');
           const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
           const horizontal=Math.max(...xs.map(Math.abs)),vertical=Math.max(...ys)-Math.min(...ys);
           if(!Number.isFinite(horizontal)||!Number.isFinite(vertical))throw Error('Invalid recoil scoring trajectory');
-          const peak=fastestHorizontalSpeed(points);
           const [mh,mv]=randomMultiplier(s.references.adsRecoilProfileId);
-          pattern=horizontalPatternLoss(vertical*mv,horizontal*mh,peak.speed);
-          diagnostics={pattern_model:patternModel,horizontal_distance:horizontal,
+          pattern=horizontalPatternLoss(vertical*mv,horizontal*mh);
+          diagnostics={pattern_model:patternModel,string_ms:points.at(-1).time_ms,horizontal_distance:horizontal,
             horizontal_span:Math.max(...xs)-Math.min(...xs),vertical_excursion:vertical,
-            horizontal_speed:peak.speed,horizontal_multiplier:horizontalSpeedMultiplier(peak.speed),
-            horizontal_speed_window_ms:200,horizontal_speed_start_ms:peak.start_ms,
-            horizontal_speed_end_ms:peak.end_ms,pattern_shots:20,random_multiplier:[mh,mv]};
-          if(prepared)preparedPatterns.set(prepared,{...diagnostics,pattern});
+            horizontal_multiplier:SIDEWAYS_WEIGHT,pattern_shots:20,random_multiplier:[mh,mv]};
         }else pattern=norm(recoil('H'),recoil('V'));
         return {...diagnostics,pattern,...otherComponents(s)};
       };
       const baseline=raw(stock,{});
       // Perceived recoil (tools/perceived_recoil.mjs): each term squared against the reference scale, the sum divided
       // by its stock value, so stock scores 100.
-      const perceived={patternScale:patternModel==='ads-chart-speed-tier-v2'?PERCEIVED_REFERENCE.pattern:baseline.pattern,
-        shakeForm,shakeScale:shakeForm==='amplitude'?PERCEIVED_REFERENCE.shake2:baseline.shake2};
+      // Firing faster than this 20-shot time raises the pattern term; slower fire counts through recovery in the pattern
+      // itself. 19 push times of the weapon's own recoil row, or the stock time where it is shorter.
+      const pushMs=19000*(pack.handling.recoilProfiles?.[kernel.u(pack,stock,{mode,tacticalEffective:true,tunes:{}}).references.adsRecoilProfileId]?.easeSeconds??Infinity);
+      const perceived={patternScale:patternModel==='ads-chart-sideways-v3'?PERCEIVED_REFERENCE.pattern:baseline.pattern,
+        stringMs:Math.min(baseline.string_ms,pushMs),stockStringMs:baseline.string_ms,fadeMs:19000*kickFadeSeconds(pack),shakeForm,shakeScale:shakeForm==='amplitude'?PERCEIVED_REFERENCE.shake2:baseline.shake2};
       const weightedSum=components=>perceivedSum(components,weights,perceived);
       const normalizer=weightedSum(baseline);
       if(!(normalizer>0)||!Number.isFinite(normalizer))throw Error('Cannot normalize zero baseline');
@@ -105,11 +101,11 @@ export const presets = {
       const objectives=c=>[score(c),handlingLoss(c,baseline)];
       return {raw,score,baseline,weights,norm,normVersion,triggerPattern,randomMultiplier,otherComponents,kickCoefficients:kickParams,branchScoring:{raw,score,objectives},solverPlan:{kind:'recoil',chartPattern,triggerPattern:Boolean(triggerPattern),weights,baseline,perceived,normalizer},objectives,
         objectiveNames:['ads_recoil','handling'],allowTargets:true,
-        limitations:triggerPattern?[triggerPattern.kind.endsWith('-chart-v2')
-          ?'The pattern uses native post-shot displacements for one trigger pull, with no horizontal-speed tier or between-trigger recovery.'
+        limitations:triggerPattern?[triggerPattern.kind.endsWith('-chart-v3')
+          ?'The pattern uses native post-shot displacements for one trigger pull, with sideways recoil counted '+TRIGGER_SIDEWAYS_WEIGHT+' times and no between-trigger recovery.'
           :'The source profile has no usable trigger trace. Pattern scoring uses the native horizontal and vertical recoil multipliers.']:
-          chartPattern?['Pattern uses 20 post-shot source-chart points; angular motion is unverified. When the stock or candidate magazine holds fewer than 20 rounds, the trace is an abstract profile.']:
-          [`Legacy recoil multiplier proxy retained: ${mixedFireModes?'selectable attachments can change the firing protocol':basePath?.reason??'source chart runtime unavailable'}. No horizontal-speed tiers applied.`]};
+          chartPattern?['Pattern uses 20 post-shot source-chart points with recovery between shots; angular motion is unverified. When the stock or candidate magazine holds fewer than 20 rounds, the trace is an abstract profile.']:
+          [`Legacy recoil multiplier proxy retained: ${mixedFireModes?'selectable attachments can change the firing protocol':basePath?.reason??'source chart runtime unavailable'}. No extra sideways weight applied.`]};
     },
   },
 };

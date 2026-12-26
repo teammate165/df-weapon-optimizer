@@ -1,17 +1,17 @@
-import {fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=f45be45fbfd859a8';
-import {timedRecoil} from './timed_recoil.mjs?v=f45be45fbfd859a8';
-import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=f45be45fbfd859a8';
-import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs?v=f45be45fbfd859a8';
-import {presets} from './optimizer_presets.mjs?v=f45be45fbfd859a8';
-import {alternatesNote,createDifference,MIN_DIFFERENCE} from './build_difference.mjs?v=f45be45fbfd859a8';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=f45be45fbfd859a8';
+import {completeRiserOptics,fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=8bbb1255f372bbe5';
+import {timedRecoil} from './timed_recoil.mjs?v=8bbb1255f372bbe5';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=8bbb1255f372bbe5';
+import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs?v=8bbb1255f372bbe5';
+import {presets} from './optimizer_presets.mjs?v=8bbb1255f372bbe5';
+import {alternatesNote,createDifference,MIN_DIFFERENCE} from './build_difference.mjs?v=8bbb1255f372bbe5';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=8bbb1255f372bbe5';
 
 async function loadRuntime(directory) {
   const {pathToFileURL}=await import('node:url');
   const path=await import('node:path');
-  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=f45be45fbfd859a8')));
-  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=f45be45fbfd859a8')));
-  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=f45be45fbfd859a8')));
+  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=8bbb1255f372bbe5')));
+  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=8bbb1255f372bbe5')));
+  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=8bbb1255f372bbe5')));
   return {curves,kernel,calculate};
 }
 
@@ -191,11 +191,11 @@ export async function generatePasses(input, runtime) {
       report(direction,Math.min(completed+1,passes),budget,incumbent);
       const resolved=resolve(config);
       if(config.some(c=>!resolved.config.some(n=>n.slotPath===c.slotPath&&n.itemId===c.itemId)))return null;
-      // Score the resolver's actual mount state. An empty riser can change
-      // source stats, so requiring an optic here would silently remove legal
-      // attachment combinations from Coordinate passes.
-      const candidate=evaluateSingle(resolved.config,tunes);
-      if(candidate&&(!best||better(candidate,best)))best=candidate;
+      // A riser always comes with a sight on it: a build with a bare one is scored with each sight that fits.
+      for(const full of completeRiserOptics(pack,resolved,resolve,fixed)){
+        const candidate=evaluateSingle(full.config,tunes);
+        if(candidate&&(!best||better(candidate,best)))best=candidate;
+      }
       return best;
     };
     const tune=(candidate,changedPath=null)=>{

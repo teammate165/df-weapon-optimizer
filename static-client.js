@@ -3,7 +3,7 @@
 // reason a request cannot, which the search then reports as its error.
 export function wasmRoute(request){
  if(typeof WebAssembly!=='object')return 'WebAssembly is unavailable in this browser';
- if(!['recoil','custom'].includes(request.preset??'recoil'))return 'Only Lowest Recoil and Custom run on WebAssembly';
+ if(!['recoil','custom'].includes(request.preset??'recoil'))return 'Only Low Recoil and Custom run on WebAssembly';
  if(request.search_method!=='exact_ordinary_staged')return 'Only the exact search runs on WebAssembly';
  return null;
 }
@@ -16,7 +16,7 @@ export function createStaticClient(){
   worker.terminate();workers.delete(worker);if(primary===worker)primary=null;
  };
  const spawn=()=>{
-  const worker=new Worker(new URL('./static-worker.js?v=f45be45fbfd859a8',import.meta.url),{type:'module'});workers.add(worker);
+  const worker=new Worker(new URL('./static-worker.js?v=8bbb1255f372bbe5',import.meta.url),{type:'module'});workers.add(worker);
   worker.onmessage=({data})=>{
    const task=pending.get(data.id);if(!task||task.worker!==worker)return;
    if(data.progress){task.onProgress?.(data.progress);return;}

@@ -1,8 +1,8 @@
-import {executeModel} from './model/builder_model.mjs?v=f45be45fbfd859a8';
-import * as curves from './runtime/curves.mjs?v=f45be45fbfd859a8';
-import * as kernel from './runtime/kernel.mjs?v=f45be45fbfd859a8';
-import {t as calculate} from './runtime/attributes.mjs?v=f45be45fbfd859a8';
-import {DFAPI_WORKER} from './build-code.js?v=f45be45fbfd859a8';
+import {executeModel} from './model/builder_model.mjs?v=8bbb1255f372bbe5';
+import * as curves from './runtime/curves.mjs?v=8bbb1255f372bbe5';
+import * as kernel from './runtime/kernel.mjs?v=8bbb1255f372bbe5';
+import {t as calculate} from './runtime/attributes.mjs?v=8bbb1255f372bbe5';
+import {DFAPI_WORKER} from './build-code.js?v=8bbb1255f372bbe5';
 const modules={curves,kernel,calculate};
 async function loadJSON(path) {
   const response=await fetch(new URL(path,import.meta.url));
@@ -26,12 +26,12 @@ function withoutLegacy(pack){
 // Operations prices refresh daily (Garena auction priceReference) through the Worker; the export's prices stay as
 // the fallback for any item it lacks or when it can't be reached.
 async function loadCatalog() {
-  const data=await loadJSON('./data/catalog.json?v=f45be45fbfd859a8');
+  const data=await loadJSON('./data/catalog.json?v=8bbb1255f372bbe5');
   try {
-    const response=await fetch(`${DFAPI_WORKER}/prices.json?v=f45be45fbfd859a8`,{signal:AbortSignal.timeout(5000)});
+    const response=await fetch(`${DFAPI_WORKER}/prices.json?v=8bbb1255f372bbe5`,{signal:AbortSignal.timeout(5000)});
     if(!response.ok)return data;
     const {updated_at,prices}=await response.json();
-    for(const weapon of data.weapons)if(Number.isFinite(prices[weapon.id]))weapon.price=prices[weapon.id];
+    for(const weapon of data.weapons){const price=prices[weapon.baseId??weapon.id];if(Number.isFinite(price))weapon.price=price;}
     for(const id of Object.keys(data.prices))if(Number.isFinite(prices[id]))data.prices[id]=prices[id];
     data.provenance.price_sources=[{type:'live',currency:'Koen',updated_at,source:'DeltaForceAPI Garena auction priceReference'},...data.provenance.price_sources];
   } catch {}
@@ -50,10 +50,10 @@ async function rustSolve(input,runId){
   rustStop=controller;
   try{
     const {request,pack,shop,prices,provenance,onProgress}=input;
-    const [wasm,core,{buildRustModel},{defaultRecoilWeights},{ignoredStatLimits}]=await Promise.all([
-      import('./wasm-solver.mjs?v=f45be45fbfd859a8'),import('./model/rust_core.mjs?v=f45be45fbfd859a8'),import('./model/rust_model.mjs?v=f45be45fbfd859a8'),
-      import('./optimizer_weights.mjs?v=f45be45fbfd859a8'),import('./model/detailed_stat_values.mjs?v=f45be45fbfd859a8')]);
-    rustModule??=wasm.compileWasm(new URL('./solver.wasm?v=f45be45fbfd859a8',import.meta.url))
+    const [wasm,core,{buildRustModel},{defaultRecoilWeights}]=await Promise.all([
+      import('./wasm-solver.mjs?v=8bbb1255f372bbe5'),import('./model/rust_core.mjs?v=8bbb1255f372bbe5'),import('./model/rust_model.mjs?v=8bbb1255f372bbe5'),
+      import('./optimizer_weights.mjs?v=8bbb1255f372bbe5')]);
+    rustModule??=wasm.compileWasm(new URL('./solver.wasm?v=8bbb1255f372bbe5',import.meta.url))
       .catch(error=>{throw Error(`WebAssembly did not load: ${error.message}`);});
     const module=await rustModule;
     const {mode}=request;
@@ -64,10 +64,10 @@ async function rustSolve(input,runId){
     const dataVersion=provenance?.data_version??null;
     const runtimeHash=new URL(import.meta.url).searchParams.get('v')??dataVersion;
     const model=buildRustModel({pack,shop,prices,mode,modules,request:constraints,stamp:{runtimeHash,dataVersion}});
-    const out=await wasm.solveWasm({module,model,solverRequest,seconds:request.time_limit_seconds??30,hookMs:250,
-        signal:controller.signal,onProgress:line=>onProgress(core.workshopProgress(line.hook))});
-    if(out.stopped)out.ignored_stat_limits=ignoredStatLimits(pack,limits);
-    core.checkResult(out,{pack,mode,weights,modules,shop,prices,limits,minimums,patternConstraint,objective,stock});
+    const out=await core.solveAndCheck({pack,mode,weights,modules,shop,prices,solverRequest,limits,minimums,patternConstraint,objective,stock,
+      quick:request.quick_build===true,seconds:request.time_limit_seconds??30,signal:controller.signal,
+      solve:(solverRequest,seconds,isQuick)=>wasm.solveWasm({module,model,solverRequest,seconds,hookMs:250,signal:controller.signal,
+        onProgress:line=>onProgress(core.workshopProgress(isQuick?{...line.hook,ph:'quick'}:line.hook))})});
     if(out.exit===1){
       const bad=out.results.find(row=>row.replay!=='identical');
       throw Error(`WebAssembly result failed native replay: ${bad?.label} ${JSON.stringify(bad?.replay)}`);
@@ -95,7 +95,7 @@ self.onmessage=({data})=>{
     if(!catalog.weapons.some(w=>w.id===request.weapon_id))throw Error('Unknown weapon');
     if(!['bd','mp','sol'].includes(request.mode))throw Error('Unknown mode');
     if(!Number.isInteger(request.shot_count??20)||(request.shot_count??20)<2||(request.shot_count??20)>200)throw Error('Shot count must be 2–200');
-    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=f45be45fbfd859a8`));
+    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=8bbb1255f372bbe5`));
     const searching=action==='optimize'||action==='rust-solve';
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const allowLegacy=request.allow_legacy===true;delete request.allow_legacy;

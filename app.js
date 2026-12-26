@@ -1,23 +1,23 @@
-import {attachmentBudget, createGenerateRun, slotState} from './generate-run.mjs?v=f45be45fbfd859a8';
-import {createClient} from './deployment.js?v=f45be45fbfd859a8';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=f45be45fbfd859a8';
-import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=f45be45fbfd859a8';
-import {decodeBuildCode,parseBuildCode} from './build-code.js?v=f45be45fbfd859a8';
-import {slotIcons} from './assets/slot-icons.js?v=f45be45fbfd859a8';
-import {portraits} from './assets/portraits.js?v=f45be45fbfd859a8';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=f45be45fbfd859a8';
-import {majorStatGroups,cardSections,statDefinition} from './stat-definitions.js?v=f45be45fbfd859a8';
-import {createStatResponseView} from './stat-response-view.js?v=f45be45fbfd859a8';
-import {createRecoilChart} from './recoil-chart.js?v=f45be45fbfd859a8';
-import {createWeaponImage} from './weapon-layers.js?v=f45be45fbfd859a8';
-import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=f45be45fbfd859a8';
-import {detailedStats,familyConflict} from './detailed-stats.mjs?v=f45be45fbfd859a8';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=f45be45fbfd859a8';
-import {createCustomObjective,customStatLabel} from './custom-objective.js?v=f45be45fbfd859a8';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=f45be45fbfd859a8';
-import {fmt,plural} from './ui/format.js?v=f45be45fbfd859a8';
-import {initDialogs,openDialog} from './ui/dialog.js?v=f45be45fbfd859a8';
-import {createPopover} from './ui/popover.js?v=f45be45fbfd859a8';
+import {attachmentBudget, createGenerateRun, slotState} from './generate-run.mjs?v=8bbb1255f372bbe5';
+import {createClient} from './deployment.js?v=8bbb1255f372bbe5';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=8bbb1255f372bbe5';
+import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=8bbb1255f372bbe5';
+import {decodeBuildCode,parseBuildCode} from './build-code.js?v=8bbb1255f372bbe5';
+import {slotIcons} from './assets/slot-icons.js?v=8bbb1255f372bbe5';
+import {portraits} from './assets/portraits.js?v=8bbb1255f372bbe5';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=8bbb1255f372bbe5';
+import {majorStatGroups,cardSections,statDefinition} from './stat-definitions.js?v=8bbb1255f372bbe5';
+import {createStatResponseView} from './stat-response-view.js?v=8bbb1255f372bbe5';
+import {createRecoilChart} from './recoil-chart.js?v=8bbb1255f372bbe5';
+import {createWeaponImage} from './weapon-layers.js?v=8bbb1255f372bbe5';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=8bbb1255f372bbe5';
+import {detailedStats,familyConflict} from './detailed-stats.mjs?v=8bbb1255f372bbe5';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=8bbb1255f372bbe5';
+import {createCustomObjective,customStatLabel} from './custom-objective.js?v=8bbb1255f372bbe5';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=8bbb1255f372bbe5';
+import {fmt,plural} from './ui/format.js?v=8bbb1255f372bbe5';
+import {initDialogs,openDialog} from './ui/dialog.js?v=8bbb1255f372bbe5';
+import {createPopover} from './ui/popover.js?v=8bbb1255f372bbe5';
 initDialogs();
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
@@ -262,9 +262,38 @@ function updateActions(){
  $('fire-timing-help').textContent=timing.length?`Also covers fire modes and firing schedules. Parts in kept slots stay. On this weapon: ${timing.map(name).join(', ')}.`:'No part changes the fire rate of this weapon.';
  $('excluded-count').textContent=`${plural(forbiddenParts.size,'part')} excluded`;
  $('excluded-count').title=[...forbiddenParts].map(name).join(', ');
+ updateKeepReminder();
  $('clear-optimizer-constraints').hidden=!state.locks.size&&!forbiddenParts.size;
  $('clear-optimizer-constraints').disabled=state.busy;
  updateOptimizerSummaries();
+}
+// Sight and magazine are taste the search cannot know: say above Generate that it will choose them, until they are kept.
+function updateKeepReminder(){
+ // A riser is a scope-category part too, but not a sight.
+ const isSight=id=>state.catalog.slots[id]==='scope'&&!/riser/i.test(state.catalog.names[id]);
+ const slots=state.model?.build.slots??[],equipped=slot=>state.config.find(c=>c.slotPath===slot.slotPath)?.itemId;
+ const hidden=$('mode').value==='bd'?state.catalog.shop.hiddenItemIds:[];
+ const row=(id,{free,offered,kept,chosen,anyway=false})=>{
+  const own=offered.find(chosen),slot=own??offered[0],box=$(id),button=box.querySelector('button');
+  box.hidden=kept||!slot&&!anyway;
+  box.querySelector('.helper').textContent=own?`${name(equipped(own))} is not kept`:free;
+  button.hidden=!slot;button.textContent=own?'Keep equipped':'Choose yours';
+  button.onclick=()=>{
+   if(own){state.locks.add(own.slotPath);refreshLocks();return;}
+   const tile=[...document.querySelectorAll('[data-slot]')].find(t=>t.dataset.slot===slot.slotPath);
+   // On a phone the tile sits in one of two socket groups.
+   document.querySelector(`.slot-groups [data-slot-group=${tile.closest('.top-rail')?'accessories':'core'}]`).click();
+   tile.click();status(`Equip your ${id==='sight-reminder'?'sight':'magazine'}, then press “Keep this slot as-is”.`);
+  };
+  return !box.hidden;
+ };
+ const sights=slots.filter(s=>s.options.some(o=>isSight(o)&&!hidden.includes(o))).sort((a,b)=>(displaySocket(b)===11)-(displaySocket(a)===11));
+ const magazines=slots.filter(s=>sockets[s.socketId]==='Magazine'&&s.options.some(o=>!hidden.includes(o)));
+ // Some weapons take a sight only on a part the search may add, so that row shows without a slot too.
+ const shown=[row('sight-reminder',{free:'any, or none',offered:sights,anyway:true,chosen:s=>isSight(equipped(s)),
+   kept:state.config.some(c=>state.locks.has(c.slotPath)&&isSight(c.itemId))}),
+  row('magazine-reminder',{free:'any size',offered:magazines,chosen:equipped,kept:magazines.some(s=>state.locks.has(s.slotPath))})];
+ $('keep-reminder').hidden=!shown.some(Boolean);
 }
 $('exclude-fire-timing').onchange=updateOptimizerSummaries;
 $('forbid-part').onclick=()=>{
@@ -384,7 +413,7 @@ function statSection(section,columns){
 function renderStats(){
  if(!state.model)return;renderSlots();const {base,current}=viewed().stats,eq=state.model.stats.current;
  const imageModel=viewed(),imageWeapon=state.catalog.weapons.find(w=>w.id===imageModel.stats.weaponId);
- updateWeaponImage(imageModel,asset(imageModel.stats.weaponId),imageWeapon?.name??imageModel.stats.weaponId);
+ updateWeaponImage(imageModel,asset(imageModel.stats.itemId),imageWeapon?.name??imageModel.stats.weaponId);
  $('stats-context').textContent=state.preview?'PREVIEW / DELTAS VS EQUIPPED':state.tab==='optimizer'&&state.solutionPreviewLoading?'LOADING SOLUTION PREVIEW':state.tab==='optimizer'&&state.solutionPreview?'SOLUTION PREVIEW / '+state.solutionPreview.label.toUpperCase()+' / DELTAS VS DEFAULT':'EQUIPPED / DELTAS VS DEFAULT';
  $('stats').innerHTML=majorStatGroups.map(group=>{
   const {title,key}=group,value=current.panel[key],diff=value-(state.preview?eq:base).panel[key];
@@ -416,9 +445,9 @@ function drawGraph(){
 }
 // Presets share controls, constraints and solution rendering; add display metadata here.
 const presetTemplates={
- recoil:{title:'Lowest Recoil',priorities:'ADS recoil, then Handling for ties',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
+ recoil:{title:'Low Recoil',summary:'The fastest aiming build within 2% of the lowest felt recoil. For the lowest itself, use Custom with Perceived recoil.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // No weights: the priority list (custom-objective.js) is the objective.
- custom:{title:'Custom',priorities:'Your priority list, first stat first',defaults:{},labels:{},field:'objective'}
+ custom:{title:'Custom',defaults:{},labels:{},field:'objective'}
 };
 const weightSelections=Object.fromEntries(Object.entries(presetTemplates).map(([key,preset])=>[key,{...preset.defaults}]));
 const selectedPreset=()=>$('optimizer-preset').value;
@@ -509,7 +538,6 @@ function updatePreset(){
 
  const info=$('optimizer-score-info'),explain=()=>showAccuracyInfo(info,currentObjective());
  info.onmouseenter=explain;info.onmouseleave=hideAccuracyInfo;info.onfocus=explain;info.onblur=hideAccuracyInfo;info.onclick=explain;info.onkeydown=e=>{if(e.key==='Escape')hideAccuracyInfo();};
- $('objective-note').textContent=preset.priorities;
  updateSearchNote();
 }
 $('optimizer-preset').onchange=()=>{redistribution=undefined;updatePreset();refreshWeightPreview();};
@@ -564,9 +592,9 @@ $('generate').onclick=async()=>{
   const budget=timeLimit;
   const clock=budget===0?`${elapsed}s elapsed / no time limit`:`${elapsed}s of ${budget}s`;
   if(!p)return `Preparing exact search... ${clock}.`;
-  const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced',alternates:'Proving Max and alternates'})[p.category]??'Proving';
+  const count=n=>Number(n??0).toLocaleString(),stage=({maximum:'Proving Max',minimum:'Proving Min',balanced:'Proving Balanced',alternates:'Proving Max and alternates',quick:'Speeding up Max'})[p.category]??'Proving';
   // Each phase's incumbent and gap are in its own units: Max and alternates loss, Min price, Balanced merit.
-  const unit=({maximum:'loss',minimum:'price',balanced:'merit',alternates:'loss'})[p.category]??'',digits=p.category==='minimum'?0:4;
+  const unit=({maximum:'loss',minimum:'price',balanced:'merit',alternates:'loss',quick:'loss'})[p.category]??'',digits=p.category==='minimum'?0:4;
   const best=Number.isFinite(p.incumbent)?` Best ${unit} ${fmt(p.incumbent,digits)}${Number.isFinite(p.gap)?`, gap ${fmt(p.gap,digits)}`:''}.`:' No build found yet.';
   return `${stage} / ${clock}.${best} ${count(p.nodes)} nodes${Number.isFinite(p.nodes_per_second)?` (${count(p.nodes_per_second)}/s)`:''}, ${count(p.frontier)} open, ${count(p.active_workers)} threads active.`;
  };
@@ -583,7 +611,7 @@ $('generate').onclick=async()=>{
   const p=searchProgress,elapsed=Math.floor((Date.now()-started)/1000);
   const phases={maximum:1,minimum:2,balanced:3},phase=phases[p?.category];
   const headline=coordinate?(p?.pass?`${p.direction} · pass ${p.pass} of ${p.passes}`:'Starting coordinate search')
-   :p?.category==='alternates'?'Proving Max and alternates':(phase?`Phase ${phase} of 3 · ${({1:'Proving Max',2:'Proving Min',3:'Proving Balanced'})[phase]}`:'Preparing exact search');
+   :p?.category==='alternates'?'Proving Max and alternates':p?.category==='quick'?'Speeding up Max':(phase?`Phase ${phase} of 3 · ${({1:'Proving Max',2:'Proving Min',3:'Proving Balanced'})[phase]}`:'Preparing exact search');
   const clock=!coordinate&&timeLimit>0?`${elapsed}s of ${timeLimit}s`:`${elapsed}s`;
   const bar=!coordinate&&timeLimit>0?`<progress value="${Math.min(elapsed,timeLimit)}" max="${timeLimit}" aria-label="Search time used"></progress>`:'<progress aria-label="Search in progress"></progress>';
   $('results').innerHTML=`<div class="search-progress" role="status"><div class="search-progress-head"><strong>${esc(headline)}</strong><span>${esc(clock)}</span></div>${bar}<p class="search-feedback">${esc(progressText())}</p></div>`;
@@ -595,6 +623,7 @@ $('generate').onclick=async()=>{
    ...(coordinate?{search_method:'coordinate_passes',passes:Number($('optimizer-passes').value)}:{
     search_method:rust?'rust':'exact_ordinary_staged',
     time_limit_seconds:timeLimit,
+    ...(selectedPreset()==='recoil'?{quick_build:true}:{}),
     ...(run.runId?{run_id:run.runId}:{}),
    }),
    minimum_stats:Object.fromEntries(['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').map(k=>[k,Number($('minimum-'+k).value)])),
@@ -618,7 +647,9 @@ $('generate').onclick=async()=>{
    const ignored=result.ignored_stat_limits?.length?' Some limits were ignored: this weapon has no firing-kick data.':'';
    updateLimitFeedback((match?'A build meets all active limits.':noMatch)+ignored);
   }
-  state.results={...result,request:r,elapsed_ms:Date.now()-started};state.resultIndex=0;
+  // Low Recoil's Max is the quick build; the lowest recoil itself is Custom's Perceived recoil (user, 2026-12-26).
+  const results=result.results.some(row=>row.label==='Quick')?result.results.filter(row=>row.label!=='Max').map(row=>row.label==='Quick'?{...row,label:'Max'}:row):result.results;
+  state.results={...result,results,request:r,elapsed_ms:Date.now()-started};state.resultIndex=0;
   clearInterval(progress);renderResults();foldSettings(false);
   const incomplete=result.solver?.exhausted===false;
   status(r.stat_limits&&!match?noMatch:result.solver?.interrupted?'Search stopped. Each build shows its proof status and gap.':incomplete?'Search incomplete. See each build for its proof status.':
@@ -680,11 +711,13 @@ function renderResults(){
  // Operations: how an alternate compares with Max, and why there are fewer than two.
  const max=rows.find(r=>r.label==='Max'),weapon=state.catalog.weapons.find(w=>w.id===run.weapon_id);
  const versus=row.differences?.length?`<p class="helper" id="alternate-result">${row.differences[0]} main parts differ from Max &middot; score ${fmt(solutionScore(run,row)-solutionScore(run,max))}</p>`:'';
+ const change=row.versus_max;
+ const quick=change?`<p class="helper" id="quick-result">Recoil feels ${fmt(100*(change.felt_recoil-1),1)}% stronger than the lowest possible &middot; ADS time ${fmt(change.ads_time[0],0)} &rarr; ${fmt(change.ads_time[1],0)} ms &middot; ADS movement ${fmt(change.ads_speed[0],2)} &rarr; ${fmt(change.ads_speed[1],2)} m/s</p>`:run.quick_note?`<p class="helper" id="quick-note">${esc(run.quick_note)}</p>`:'';
  const note=run.alternates_note?`<p class="helper" id="alternates-note">${esc(run.alternates_note)}</p>`:'';
  const total=run.mode==='sol'&&row.cost!==null&&Number.isFinite(weapon?.price);
  const cost=row.cost===null?'Unpriced':fmt(total?row.cost+weapon.price:row.cost,0);
  const split=total?`<small>Weapon ${fmt(weapon.price,0)} + attachments ${fmt(row.cost,0)}</small>`:'';
- $('results').innerHTML=picker+context+versus+note+pattern+custom+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>${total?'Total cost':'Cost'}</span><strong>${cost}</strong>${split}</section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`)+solver;
+ $('results').innerHTML=picker+context+versus+quick+note+pattern+custom+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>${total?'Total cost':'Cost'}</span><strong>${cost}</strong>${split}</section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`)+solver;
  document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);renderResults();});
  const apply=$('results').querySelector('[data-apply]');setGenerateAction(Boolean(apply));
  if(apply)apply.onclick=()=>{
@@ -713,7 +746,7 @@ function showAccuracyInfo(button,objective){
  const template=presetTemplates[objective.preset],weights=objective[template.field];
  const total=Object.values(weights).reduce((sum,value)=>sum+value,0);
  const mix=total>0?Object.entries(template.labels).map(([key,label])=>`${label} ${fmt(100*weights[key]/total)}%`).join(' / '):'Set at least one weight above zero.';
- scoreInfo.show(button,`<strong>Preset scoring</strong><p>${mix}</p>${objective.preset==='recoil'?'<p>Each term is squared against a fixed reference scale (the stock AKM), so cutting a large term earns more than cutting a small one; the weights are each term\'s share on a stock AKM.</p>':''}<p>Relative score measures weighted improvement over the default build. Higher is better. Handling breaks equal-recoil ties.</p>`);
+ scoreInfo.show(button,`<strong>${template.title}</strong><p>${template.summary}</p><p>${mix}</p>${objective.preset==='recoil'?'<p>Each term is squared against a fixed reference scale (the stock AKM), so cutting a large term earns more than cutting a small one. The pattern includes the aim recovering between shots, and kick fades between shots, so slower fire lowers both. Firing faster than the weapon\'s stock rate makes it count more.</p>':''}<p>Relative score measures weighted improvement over the default build. Higher is better. Handling breaks equal-recoil ties.</p>`);
 }
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.optimizer-score-info'))hideAccuracyInfo();});
 window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('scroll',hideAccuracyInfo,true);
@@ -729,7 +762,7 @@ function renderWeapons(){
  const mode=$('mode').value,query=$('weapon-search').value.toLowerCase().trim();
  $('weapon-list').innerHTML=state.catalog.weapons.filter(w=>(w.name+' '+w.id).toLowerCase().includes(query)).map(w=>{
   const price=weaponPriceLabel(w,mode);
-  return `<button class="part-card ${w.id===$('weapon').value?'selected':''}" data-weapon="${esc(w.id)}">${portrait(w.id,'GUN',undefined,false)}<span><span class="part-name">${esc(w.name)}</span>${price?`<small>${esc(price)}</small>`:''}</span></button>`;
+  return `<button class="part-card ${w.id===$('weapon').value?'selected':''}" data-weapon="${esc(w.id)}">${portrait(w.baseId??w.id,'GUN',undefined,false)}<span><span class="part-name">${esc(w.name)}</span>${price?`<small>${esc(price)}</small>`:''}</span></button>`;
  }).join('')||'<p class="helper">No matching weapons.</p>';
  document.querySelectorAll('[data-weapon]').forEach(button=>button.onclick=()=>{$('weapon').value=button.dataset.weapon;$('weapon-dialog').close();evaluate({reset:true});});
 }
@@ -800,7 +833,7 @@ $('import-code-form').onsubmit=async event=>{
  event.preventDefault();setBusy(true);$('import-code-status').textContent='Decoding build code...';
  try{
   const {code,label,mode}=parseBuildCode($('import-code').value);
-  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=f45be45fbfd859a8',location.href)});
+  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=8bbb1255f372bbe5',location.href)});
   await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},'The Workshop could not mount every part of this build.');
   const modeName=$('mode').selectedOptions[0].textContent;
   $('import-code-dialog').close();$('import-code').value='';

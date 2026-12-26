@@ -1,5 +1,5 @@
-﻿import {detailedStats,detailedValue,evaluateDetailedStat,unavailableDetailedStats} from '../detailed-stats.mjs?v=f45be45fbfd859a8';
-import {recoilSpan} from './recoil_span.mjs?v=f45be45fbfd859a8';
+﻿import {detailedStats,detailedValue,evaluateDetailedStat,unavailableDetailedStats} from '../detailed-stats.mjs?v=8bbb1255f372bbe5';
+import {recoilSpan} from './recoil_span.mjs?v=8bbb1255f372bbe5';
 
 // Detailed stat ids every engine ignores as limits on this weapon: no row its builds select, its own or a part's, holds
 // the data the stat reads (weapon kick needs firing-kick data). The limit cannot be measured on any build, so it is

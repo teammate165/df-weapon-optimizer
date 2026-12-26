@@ -15,10 +15,10 @@ project changes; it belongs to its authors, who do not endorse this project.
 Source model: game client tables, `client 1.103.37119.20`. Global/Garena validation,
 prices and translations remain provisional.
 
-Generate offers two search methods. **WASM** (default; Lowest Recoil
+Generate offers two search methods. **WASM** (default; Low Recoil
 and Custom) proves Max, Min and Balanced across ordinary attachments and legal
 calibration, and labels each result Proven optimal, or Best found when its time
-budget ends first. **Coordinate passes** (Lowest Recoil) improves one attachment
+budget ends first. **Coordinate passes** (Low Recoil) improves one attachment
 or calibration at a time and labels its results Best found.
 Saved builds stay in this browser's cookies; JSON export provides a backup.
 

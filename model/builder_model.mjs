@@ -1,11 +1,11 @@
-import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=f45be45fbfd859a8';
-import {generate} from './optimizer_engine.mjs?v=f45be45fbfd859a8';
-import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=f45be45fbfd859a8';
-import {statIds} from './optimizer_policy.mjs?v=f45be45fbfd859a8';
-import {presets} from './optimizer_presets.mjs?v=f45be45fbfd859a8';
-import {objectiveValues,validateObjective} from './custom_objective.mjs?v=f45be45fbfd859a8';
-import {pointSpan,recoilMultiplier,recoilPoints,recoilSpanShots} from './recoil_span.mjs?v=f45be45fbfd859a8';
-import {fireTimingParts} from './timed_recoil.mjs?v=f45be45fbfd859a8';
+import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=8bbb1255f372bbe5';
+import {generate} from './optimizer_engine.mjs?v=8bbb1255f372bbe5';
+import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=8bbb1255f372bbe5';
+import {statIds} from './optimizer_policy.mjs?v=8bbb1255f372bbe5';
+import {presets} from './optimizer_presets.mjs?v=8bbb1255f372bbe5';
+import {objectiveValues,validateObjective} from './custom_objective.mjs?v=8bbb1255f372bbe5';
+import {pointSpan,recoilMultiplier,recoilPoints,recoilSpanShots} from './recoil_span.mjs?v=8bbb1255f372bbe5';
+import {fireTimingParts} from './timed_recoil.mjs?v=8bbb1255f372bbe5';
 
 // Damage per shot (per pellet) and pellets, which the calculator does not report: the mode's base damage (or a
 // part's replacement damage profile) times the
@@ -162,5 +162,7 @@ export async function executeModel(input,modules) {
   for(const m of build.mounted.filter(m=>m.source==='equipped')) {
     if(!Number.isFinite(costs[m.itemId])) missing.push(m.itemId);else total+=costs[m.itemId];
   }
+  // A pump entry (tools/client_packs.py pump_pack) reports its own id; itemId is the weapon item, for its picture.
+  stats.itemId=pack.weaponId;stats.weaponId=pack.entryId??pack.weaponId;
   return {build,stats,effective_stats,ignored_stat_ids:ignoredStatIds(pack),fire_timing_parts:fireTimingParts(pack,r.mode),controls,tunes,comparisons,response_curve,optimization,display:pack.display.objects,cost:r.mode==='mp'||missing.length?null:total,missing,tier:shop.weapons[pack.weaponId],provenance:input.provenance};
 }
