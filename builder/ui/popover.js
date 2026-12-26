@@ -3,7 +3,7 @@
 // its edges. The anchor gets aria-describedby while the popover is shown.
 //
 // placement 'side': right of the anchor, else left (part comparison tooltips).
-// placement 'above': above the anchor, right-aligned to it (info buttons).
+// placement 'above': above the anchor, else below it, right-aligned to it (info buttons).
 
 const MARGIN = 12;
 
@@ -29,7 +29,8 @@ export function createPopover({id, className = 'popover', role = 'tooltip', widt
     let left, top;
     if (placement === 'above') {
       left = Math.max(MARGIN, Math.min(box.right - w, innerWidth - w - MARGIN));
-      top = Math.max(MARGIN, Math.min(box.top - height - 8, innerHeight - height - MARGIN));
+      const above = box.top - height - 8, below = box.bottom + 8;
+      top = above < MARGIN && below + height <= innerHeight - MARGIN ? below : Math.max(MARGIN, Math.min(above, innerHeight - height - MARGIN));
     } else {
       left = box.right + MARGIN + w <= innerWidth - MARGIN ? box.right + MARGIN : Math.max(MARGIN, box.left - w - MARGIN);
       top = Math.max(MARGIN, Math.min(box.top, innerHeight - height - MARGIN));

@@ -1388,10 +1388,10 @@ main {
 }
 .opt-group>summary h3 {
   flex: none;
+  margin-right: auto;
   font-size: 14px;
 }
 .opt-group>summary :is(.opt-hint,.opt-summary) {
-  margin-left: auto;
   overflow: hidden;
   color: var(--muted);
   font-size: 12px;

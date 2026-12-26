@@ -22,12 +22,12 @@ Known gaps left by finished items:
 
 ## Client validation (Global/Garena)
 
-- [ ] **Release the Quick build** (built 2026-12-26: [rule and in-game check](docs/optimization/category_rules.md#quick-build-2026-12-26)). The user set the recoil gap in game: 2.8% felt the same on M4A1, 2.9% on MP5 should be a bit smaller, so it is 2%. Checked and committed 2026-12-26. Left: try it in a local preview, then push and deploy (user's go). Also in it: Low Recoil shows Quick as Max, its Operations alternates are quick too, a riser always carries a sight, and the page reminds the user to keep a sight. Done when released or dropped.
 
 ## Done
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Quick build released** (2026-12-27): fastest aim within 2% felt recoil ([rule and in-game check](docs/optimization/category_rules.md#quick-build-2026-12-26)), with the faster solver and the sight and magazine reminder.
 - [x] **Site: certify most searches within 30 s** on one core (2026-12-26): all 69 weapons certify every result ([cause and numbers](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-sites-30-seconds)).
 - [x] The site's Quick search is guarded (2026-12-26): `diff_rust --quick` compares two solvers on it, and `bench_wasm.mjs` fails when a weapon loses a certificate it had in 30 s.
 - [x] **Slow solves: tight ADS limits, QJB201, Warfare** (2026-12-26). SG552 Warfare in WASM 432.7 to 1.8 s, QJB201 over 50 to 0.6 s on one thread (0.8 s at 50/50; the user accepted this over the 0.5 s target), AKM 300 ms with the suppressor locked 0.15 to 0.3 s, M4A1 260 to 320 ms certified in 4 to 11 s ([causes](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-open-slowdowns-six-causes)).
