@@ -1597,7 +1597,7 @@ impl Evaluator {
 
     /// Lower bound of the trigger pattern (`scorer::components`, "trigger" with a chart): the least over the box's
     /// possible ADS profiles of `trigger_pattern_lower`.
-    fn trigger_lower(&self, p: &Prepared, h: Iv, v: Iv, profile: Option<usize>) -> f64 {
+    pub(crate) fn trigger_lower(&self, p: &Prepared, h: Iv, v: Iv, profile: Option<usize>) -> f64 {
         let Some(shots) = p.model.pattern.shots else {
             return f64::NEG_INFINITY;
         };

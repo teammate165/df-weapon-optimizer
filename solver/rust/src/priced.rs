@@ -4,11 +4,17 @@
 //! those logs, so it splits into one number per part and slider position. Its least total above 0: no build is left.
 use crate::bound::{Bounder, Contrib, MAX_MAINS};
 use crate::boxeval::*;
+use crate::chart;
 use crate::interval::Iv;
 use crate::legal::{Legality, Session, UNDECIDED};
 use crate::model::MappingType;
 use crate::scorer::{kick_fade, perceived_sum, Prepared};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::Instant;
+
+struct Stage(usize, Instant);
+impl Drop for Stage { fn drop(&mut self) { add(self.0, self.1.elapsed().as_nanos() as u64); } }
+impl Stage { fn next(&mut self, i: usize) { let n = Instant::now(); add(self.0, (n - self.1).as_nanos() as u64); self.0 = i; self.1 = n; } }
 
 /// Linear coordinates: Mult_A sum and ln Mult_C per slot, each main without lasers, and the open price.
 const P: usize = 2 * SCORED;
@@ -18,11 +24,15 @@ const ADD: usize = COST + 1;
 const NF: usize = ADD + SCORED;
 fn rounds() -> usize {
     static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *N.get_or_init(|| std::env::var("ACCEL_PRICED_ROUNDS").ok().and_then(|x| x.parse().ok()).unwrap_or(30))
+    *N.get_or_init(|| std::env::var("ACCEL_PRICED_ROUNDS").ok().and_then(|x| x.parse().ok()).unwrap_or(8))
 }
-/// Above every rounding here: the scorer rounds the pattern to 5 decimals (ASh-12, AUG failed at 1e-6).
-const MARGIN: f64 = 1e-4;
+/// Above every float rounding here (`Fround` is the coarsest, 6e-8 a step); the chart's own rounding is in `Ctx::loss`.
+const MARGIN: f64 = 1e-6;
 
+fn steps() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("ACCEL_PRICED_STEPS").ok().and_then(|x| x.parse().ok()).unwrap_or(5))
+}
 fn margin() -> f64 {
     static M: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
     *M.get_or_init(|| std::env::var("ACCEL_PRICED_MARGIN").ok().and_then(|x| x.parse().ok()).unwrap_or(MARGIN))
@@ -30,21 +40,13 @@ fn margin() -> f64 {
 
 type Part = Vec<(usize, f64, f64)>;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Mode { Unset, Count, Only, Both, Neither }
-pub fn mode() -> Mode {
-    static MODE: std::sync::OnceLock<Mode> = std::sync::OnceLock::new();
-    *MODE.get_or_init(|| match std::env::var("ACCEL_PRICED").as_deref() {
-        Ok("count") => Mode::Count, Ok("only") => Mode::Only, Ok("both") => Mode::Both, Ok("neither") => Mode::Neither, _ => Mode::Unset })
-}
-
 /// both, priced only, sliders only, neither; ns priced, ns sliders; rounds; part scores; not applicable
-pub static TALLY: [AtomicU64; 49] = [const { AtomicU64::new(0) }; 49];
+pub static TALLY: [AtomicU64; 56] = [const { AtomicU64::new(0) }; 56];
 pub fn add(i: usize, n: u64) { TALLY[i].fetch_add(n, Relaxed); }
 pub fn report() -> String {
     let t: Vec<u64> = TALLY.iter().map(|x| x.load(Relaxed)).collect();
     format!("priced: both {} pricedonly {} slidersonly {} neither {} na {} priced_s {:.2} sliders_s {:.2} rounds {} scores {} refuted at round {:?}",
-        t[0], t[1], t[2], t[3], t[8], t[4] as f64 / 1e9, t[5] as f64 / 1e9, t[6], t[7], &t[9..])
+        t[0], t[1], t[2], t[3], t[8], t[4] as f64 / 1e9, t[5] as f64 / 1e9, t[6], t[7], &t[9..49]) + &format!(" stages ms (new, box, compile, tree, mix, tangents, parts) {:?}", t[49..56].iter().map(|x| x / 1_000_000).collect::<Vec<_>>())
 }
 
 thread_local! { pub static LAST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) }; }
@@ -54,6 +56,8 @@ pub struct Priced {
     controls: Vec<Vec<Vec<Part>>>,
     cost: Vec<f64>,
     weapon: Part,
+    /// ln of each main-attribute curve (`Evaluator::mappings` order).
+    logs: Vec<Vec<f64>>,
 }
 
 fn part(c: &Contrib) -> Part {
@@ -92,9 +96,150 @@ struct Var { slot: usize, one_plus: Option<(f64, f64)>, curve: Option<(usize, Ve
 #[derive(Clone)]
 struct Term { c: f64, e: Vec<(usize, f64)> }
 
-/// The same inequality without the chord: a power of a sum of products, each product replaced by its plane at the low
-/// (`high`: high) corner of its factors' ranges, plus the other terms in the log form, minus 1.
-struct Flat { groups: Vec<(f64, i32, Vec<(f64, Vec<usize>)>)>, rest: Vec<Term>, high: bool }
+/// Coefficient, power, products (coefficient, variables): coefficient · (sum of products)^power.
+type Group = (f64, i32, Vec<(f64, Vec<usize>)>);
+
+const MV: usize = 24;
+const MT: usize = 64;
+const MF: usize = 24;
+
+/// A mix of choices in the variables' own coordinates: each one's Mult_A (`one_plus`: addend) sum and ln Mult_C.
+#[derive(Clone, Copy)]
+struct Point { x: [f64; MV], y: [f64; MV], total: [f64; MAX_MAINS], cost: f64 }
+impl Default for Point { fn default() -> Self { Point { x: [0.0; MV], y: [0.0; MV], total: [0.0; MAX_MAINS], cost: 0.0 } } }
+impl Point {
+    fn moved(&self, to: &Point, from: &Point, step: f64, nv: usize) -> Point {
+        let mut q = *self;
+        for v in 0..nv { q.x[v] += step * (to.x[v] - from.x[v]); q.y[v] += step * (to.y[v] - from.y[v]); }
+        for k in 0..MAX_MAINS { q.total[k] += step * (to.total[k] - from.total[k]); }
+        q.cost += step * (to.cost - from.cost);
+        q
+    }
+}
+
+/// Weights lean on the most violated limits; also the smooth maximum they are the slope of.
+fn weigh(value: &[f64], beta: f64) -> ([f64; MF], f64) {
+    let top = value.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let mut w = [0.0; MF];
+    let mut sum = 0.0;
+    for (w, v) in w.iter_mut().zip(value) { let x = beta * (v - top); if x > -40.0 { *w = x.exp(); sum += *w; } }
+    w.iter_mut().for_each(|x| *x /= sum);
+    (w, top + sum.ln() / beta)
+}
+
+struct Lin { one_plus: Option<(f64, f64)>, lo: f64, hi: f64, ln_lo: f64, chord: f64, up: bool, down: bool, grouped: bool }
+/// A flat form: the power of a sum of products, each replaced by its plane at a corner of its factors' ranges, so
+/// linear in 1 + Mult_A and in e^y: constant and (variable, is e^y, slope).
+struct Plane { c: f64, power: i32, c0: f64, parts: Vec<(usize, bool, f64)> }
+/// Per family: its terms' range, where the terms its flat forms share start, and those two forms.
+struct Family { from: usize, rest: usize, to: usize, planes: Option<[Plane; 2]> }
+
+/// A node's inequalities, ready to be evaluated at many mixes. Values: per family the log form and the two flat forms
+/// minus 1; the open price last.
+struct Mix { vars: Vec<Lin>, terms: Vec<(f64, u32, u32)>, powers: Vec<(usize, f64)>, fams: Vec<Family>, remaining: f64 }
+struct Eval { value: [f64; MF], terms: [f64; MT], sums: [f64; MF], inner: [f64; MF], slope: [[f64; 2]; MV], ey: [f64; MV], scale: [f64; MV] }
+
+impl Mix {
+    fn new(vars: &[Var], ma: &[Iv], other: &[(f64, f64)], fams: &[(Vec<Term>, usize, Option<Group>)], remaining: f64) -> Mix {
+        let (mut terms, mut powers, mut out) = (Vec::new(), Vec::new(), Vec::new());
+        for (list, rest, group) in fams {
+            let from = terms.len();
+            for t in list {
+                let p = powers.len() as u32;
+                powers.extend(t.e.iter().filter(|e| e.1 != 0.0));
+                terms.push((t.c.ln(), p, powers.len() as u32));
+            }
+            let planes = group.as_ref().map(|(c, power, products)| [false, true].map(|high| {
+                let mut plane = Plane { c: *c, power: *power, c0: 0.0, parts: Vec::new() };
+                for (k, vs) in products {
+                    // Factors: (variable, is e^y, low, high). Two wide ones may take the high corner, narrow ones their low end.
+                    let fac: Vec<(usize, bool, f64, f64)> = vs.iter().flat_map(|&v| [(v, false, 1.0 + ma[v].lo, 1.0 + ma[v].hi), (v, true, other[v].0, other[v].1)]).collect();
+                    let wide = |x: &(usize, bool, f64, f64)| x.3 - x.2 > 1e-9;
+                    let high = high && fac.iter().filter(|x| wide(x)).count() == 2;
+                    let at = |x: &(usize, bool, f64, f64)| if high && wide(x) { x.3 } else { x.2 };
+                    let corner: f64 = k * fac.iter().map(at).product::<f64>();
+                    plane.c0 += corner;
+                    for x in fac.iter().filter(|x| wide(x)) { plane.c0 -= corner; plane.parts.push((x.0, x.1, corner / at(x))); }
+                }
+                plane
+            }));
+            out.push(Family { from, rest: from + rest, to: terms.len(), planes });
+        }
+        let used = |v: usize, up: bool| powers.iter().any(|&(u, e): &(usize, f64)| u == v && (e > 0.0) == up);
+        let lin = vars.iter().enumerate().map(|(v, x)| {
+            let (l, h) = ((1.0 + ma[v].lo).ln(), (1.0 + ma[v].hi).ln());
+            Lin { one_plus: x.one_plus, lo: ma[v].lo, hi: ma[v].hi, ln_lo: l, chord: if ma[v].hi - ma[v].lo > 1e-12 { (h - l) / (ma[v].hi - ma[v].lo) } else { 0.0 },
+                up: used(v, true), down: used(v, false), grouped: out.iter().flat_map(|f: &Family| f.planes.iter().flatten()).any(|p| p.parts.iter().any(|q| q.0 == v && q.1)) }
+        }).collect();
+        Mix { vars: lin, terms, powers, fams: out, remaining }
+    }
+
+    fn eval(&self, z: &Point, cur: &[f64; MV]) -> Eval {
+        let mut e = Eval { value: [0.0; MF], terms: [0.0; MT], sums: [0.0; MF], inner: [0.0; MF], slope: [[0.0; 2]; MV], ey: [0.0; MV], scale: [1.0; MV] };
+        // ln of each variable, as the chord (raises a value) or the tangent (lowers one) sees it.
+        let mut ln = [[0.0; 2]; MV];
+        for (v, x) in self.vars.iter().enumerate() {
+            if let Some((k0, f)) = x.one_plus {
+                let y = k0 + f * z.x[v] + cur[v];
+                (ln[v][1], e.slope[v][1], e.scale[v]) = (y.ln(), f / y, 1.0 / y);
+                continue;
+            }
+            let rest = z.y[v] + cur[v];
+            if x.up { (ln[v][0], e.slope[v][0]) = (x.ln_lo + x.chord * (z.x[v] - x.lo) + rest, x.chord); }
+            if x.down {
+                let m = z.x[v].clamp(x.lo, x.hi);
+                (ln[v][1], e.slope[v][1]) = ((1.0 + m).ln() + (z.x[v] - m) / (1.0 + m) + rest, 1.0 / (1.0 + m));
+            }
+            if x.grouped { e.ey[v] = rest.exp(); }
+        }
+        let mut i = 0;
+        for (n, f) in self.fams.iter().enumerate() {
+            let (mut head, mut rest) = (0.0, 0.0);
+            for t in f.from..f.to {
+                let (c, a, z) = self.terms[t];
+                let x = self.powers[a as usize..z as usize].iter().fold(c, |s, &(v, p)| s + p * ln[v][(p < 0.0) as usize]).exp();
+                e.terms[t] = x;
+                if t < f.rest { head += x } else { rest += x }
+            }
+            e.sums[n] = head + rest;
+            e.value[i] = e.sums[n].ln();
+            i += 1;
+            for p in f.planes.iter().flatten() {
+                let inner = p.parts.iter().fold(p.c0, |s, &(v, ey, k)| s + k * if ey { e.ey[v] } else { 1.0 + z.x[v] });
+                let inner = if p.power == 2 { inner.max(0.0) } else { inner };
+                e.inner[i] = inner;
+                e.value[i] = p.c * if p.power == 2 { inner * inner } else { inner } + rest - 1.0;
+                i += 1;
+            }
+        }
+        e.value[i] = (z.cost - self.remaining) / self.remaining;
+        e
+    }
+
+    /// The weighted tangents' slopes: per variable's `x`, and per its `y` and curve.
+    fn prices(&self, e: &Eval, w: &[f64; MF]) -> ([f64; MV], [f64; MV]) {
+        let (mut gx, mut gy) = ([0.0; MV], [0.0; MV]);
+        let mut i = 0;
+        for (n, f) in self.fams.iter().enumerate() {
+            let log = w[i] / e.sums[n];
+            let flat = if f.planes.is_some() { w[i + 1] + w[i + 2] } else { 0.0 };
+            i += 1;
+            for t in f.from..f.to {
+                let g = e.terms[t] * (log + if t >= f.rest { flat } else { 0.0 });
+                if g == 0.0 { continue; }
+                let (_, a, z) = self.terms[t];
+                for &(v, p) in &self.powers[a as usize..z as usize] { gx[v] += g * p * e.slope[v][(p < 0.0) as usize]; gy[v] += g * p * e.scale[v]; }
+            }
+            for p in f.planes.iter().flatten() {
+                let g = w[i] * p.c * if p.power == 2 { 2.0 * e.inner[i] } else { 1.0 };
+                i += 1;
+                if g == 0.0 { continue; }
+                for &(v, ey, k) in &p.parts { if ey { gy[v] += g * k * e.ey[v]; } else { gx[v] += g * k; } }
+            }
+        }
+        (gx, gy)
+    }
+}
 
 struct Ctx<'a> { b: &'a Bounder, raw: &'a [TargetBox; SCORED], tb: &'a [TargetBox; SCORED], bx: &'a BoxIn, vars: Vec<Var> }
 
@@ -180,21 +325,29 @@ impl Ctx<'_> {
     }
 
     /// The loss over the cap, as a sum of products that is at most every build's.
-    fn loss(&mut self, p: &Prepared, cap: f64) -> Option<(Vec<Term>, Vec<(f64, i32, Vec<(f64, Vec<usize>)>)>, Vec<Term>)> {
+    fn loss(&mut self, p: &Prepared, cap: f64) -> Option<(Vec<Term>, Vec<Group>, Vec<Term>)> {
         let mut group = Vec::new();
         let ev = &self.b.eval;
         let s = &p.model.perceived;
-        if ev.pattern_kind != "chart" { return None; }
+        let trigger = ev.pattern_kind == "trigger" && p.model.pattern.chart == Some(true);
+        if ev.pattern_kind != "chart" && !trigger { return None; }
         let norm = perceived_sum(&p.baseline, &ev.weights, s);
-        let k = 100.0 / (norm * cap);
-        let string = match &self.bx.timing { Timing::Known(t) => t.string_ms(), _ => ev.slowest_ms };
+        let mut k = 100.0 / (norm * cap);
+        let string = match &self.bx.timing { _ if trigger => 0.0, Timing::Known(t) => t.string_ms(), _ => ev.slowest_ms };
         let value = |c: &mut Self, t: usize| { let f = c.b.eval.fallbacks[t]; c.value(t, f, false) };
         let mut out = Vec::new();
         let scaled = |t: Term, c: f64| Term { c: t.c * c, ..t };
-        let wp = ev.weight("pattern") * k;
-        if wp > 0.0 && s.pattern_scale != 0.0 {
+        if ev.weight("pattern") > 0.0 && s.pattern_scale != 0.0 {
             let r = if string > 0.0 { (s.string_ms / string).max(1.0) } else { 1.0 } / s.pattern_scale;
-            let at = |h: f64, v: f64| (ev.chart_lower(p, Iv::point(h), Iv::point(v), &self.bx.timing, self.bx.profile) / 1e3 - 1e-7).max(0.0) * r;
+            // The scorer rounds each chart point to 5 decimals (one sideways, two vertical), so its pattern P is at least
+            // the linear one L minus e, and wp·P² + rest ≤ 1 gives wp·L² + rest ≤ (1 + √wp·e)².
+            let ids = match self.bx.profile { Some(i) => i..i + 1, None => 0..ev.profiles.len() };
+            let side = if trigger { chart::TRIGGER_SIDEWAYS_WEIGHT } else { chart::SIDEWAYS_WEIGHT };
+            let e = 0.5001e-5 * ids.filter_map(|i| p.model.recoil_profiles.get(&ev.profiles[i])).map(|q| side * q.random[0] + 2.0 * q.random[1]).fold(0.0, f64::max);
+            k /= (1.0 + (ev.weight("pattern") * k).sqrt() * e * r).powi(2);
+            let wp = ev.weight("pattern") * k;
+            let pattern = |h: Iv, v: Iv| if trigger { ev.trigger_lower(p, h, v, self.bx.profile) } else { ev.chart_lower(p, h, v, &self.bx.timing, self.bx.profile) };
+            let at = |h: f64, v: f64| (pattern(Iv::point(h), Iv::point(v)) - e).max(0.0) / 1e3 * r;
             let (ah, av) = (at(1e3, 0.0), at(0.0, 1e3));
             let parts: Vec<Term> = [(H, ah), (V, av)].into_iter().filter(|x| x.1 > 0.0).filter_map(|(t, a)| value(self, t).map(|x| scaled(x, a))).collect();
             out.extend(parts.iter().flat_map(|a| parts.iter().map(move |b| times(a, b))).map(|t| scaled(t, wp)));
@@ -258,12 +411,14 @@ fn take(x: &Part, a: &[f64; NF], z: &mut [f64; NF]) { for &(i, lo, hi) in x { z[
 
 impl Priced {
     pub fn new(p: &Prepared, b: &Bounder, legality: &Legality) -> Priced {
+        let _t = Stage(49, Instant::now());
         let costs: std::collections::HashMap<(&str, &str), f64> = legality.groups.iter().flat_map(|g| g.choices.iter().map(move |c| ((g.path.as_str(), c.item.as_str()), c.cost))).collect();
         Priced {
             fixed: b.nodes.iter().map(|n| part(&n.fixed)).collect(),
             controls: b.nodes.iter().map(|n| n.controls.iter().map(|c| corners(c.distinct.iter().map(|&k| part(&c.points[k])).collect())).collect()).collect(),
             cost: p.model.mounts.nodes.iter().map(|n| if matches!(n.default_mounted, crate::model::Ref::Const(v) if v == 0.0) { costs.get(&(n.path.as_str(), n.item.as_str())).copied().unwrap_or(0.0) } else { 0.0 }).collect(),
             weapon: part(&b.weapon),
+            logs: b.eval.mappings.iter().map(|m| m.table.iter().map(|x| x.ln()).collect()).collect(),
         }
     }
 
@@ -300,6 +455,7 @@ impl Priced {
 
     /// Is no build left below this node? None: the test does not apply. `cap`: the recoil cap to use.
     pub fn refutes(&self, p: &Prepared, b: &Bounder, s: &mut Session, selected: f64, cap: Option<f64>, tight: Option<&[f64]>) -> Option<bool> {
+        let mut st = Stage(50, Instant::now());
         let (mut acc, timing, items) = b.open_part(p, s, selected)?;
         for &n in &items { for c in &b.nodes[n].controls { acc = acc.plus(&c.hull); } }
         let bx = acc.to_box(&b.weapon, timing, b.relevant_mains);
@@ -307,13 +463,14 @@ impl Priced {
         let mut tb = ev.mapped(&bx)?;
         if matches!(bx.timing, Timing::Infeasible) || !ev.narrow(&mut tb, &bx) { return Some(true); }
         // `narrow` cuts Mult_A ranges only: kept builds lie inside, and only they matter.
+        st.next(51);
         let mut c = Ctx { b, raw: &bx.targets, tb: &tb, bx: &bx, vars: Vec::new() };
-        let mut fs: Vec<Vec<Term>> = Vec::new();
-        let mut flats: Vec<Flat> = Vec::new();
+        // Families: one inequality each, as the terms of its log form; `rest`: the terms its flat forms share with it.
+        let mut fams: Vec<(Vec<Term>, usize, Option<Group>)> = Vec::new();
         if let Some(cap) = cap {
-            let (all, groups, rest) = c.loss(p, cap)?;
-            fs.push(all);
-            for high in [false, true] { flats.push(Flat { groups: groups.clone(), rest: rest.clone(), high }); }
+            let (all, mut groups, rest) = c.loss(p, cap)?;
+            let from = all.len() - rest.len();
+            fams.push((all, from, groups.pop()));
         }
         for (i, (e, limit, minimum)) in ev.stat_bounds.iter().enumerate() {
             // Soundness sampling: a build's own values as its limits.
@@ -322,179 +479,136 @@ impl Priced {
             if !(limit > 0.0) { continue; }
             let Some(x) = c.poly(e, *minimum) else { continue };
             if *minimum {
-                if let [t] = &x[..] { fs.push(vec![Term { c: limit / t.c, e: t.e.iter().map(|&(v, x)| (v, -x)).collect() }]); }
+                if let [t] = &x[..] { fams.push((vec![Term { c: limit / t.c, e: t.e.iter().map(|&(v, x)| (v, -x)).collect() }], 0, None)); }
             } else {
-                let x: Vec<Term> = x.into_iter().map(|t| Term { c: t.c / limit, ..t }).collect();
-                let plain = |t: &&Term| !t.e.is_empty() && t.e.iter().all(|e| e.1 == 1.0);
-                if x.iter().any(|t| plain(&t)) {
-                    for high in [false, true] {
-                        flats.push(Flat { groups: vec![(1.0, 1, x.iter().filter(plain).map(|t| (t.c, t.e.iter().map(|e| e.0).collect())).collect())],
-                            rest: x.iter().filter(|t| !plain(t)).cloned().collect(), high });
-                    }
-                }
-                fs.push(x);
+                let (plain, rest): (Vec<Term>, Vec<Term>) = x.into_iter().map(|t| Term { c: t.c / limit, ..t }).partition(|t| !t.e.is_empty() && t.e.iter().all(|e| e.1 == 1.0));
+                let group = (!plain.is_empty()).then(|| (1.0, 1, plain.iter().map(|t| (t.c, t.e.iter().map(|e| e.0).collect())).collect()));
+                let from = plain.len();
+                fams.push((plain.into_iter().chain(rest).collect(), from, group));
             }
         }
         let vars = c.vars;
-        if flats.iter().any(|f| f.rest.iter().any(|t| t.e.iter().any(|&(v, e)| e > 0.0 && vars[v].one_plus.is_some()))) { return None; }
         let nv = vars.len();
-        // One sign per variable and function, or the chord or tangent would be on the wrong side.
-        let sign: Vec<Vec<f64>> = fs.iter().map(|f| (0..nv).map(|v| {
-            let e: Vec<f64> = f.iter().flat_map(|t| t.e.iter().filter(|x| x.0 == v).map(|x| x.1)).collect();
-            if e.iter().all(|x| *x >= 0.0) { 1.0 } else if e.iter().all(|x| *x <= 0.0) { -1.0 } else { f64::NAN }
-        }).collect()).collect();
-        if (0..fs.len()).any(|i| (0..nv).any(|v| sign[i][v].is_nan() || sign[i][v] > 0.0 && vars[v].one_plus.is_some() && fs[i].iter().any(|t| t.e.iter().any(|x| x.0 == v)))) { return None; }
+        let nf = fams.iter().map(|f| if f.2.is_some() { 3 } else { 1 }).sum::<usize>() + 1;
+        if nv > MV || nf > MF || fams.iter().map(|f| f.0.len()).sum::<usize>() > MT || bx.mains.len() > MAX_MAINS { return None; }
+        // One sign per variable and inequality, or the chord or tangent would be on the wrong side.
+        for f in &fams { for v in 0..nv {
+            let e = || f.0.iter().flat_map(|t| t.e.iter().filter(|x| x.0 == v).map(|x| x.1));
+            if e().any(|x| x > 0.0) && (vars[v].one_plus.is_some() || e().any(|x| x < 0.0)) { return None; }
+        } }
         let ma: Vec<Iv> = vars.iter().map(|v| tb[v.slot].mult_a).collect();
-        // Curves: (variable, main, ln value per main total from the box's least).
+        // Curves: (variable, main, value per main total from the box's least; its ln, but for `one_plus`).
         let mut curves: Vec<(usize, usize, Vec<f64>)> = Vec::new();
-        for m in &ev.mappings {
+        for (j, m) in ev.mappings.iter().enumerate() {
             let Some(v) = vars.iter().position(|v| v.slot == m.target && v.one_plus.is_none()) else { continue };
             let (lo, hi) = bx.mains[m.main];
             let at = ev.main_bases[m.main] as i64 - m.lo;
-            curves.push((v, m.main, (at + lo..=at + hi).map(|i| m.table[i as usize].ln()).collect()));
+            curves.push((v, m.main, self.logs[j][(at + lo) as usize..=(at + hi) as usize].to_vec()));
         }
-        for (v, x) in vars.iter().enumerate() { if let Some((main, ln)) = &x.curve { curves.push((v, *main, ln.clone())); } }
+        for (v, x) in vars.iter().enumerate() { if let Some((main, y)) = &x.curve { curves.push((v, *main, y.clone())); } }
         if curves.iter().any(|c| c.2.iter().any(|x| !x.is_finite())) { return None; }
-        let whole = b.weapon.plus(&acc);
-        let lasers = whole.lasers;
+        let lasers = b.weapon.plus(&acc).lasers;
         let remaining = (b.budget - selected).max(1.0);
-        let mut t = Vec::new();
-        let root = tree(b, s, b.root, 0, &mut t);
-        // Averages of the choices so far, starting at the middle of the box.
-        let mut z = [0.0; NF];
-        for i in 0..SCORED {
-            z[i] = 0.5 * (tb[i].mult_a.lo + tb[i].mult_a.hi);
-            z[ADD + i] = 0.5 * (bx.targets[i].addend.lo + bx.targets[i].addend.hi);
-            let m = bx.targets[i].mult_c;
-            z[SCORED + i] = if m.lo > 0.0 { 0.5 * (m.lo.ln() + m.hi.ln()) } else { 0.0 };
-        }
-        let mains = bx.mains.len();
-        let mut total: Vec<f64> = bx.mains.iter().map(|m| 0.5 * (m.0 + m.1) as f64).collect();
-        let mut curved: Vec<f64> = curves.iter().map(|c| c.2[c.2.len() / 2]).collect();
-        let mut memo = vec![f64::NAN; b.nodes.len()];
-        let mut scores = 0;
-        let nf = fs.len();
         // Each variable's other factors as one, e^y with y their ln: its range.
         let other: Vec<(f64, f64)> = vars.iter().enumerate().map(|(v, x)| {
             let m = bx.targets[x.slot].mult_c;
             curves.iter().filter(|c| c.0 == v).fold((m.lo.max(1e-300), m.hi), |(l, h), c| (l * c.2.iter().copied().fold(f64::INFINITY, f64::min).exp(), h * c.2.iter().copied().fold(f64::NEG_INFINITY, f64::max).exp()))
         }).collect();
+        let mix = Mix::new(&vars, &ma, &other, &fams, remaining);
+        st.next(52);
+        let mut t = Vec::new();
+        let root = tree(b, s, b.root, 0, &mut t);
+        st.next(53);
+        // The mix of the choices so far, starting at the middle of the box.
+        let mains = bx.mains.len();
+        let mut at = Point::default();
+        for (v, x) in vars.iter().enumerate() {
+            let (r, m) = (if x.one_plus.is_some() { bx.targets[x.slot].addend } else { tb[x.slot].mult_a }, bx.targets[x.slot].mult_c);
+            at.x[v] = 0.5 * (r.lo + r.hi);
+            at.y[v] = if x.one_plus.is_none() && m.lo > 0.0 { 0.5 * (m.lo.ln() + m.hi.ln()) } else { 0.0 };
+        }
+        for k in 0..mains { at.total[k] = 0.5 * (bx.mains[k].0 + bx.mains[k].1) as f64; }
+        let mut memo = vec![f64::NAN; b.nodes.len()];
+        let mut scores = 0;
         let mut found = false;
-        let trace = std::env::var_os("ACCEL_PRICED_TRACE").is_some();
-        let mut log = (f64::NEG_INFINITY, 0, String::new());
-        let mut primal = f64::INFINITY;
         let mut best = f64::NEG_INFINITY;
-        let forms = |z: &[f64; NF], curved: &[f64]| -> (Vec<f64>, Vec<(Vec<f64>, Vec<f64>)>) {
-            // ln of each variable at the averages, as the chord (raises a value) or the tangent (lowers one) sees it.
-            let mut lin = vec![[(0.0, 0.0); 2]; nv];
-            let mut scale = vec![1.0; nv];
-            for (v, x) in vars.iter().enumerate() {
-                let m = z[x.slot].clamp(ma[v].lo, ma[v].hi);
-                if let Some((k0, f)) = x.one_plus {
-                    let y = k0 + f * z[ADD + x.slot] + curves.iter().zip(curved).filter(|(c, _)| c.0 == v).map(|x| x.1).sum::<f64>();
-                    lin[v][1] = (y.ln(), f / y);
-                    scale[v] = 1.0 / y;
-                    continue;
-                }
-                let rest = z[SCORED + x.slot] + curves.iter().zip(curved).filter(|(c, _)| c.0 == v).map(|x| x.1).sum::<f64>();
-                let (l, h) = ((1.0 + ma[v].lo).ln(), (1.0 + ma[v].hi).ln());
-                let chord = if ma[v].hi - ma[v].lo > 1e-12 { (h - l) / (ma[v].hi - ma[v].lo) } else { 0.0 };
-                lin[v][0] = (l + chord * (z[x.slot] - ma[v].lo) + rest, chord);
-                lin[v][1] = ((1.0 + m).ln() + (z[x.slot] - m) / (1.0 + m) + rest, 1.0 / (1.0 + m));
-            }
-            let side = |i: usize, v: usize| if sign[i][v] > 0.0 { 0 } else { 1 };
-            let mut value = vec![0.0; nf + 1 + flats.len()];
-            let mut grad = vec![vec![0.0; nv]; nf];
-            for i in 0..nf {
-                let logs: Vec<f64> = fs[i].iter().map(|t| t.c.ln() + t.e.iter().map(|&(v, e)| e * lin[v][side(i, v)].0).sum::<f64>()).collect();
-                let top = logs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                let sum: f64 = logs.iter().map(|x| (x - top).exp()).sum();
-                value[i] = top + sum.ln();
-                for (t, l) in fs[i].iter().zip(&logs) { for &(v, e) in &t.e { grad[i][v] += (l - top).exp() / sum * e; } }
-            }
-            value[nf] = (z[COST] - remaining) / remaining;
-            // Flat forms: value, slope per Mult_A sum, slope per ln of the other factors.
-            let mut flat: Vec<(Vec<f64>, Vec<f64>)> = Vec::new();
-            for (q, f) in flats.iter().enumerate() {
-                let (mut da, mut dy) = (vec![0.0; nv], vec![0.0; nv]);
-                let mut sum = -1.0;
-                for (c, power, parts) in &f.groups {
-                    let (mut inner, mut ia, mut iy) = (0.0, vec![0.0; nv], vec![0.0; nv]);
-                    for (k, vs) in parts {
-                        // Factors: (variable, is e^y, value, slope, low, high).
-                        let mut fac: Vec<(usize, bool, f64, f64, f64, f64)> = Vec::new();
-                        for &v in vs {
-                            fac.push((v, false, 1.0 + z[vars[v].slot], 1.0, 1.0 + ma[v].lo, 1.0 + ma[v].hi));
-                            let y = (z[SCORED + vars[v].slot] + curves.iter().zip(curved).filter(|(c, _)| c.0 == v).map(|x| x.1).sum::<f64>()).exp();
-                            fac.push((v, true, y, y, other[v].0, other[v].1));
-                        }
-                        let wide = fac.iter().filter(|x| x.5 - x.4 > 1e-9).count();
-                        let high = f.high && wide == 2;
-                        // Two wide factors at the high corner; the narrow ones at their low end.
-                        let at = |x: &(usize, bool, f64, f64, f64, f64)| if high && x.5 - x.4 > 1e-9 { x.5 } else { x.4 };
-                        let corner: f64 = fac.iter().map(at).product();
-                        inner += k * corner;
-                        for x in &fac {
-                            if x.5 - x.4 <= 1e-9 { continue; }
-                            let others = corner / at(x);
-                            inner += k * others * (x.2 - at(x));
-                            if x.1 { iy[x.0] += k * others * x.3; } else { ia[x.0] += k * others * x.3; }
-                        }
+        let mut columns: Vec<(Point, f64)> = Vec::with_capacity(rounds());
+        // Corners of each main's lower hull of its priced curves, and the segment a total lies in.
+        let mut hulls: Vec<Vec<usize>> = bx.mains.iter().map(|m| (0..=(m.1 - m.0) as usize).collect()).collect();
+        let segment = |h: &[usize], k: usize, total: f64| {
+            let x = (total - bx.mains[k].0 as f64).clamp(0.0, (bx.mains[k].1 - bx.mains[k].0) as f64);
+            let j = h.partition_point(|&c| (c as f64) < x).clamp(1, h.len().max(2) - 1);
+            if h.len() < 2 { (h[0], h[0], 0.0) } else { (h[j - 1], h[j], (x - h[j - 1] as f64) / (h[j] - h[j - 1]) as f64) }
+        };
+        let curved = |total: &[f64; MAX_MAINS], hulls: &[Vec<usize>]| {
+            let mut out = [0.0; MV];
+            let mut seg = [(0, 0, 0.0); MAX_MAINS];
+            for k in 0..mains { seg[k] = segment(&hulls[k], k, total[k]); }
+            for c in &curves { let (i, j, t) = seg[c.1]; out[c.0] += c.2[i] * (1.0 - t) + c.2[j] * t; }
+            out
+        };
+        let trace = std::env::var_os("ACCEL_PRICED_TRACE").is_some();
+        for round in 0..rounds() {
+            add(6, 1);
+            let beta = [100.0, 300.0, 1000.0, 3000.0][(round / 6).min(3)];
+            let mut cur = curved(&at.total, &hulls);
+            // The best mix of the choices so far: move share from the worst to the best one.
+            if columns.len() > 1 {
+                let mut e = mix.eval(&at, &cur);
+                for _ in 0..steps() {
+                    let (w, now) = weigh(&e.value[..nf], beta);
+                    let (gx, gy) = mix.prices(&e, &w);
+                    let mut gt = [0.0; MAX_MAINS];
+                    for c in &curves { let (i, j, _) = segment(&hulls[c.1], c.1, at.total[c.1]); if j > i { gt[c.1] += gy[c.0] * (c.2[j] - c.2[i]) / (j - i) as f64; } }
+                    let worth = |q: &Point| (0..nv).map(|v| gx[v] * q.x[v] + if vars[v].one_plus.is_none() { gy[v] * q.y[v] } else { 0.0 }).sum::<f64>()
+                        + (0..mains).map(|k| gt[k] * q.total[k]).sum::<f64>() + w[nf - 1] / remaining * q.cost;
+                    let (mut to, mut from) = ((f64::INFINITY, 0), (f64::NEG_INFINITY, 0));
+                    for (i, (q, share)) in columns.iter().enumerate() {
+                        let x = worth(q);
+                        if x < to.0 { to = (x, i); }
+                        if *share > 0.0 && x > from.0 { from = (x, i); }
                     }
-                    let inner = if *power == 2 { inner.max(0.0) } else { inner };
-                    sum += c * inner.powi(*power);
-                    let d = c * if *power == 2 { 2.0 * inner } else { 1.0 };
-                    for v in 0..nv { da[v] += d * ia[v]; dy[v] += d * iy[v]; }
+                    if !(from.0 - to.0 >= 1e-5) { break; }
+                    let mut step = columns[from.1].1;
+                    let mut moved = false;
+                    for _ in 0..12 {
+                        let q = at.moved(&columns[to.1].0, &columns[from.1].0, step, nv);
+                        let cv = curved(&q.total, &hulls);
+                        let f = mix.eval(&q, &cv);
+                        if weigh(&f.value[..nf], beta).1 < now - 0.1 * step * (from.0 - to.0) {
+                            (at, cur, e) = (q, cv, f);
+                            columns[from.1].1 -= step;
+                            columns[to.1].1 += step;
+                            moved = true;
+                            break;
+                        }
+                        step *= 0.4;
+                    }
+                    if !moved { break; }
                 }
-                for t in &f.rest {
-                    let x = t.c * t.e.iter().map(|&(v, e)| e * lin[v][if e > 0.0 { 0 } else { 1 }].0).sum::<f64>().exp();
-                    sum += x;
-                    for &(v, e) in &t.e { dy[v] += x * e; da[v] += x * e * lin[v][if e > 0.0 { 0 } else { 1 }].1; }
-                }
-                value[nf + 1 + q] = sum;
-                flat.push((da, dy));
             }
-            // Per function: slope per Mult_A sum and per ln of the other factors.
-            let mut rows: Vec<(Vec<f64>, Vec<f64>)> = (0..nf).map(|i| ((0..nv).map(|v| grad[i][v] * lin[v][side(i, v)].1).collect(), grad[i].clone())).collect();
-            rows.push((vec![0.0; nv], vec![0.0; nv]));
-            rows.extend(flat);
-            for (_, dy) in &mut rows { for v in 0..nv { dy[v] *= scale[v]; } }
-            (value, rows)
-        };
-        // The curves at a fractional main total: between the two corners of the lower hull around it.
-        let curve_at = |total: &[f64], hulls: &[Vec<usize>]| -> Vec<f64> {
-            curves.iter().map(|c| {
-                let h = &hulls[c.1];
-                let at = (total[c.1] - bx.mains[c.1].0 as f64).clamp(0.0, (c.2.len() - 1) as f64);
-                match h.windows(2).find(|x| at <= x[1] as f64) {
-                    Some(x) => { let t = (at - x[0] as f64) / (x[1] - x[0]) as f64; c.2[x[0]] * (1.0 - t) + c.2[x[1]] * t }
-                    None => c.2[h[0]],
-                }
-            }).collect()
-        };
-        let weigh = |value: &[f64], beta: f64| -> (Vec<f64>, f64) {
-            let top = value.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            let mut w: Vec<f64> = value.iter().map(|v| (beta * (v - top)).exp()).collect();
-            let sum: f64 = w.iter().sum();
-            w.iter_mut().for_each(|x| *x /= sum);
-            (w, top + sum.ln() / beta)
-        };
-        // Prices of the weighted tangents: per coordinate, per variable's curve, each main's slope and lower hull.
-        let price = |w: &[f64], rows: &[(Vec<f64>, Vec<f64>)], total: &[f64]| {
-            let (mut a, mut net) = ([0.0; NF], vec![0.0; nv]);
-            for (w, (da, dy)) in w.iter().zip(rows) { for v in 0..nv {
-                a[if vars[v].one_plus.is_some() { ADD } else { 0 } + vars[v].slot] += w * da[v];
-                if vars[v].one_plus.is_none() { a[SCORED + vars[v].slot] += w * dy[v]; }
-                if vars[v].one_plus.is_none() || vars[v].curve.is_some() { net[v] += w * dy[v]; }
-            } }
-            a[COST] = w[nf] / remaining;
-            let (mut hulls, mut free) = (Vec::new(), 0.0);
+            st.next(54);
+            let e = mix.eval(&at, &cur);
+            let (w, _) = weigh(&e.value[..nf], beta);
+            let top = e.value[..nf].iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            // The weighted tangents: a constant, and one price per coordinate.
+            let (gx, gy) = mix.prices(&e, &w);
+            let mut a = [0.0; NF];
+            let mut bound: f64 = w[..nf].iter().zip(&e.value).map(|(w, v)| w * v).sum();
+            for (v, x) in vars.iter().enumerate() {
+                bound -= gx[v] * at.x[v] + gy[v] * cur[v];
+                if x.one_plus.is_some() { a[ADD + x.slot] += gx[v]; } else { a[x.slot] += gx[v]; a[SCORED + x.slot] += gy[v]; bound -= gy[v] * at.y[v]; }
+            }
+            a[COST] = w[nf - 1] / remaining;
+            bound -= a[COST] * at.cost;
+            // Each main's priced curves, against the line through its lower hull at the mix.
             for k in 0..mains {
                 let (lo, hi) = bx.mains[k];
                 let n = (hi - lo + 1) as usize;
                 let mut phi = vec![0.0; n];
-                for c in curves.iter().filter(|c| c.1 == k) { for (x, y) in phi.iter_mut().zip(&c.2) { *x += net[c.0] * y; } }
-                let mut hull: Vec<usize> = Vec::new();
+                for c in curves.iter().filter(|c| c.1 == k) { for (x, y) in phi.iter_mut().zip(&c.2) { *x += gy[c.0] * y; } }
+                let hull = &mut hulls[k];
+                hull.clear();
                 for i in 0..n {
                     while hull.len() >= 2 {
                         let (p, q) = (hull[hull.len() - 2], hull[hull.len() - 1]);
@@ -502,82 +616,32 @@ impl Priced {
                     }
                     hull.push(i);
                 }
-                let at = (total[k] - lo as f64).clamp(0.0, (n - 1) as f64);
-                let slope = hull.windows(2).find(|x| at <= x[1] as f64).map_or(0.0, |x| (phi[x[1]] - phi[x[0]]) / (x[1] - x[0]) as f64);
+                let (i, j, _) = segment(hull, k, at.total[k]);
+                let slope = if j > i { (phi[j] - phi[i]) / (j - i) as f64 } else { 0.0 };
                 a[P + k] = slope;
-                free += phi.iter().enumerate().map(|(i, y)| y - slope * (lo + i as i64) as f64).fold(f64::INFINITY, f64::min);
-                hulls.push(hull);
+                bound += phi.iter().enumerate().map(|(i, y)| y - slope * (lo + i as i64) as f64).fold(f64::INFINITY, f64::min)
+                    + (slope * lasers[k].0 as f64).min(slope * lasers[k].1 as f64);
             }
-            (a, net, hulls, free)
-        };
-        // Choices found so far (coordinates, main totals) and their shares.
-        let mut columns: Vec<([f64; NF], Vec<f64>)> = Vec::new();
-        let mut share: Vec<f64> = Vec::new();
-        let mut hulls: Vec<Vec<usize>> = bx.mains.iter().map(|m| (0..=(m.1 - m.0) as usize).collect()).collect();
-        for round in 0..rounds() {
-            add(6, 1);
-            let beta = [100.0, 300.0, 1000.0, 3000.0][(round / 6).min(3)];
-            curved = curve_at(&total, &hulls);
-            // The best mix of the choices so far: move share from the worst to the best one.
-            for _ in 0..if columns.len() > 1 { 80 } else { 0 } {
-                let (value, rows) = forms(&z, &curved);
-                let (w, now) = weigh(&value, beta);
-                let (a, _, h, _) = price(&w, &rows, &total);
-                hulls = h;
-                let worth: Vec<f64> = columns.iter().map(|(y, t)| (0..P).chain(COST..NF).map(|i| a[i] * y[i]).sum::<f64>() + (0..mains).map(|k| a[P + k] * t[k]).sum::<f64>()).collect();
-                let to = (0..worth.len()).min_by(|&i, &j| worth[i].total_cmp(&worth[j])).unwrap();
-                let from = (0..worth.len()).filter(|&i| share[i] > 0.0).max_by(|&i, &j| worth[i].total_cmp(&worth[j])).unwrap();
-                if worth[from] - worth[to] < 1e-5 { break; }
-                let mut step = share[from];
-                let mut moved = false;
-                for _ in 0..12 {
-                    let mut y = z;
-                    for i in 0..NF { y[i] += step * (columns[to].0[i] - columns[from].0[i]); }
-                    let t: Vec<f64> = (0..mains).map(|k| total[k] + step * (columns[to].1[k] - columns[from].1[k])).collect();
-                    let cv = curve_at(&t, &hulls);
-                    if weigh(&forms(&y, &cv).0, beta).1 < now - 0.1 * step * (worth[from] - worth[to]) {
-                        (z, total, curved) = (y, t, cv);
-                        share[from] -= step;
-                        share[to] += step;
-                        moved = true;
-                        break;
-                    }
-                    step *= 0.4;
-                }
-                if !moved { break; }
-            }
-            let (value, rows) = forms(&z, &curved);
-            let (w, _) = weigh(&value, beta);
-            let top = value.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            let (a, net, h, free) = price(&w, &rows, &total);
-            hulls = h;
-            let mut bound: f64 = w.iter().zip(&value).map(|(w, v)| w * v).sum::<f64>() + free;
-            for i in (0..P).chain(COST..NF) { bound -= a[i] * z[i]; }
-            bound -= curves.iter().zip(&curved).map(|(c, x)| net[c.0] * x).sum::<f64>();
-            for k in 0..mains { bound += (a[P + k] * lasers[k].0 as f64).min(a[P + k] * lasers[k].1 as f64); }
+            st.next(55);
             memo.iter_mut().for_each(|x| *x = f64::NAN);
             let mut y = [0.0; NF];
             bound += score(&self.weapon, &a) + self.least(root, &a, &t, &mut memo, Some(&mut y), &mut scores);
             take(&self.weapon, &a, &mut y);
-            if round > 0 { primal = primal.min(top); }
+            st.next(53);
             best = best.max(bound);
-            if trace && bound == best { log = (bound, round, format!("f {:.4?} w {:.3?} total {:.2?} mains {:?}", value, w, total, bx.mains)); }
+            if trace && bound == best { LAST.with(|l| *l.borrow_mut() = format!("bound {bound:.5} at {round} primal {top:.5} f {:.4?} w {:.3?}", &e.value[..nf], &w[..nf])); }
             if bound > margin() { found = true; add(9 + round.min(39), 1); break; }
             // A mix that breaks no limit, or nothing left to gain: this bound cannot refute the node.
             if round > 0 && (top <= 0.0 || top - best < 1e-4) { break; }
-            let l: Vec<f64> = (0..mains).map(|k| y[P + k] + if a[P + k] >= 0.0 { lasers[k].0 } else { lasers[k].1 } as f64).collect();
-            columns.push((y, l));
-            share.push(0.0);
-            if columns.len() == 1 {
-                (z, total) = columns[0].clone();
-                share[0] = 1.0;
+            let mut q = Point { cost: y[COST], ..Point::default() };
+            for (v, x) in vars.iter().enumerate() {
+                if x.one_plus.is_some() { q.x[v] = y[ADD + x.slot]; } else { q.x[v] = y[x.slot]; q.y[v] = y[SCORED + x.slot]; }
             }
+            for k in 0..mains { q.total[k] = y[P + k] + if a[P + k] >= 0.0 { lasers[k].0 } else { lasers[k].1 } as f64; }
+            if columns.is_empty() { at = q; }
+            columns.push((q, if columns.is_empty() { 1.0 } else { 0.0 }));
         }
         add(7, scores);
-        if trace {
-            let desc: Vec<String> = vars.iter().map(|v| format!("{}{}:A[{:.3},{:.3}]", v.slot, if v.curve.is_some() { "+1c" } else if v.one_plus.is_some() { "+1" } else { "" }, tb[v.slot].mult_a.lo, tb[v.slot].mult_a.hi)).collect();
-            LAST.with(|l| *l.borrow_mut() = format!("bound {:.5} at {} primal {primal:.5} of {} fns(terms) {:?} {} | vars {}", log.0, log.1, nf, fs.iter().map(|f| f.len()).collect::<Vec<_>>(), log.2, desc.join(" ")));
-        }
         Some(found)
     }
 }

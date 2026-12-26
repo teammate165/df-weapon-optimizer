@@ -146,6 +146,12 @@ impl PinCache {
     }
 }
 
+/// Experiment switches (`ACCEL_PRICED_OFF`): 1 the whole test, 2 before pins, 4 this phase's cutoff, 8 also run without limits.
+fn priced_off() -> u32 {
+    static OFF: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| std::env::var("ACCEL_PRICED_OFF").ok().and_then(|x| x.parse().ok()).unwrap_or(0))
+}
+
 /// Diagnostic (`ACCEL_CHECK_LEGALITY`): compare every incremental legality check with the full one.
 fn check_legality() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -1093,7 +1099,21 @@ impl<'a> Worker<'a> {
                 _ => true,
             };
             let t_pin = std::time::Instant::now();
-            let exact = match self.pinned.claim(&core, reuse) {
+            let claim = self.pinned.claim(&core, reuse);
+            // Most tunings of a Quick proof only showed that nothing fits; the priced test often shows it for far less.
+            if matches!(claim, Claim::Mine(_)) && priced_off() & 2 == 0 {
+                let (cap, phase) = self.priced_cap(assign, selected_cost);
+                if self.priced_refutes(selected_cost, cap) == Some(true) {
+                    self.pinned.finish(&core, None);
+                    if !phase {
+                        return None;
+                    }
+                    let node = Node { assign: assign.into(), depth, selected_cost, pinned: false, ties: None, loss: loss.max(next_up(cap.unwrap())), tail,
+                        open_costs: nb.costs.0.into_boxed_slice(), deferred: false };
+                    return Some(node);
+                }
+            }
+            let exact = match claim {
                 Claim::Hit(v) => v,
                 // A plateau pin's value holds only when its representative lies on the plateau; a cached value
                 // already came from one that did, with the same mapped constants (`pruning_proofs.md`).
@@ -1573,55 +1593,52 @@ impl<'a> Worker<'a> {
         out
     }
 
-    /// Before a node is expanded: does no tuning of its mounted items meet the limits, whatever its open slots add
-    /// (`tune::refuted`)? Its own bound takes every slider at its whole range, so QBZ95-1 walked 170,000 nodes of sights
-    /// and patches under main parts whose sliders already ruled each other out. Where it seldom refutes (K416, early
-    /// steps), only every `REFUTE_SAMPLE`th node of that depth is checked: skipping only leaves a node open.
+    /// `Priced::refutes` on the session's assignment, which may hold a node this phase could still use: does every
+    /// completion break a limit or lose more recoil than `cap`? None: the test does not apply.
+    fn priced_refutes(&mut self, selected_cost: f64, cap: Option<f64>) -> Option<bool> {
+        if priced_off() & 1 != 0 || !self.b.eval.limits.any() && priced_off() & 8 == 0 {
+            return None;
+        }
+        let t = Instant::now();
+        let out = self.priced.get_or_insert_with(|| crate::priced::Priced::new(self.p, self.b, self.legality))
+            .refutes(self.p, self.b, &mut self.s, selected_cost, if self.b.eval.objective.custom { None } else { cap }, None);
+        if let (Some(true), Some(target)) = (out, target_build()) {
+            let config = self.config_of(&self.s.assignment.clone());
+            if config.iter().all(|(slot, item)| target.iter().any(|t| *t == format!("{slot}={item}"))) {
+                eprintln!("priced drops target: cap {cap:?} cost {selected_cost} {} {config:?}", crate::priced::LAST.with(|l| l.borrow().clone()));
+            }
+        }
+        self.prof[8] += t.elapsed().as_secs_f64();
+        crate::priced::add(4, t.elapsed().as_nanos() as u64);
+        crate::priced::add(match out { None => 8, Some(true) => 1, _ => 3 }, 1);
+        out
+    }
+
+    /// The recoil a node must beat to be used in this phase, and whether that is only this phase's.
+    fn priced_cap(&self, assign: &[u16], selected_cost: f64) -> (Option<f64>, bool) {
+        let hard = self.b.eval.limits.recoil_max;
+        let cut = if priced_off() & 4 != 0 { hard } else { self.view.loss_cutoff(assign, selected_cost).filter(|c| *c > 0.0) };
+        (cut, cut != hard)
+    }
+
+    /// Before a node is expanded: do its limits and recoil together leave no build (`Priced::refutes`)?
     fn sliders_refute(&mut self, n: &Node) -> bool {
-        if n.pinned || !self.b.eval.limits.any() {
+        if n.pinned {
             return false;
         }
-        use crate::priced::{self, Mode};
-        let mode = priced::mode();
-        if mode != Mode::Unset {
-            if mode == Mode::Neither || self.b.eval.limits.recoil_max.is_none() {
-                return false;
+        self.refresh_view();
+        let (cap, phase) = self.priced_cap(&n.assign, n.selected_cost);
+        self.s.assignment.copy_from_slice(&n.assign);
+        self.s.touch();
+        match self.priced_refutes(n.selected_cost, cap) {
+            Some(true) if phase => {
+                // Too much recoil for this phase alone: a later one may still want it.
+                self.park(Node { loss: n.loss.max(next_up(cap.unwrap())), ..n.clone() });
+                true
             }
-            // Count mode tests a sample of the nodes; the rest get today's sampled slider check.
-            static EVERY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-            let every = *EVERY.get_or_init(|| std::env::var("ACCEL_PRICED_EVERY").ok().and_then(|x| x.parse().ok()).unwrap_or(1));
-            self.rng = self.rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            if mode == Mode::Count && (self.rng >> 33) % every != 0 {
-                return self.sliders_today(n);
-            }
-            self.s.assignment.copy_from_slice(&n.assign);
-            self.s.touch();
-            let t = Instant::now();
-            let out = self.priced.get_or_insert_with(|| priced::Priced::new(self.p, self.b, self.legality))
-                .refutes(self.p, self.b, &mut self.s, n.selected_cost, self.b.eval.limits.recoil_max, None);
-            priced::add(4, t.elapsed().as_nanos() as u64);
-            let hit = out == Some(true);
-            if out.is_none() {
-                priced::add(8, 1);
-            }
-            if mode == Mode::Only || mode == Mode::Both && hit {
-                priced::add(if hit { 1 } else { 3 }, 1);
-                return hit;
-            }
-            let t = Instant::now();
-            let sliders = self.b.open_part(self.p, &mut self.s, n.selected_cost).is_some_and(|(open, timing, items)| {
-                let last = self.settings.entry(items.clone()).or_default();
-                crate::tune::refuted(self.p, self.b, &open, &timing, &items, REFUTE_BUDGET, &mut self.tune.bounds, last)
-            });
-            priced::add(5, t.elapsed().as_nanos() as u64);
-            priced::add(match (hit, sliders) { (true, true) => 0, (true, false) => 1, (false, true) => 2, _ => 3 }, 1);
-            if std::env::var_os("ACCEL_PRICED_TRACE").is_some() {
-                priced::LAST.with(|l| eprintln!("T {} {} d{} {}", hit as u8, sliders as u8, n.depth, l.borrow()));
-            }
-            // Count: the tree is the one an unsampled slider check leaves.
-            return sliders;
+            Some(x) => x,
+            None => self.b.eval.limits.any() && self.sliders_today(n),
         }
-        self.sliders_today(n)
     }
 
     fn sliders_today(&mut self, n: &Node) -> bool {
@@ -2571,7 +2588,7 @@ impl<'a> Search<'a> {
                 frontier_peak: out.frontier_peak,
             });
         }
-        if crate::priced::mode() != crate::priced::Mode::Unset {
+        if std::env::var_os("ACCEL_PROFILE").is_some() {
             eprintln!("{}", crate::priced::report());
         }
         if crate::why::on() {
