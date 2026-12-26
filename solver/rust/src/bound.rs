@@ -1720,6 +1720,44 @@ impl Bounder {
         acc
     }
 
+    /// What every completion of the session's assignment within the remaining budget adds up to, with the certainly
+    /// mounted items' own controls left out: (that box, the schedule, those items). None over budget.
+    pub fn open_part(&self, p: &Prepared, s: &mut Session, selected_cost: f64) -> Option<(Contrib, Sched, Vec<usize>)> {
+        let remaining = ((self.budget - selected_cost) / self.levels.step).floor();
+        if remaining < 0.0 {
+            return None;
+        }
+        let r = if self.per_slot_only { self.levels.count - 1 } else { (remaining as usize).min(self.levels.count - 1) };
+        let mut items = Vec::new();
+        self.mounted_items(s, self.root, 0, &mut items);
+        items.retain(|&n| !self.nodes[n].controls.is_empty());
+        let ov: HashMap<usize, Contrib> = items.iter().map(|&n| (n, self.nodes[n].fixed)).collect();
+        let mut open = Vec::new();
+        let mut acc = self.visit(s, self.root, &mut open, 0, &mut Vec::new(), &mut 0, &ov);
+        for &(g, k) in open.iter().filter(|&&(g, k)| self.skip.is_none() || self.slots[g][k].0 != self.skip) {
+            acc = acc.plus(&self.tables[g][k].cells[r]);
+        }
+        Some((acc, self.timing(p, s), items))
+    }
+
+    /// The items `visit` adds on their own, not inside a hull or a table: the one possible item of a decided slot.
+    fn mounted_items(&self, s: &mut Session, g: usize, depth: usize, out: &mut Vec<usize>) {
+        if depth > 16 {
+            return;
+        }
+        for (decision, list) in &self.slots[g] {
+            if decision.is_some_and(|d| s.assignment[d] == UNDECIDED) {
+                continue;
+            }
+            let mut possible = list.iter().filter_map(|&n| Some((n, s.atom_bounds(self.nodes[n].active))).filter(|x| x.1.1 == 1));
+            let (Some((n, (1, _))), None) = (possible.next(), possible.next()) else { continue };
+            out.push(n);
+            if let Some(child) = self.nodes[n].child {
+                self.mounted_items(s, child, depth + 1, out);
+            }
+        }
+    }
+
     /// Plateau pin (`pruning_proofs.md`, "Plateau pins"): the open choices move only curve-mapped mains, and the
     /// loss mappings are not constant over `range` but are over the largest box around the decided part alone (the
     /// representative `pinned_loss` scores). Returns that box's mapped values and the least loss bound over the rest

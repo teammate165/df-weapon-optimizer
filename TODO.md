@@ -7,10 +7,14 @@ A source-model match and a client measurement establish different things. Code i
 
 ## Now
 
-Nothing open.
+- [ ] **Solver: a universal bound instead of per-case tuning** (user, 2026-12-26: speed-ups should not trade one weapon for another). The box bound takes each stat's best on its own, so a slider that gives low recoil or fast ADS counts as both; coupled pairs, joint kick, shared curves, split trades and [partial sliders](docs/optimization/pruning_proofs.md#rust-solver-sliders-of-a-partial-build-2026-12-26) each patch one form of that. In this order:
+  1. A bound that prices trade-offs: each part and slider scored on recoil plus a price for the limit it uses (the joint kick bound already splits a curve this way). First only count, on QBZ95-1, M4A1, K416 and M249, how many nodes left by today's bound it would remove, and at what cost. Drop it if it misses most of what the partial slider check removes.
+  2. Remember conflicts: parts whose sliders rule each other out are not tried again under another sight or patch.
+  3. Pick the next decision by measured progress, sliders included, in place of the fixed order and the constants `REFUTE_BUDGET` and `REFUTE_SAMPLE`.
+  - **Accept when:** certificates are identical, total and worst time over all 69 weapons (`bench_wasm.mjs`) both fall, and any constant is chosen on one group of weapons and confirmed on the others.
 
 Known gaps left by finished items:
-- Site, 30 s on one core: QBZ95-1 leaves both alternates *Best found* (about 31 s native, twice what fits). The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
+- Site, 30 s on one core: every weapon certifies, but M249 has no time to spare (30 s with preparation), so a slower computer can leave its alternates *Best found*. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
 - Two-sided ±5% limits (only the recoil research script asks for them): 7 of the 18 M4A1 cases stay *Best found* at 10 s. Kick lower, kick higher, pattern V higher and pattern lower ([causes](docs/sweeps/rust_profile_stalls.md#2026-12-26-later-exact-shake-values-and-tied-tails)); closed by the user 2026-12-26.
 - Rust: gun kick then perceived recoil under an ADS limit is still slow (MP5 at 230 ms: *Best found* after 12 s; [cause](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-open-slowdowns-six-causes)).
 - The Desert Eagle's visible firing animation (gun up and left, 2° camera roll) is a baked clip our exporter cannot read, so its kick score leaves it out ([recordings](docs/recoil/random_recoil.md#desert-eagle-recordings-2026-12-26)).
@@ -24,7 +28,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
-- [x] **Site: certify most searches within 30 s** on one core (2026-12-26): 68 of 69 weapons certify every result, all 69 Quick ([cause and numbers](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-sites-30-seconds)).
+- [x] **Site: certify most searches within 30 s** on one core (2026-12-26): all 69 weapons certify every result ([cause and numbers](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-sites-30-seconds)).
 - [x] The site's Quick search is guarded (2026-12-26): `diff_rust --quick` compares two solvers on it, and `bench_wasm.mjs` fails when a weapon loses a certificate it had in 30 s.
 - [x] **Slow solves: tight ADS limits, QJB201, Warfare** (2026-12-26). SG552 Warfare in WASM 432.7 to 1.8 s, QJB201 over 50 to 0.6 s on one thread (0.8 s at 50/50; the user accepted this over the 0.5 s target), AKM 300 ms with the suppressor locked 0.15 to 0.3 s, M4A1 260 to 320 ms certified in 4 to 11 s ([causes](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-open-slowdowns-six-causes)).
 - [x] A lock on a part hidden in Detonation ends as no build in the Rust solver, native and WASM; Coordinate passes already refused it (2026-12-26). The lock had become a constant rule that no slot change ever triggered (`legal.rs`).

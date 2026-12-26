@@ -461,8 +461,41 @@ After the second round: 66 of 69 certify every result, 68 Quick, median 6.0 s. M
 
 Result on the site: 68 of 69 weapons certify every result and all 69 Quick, median 4.4 s. M249 28.8 s, .357 13.6 s, M4A1 19.8 s, AK-12 16.4 s.
 
-**Still open:** QBZ95-1's alternates. It needs about 31 s native (Quick 14 s, alternates 12 and 5 s), mostly pinned tunings of about 0.7 ms each that find nothing. Vityaz and M249 finish with about 1 s to spare.
+**QBZ95-1's alternates** needed about 31 s native; fixed [below](#2026-12-26-later-sliders-of-a-partial-build).
 
 **Tried and dropped:** deciding by influence alone, without the parts that tell alternates apart first: the alternates' least recoil went from 0.1 to 4.8 s (QBZ95-1) and past its time (M249).
 
 **Checks:** `verify_rust` 25/25, certificates identical. `diff_rust` against `18a6174`: 392 cases, 4 new, 0 lost, 0 different, wall time about ×0.55. Sampled bounds under an ADS limit at stock: 69 of 69 weapons pass. Both ran before the second round, which only changes searches with a recoil cap. After it: `verify_rust` 25/25 again, and the quick requests of all 69 weapons against `18a6174` (12 s, 5 threads): neither solver found a build the other had proven impossible; 68 fully certified, was 32. After the last round, the same two checks again (69 fully certified), and `diff_rust` against `418ef43`: 416 cases, 6 new, 0 lost, 0 different.
+
+## 2026-12-26 (later): sliders of a partial build
+
+**Report:** QBZ95-1 left both alternates Best found in the site's 30 s.
+
+**Cause.** In its last Quick proof only 144 nodes were left once the main parts were chosen, but they fanned out through sights, patches and rail parts to 173,000. All 19,446 pinned tunings in that proof ended the same way: no slider setting meets the limits and the cap. The sliders of the main parts already ruled each other out. The node bound cannot see that, because it takes every slider at its whole range at once.
+
+**Fix.** Before a node is expanded, the sliders of its mounted parts are set one by one with the open slots kept as a box (`tune::refuted`; [proof](../optimization/pruning_proofs.md#rust-solver-sliders-of-a-partial-build-2026-12-26)).
+
+| QBZ95-1, native, one thread | Before | After |
+|---|---|---|
+| Nodes, Quick's last proof | 173,000 | 8,300 |
+| Nodes, alternate 1's last proof | 448,000 | 1,600 |
+| Quick and alternates | about 36 s | 7.8 s |
+
+Checked on every node it slowed M4A1, K416 and M249, where it seldom refutes: M4A1 and K416 lost certificates. So the last surviving setting is tried first, and a depth where under a third of the checks refute is only sampled.
+
+| Quick and alternates, native, one thread | Before | After |
+|---|---|---|
+| Vityaz | 22.5 s | 9.8 s |
+| AK-12 | 12.5 s | 8.0 s |
+| G3 | 8.6 s | 6.3 s |
+| M249 | 15.2 s | 13.1 s |
+| CAR-15 | 11.8 s | 12.0 s |
+| M4A1 | 12.2 s | 12.8 s |
+| CI-19 | 7.9 s | 9.0 s |
+| K416 | 4.6 s | 7.0 s |
+
+**On the site:** all 69 weapons certify every result (was 68), median 4.9 s (was 4.4 s). QBZ95-1 13 s. M249 alone takes 30 s with preparation (34 s with the solver before this change, same conditions): the least room of all.
+
+**Still a trade:** the easy weapons pay for checks that find nothing, and the constants were chosen on 6 to 11 hard weapons. The TODO item on a universal bound is the way out.
+
+**Checks:** `verify_rust` 25/25. `diff_rust` against `c2a60d7`: Quick on all 69 weapons, 156 cases with ADS limits and 221 Custom cases, 0 lost, 0 different (one case in each of the last two missed its cutoff under load and was identical alone). Wall time ×1.07, ×0.97 and ×1.00. Sampled bounds under an ADS limit: 69 of 69 weapons pass, and a copy that forgets the open slots fails.

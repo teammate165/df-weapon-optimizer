@@ -1720,6 +1720,15 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 
 **One set of tables** (`Bounder::reorder`): contributions, prices, tables and activation variables do not depend on the decision order; only the slots name decisions, and they follow `Legality::reorder`.
 
+## Rust solver: sliders of a partial build (2026-12-26)
+
+`Worker::sliders_refute` (`search.rs`) drops a node before it is expanded when `tune::refuted` shows that no tuning of its mounted items meets the stat limits and the recoil cap, whatever the open slots add.
+
+- *Claim:* a node dropped this way has no completion that `Bounder::exact` accepts.
+- *Proof:* `Bounder::open_part` is the node bound's own sum with each counted item's sliders left out. An item is counted only where `visit` adds it alone: the one possible item of a decided slot, certainly mounted. Everything else, open slots included, stays in the sum as the hull or table the node bound uses. So a completion with slider positions k lies in the box (sum + the points of k), and also in every box that keeps some of those sliders at their hull. `refuted` branches on every position of one slider at a time (through blocks, whose hulls hold their positions) and drops a branch only when `restrict` or `bound_until` finds no build in its box that meets the limits and the cap. If every branch is dropped, no k is left. One full setting that is not dropped, or the bound budget running out, keeps the node.
+- *Checklist:* **Inputs read:** the schedule is `Bounder::timing` of the same session, as in the node bound; sliders that write neither loss nor limit inputs stay at their hull. **Zero weights:** only `bound_until` and `restrict` decide, unchanged. **Cache:** `settings` holds the last surviving setting per item list; it is bounded again in the present box and can only keep a node. **Representative:** none. **Ties and incumbents:** none are read, so a dropped node is dead in every later phase and under any tighter limit (`Saved::tighter`). **Scope:** only under a limit, a floor or a cap (`Limits::any`), on unpinned nodes. The sampling rule (`REFUTE_SAMPLE`) only skips checks.
+- *Evidence:* `--check-bound` runs `refuted` on a random prefix of every sampled build. A copy that forgets the open slots fails it.
+
 ## Rust solver: tight limits and price shaving (2026-12-23)
 
 **Goal floor** (`Bounder::goal_core`, `tune::goal_floor`; Custom lists without a recoil entry, under stat limits).

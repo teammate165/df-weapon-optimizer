@@ -965,6 +965,12 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
             violations += 1;
             eprintln!("NODE VIOLATION depth {cut} {:?}: bound {} exact {loss}", config, nb.loss);
         }
+        if let Some((open, timing, items)) = b.open_part(p, &mut s, pc) {
+            if solver::tune::refuted(p, b, &open, &timing, &items, 2000, &mut 0, &mut Vec::new()) {
+                violations += 1;
+                eprintln!("PARTIAL SLIDERS VIOLATION depth {cut} {:?}: refuted, exact {loss}", config);
+            }
+        }
         // A pinned prefix: the layout's best loss must equal the decided purchases' best loss, its best row must
         // use a listed loss-optimal tuning, and its handling must not be below the tie-set handling bound.
         if nb.feasible && nb.core.is_some() {

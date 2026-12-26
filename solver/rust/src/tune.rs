@@ -112,6 +112,20 @@ struct Slot<'a> {
     handling: bool,
 }
 
+impl<'a> Slot<'a> {
+    fn of(node: usize, control: usize, path: &'a str, c: &'a crate::bound::TuneControl) -> Slot<'a> {
+        Slot { node, control, path, tune_id: &c.tune_id, positions: c.distinct.clone(), grid: &c.grid, points: &c.points, blocks: &c.blocks,
+            hull: c.hull, loss: c.loss, limit: c.limit, limited: c.limited, handling: c.handling }
+    }
+}
+
+fn sort_slots(slots: &mut [Slot], small_first: bool) {
+    slots.sort_by_key(|s| {
+        let size = if small_first { s.positions.len() as i64 } else { -(s.positions.len() as i64) };
+        (if s.loss { 0 } else if s.limit { 1 } else { 2 }, !(small_first && s.limited), size)
+    });
+}
+
 #[derive(Default)]
 pub struct TuneStats {
     pub leaves: u64,
@@ -167,8 +181,7 @@ fn layout_slots<'a>(p: &'a Prepared, b: &'a Bounder, mounted: &[MountedNode]) ->
         fixed = fixed.plus(&info.fixed);
         let path = m.mounts.nodes[mn.node].path.as_str();
         for (ci, c) in info.controls.iter().enumerate() {
-            let groups = c.distinct.clone();
-            slots.push(Slot { node: mn.node, control: ci, path, tune_id: &c.tune_id, positions: groups, grid: &c.grid, points: &c.points, blocks: &c.blocks, hull: c.hull, loss: c.loss, limit: c.limit, limited: c.limited, handling: c.handling });
+            slots.push(Slot::of(mn.node, ci, path, c));
         }
     }
     // Loss controls first, then controls that write only stat-limit inputs, then handling-only controls (larger
@@ -177,11 +190,7 @@ fn layout_slots<'a>(p: &'a Prepared, b: &'a Bounder, mounted: &[MountedNode]) ->
     // limit input is then decided before its hull hides the conflict (measured on AN-94 limited).
     // Of the loss controls, those that also write a limit input go first: until they are decided, coupled pairs let
     // each trade assume another one pays for the limit (M4A1, ADS limit: 2026-12-22).
-    let small_first = b.eval.limits.any();
-    slots.sort_by_key(|s| {
-        let size = if small_first { s.positions.len() as i64 } else { -(s.positions.len() as i64) };
-        (if s.loss { 0 } else if s.limit { 1 } else { 2 }, !(small_first && s.limited), size)
-    });
+    sort_slots(&mut slots, b.eval.limits.any());
     let loss_controls = slots.iter().filter(|s| s.loss).count();
     // Suffix hulls of the remaining controls.
     let mut suffix = vec![Contrib::zero(); slots.len() + 1];
@@ -417,6 +426,84 @@ fn restrict(
         suffix[i] = suffix[i + 1].plus(&h[i]);
     }
     Some((h, suffix))
+}
+
+/// Does no tuning of a partial build's mounted items (`items`) leave room for the stat limits and the recoil cap?
+/// `open`: everything else, `Bounder::open_part`. Their sliders are set one by one as in `best_tuning`, the open slots
+/// staying a box, so a conflict between sliders shows before the slots that do not take part in it are walked (proof
+/// in `docs/optimization/pruning_proofs.md`, "Sliders of a partial build"). False when `budget` bounds do not settle it.
+/// `last`: the setting that last survived for these items, tried first; it is replaced by the one found here.
+#[allow(clippy::too_many_arguments)]
+pub fn refuted(p: &Prepared, b: &Bounder, open: &Contrib, timing: &crate::boxeval::Sched, items: &[usize], budget: u64, bounds: &mut u64, last: &mut Vec<usize>) -> bool {
+    let mut open = *open;
+    let mut slots: Vec<Slot> = Vec::new();
+    for &n in items {
+        let path = p.model.mounts.nodes[n].path.as_str();
+        for (control, c) in b.nodes[n].controls.iter().enumerate() {
+            if c.loss || c.limit {
+                slots.push(Slot::of(n, control, path, c));
+            } else {
+                open = open.plus(&c.hull);
+            }
+        }
+    }
+    if slots.is_empty() {
+        return false;
+    }
+    sort_slots(&mut slots, true);
+    if last.len() == slots.len() {
+        *bounds += 1;
+        let at = slots.iter().zip(last.iter()).fold(open, |acc, (s, &k)| acc.plus(&s.points[k]));
+        if b.eval.bound_until(p, &at.to_box(&b.weapon, timing.clone(), b.relevant_mains), f64::INFINITY).is_some() {
+            return false;
+        }
+    }
+    last.clear();
+    let hulls: Vec<Contrib> = slots.iter().map(|s| s.hull).collect();
+    #[allow(clippy::too_many_arguments)]
+    fn walk(p: &Prepared, b: &Bounder, acc: &Contrib, timing: &crate::boxeval::Sched, slots: &[Slot], hulls: &[Contrib], depth: usize, end: u64, bounds: &mut u64, last: &mut Vec<usize>) -> bool {
+        if depth == slots.len() || *bounds >= end {
+            return false;
+        }
+        let Some((hulls, suffix)) = restrict(p, b, acc, slots, hulls, depth, slots.len(), timing, b.relevant_mains, bounds) else { return true };
+        let s = &slots[depth];
+        let mut left: Vec<(f64, Result<usize, usize>, Contrib)> = Vec::new();
+        let mut push = |child: Result<usize, usize>, part: &Contrib, left: &mut Vec<_>| {
+            *bounds += 1;
+            let next = acc.plus(part);
+            if let Some(x) = b.eval.bound_until(p, &next.plus(&suffix[depth + 1]).to_box(&b.weapon, timing.clone(), b.relevant_mains), f64::INFINITY) {
+                left.push((x.loss, child, next));
+            }
+        };
+        if s.positions.len() > 2 * BLOCK {
+            s.blocks.iter().enumerate().for_each(|(j, h)| push(Err(j), h, &mut left));
+        } else {
+            s.positions.iter().for_each(|&k| push(Ok(k), &s.points[k], &mut left));
+        }
+        // The likeliest survivor first: one is enough to keep the node.
+        left.sort_by(|a, c| c.0.total_cmp(&a.0));
+        while let Some((_, child, next)) = left.pop() {
+            if let Err(j) = child {
+                for &k in s.positions.chunks(BLOCK).nth(j).unwrap() {
+                    *bounds += 1;
+                    let next = acc.plus(&s.points[k]);
+                    if let Some(x) = b.eval.bound_until(p, &next.plus(&suffix[depth + 1]).to_box(&b.weapon, timing.clone(), b.relevant_mains), f64::INFINITY) {
+                        left.push((x.loss, Ok(k), next));
+                    }
+                }
+                left.sort_by(|a, c| c.0.total_cmp(&a.0));
+            } else if let Ok(k) = child {
+                last.push(k);
+                if !walk(p, b, &next, timing, slots, &hulls, depth + 1, end, bounds, last) {
+                    return false;
+                }
+                last.pop();
+            }
+        }
+        true
+    }
+    let end = *bounds + budget;
+    walk(p, b, &open, timing, &slots, &hulls, 0, end, bounds, last)
 }
 
 /// Custom: the controls `slots[start..]` under a fixed loss, tiebreak-only or limit inputs (`bound` drops a box that

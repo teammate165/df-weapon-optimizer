@@ -960,8 +960,16 @@ impl Shared {
 }
 
 /// One worker's own state: its legality session, tuning state, counters and buffers.
+/// Bounds one `Worker::sliders_refute` may spend: most refutations take fewer, and a node that survives uses them up.
+const REFUTE_BUDGET: u64 = 60;
+const REFUTE_SAMPLE: u64 = 64;
+
 struct Worker<'a> {
     goal_floors: HashMap<Vec<usize>, Option<(f64, f64)>>,
+    /// `sliders_refute` per depth: (nodes seen, checked, refuted).
+    refutes: Vec<(u64, u64, u64)>,
+    /// The setting that last kept a node, by its mounted items with sliders (`tune::refuted`).
+    settings: HashMap<Vec<usize>, Vec<usize>>,
     id: usize,
     p: &'a Prepared,
     b: &'a Bounder,
@@ -978,9 +986,9 @@ struct Worker<'a> {
     /// Early-incumbent builds offered (`propose`).
     proposals: u64,
     nodes: u64,
-    /// Seconds in node bounds, pinned tunings, tie bounds, leaf tunings, frontier pops, flushes, idle waits and
-    /// legality checks (diagnostic, ACCEL_PROFILE).
-    prof: [f64; 8],
+    /// Seconds in node bounds, pinned tunings, tie bounds, leaf tunings, frontier pops, flushes, idle waits,
+    /// legality checks and sliders of partial builds (diagnostic, ACCEL_PROFILE).
+    prof: [f64; 9],
     symmetry_cuts: u64,
     package_cuts: u64,
     package_leaf_cuts: u64,
@@ -1527,6 +1535,9 @@ impl<'a> Worker<'a> {
     fn children(&mut self, n: &Node) -> Vec<Node> {
         let d = n.depth;
         let mut out = Vec::new();
+        if self.sliders_refute(n) {
+            return out;
+        }
         let mut assign = n.assign.to_vec();
         if let Some(&end) = self.opts.block_end.get(d) {
             if end > d + 1 {
@@ -1557,6 +1568,32 @@ impl<'a> Worker<'a> {
                 out.push(child);
             }
         }
+        out
+    }
+
+    /// Before a node is expanded: does no tuning of its mounted items meet the limits, whatever its open slots add
+    /// (`tune::refuted`)? Its own bound takes every slider at its whole range, so QBZ95-1 walked 170,000 nodes of sights
+    /// and patches under main parts whose sliders already ruled each other out. Where it seldom refutes (K416, early
+    /// steps), only every `REFUTE_SAMPLE`th node of that depth is checked: skipping only leaves a node open.
+    fn sliders_refute(&mut self, n: &Node) -> bool {
+        if n.pinned || !self.b.eval.limits.any() {
+            return false;
+        }
+        let (seen, checked, refuted) = &mut self.refutes[n.depth];
+        *seen += 1;
+        if *checked >= 2 && *refuted * 3 < *checked && *seen % REFUTE_SAMPLE != 0 {
+            return false;
+        }
+        *checked += 1;
+        let t = Instant::now();
+        self.s.assignment.copy_from_slice(&n.assign);
+        self.s.touch();
+        let out = self.b.open_part(self.p, &mut self.s, n.selected_cost).is_some_and(|(open, timing, items)| {
+            let last = self.settings.entry(items.clone()).or_default();
+            crate::tune::refuted(self.p, self.b, &open, &timing, &items, REFUTE_BUDGET, &mut self.tune.bounds, last)
+        });
+        self.refutes[n.depth].2 += out as u64;
+        self.prof[8] += t.elapsed().as_secs_f64();
         out
     }
 
@@ -2202,6 +2239,8 @@ impl<'a> Search<'a> {
                 shared: &shared,
                 pool: &pool,
                 goal_floors: HashMap::new(),
+                refutes: vec![(0, 0, 0); self.legality.groups.len() + 1],
+                settings: HashMap::new(),
                 pinned: &pinned,
                 s: self.legality.session(),
                 tune: TuneStats {
@@ -2215,7 +2254,7 @@ impl<'a> Search<'a> {
                 pinned_tunings: 0,
                 proposals: 0,
                 nodes: 0,
-                prof: [0.0; 8],
+                prof: [0.0; 9],
                 symmetry_cuts: 0,
                 package_cuts: 0,
                 package_leaf_cuts: 0,
@@ -2437,7 +2476,7 @@ impl<'a> Search<'a> {
                 saved: None,
             }
         };
-        let mut prof = [0.0; 8];
+        let mut prof = [0.0; 9];
         for w in &workers {
             for i in 0..3 {
                 out.stats[i].nodes += w.stats[i].nodes;
@@ -2489,8 +2528,8 @@ impl<'a> Search<'a> {
             eprintln!("{}", crate::why::report());
         }
         if std::env::var_os("ACCEL_PROFILE").is_some() {
-            eprintln!("profile s (summed over workers): node bounds {:.1}, pinned tunings {:.1}, tie bounds {:.1}, leaf tunings {:.1}, frontier pop {:.1}, flush {:.1}, idle {:.1}, legality {:.1}; frontier pushes {}",
-                prof[0], prof[1], prof[2], prof[3], prof[4], prof[5], prof[6], prof[7], pool.seq.load(AtomicOrdering::Relaxed));
+            eprintln!("profile s (summed over workers): node bounds {:.1}, pinned tunings {:.1}, tie bounds {:.1}, leaf tunings {:.1}, frontier pop {:.1}, flush {:.1}, idle {:.1}, legality {:.1}, partial sliders {:.1}; frontier pushes {}",
+                prof[0], prof[1], prof[2], prof[3], prof[4], prof[5], prof[6], prof[7], prof[8], pool.seq.load(AtomicOrdering::Relaxed));
         }
         Ok(out)
     }
