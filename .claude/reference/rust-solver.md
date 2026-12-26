@@ -9,7 +9,7 @@ Read these when the task needs them:
 
 ## Rules
 
-- **Every bound is sound.** After changing one, run `solver solve --check-bound N` and the oracle's fixtures.
+- **Every bound is sound.** After changing one, run `tests/rust_bounds.mjs` (`--weapon all` under a limit) and the oracle's fixtures.
 - **A row is certified** only if the search finished and its JS replay is identical.
 - **JS is the source of truth for data.** Rust ports only the arithmetic, bit-exact with V8: JS `Math.round`, `Math.hypot` as `sqrt(1 + r*r) * max`, no FMA. Run `tests/rust_scoring.mjs` after changing the runtime, the exporter or Rust scoring.
 - **Certificates are the same for any thread count;** node counts are not.
@@ -23,6 +23,9 @@ Read these when the task needs them:
 | Budget-indexed tables that bound open slots | `bound.rs` |
 | Contribution box → loss, handling and stat bounds, rounded outward | `boxeval.rs` |
 | Best tuning of a layout | `tune.rs` |
+| Exact stats of one build: write order, strongest laser, main-attribute curves | `fold.rs` |
+| Which choices are still possible, locked slots | `legal.rs` |
+| Decision order, `--diag-config`, request handling | `main.rs` |
 | Stat limits, floors, pattern cap | `stats.rs` |
 | Ranking of rows, Custom objectives | `objective.rs` |
 | Interchangeable patch slots and equivalent items | `symmetry.rs` |

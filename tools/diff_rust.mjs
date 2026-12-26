@@ -21,8 +21,8 @@
 // category but another build or tune: an equally optimal witness, e.g. a tune that writes nothing the weights read;
 // worth a look only if the change was meant to keep tie-breaking), different (a certified value differs, or
 // one build's Best found Max beats the other's certified Max: a bug in one of the builds), new (only the treatment certified: a stall fixed), lost (only the control
-// certified: a regression; rerun it alone at a longer --seconds to tell a slowdown from a lost proof), open (neither
-// certified within the cutoff), error (prints the solver's last stderr lines).
+// certified: a regression. Each lost case is run again alone, on every thread at 3× --seconds, and takes that outcome;
+// one still lost is real), open (neither certified within the cutoff, or no build found to set the case's limit from), error (prints the solver's last stderr lines).
 // Exit codes: 0 = no different, lost or error; 1 otherwise.
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
@@ -104,15 +104,18 @@ async function limited({request, limit, base}) {
       const {weapon, mode} = base, {modules} = await loadRuntime(), {pack} = loadWeapon(flags.data, weapon);
       const best = (await solveRust({weapon, mode, weights: request.weights, request: {...request, max_only: true}, seconds,
         binary: resolve(flags.binary), data: flags.data, threads})).results[0];
+      if (!best) return null;
       return id => detailedStatValues(pack, mode, modules.curves.o(pack, best.config, mode), best.tunes, modules, undefined, [id])[id];
     })());
   }
-  const value = (await bests.get(base))(limit.stat);
+  const read = await bests.get(base);
+  if (!read) return null;
+  const value = read(limit.stat);
   if (!Number.isFinite(value)) throw new Error(`no ${limit.stat} value on the unlimited best build`);
   return {...request, stat_limits: {[limit.stat]: Math.round(value * limit.factor * 1e4) / 1e4}};
 }
 
-async function side(c, binary) {
+async function side(c, binary, seconds, threads) {
   const started = performance.now();
   try {
     const out = await solveRust({weapon: c.weapon, mode: c.mode, weights: c.request.weights, request: c.request, seconds, binary,
@@ -155,8 +158,12 @@ await Promise.all(Array.from({length: Math.min(concurrency, cases.length)}, asyn
     let request, control, treatment;
     try {
       request = await limited(c);
-      control = await side({...c, request}, resolve(flags.control));
-      treatment = await side({...c, request}, resolve(flags.binary));
+      if (request) {
+        control = await side({...c, request}, resolve(flags.control), seconds, threads);
+        treatment = await side({...c, request}, resolve(flags.binary), seconds, threads);
+      } else {
+        control = treatment = {exit: 2, wall_s: 0, max: {}, error: `not run: no unlimited build in ${seconds} s to set the limit from`};
+      }
     } catch (error) {
       control = treatment = {exit: 1, wall_s: 0, error: `limit: ${error.message}`.slice(0, 300)};
     }
@@ -169,6 +176,15 @@ await Promise.all(Array.from({length: Math.min(concurrency, cases.length)}, asyn
     }
   }
 }));
+
+// A case near the cutoff can be lost to machine load alone.
+for (const row of rows.filter(r => r.outcome === 'lost')) {
+  const sides = [];
+  for (const binary of [flags.control, flags.binary]) sides.push(await side(row, resolve(binary), 3 * seconds, cpus().length));
+  [row.control, row.treatment] = sides;
+  row.outcome = outcome(...sides);
+  console.log(`rerun alone: ${row.outcome} ${row.weapon} ${row.mode} ${row.set}: control ${sides[0].wall_s.toFixed(1)} s, treatment ${sides[1].wall_s.toFixed(1)} s`);
+}
 
 const counts = Object.fromEntries(['identical', 'tie', 'different', 'new', 'lost', 'open', 'error'].map(k => [k, rows.filter(r => r.outcome === k).length]));
 const both = rows.filter(r => r.outcome === 'identical' || r.outcome === 'tie');

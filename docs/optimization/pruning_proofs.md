@@ -1628,6 +1628,22 @@ Numbers: [stall report](../sweeps/rust_profile_stalls.md#2026-12-26-two-sided-ba
 - *Claim:* when no control after the loss controls writes a tail input, and none writes the firing schedule, every completion of a loss leaf has the tail scored at that leaf. The first completion in key order that meets the limits is then the leaf's best row, and none exists if the walk finds none.
 - *Proof:* `TuneControl::handling` marks a control that writes any target in `tail_targets`; mains and references cannot be tuned. The other completions change only limit inputs, so loss and tail are bit-identical, and rows then rank by `tunes_key` alone, the order pass 2 walks. For proposals and pins, which read no key, any completion at an equal loss and tail is as good.
 
+## Rust solver: lasers and writes that change nothing (2026-12-26)
+
+**Strongest laser** (`Contrib::lasers`).
+- *Claim:* a box may hold each main's laser bonus as one range that two parts combine by the larger end, not the sum.
+- *Proof:* `fold.rs` keeps one operation per laser key, the strongest. For non-negative bonuses keyed by the main they write, the kept bonus is therefore the maximum over the mounted lasers, or 0 with none. The maximum of two values lies between the maxima of their ranges' ends, and an empty slot is `(0, 0)`, so `plus` (maximum of the ends) and `hull` (either part) enclose it. The main is the plain integer sum plus this bonus. The box takes the tighter end of this and of the old rule, where any laser may count or not: the old one keeps a laser with its own penalty (+16 and −4 handling in one slot). A negative or fractional bonus, or an operation that also writes another read target, keeps the old rule: any laser may count or not.
+- *Checklist:* inputs: a laser still marks its item as changing the main (`loss_free`), so cores and pins are unchanged. Representatives: plateau tests read `Contrib::main`. The joint kick terms add up over the parts, so there the old rule stays. Rounding: integers.
+
+**Shared rail points** (`Contrib::main_sums`, `split_mains`; only under limits).
+- *Claim:* a box may carry the ranges of the sums of its first three mains (each pair, and all three), and its bound may be the least over halves of a main's range, each cut to what those sums leave.
+- *Proof:* every item's sum is the integer sum of its own plain mains, so `plus` and `hull` enclose a build's sum as they do one main; the kept laser bonuses are added at the end. A build in the box has integer mains, so it lies in one of the two halves, and each of its mains is its set's sum less the other mains, so cutting to that range keeps it. A half with an empty range, or that misses a limit, holds no build. Each part's bound holds for its builds, so the least over the parts holds for all.
+- *Checklist:* inputs: integer Add writes only (others are refused). Zero weights, cache keys, representatives: untouched, pins keep their own exact loss. Ties: the tail is the least over the parts. Rounding: integers. *Evidence:* `rust_bounds.mjs --limit adsTime` fails with over 540 violations when each sum is taken one point low.
+
+**Writes that change nothing.** Adding 0 to a fold sum, or multiplying a fold product by 1, returns the same float: sums start at +0. Such an item operation is left out of the bounds, so its item no longer counts as an input. The scorer still folds it.
+
+**Decision order and proposals.** Any order is exact. A proposal is a real, scored build used only to prune, so stopping its tuning at the first tie cannot change a certificate: the leaf tunes the layout in full.
+
 ## Operations alternates (2026-12-22)
 
 Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `differ.rs`; the counting rules are in `tools/build_difference.mjs`). Order builds by `compare_rows`. Max `M` is the first; Alternate 1 `A` is the first that differs from `M` in at least 3 part families; Alternate 2 `C` is the first that differs so from both. One search proves all three.

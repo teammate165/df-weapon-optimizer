@@ -292,6 +292,20 @@ impl Legality {
         out
     }
 
+    /// Does a single-variable row fix one of group `g`'s choices as bought (a lock)?
+    pub fn locked(&self, g: usize) -> bool {
+        self.rows.iter().any(|r| {
+            let [(i, a)] = r.terms[..] else { return false };
+            let v = &self.vars[i as usize];
+            let one = match r.sense {
+                Sense::Eq => r.bound == a,
+                Sense::Ge => a > 0.0 && r.bound > 0.0,
+                Sense::Le => a < 0.0 && r.bound < 0.0,
+            };
+            one && v.kind == Kind::Decision && v.group as usize == g
+        })
+    }
+
     pub fn atom(&self, r: &Ref) -> Atom {
         match r {
             Ref::Const(v) => Atom::Const(*v != 0.0),

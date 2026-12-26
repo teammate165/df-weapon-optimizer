@@ -756,6 +756,12 @@ pub fn best_tuning(
                 if stats.record_ties && stats.ties_overflow && loss_lb >= bst.loss {
                     continue;
                 }
+                // A proposal only needs a build to prune with: one that cannot beat its row's tail adds nothing. Ties
+                // on ADS time (whole ms) walked 101^4 positions (M4A1, gun kick then ADS time: 4 s per proposal).
+                if stats.loss_only && !stats.record_ties && ctx.exact_loss == Some(bst.loss)
+                    && tail_lb.lift_first(bst.tail.values()[0]).cmp_lex(&bst.tail) != Ordering::Less {
+                    continue;
+                }
                 if let Some(exact_loss) = ctx.exact_loss {
                     // Pins (`pinned_loss`: loss-only, recording ties) read only the loss and the primary key it
                     // fixes: once a row meets the limits at this loss, the other completions only change later

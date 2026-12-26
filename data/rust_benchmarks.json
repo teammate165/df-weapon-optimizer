@@ -32,6 +32,12 @@
     {"name": "AKM Operations gun kick, ADS 340", "weapon": "18010000006", "mode": "sol", "request": {"preset": "custom", "objective": [{"stat": "gunKickHorizontal", "direction": "lower"}], "stat_limits": {"adsTime": 340}, "max_only": true}},
     {"name": "CI-19 one core", "weapon": "18010000038", "mode": "bd", "threads": 1, "request": {"weights": {"pattern": 0.6, "camera": 0.25, "kick": 0.15}}},
     {"name": "K416 one core", "weapon": "18010000013", "mode": "bd", "threads": 1, "request": {"weights": {"pattern": 0.4, "camera": 0.2, "kick": 0.4}}},
-    {"name": "QJB 201 one core", "weapon": "18040000004", "mode": "bd", "threads": 1, "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}}
+    {"name": "QJB 201 one core", "weapon": "18040000004", "mode": "bd", "threads": 1, "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
+    {"name": "QJB 201 default weights, one core", "weapon": "18040000004", "mode": "bd", "threads": 1, "request": {"weights": {"pattern": 0.6, "camera": 0.25, "kick": 0.15}}},
+    {"name": "SG552 Warfare, locked magazine, ADS 300, one core", "weapon": "18010000017", "mode": "mp", "threads": 1, "request": {"weights": {"pattern": 0.6, "camera": 0.25, "kick": 0.15}, "stat_limits": {"adsTime": 300}, "fixed": [{"slotPath": "5", "itemId": "13120000317"}, {"slotPath": "11", "itemId": "13110000040"}], "max_only": true}},
+    {"name": "M4A1 Operations gun kick then ADS time, ADS 320", "weapon": "18010000001", "mode": "sol", "request": {"preset": "custom", "objective": [{"stat": "gunKickHorizontal", "direction": "lower"}, {"stat": "adsTime", "direction": "lower"}], "stat_limits": {"adsTime": 320}, "max_only": true}},
+    {"name": "M4A1 Operations muzzle velocity, ADS 320", "weapon": "18010000001", "mode": "sol", "request": {"preset": "custom", "objective": [{"stat": "velocity", "direction": "higher"}], "stat_limits": {"adsTime": 320}, "max_only": true}},
+    {"name": "M4A1 Operations ADS 260", "weapon": "18010000001", "mode": "sol", "request": {"weights": {"pattern": 0.6, "camera": 0.25, "kick": 0.15}, "stat_limits": {"adsTime": 260}}},
+    {"name": "MP5 Operations Custom ADS movement speed", "weapon": "18020000001", "mode": "sol", "request": {"preset": "custom", "objective": [{"stat": "adsSpeed", "direction": "higher"}], "max_only": true}}
   ]
 }

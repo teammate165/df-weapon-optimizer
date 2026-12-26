@@ -68,6 +68,32 @@ pub struct Split {
     pub sign: f64,
 }
 
+/// Sets of mains whose sums a box carries: a rail panel gives a point of one main, never of each.
+pub const MAIN_SETS: [&[usize]; 4] = [&[0, 1], &[0, 2], &[1, 2], &[0, 1, 2]];
+
+/// Halvings in `Evaluator::split_mains`: 6, 12 and 32 took the same time (M4A1 and AKM ADS limits, 2026-12-26).
+const MAIN_SPLITS: usize = 6;
+
+/// Cut each main's range to what the carried sums leave. False: nothing is left.
+fn clip_mains(b: &mut BoxIn) -> bool {
+    for (set, &(lo, hi)) in MAIN_SETS.iter().zip(&b.main_sums) {
+        for &k in *set {
+            let others = set.iter().filter(|&&j| j != k).fold((0, 0), |s, &j| (s.0 + b.mains[j].0, s.1 + b.mains[j].1));
+            let m = &mut b.mains[k];
+            *m = (m.0.max(lo - others.1), m.1.min(hi - others.0));
+            if m.0 > m.1 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Do the mains' best values add up to more than a carried sum allows? False with fewer than three mains.
+fn mains_overlap(b: &BoxIn) -> bool {
+    b.mains.len() >= 3 && MAIN_SETS.iter().zip(&b.main_sums).any(|(set, s)| set.iter().map(|&k| b.mains[k].1).sum::<i64>() > s.1)
+}
+
 /// `m` rounded inward to the whole multiples of `step`, `LATTICE_TOL` kept each way (`Evaluator::snap`). None: none left.
 fn on_lattice(m: Iv, step: f64) -> Option<Iv> {
     let lo = m.lo.max(down(step * ((m.lo - LATTICE_TOL) / step).ceil() - LATTICE_TOL));
@@ -143,6 +169,8 @@ use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
 pub struct BoxIn {
+    /// Per `MAIN_SETS` entry: the range of the sum of those mains.
+    pub main_sums: [(i64, i64); MAIN_SETS.len()],
     pub targets: [TargetBox; SCORED],
     /// Integer value range of each relevant main attribute (`Evaluator::mains` order).
     pub mains: Vec<(i64, i64)>,
@@ -939,7 +967,44 @@ impl Evaluator {
 
     /// `bound`, not refined further once its loss exceeds `target`.
     pub fn bound_until(&self, p: &Prepared, b: &BoxIn, target: f64) -> Option<Bound> {
-        self.bound_with(p, b, true, (target, SPLITS))
+        let whole = self.bound_with(p, b, true, (target, SPLITS))?;
+        if !self.limits.any() || whole.loss > target || !mains_overlap(b) {
+            return Some(whole);
+        }
+        self.split_mains(p, b, whole, target)
+    }
+
+    /// Raise the bound of a box whose mains promise more together than their carried sums allow (proof in
+    /// `docs/optimization/pruning_proofs.md`, "Shared rail points"): halve the widest main of the least part,
+    /// `MAIN_SPLITS` times, and return the least bound over the parts. Only under limits: without one it changed no node
+    /// count and cost up to twice the time. None: no part holds a limit-meeting build.
+    fn split_mains(&self, p: &Prepared, b: &BoxIn, whole: Bound, target: f64) -> Option<Bound> {
+        let mut first = b.clone();
+        if !clip_mains(&mut first) {
+            return None;
+        }
+        let mut parts = vec![(whole, first)];
+        for _ in 0..MAIN_SPLITS {
+            let Some(i) = (0..parts.len()).min_by(|&i, &j| parts[i].0.loss.total_cmp(&parts[j].0.loss)) else { break };
+            if parts[i].0.loss > target || !mains_overlap(&parts[i].1) {
+                break;
+            }
+            let (parent, part) = parts.swap_remove(i);
+            let k = (0..3).max_by_key(|&k| part.mains[k].1 - part.mains[k].0).unwrap();
+            let (lo, hi) = part.mains[k];
+            let mid = lo + (hi - lo) / 2;
+            for range in [(lo, mid), (mid + 1, hi)] {
+                let mut half = part.clone();
+                half.mains[k] = range;
+                if !clip_mains(&mut half) {
+                    continue;
+                }
+                if let Some(x) = self.bound_with(p, &half, true, (target, SPLITS)) {
+                    parts.push((Bound { loss: x.loss.max(parent.loss), tail: x.tail }, half));
+                }
+            }
+        }
+        parts.into_iter().map(|x| x.0).reduce(|a, c| Bound { loss: a.loss.min(c.loss), tail: a.tail.min_lex(c.tail) })
     }
 
     /// Does `loss_deep` have a split trade to refine?

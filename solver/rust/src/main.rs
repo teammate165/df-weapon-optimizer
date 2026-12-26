@@ -380,6 +380,10 @@ fn solve(args: &[String]) -> Result<i32, String> {
         // Alternates: parts that tell two builds apart go before the rest, so a branch that cannot differ enough ends
         // before its patches and sights are enumerated.
         let counted: Vec<bool> = (0..n).map(|g| told_apart && legality.groups[g].choices.iter().any(|c| prepared.model.mounts.players[c.player].family.is_some())).collect();
+        // Influence sees neither: a locked slot counts as possibly empty until it is decided (SG552, locked magazine
+        // under an ADS limit: bound 22.5 to 26.6), and an open firing schedule counts as the slowest one (QJB 201 gas
+        // block: 1.6 to 5.3). So locked slots go first, then those that change a schedule the score reads (2026-12-26).
+        let first: Vec<(bool, bool)> = (0..n).map(|g| (legality.locked(g), bounder.decision_times(g))).collect();
         let mut placed = vec![false; n];
         let mut order = Vec::with_capacity(n);
         let under = |g: usize, host: usize| -> bool {
@@ -413,7 +417,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
                 .max_by(|&a, &b| {
                     let (la, ga) = lift(a, &placed);
                     let (lb, gb) = lift(b, &placed);
-                    counted[a].cmp(&counted[b]).then(la.total_cmp(&lb)).then(ga.cmp(&gb)).then(influence[a].total_cmp(&influence[b])).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a))
+                    first[a].cmp(&first[b]).then(counted[a].cmp(&counted[b])).then(la.total_cmp(&lb)).then(ga.cmp(&gb)).then(influence[a].total_cmp(&influence[b])).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a))
                 })
                 .unwrap();
             placed[next] = true;
@@ -423,7 +427,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
                 let start = order.len() - 1;
                 while let Some(g) = (0..n)
                     .filter(|&g| !placed[g] && under(g, next) && parents[g].is_none_or(|q| placed[q]))
-                    .max_by(|&a, &b| counted[a].cmp(&counted[b]).then(influence[a].total_cmp(&influence[b])).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a)))
+                    .max_by(|&a, &b| first[a].cmp(&first[b]).then(counted[a].cmp(&counted[b])).then(influence[a].total_cmp(&influence[b])).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a)))
                 {
                     placed[g] = true;
                     order.push(g);

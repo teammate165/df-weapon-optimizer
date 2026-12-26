@@ -375,3 +375,40 @@ Proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#rust-solver-goal-v
 - *Pattern lower (2):* the time goes to node bounds with loss slots open (gaps 0.24 and 2.67).
 
 **Gate:** `verify_rust` 25/25, benchmark certificates identical; the WASM build equals native. `diff_rust` on the Custom grid against `97aab76` (M4A1, AKM, MP5, CI-19, Detonation and Operations, unlimited and ADS time −4%, 4 s cap): 272 cases, 206 identical, 5 new, 58 open in both, 2 errors in both (no baseline to set the limit from), 1 lost, 0 different. The lost case (CI-19, fire rate then ADS time) certifies in 0.3 to 2.0 s alone with the same certificate, and takes 1,815,923 nodes in both builds on one thread.
+
+## 2026-12-26: the open slowdowns, six causes
+
+Proofs: [pruning_proofs.md](../optimization/pruning_proofs.md#rust-solver-lasers-and-writes-that-change-nothing-2026-12-26). Every slow case in TODO.md was run again on `a724009` first. One was already fast: AKM at 300 ms with the Silent Suppressor allowed (0.04 s) or locked (1 s), and `ff0dd0d` was too. The likely reason is that the kick's steeper term was removed that day (not tested).
+
+| Cause | Fix | Case |
+|---|---|---|
+| A locked slot counted as possibly empty until it was decided, 16th (bound 22.5 to 26.6) | Locked slots are decided first | SG552 Warfare |
+| An open firing schedule counts as the slowest one; the gas block was decided 9th (bound 1.6 to 5.3) | Slots that change a schedule the score reads come next | QJB 201 |
+| Lasers added up over the rail slots; the game keeps the strongest | The bound keeps the strongest | Tight ADS limits |
+| An open rail slot counted a point of Control, of Handling and of Stability; a panel gives one of them | The box carries their sums and is split on them, under limits only | M4A1, 260 to 320 ms |
+| Nearly every part writes velocity +0%, so each counted as an input: 160,000 goal floors in 5 s | Writes that change nothing are left out | Muzzle velocity |
+| A proposal walked every slider position tied on whole-millisecond ADS time (4 s each) | It stops at the first tie | Gun kick, then ADS time |
+
+| Case | Before | After |
+|---|---|---|
+| SG552 Warfare, WASM | 432.7 s (user's run) | 1.8 s |
+| QJB 201 Detonation 40/20/40 and default, one thread | open at 50 s | 0.6 and 0.7 s |
+| QJB 201 Detonation 50/50, one thread | 18 s | 0.9 s |
+| AKM 300 ms, suppressor locked | 1.0 s | 0.16 s |
+| M4A1 muzzle velocity, ADS 320 ms | open | 0.01 s |
+| M4A1 gun kick then ADS time, ADS 320 ms | open | 0.3 s |
+| M4A1 260 / 270 / 280 ms | open / open / 5 s | 9 / 5 / 4 s |
+| M4A1 320 ms, suppressor locked | open | 11 s |
+| MP5 gun kick then perceived recoil, ADS 230 ms | open | open |
+
+**Why WASM was 90 times slower:** it is one thread against 24, and about twice as slow per node. Nothing else.
+
+**Two lessons.**
+- The rail sums were first tried before the laser fix, looked useless and were dropped. The lasers' +64 handling hid them; tried again afterwards they closed four cases. Without a limit they changed no node count and cost up to twice the time, so they stay off there.
+- The first laser rule replaced the old one and lost 11 Custom certificates (highest ADS movement speed): it forgot that a laser's bonus comes with its own penalty. The box now takes the tighter of the two rules (CI-19 0.52 to 0.09 s).
+
+**Tried and dropped:** the finer split trades for perceived recoil as a second priority (MP5): still open at 12 s.
+
+**Still open:** MP5 gun kick then perceived recoil. Every build ties on the first entry, 120,000 pins in 12 s are tuned, and the perceived recoil of a tuning is bounded about 1.5 below what it can reach.
+
+**Checks:** `verify_rust` 25/25. `diff_rust` against `a724009`: four weight sets with ADS limits, 156 cases, 8 new, 0 lost, 0 different; Custom grid on four weapons, 272 cases, 17 new, 0 different, 1 lost at the 4 s cutoff that both builds certify alone in 1.6 s. Sampled bounds under an ADS limit at stock: 0 violations on all 69 weapons; a copy with the rail sums one point too tight fails on all 69.

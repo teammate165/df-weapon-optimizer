@@ -10,7 +10,7 @@
 //! - A search node's bound walks the mount tree under the current assignment: decided slots contribute their
 //!   possible mounted items (a hull when activation is still open), undecided slots contribute their table at
 //!   the remaining budget. The composed box is evaluated once (`boxeval`).
-use crate::boxeval::{BoxIn, Evaluator, JointKick, Links, Sched, Split, TargetBox, Timing, KICK6, NJ, NPAIRS, NSCALES, SCORED};
+use crate::boxeval::{MAIN_SETS, BoxIn, Evaluator, JointKick, Links, Sched, Split, TargetBox, Timing, KICK6, NJ, NPAIRS, NSCALES, SCORED};
 use crate::fold::{self, Tunes};
 use crate::interval::{down, up, Iv, Prod, Sum};
 use crate::legal::{Atom, Legality, Session, UNDECIDED};
@@ -29,7 +29,15 @@ pub struct Contrib {
     pub mult_c: [Prod; SCORED],
     pub initial: [Option<Iv>; SCORED],
     pub forced: [bool; SCORED],
+    /// Every laser may count or not here; read `Contrib::main`, which also knows that only the strongest does.
     pub mains: [(i64, i64); MAX_MAINS],
+    /// The mains without laser bonuses.
+    pub plain: [(i64, i64); MAX_MAINS],
+    /// Per `boxeval::MAIN_SETS` entry: the sum of those mains without laser bonuses (`fill_diffs`).
+    pub main_sums: [(i64, i64); MAIN_SETS.len()],
+    /// The laser bonus to each main. Only the strongest laser counts (`fold.rs`), so two parts give the larger, not the
+    /// sum: M4A1's four open rail slots promised +64 handling where +16 is the most (ADS limits, 2026-12-26).
+    pub lasers: [(i64, i64); MAX_MAINS],
     /// Joint kick sums (`boxeval::JointKick`): per parameter set, a lower bound of this part's term (plus: sum,
     /// hull: min; 0 for nothing mounted).
     pub joint: [f64; NJ],
@@ -49,6 +57,9 @@ impl Contrib {
             initial: [None; SCORED],
             forced: [false; SCORED],
             mains: [(0, 0); MAX_MAINS],
+            plain: [(0, 0); MAX_MAINS],
+            main_sums: [(0, 0); MAIN_SETS.len()],
+            lasers: [(0, 0); MAX_MAINS],
             joint: [0.0; NJ],
             diff: [Sum::default(); NPAIRS],
             ratio: [Prod::default(); NSCALES],
@@ -67,6 +78,11 @@ impl Contrib {
         }
         for k in 0..MAX_MAINS {
             r.mains[k] = (self.mains[k].0 + o.mains[k].0, self.mains[k].1 + o.mains[k].1);
+            r.plain[k] = (self.plain[k].0 + o.plain[k].0, self.plain[k].1 + o.plain[k].1);
+            r.lasers[k] = (self.lasers[k].0.max(o.lasers[k].0), self.lasers[k].1.max(o.lasers[k].1));
+        }
+        for j in 0..MAIN_SETS.len() {
+            r.main_sums[j] = (self.main_sums[j].0 + o.main_sums[j].0, self.main_sums[j].1 + o.main_sums[j].1);
         }
         for j in 0..NJ {
             r.joint[j] = self.joint[j] + o.joint[j];
@@ -92,6 +108,11 @@ impl Contrib {
         }
         for k in 0..MAX_MAINS {
             r.mains[k] = (self.mains[k].0.min(o.mains[k].0), self.mains[k].1.max(o.mains[k].1));
+            r.plain[k] = (self.plain[k].0.min(o.plain[k].0), self.plain[k].1.max(o.plain[k].1));
+            r.lasers[k] = (self.lasers[k].0.min(o.lasers[k].0), self.lasers[k].1.max(o.lasers[k].1));
+        }
+        for j in 0..MAIN_SETS.len() {
+            r.main_sums[j] = (self.main_sums[j].0.min(o.main_sums[j].0), self.main_sums[j].1.max(o.main_sums[j].1));
         }
         for j in 0..NJ {
             r.joint[j] = self.joint[j].min(o.joint[j]);
@@ -103,6 +124,12 @@ impl Contrib {
             r.ratio[j] = self.ratio[j].hull(&o.ratio[j]);
         }
         r
+    }
+
+    /// The range of main `k`, its laser bonus included. The plain sum keeps each laser with its own penalty (one open
+    /// slot), the other form counts one laser (several slots): both hold, so the tighter end of each does.
+    pub fn main(&self, k: usize) -> (i64, i64) {
+        (self.mains[k].0.max(self.plain[k].0 + self.lasers[k].0), self.mains[k].1.min(self.plain[k].1 + self.lasers[k].1))
     }
 
     /// Does this part leave every loss input unchanged (no write at all to a loss target or a main feeding one)?
@@ -129,8 +156,9 @@ impl Contrib {
                 mult_c: self.mult_c[i].widen(),
             };
         }
-        BoxIn { targets, mains: self.mains[..mains].to_vec(), timing: sched.chart, profile: sched.profile, refs: sched.refs, joint: self.joint,
-            diffs: std::array::from_fn(|j| self.diff[j].widen()), ratios: std::array::from_fn(|j| self.ratio[j].widen()) }
+        BoxIn { targets, mains: (0..mains).map(|k| self.main(k)).collect(), timing: sched.chart, profile: sched.profile, refs: sched.refs, joint: self.joint,
+            diffs: std::array::from_fn(|j| self.diff[j].widen()), ratios: std::array::from_fn(|j| self.ratio[j].widen()),
+            main_sums: std::array::from_fn(|j| MAIN_SETS[j].iter().fold(self.main_sums[j], |s, &k| (s.0 + self.lasers[k].0, s.1 + self.lasers[k].1))) }
     }
 }
 
@@ -158,6 +186,7 @@ fn joint_of(j: &JointKick, c: &Contrib) -> [f64; NJ] {
         }
         for (m, &k) in j.mains.iter().enumerate() {
             let l = j.lambda[q][m];
+            // `mains`, not `main`: these terms add up over the parts, so an outshone laser must be able to count as nothing.
             let (lo, hi) = c.mains[k];
             s += if l >= 0.0 { l * lo as f64 } else { l * hi as f64 };
         }
@@ -175,6 +204,9 @@ fn block_hulls(points: &[Contrib], distinct: &[usize]) -> Vec<Contrib> {
 /// Mult_C ratios from its own products (likewise; the term counts add, so `widen` covers both float products). The
 /// difference's magnitude and term count add both sides', so its `widen` also covers both float running sums.
 fn fill_diffs(c: &mut Contrib, links: &Links) {
+    for j in 0..MAIN_SETS.len() {
+        c.main_sums[j] = MAIN_SETS[j].iter().fold((0, 0), |s, &k| (s.0 + c.plain[k].0, s.1 + c.plain[k].1));
+    }
     for (j, &(x, y, k)) in links.pairs.iter().enumerate() {
         let (a, b) = (c.mult_a[x], c.mult_a[y]);
         c.diff[j] = if a.n == 0 && b.n == 0 {
@@ -679,6 +711,21 @@ impl Router {
         Ok(())
     }
 
+    /// A laser's non-negative bonus to the main it is keyed by (`Contrib::lasers`). False: `op` is not one.
+    fn apply_laser(&self, c: &mut Contrib, op: &crate::model::Op) -> bool {
+        let Some(&k) = op.laser.and_then(|key| self.mains.get(&key)) else { return false };
+        // Any other target it writes keeps the plain rule: each laser may count or not.
+        if op.modifier != Modifier::Add || !(op.value >= 0.0) || op.value.fract() != 0.0 || op.value > 1e6
+            || op.writes.iter().any(|w| Some(*w) != op.laser && (self.mains.contains_key(w) || self.scored.contains_key(w)))
+            || self.scored.contains_key(&op.laser.unwrap()) || op.writes.iter().filter(|w| Some(**w) == op.laser).count() != 1 {
+            return false;
+        }
+        let v = op.value as i64;
+        c.lasers[k] = (c.lasers[k].0.max(v), c.lasers[k].1.max(v));
+        c.mains[k].1 += v;
+        true
+    }
+
     fn apply(&self, c: &mut Contrib, writes: &[u32], modifier: Modifier, lo: f64, hi: f64, laser: bool) -> Result<(), String> {
         if !(lo.is_finite() && hi.is_finite()) {
             return Ok(()); // nonfinite writes are ignored by the calculator
@@ -689,7 +736,9 @@ impl Router {
                     return Err("unsupported: a non-integer or non-additive write to a curve-mapped main attribute".into());
                 }
                 let (a, b) = if laser { (lo.min(0.0), hi.max(0.0)) } else { (lo, hi) };
-                c.mains[k] = (c.mains[k].0 + a as i64, c.mains[k].1 + b as i64);
+                for m in [&mut c.mains[k], &mut c.plain[k]] {
+                    *m = (m.0 + a as i64, m.1 + b as i64);
+                }
             }
             if let Some(&t) = self.scored.get(&w) {
                 let (a, b) = if laser { (lo.min(0.0), hi.max(0.0)) } else { (lo, hi) };
@@ -791,7 +840,9 @@ impl Bounder {
                 return Err("unsupported: a non-integer or non-additive write to a curve-mapped main attribute".into());
             }
             let shift = (value - base) as i64;
-            weapon.mains[k] = (weapon.mains[k].0 + shift, weapon.mains[k].1 + shift);
+            for m in [&mut weapon.mains[k], &mut weapon.plain[k]] {
+                *m = (m.0 + shift, m.1 + shift);
+            }
         }
         fill_diffs(&mut weapon, &links);
         // Cost levels.
@@ -840,7 +891,12 @@ impl Bounder {
             }
             for op in &item.ops {
                 writes_reference |= op.reference.is_some();
-                router.apply(&mut c, &op.writes, op.modifier, op.value, op.value, op.laser.is_some())?;
+                // +0 and ×1 leave every sum and product bit-identical. Nearly every part writes velocity +0%, so each one
+                // counted as an input of the goal: 160,000 goal floors in 5 s (M4A1 muzzle velocity, ADS limit: 2026-12-26).
+                let identity = matches!((op.modifier, op.value), (Modifier::Add | Modifier::MultA, 0.0) | (Modifier::MultC, 1.0));
+                if !identity && !router.apply_laser(&mut c, op) {
+                    router.apply(&mut c, &op.writes, op.modifier, op.value, op.value, op.laser.is_some())?;
+                }
                 timing_writer |= router.writes_timing(&op.writes);
             }
             fill_diffs(&mut c, &links);
@@ -1241,6 +1297,12 @@ impl Bounder {
         eprintln!("mains {:?}", bx.mains);
     }
 
+    /// Can deciding this group change a firing schedule the score reads?
+    pub fn decision_times(&self, decision: usize) -> bool {
+        self.eval.uses_timing()
+            && self.slots.iter().flatten().any(|(d, list)| *d == Some(decision) && list.iter().any(|n| self.timing_nodes.contains(n)))
+    }
+
     /// How far a decision group's slot table (at the full budget, under any host) can lower the stock loss
     /// bound on its own: a static measure of how much leaving the slot open loosens bounds.
     /// Can deciding this group change the loss? False when every slot it decides holds loss-free choices only.
@@ -1373,7 +1435,7 @@ impl Bounder {
             && (!main_open || {
                 let (with, alone) = (acc.plus(&self.weapon), total.plus(&self.weapon));
                 let range: Vec<(i64, i64)> = (0..self.relevant_mains)
-                    .map(|k| (with.mains[k].0.min(alone.mains[k].0), with.mains[k].1.max(alone.mains[k].1)))
+                    .map(|k| (with.main(k).0.min(alone.main(k).0), with.main(k).1.max(alone.main(k).1)))
                     .collect();
                 // The constants join the pin cache key: a core shares its exact loss only with nodes whose mapped
                 // loss inputs are the same constants (another flat stretch of a curve has another value).
@@ -1644,7 +1706,7 @@ impl Bounder {
         let mut plat = range.to_vec();
         for k in 0..range.len() {
             let (lo, hi) = range[k];
-            let (mut a, mut z) = (alone.mains[k].0.max(lo), alone.mains[k].1.min(hi));
+            let (mut a, mut z) = (alone.main(k).0.max(lo), alone.main(k).1.min(hi));
             if a > z || !(a..z).all(|t| self.eval.loss_mappings_equal(k, t, t + 1)) {
                 return None;
             }
@@ -1678,7 +1740,7 @@ impl Bounder {
     /// contribution, which spans the node's control positions.
     pub fn on_plateau(&self, mounted: &[MountedNode], plat: &[(i64, i64)]) -> bool {
         let c = mounted.iter().fold(self.weapon, |a, m| a.plus(&self.nodes[m.node].contrib));
-        plat.iter().enumerate().all(|(k, &(lo, hi))| lo <= c.mains[k].0 && c.mains[k].1 <= hi)
+        plat.iter().enumerate().all(|(k, &(lo, hi))| lo <= c.main(k).0 && c.main(k).1 <= hi)
     }
 
     /// The longest `Components::string_ms`, and the evaluator's `recovery`, over every choice of at most one timing writer per slot path, a superset of
