@@ -450,6 +450,19 @@ After the second round: 66 of 69 certify every result, 68 Quick, median 6.0 s. M
 
 **Tried and dropped:** whole-program optimization and WebAssembly SIMD (3% together).
 
-**Still open:** M249 and .357 Revolver end with alternates Best found, QBZ95-1 with Quick too.
+**The last three** (M249, .357 Revolver, QBZ95-1), native, one thread:
 
-**Checks:** `verify_rust` 25/25, certificates identical. `diff_rust` against `18a6174`: 392 cases, 4 new, 0 lost, 0 different, wall time about ×0.55. Sampled bounds under an ADS limit at stock: 69 of 69 weapons pass. Both ran before the second round, which only changes searches with a recoil cap. After it: `verify_rust` 25/25 again, and the quick requests of all 69 weapons against `18a6174` (12 s, 5 threads): neither solver found a build the other had proven impossible; 68 fully certified, was 32.
+| Cause | Fix | Effect |
+|---|---|---|
+| The barrel's subtree was decided as one choice, so every mix of patches and lasers was bounded | Off by default | .357 second alternate 38 to 2 s (last proof 980k to 955 nodes); VSS 10 to 3 s, AS Val 3.9 to 0.7 s; no weapon slower |
+| Builds that tie on recoil were tuned in full, blind to the best build so far | Tunings and nodes are dropped by loss, handling and price together | .357 first alternate's least recoil 8.8 to 1.6 s |
+| Each quick step restarted at the root | The next step continues with the open nodes | M4A1 16.4 to 13.1 s, CAR-15 17.4 to 13.0 s, M249 21.5 to 18.1 s |
+| The first alternate got half of the time, though the second cannot be certified without it | 80% | M249 certifies |
+
+Result on the site: 68 of 69 weapons certify every result and all 69 Quick, median 4.4 s. M249 28.8 s, .357 13.6 s, M4A1 19.8 s, AK-12 16.4 s.
+
+**Still open:** QBZ95-1's alternates. It needs about 31 s native (Quick 14 s, alternates 12 and 5 s), mostly pinned tunings of about 0.7 ms each that find nothing. Vityaz and M249 finish with about 1 s to spare.
+
+**Tried and dropped:** deciding by influence alone, without the parts that tell alternates apart first: the alternates' least recoil went from 0.1 to 4.8 s (QBZ95-1) and past its time (M249).
+
+**Checks:** `verify_rust` 25/25, certificates identical. `diff_rust` against `18a6174`: 392 cases, 4 new, 0 lost, 0 different, wall time about ×0.55. Sampled bounds under an ADS limit at stock: 69 of 69 weapons pass. Both ran before the second round, which only changes searches with a recoil cap. After it: `verify_rust` 25/25 again, and the quick requests of all 69 weapons against `18a6174` (12 s, 5 threads): neither solver found a build the other had proven impossible; 68 fully certified, was 32. After the last round, the same two checks again (69 fully certified), and `diff_rust` against `418ef43`: 416 cases, 6 new, 0 lost, 0 different.

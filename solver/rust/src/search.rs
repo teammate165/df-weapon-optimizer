@@ -332,6 +332,14 @@ pub struct Saved {
     pub frontier_peak: usize,
 }
 
+impl Saved {
+    /// An `Options::first` search stopped at a build, to be continued under tighter limits: its open nodes alone. Every
+    /// closed node has no build within the looser limits (proof in `pruning_proofs.md`, "Quick build").
+    pub fn tighter(self) -> Saved {
+        Saved { max: None, archive: Vec::new(), parked: Vec::new(), elapsed_ms: 0, total_nodes: 0, ..self }
+    }
+}
+
 fn stage_name(stage: Stage) -> &'static str {
     match stage {
         Stage::Max => "max",
@@ -398,7 +406,7 @@ pub struct Options {
     pub packages: Option<crate::packages::Packages>,
     /// Warfare: no prices, so only Max (`oracleCategories`: a null cost has no Min or Balanced).
     pub max_only: bool,
-    /// Stop once any row is offered.
+    /// Stop once any row is offered. Nothing is closed because of that row, so `Saved::tighter` can continue the search.
     pub first: bool,
     /// Bounded frontier (see `Pool`): past this many open nodes, popped nodes are dived instead of expanded.
     pub frontier_cap: usize,
@@ -541,15 +549,11 @@ impl View {
 
     /// Could a completion rank at or before a row with this loss, tail and price?
     fn could_beat(&self, n: &Node, loss: f64, tail: &Tail, cost: f64) -> bool {
-        n.loss < loss || n.loss == loss && if self.custom {
-            match n.tail.cmp_lex(tail) {
-                Ordering::Less => true,
-                Ordering::Equal => cost.is_nan() || self.cost_lb(n, None, None).is_some_and(|c| c <= cost),
-                Ordering::Greater => false,
-            }
-        } else {
-            !n.pinned || n.tail.le_lex(tail)
-        }
+        n.loss < loss || n.loss == loss && (!self.custom && !n.pinned || match n.tail.cmp_lex(tail) {
+            Ordering::Less => true,
+            Ordering::Equal => cost.is_nan() || self.cost_lb(n, None, None).is_some_and(|c| c <= cost),
+            Ordering::Greater => false,
+        })
     }
 
     /// `Stage::Top`: for each result, could a completion still differ enough from every better one?
@@ -671,6 +675,8 @@ impl View {
 
 /// The phase state every worker shares.
 struct Shared {
+    /// `Options::first`.
+    first: bool,
     stage: Stage,
     archive: BTreeMap<u64, Row>,
     max: Option<Row>,
@@ -860,7 +866,7 @@ impl Shared {
     fn view(&self, b: &Bounder) -> View {
         View {
             stage: self.stage,
-            max: self.max.as_ref().map(|m| (m.loss, m.tail, m.score())),
+            max: self.max.as_ref().filter(|_| !self.first).map(|m| (m.loss, m.tail, m.score())),
             max_cost: self.max.as_ref().map_or(f64::NAN, |m| m.cost),
             threshold: self.threshold,
             min: self.min.as_ref().map(|m| (m.cost, m.loss, m.tail)),
@@ -1493,13 +1499,21 @@ impl<'a> Worker<'a> {
         let (mounted, cost) = self.p.graph.mount(&self.p.model.mounts, &config)?;
         self.stats[self.view.stage_index()].layouts += 1;
         let t_leaf = std::time::Instant::now();
-        let tuned = best_tuning(self.p, self.b, &config, &mounted, cost, &mut self.tune, n.ties.as_deref())?;
+        // Later phases need each price's best row, not only one that beats Max.
+        self.tune.beat = if self.opts.max_only && self.view.stage == Stage::Max { self.view.max.map(|m| (m.0, m.1, self.view.max_cost)) } else { None };
+        let tuned = best_tuning(self.p, self.b, &config, &mounted, cost, &mut self.tune, n.ties.as_deref());
+        self.tune.beat = None;
+        let tuned = tuned?;
         self.prof[3] += t_leaf.elapsed().as_secs_f64();
         if self.tune.stopped {
             // The tuning was cut short: the layout stays open (its partial row, a real build, may still be offered).
             self.to_push.push(n.clone());
         }
         if let Some(row) = tuned {
+            if self.opts.first && !self.tune.stopped {
+                // Under a tighter limit another tuning of this layout may still fit.
+                self.to_push.push(n.clone());
+            }
             if std::env::var_os("ACCEL_LEAF_TRACE").is_some() {
                 eprintln!("leaf lb {} pinned {} exact {} {:?} {} {}", n.loss, n.pinned, row.loss, row.tail, row.cost, row.config_key);
             }
@@ -2146,6 +2160,7 @@ impl<'a> Search<'a> {
         let pool = Arc::new(Pool::new(threads));
         let shared = Arc::new(
             Mutex::new(Shared {
+                first: self.opts.first,
                 stage: match &resume {
                     Some(r) => stage_of(&r.stage)?,
                     None if self.opts.differ.is_some() => Stage::Top,
@@ -2246,21 +2261,22 @@ impl<'a> Search<'a> {
                     }
                 }
                 let chunk = todo.len().div_ceil(threads).max(1);
-                let bounded: Vec<Vec<(Node, bool)>> = std::thread::scope(|scope| {
-                    let jobs: Vec<_> = workers.iter_mut().zip(todo.chunks(chunk)).map(|(w, part)| {
-                        scope.spawn(move || {
-                            let out: Vec<(Node, bool)> = part.iter()
-                                .filter_map(|((assign, depth, cost), park)| w.bound(assign, *depth, *cost).map(|b| (b, *park)))
-                                .collect();
-                            w.nodes = 0;
-                            w.unflushed = 0;
-                            w.stats = Default::default();
-                            w.pinned_tunings = 0;
-                            out
-                        })
-                    }).collect();
-                    jobs.into_iter().map(|j| j.join().unwrap_or_default()).collect()
-                });
+                fn again(w: &mut Worker, part: &[((Vec<u16>, usize, f64), bool)]) -> Vec<(Node, bool)> {
+                    let out = part.iter()
+                        .filter_map(|((assign, depth, cost), park)| w.bound(assign, *depth, *cost).map(|b| (b, *park)))
+                        .collect();
+                    w.nodes = 0;
+                    w.unflushed = 0;
+                    w.stats = Default::default();
+                    w.pinned_tunings = 0;
+                    out
+                }
+                // WebAssembly has no threads: one worker bounds them here.
+                let bounded: Vec<Vec<(Node, bool)>> = if threads == 1 { vec![again(&mut workers[0], &todo)] } else { std::thread::scope(|scope| {
+                    let jobs: Vec<_> = workers.iter_mut().zip(todo.chunks(chunk)).map(|(w, part)| scope.spawn(move || again(w, part))).collect();
+                    // A lost part would be missing from the proof.
+                    jobs.into_iter().map(|j| j.join().expect("bounding the saved nodes")).collect()
+                }) };
                 let q = pool.queues.len();
                 for (k, part) in bounded.into_iter().enumerate() {
                     let (parked, open): (Vec<(Node, bool)>, Vec<(Node, bool)>) = part.into_iter().partition(|(_, park)| *park);
@@ -2496,7 +2512,7 @@ mod tests {
         let mut archive = BTreeMap::new();
         archive.insert(0, row(0.0, 0.0, "stock"));
         archive.insert(10, max.clone());
-        let g = Shared { stage: Stage::Done, archive, max: Some(max), threshold: f64::NEG_INFINITY, min: None, balanced: None,
+        let g = Shared { first: false, stage: Stage::Done, archive, max: Some(max), threshold: f64::NEG_INFINITY, min: None, balanced: None,
             balanced_merit: f64::NEG_INFINITY, line: None, error: None, differ: None, apart: None, by_parts: HashMap::new(),
             top: Arc::new([None, None, None]), horizon: f64::INFINITY, walk: false };
         let (mx, mn, bal) = picks(&g, true);
@@ -2517,7 +2533,7 @@ mod tests {
             items: vec![HashMap::from([("a".into(), 1), ("b".into(), 2)]); 3],
         };
         let build = |loss: f64, item: &str| Row { config: slots.iter().map(|s| (s.to_string(), item.to_string())).collect(), ..row(loss, 1.0, item) };
-        let mut g = Shared { stage: Stage::Top, archive: BTreeMap::new(), max: None, threshold: f64::NEG_INFINITY, min: None, balanced: None,
+        let mut g = Shared { first: false, stage: Stage::Top, archive: BTreeMap::new(), max: None, threshold: f64::NEG_INFINITY, min: None, balanced: None,
             balanced_merit: f64::NEG_INFINITY, line: None, error: None, differ: Some(Arc::new(differ)), apart: None, by_parts: HashMap::new(),
             top: Arc::new([None, None, None]), horizon: f64::INFINITY, walk: false };
         g.offer(build(10.0, "a"));

@@ -132,6 +132,8 @@ pub struct TuneStats {
     /// primary key: once the loss is fixed, the tiebreak-only controls stay at default instead of `tail_tuning`
     /// (M4A1 [ADS time, perceived recoil]: 2 s per pin). The row's later entries are then not the layout's best.
     pub loss_only: bool,
+    /// Full tunings of a search for Max alone: its incumbent (loss, tail, price). Tunings that rank after it are skipped.
+    pub beat: Option<(f64, Tail, f64)>,
     /// When set, tunings with loss above it are not explored (`cut` records that one was skipped): a None result
     /// with `cut` then means "every tuning's loss exceeds the cutoff", not "cannot be scored".
     pub cutoff: Option<f64>,
@@ -772,8 +774,15 @@ pub fn best_tuning(
                 stats.cut = true;
                 continue;
             }
+            // Rows rank by loss, tail, price: a box whose bounds already rank after a row holds nothing better.
+            let after = |loss: f64, tail: &Tail| loss_lb > loss || loss_lb == loss && tail_lb.cmp_lex(tail) == Ordering::Greater;
+            if let Some((loss, tail, price)) = &stats.beat {
+                if after(*loss, tail) || loss_lb == *loss && cost > *price && tail_lb.cmp_lex(tail) == Ordering::Equal {
+                    continue;
+                }
+            }
             if let Some(bst) = best.as_ref() {
-                if loss_lb > bst.loss {
+                if loss_lb > bst.loss || !stats.loss_only && after(bst.loss, &bst.tail) {
                     continue;
                 }
                 // A pin whose tie record overflowed keeps only the exact loss (`pinned_loss` drops the ties and

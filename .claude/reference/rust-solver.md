@@ -66,7 +66,7 @@ A rule that forbids or allows builds lives in several places; a change is done w
 ## Search
 
 - **Phases.** Detonation runs Max, Min, Balanced in turn over one best-first frontier. Warfare runs Max only. Operations runs one phase, `Stage::Top`, for Max and its alternates.
-- **Decision order** puts the barrel's subtree (root socket 2) right after the barrel (`--blocks none` turns it off). Operations decides the parts that count as a difference first.
+- **Decision order** goes by influence on the loss, hosts first (`--blocks <path,...>` decides a host's subtree as one choice). Operations decides the parts that count as a difference first.
 - **Pinning.** A node whose open slots cannot change the loss is pinned to its exact loss.
 - **Frontier.** A set of locked heaps (`Pool`): push to a random heap, pop the better top of two. `pending` counts open plus held nodes and ends a phase at 0. Past `--frontier-cap` nodes are dived; past `--park-cap` the next phase restarts from the root.
 - **Incumbents** sit behind their own lock with a version counter. A worker re-reads them before claiming and before starting a pinned tuning, because a stale cutoff made run times bimodal.

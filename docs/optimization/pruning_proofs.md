@@ -1687,8 +1687,9 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 
 - **Recoil cap.** `recoil_max` drops a box when the loss's lower bound exceeds the cap, and `Bounder::exact` drops a build whose loss does. Every build in the box has at least that loss, so no fitting build is lost.
 - **Nothing faster.** Fitting builds under pace limit t are a subset of those under any t' > t. So one finished search with no build at `none_below` proves every lower limit empty. The result is certified only when v ≤ `none_below` × precision.
-- **Shared tables.** Steps differ only in one limit's value. It is read by `stat_bounds` and `Limits::meets` alone, never while the `Bounder`'s tables, the decision order, symmetry or packages are built (those read which stats are limited, not how tightly), so one `Bounder` serves every step (`Evaluator::set_limit`). Each step has its own search state, so no pin or incumbent carries over.
+- **Shared tables.** Steps differ only in one limit's value. It is read by `stat_bounds` and `Limits::meets` alone, never while the `Bounder`'s tables, the decision order, symmetry or packages are built (those read which stats are limited, not how tightly), so one `Bounder` serves every step (`Evaluator::set_limit`). No pin or incumbent carries over from step to step.
 - **First build.** A step that stops at its first build proves nothing and only lowers v.
+- **Continued steps** (`Saved::tighter`). The limit only falls, so the next step takes over the open nodes instead of starting at the root. Under `Options::first` a node is closed only when no completion meets the limits and the cap, or none differs enough from the earlier builds; both stay true under a tighter limit. The found row closes nothing: workers do not see it as an incumbent, and its own layout stays open, as another tuning of it may still fit. Only the decided parts are kept; every bound and pin is computed again under the new limit. So a finished step still covers every build.
 - **Steps.** Every step tests v / precision itself: proving that empty is all the result promises. The comparison allows a relative 1e-12 for the division, or a step could repeat for ever.
 - **Local step** (`search.rs` `quicken`). Between proofs, a found build is taken faster by retuning it and by swapping one slot at a time. It only lowers v: each build is legal, within budget, far enough from the earlier builds, and scored exactly by `best_tuning` under the same limits and cap. Its tuning budget can miss a faster build but proves nothing, and `none_below` moves only on a finished search.
 
@@ -1710,6 +1711,10 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 **Recoil cap as a cutoff** (`View::recoil_max`).
 - *Claim:* with a recoil cap, no tuning above it needs exploring, and a node whose loss bound is above it holds no row.
 - *Proof:* `Bounder::exact` refuses every build whose loss exceeds the cap, so none can be offered. A pin cut off there returns `Above(cap)`, which holds for its core, and the node is then dropped by the same test. Custom lists have no cap.
+
+**Handling and price in a full tuning** (`TuneStats::beat`, `View::could_beat`).
+- *Claim:* in a search for Max alone, a box of tunings, or a node, may be dropped when its bounds rank after a known row by loss, then tail, then price.
+- *Proof:* `compare_rows` ranks by exactly that. With loss bound l and tail bound t, every row in the box has a loss above l, or loss l and a tail of at least t; if (l, t) ranks after the row's (loss, tail), so does every such row. On a full tie the build's price, or a node's `cost_lb`, decides; equal prices stay, as the build's text breaks that tie. Min and Balanced need the best row at each price, so `beat` is set only with `max_only`. A node dropped this way is still parked for them, as before. Pinned tunings, which list every tie, do not use it.
 
 **Parts that write nothing** (`Contrib::plus`, `hull`): a field with no terms is exactly 0 or 1, so the other side's enclosure stands without rounding outward again.
 

@@ -347,13 +347,12 @@ fn solve(args: &[String]) -> Result<i32, String> {
     // slot of its host. (Any order is exact; this one makes bounds tight early.)
     {
         let n = legality.groups.len();
-        // Blocks (ticket 03, ruled 2026-12-05): a block host's subtree follows it contiguously. Default: the barrel,
-        // i.e. the weapon's root slot with socket id 2 (CI-19 80.8k -> 40.4k nodes, MP5 +4%, others unchanged).
-        // `--blocks none` turns it off; `--blocks <path,...>` sets the hosts.
+        // Blocks (ticket 03): `--blocks <path,...>` makes a host's subtree follow it contiguously, as one choice. Off by
+        // default: with the barrel as one, .357 bounded every mix of its patches and lasers (980k nodes, 955 without),
+        // and no weapon's quick search was faster (2026-12-26).
         let blocks: Vec<String> = match flag(args, "--blocks") {
-            Some("none") => Vec::new(),
-            Some(v) => v.split(',').map(String::from).collect(),
-            None => prepared.model.mounts.groups.iter().filter(|g| g.path.is_empty()).flat_map(|g| g.slots.iter()).filter(|s| s.socket_id == 2).map(|s| s.path.clone()).collect(),
+            Some(v) if v != "none" => v.split(',').map(String::from).collect(),
+            _ => Vec::new(),
         };
         // Influence reads the plain bound (no joint kick bound): a joint-aware order took M4A1 kick-only Max from 45k to
         // 3.7k nodes but QJB 201 50/50 from 7.5M to 9.6M (1 thread, 2026-12-07); the order is its own experiment.
@@ -725,21 +724,23 @@ fn quick_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     let started = std::time::Instant::now();
     let left = || if opts.seconds > 0.0 { opts.seconds - started.elapsed().as_secs_f64() } else { f64::INFINITY };
     let over = || STOP_ASKED.load(AtomicOrdering::SeqCst) || left() <= 0.0;
-    let step = |b: &Bounder, first: bool, share: f64| {
+    let step = |b: &Bounder, first: bool, share: f64, resume: Option<solver::search::Saved>| {
         let seconds = if opts.seconds > 0.0 { (opts.seconds * share).min(left()).max(0.01) } else { 0.0 };
-        Search::new(p, b, legality, Options { first, seconds, ..opts.clone() }).run()
+        Search::new(p, b, legality, Options { first, seconds, resume, ..opts.clone() }).run()
     };
     let mut value = b.eval.limits.stats[i].limit;
-    let (mut below, mut best) = (0.0f64, None);
+    let (mut below, mut best, mut open) = (0.0f64, None, None);
     // Relative slack for the division by the precision; far below what it promises.
     let reach = q.precision * (1.0 + 1e-12);
-    // Each step proves that nothing fits at value / precision, or finds a build there, which `quicken` takes as far as it can.
+    // Each step proves that nothing fits at value / precision, or finds a build there, which `quicken` takes as far as it
+    // can. The limit only tightens, so the next step continues with the nodes still open.
     while value > below * reach && !over() {
         let limit = value / q.precision;
         b.eval.set_limit(i, limit);
-        let mut out = step(b, true, 1.0)?;
+        let mut out = step(b, true, 1.0, open.take())?;
+        open = out.saved.take().map(solver::search::Saved::tighter);
         clear_own_stop(&opts);
-        eprintln!("quick {label}: limit {limit:.3} found {} proven {} {:.1} s", out.max.is_some(), out.proven[0], started.elapsed().as_secs_f64());
+        eprintln!("quick {label}: limit {limit:.3} found {} proven {} {} nodes {:.1} s", out.max.is_some(), out.proven[0], out.total_nodes, started.elapsed().as_secs_f64());
         let Some(row) = out.max.take() else {
             if out.proven[0] {
                 below = limit;
@@ -763,7 +764,7 @@ fn quick_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         Some(found) if over() => found,
         found => {
             // Less recoil at this pace is a bonus outside the claim: it must not take the alternates' time.
-            let last = step(b, false, if best_found { 0.05 } else { 1.0 })?;
+            let last = step(b, false, if best_found { 0.05 } else { 1.0 }, None)?;
             eprintln!("quick {label}: least recoil {:?} proven {} {:.1} s", last.max.as_ref().map(|r| r.loss), last.proven[0], started.elapsed().as_secs_f64());
             match found {
                 Some(f) if last.max.as_ref().is_none_or(|r| r.loss > f.max.as_ref().unwrap().loss) => f,
@@ -805,14 +806,15 @@ fn quick_alternates_search(p: &Prepared, b: &mut Bounder, free: &Bounder, legali
         if left <= 0.0 || STOP_ASKED.load(AtomicOrdering::SeqCst) {
             return Ok((rows, false));
         }
-        // The first alternate leaves half of the time to the second; within each, half goes to its least recoil.
-        let share = if opts.seconds > 0.0 { if rows.is_empty() { left / 2.0 } else { left } } else { 0.0 };
+        // The second alternate is certified only when the first is, so the first may use most of the time (M249 needs 3/4);
+        // within each, half goes to its least recoil.
+        let share = if opts.seconds > 0.0 { if rows.is_empty() { left * 0.8 } else { left } } else { 0.0 };
         let begun = std::time::Instant::now();
         let here = Arc::new(apart);
         clear_own_stop(&opts);
         let least = Search::new(p, free, legality, Options { apart: Some(here.clone()), seconds: share / 2.0, ..opts.clone() }).run()?;
         clear_own_stop(&opts);
-        eprintln!("quick {label}: least {:?} proven {} {:.1} s", least.max.as_ref().map(|r| r.loss), least.proven[0], begun.elapsed().as_secs_f64());
+        eprintln!("quick {label}: least {:?} proven {} {} nodes {:.1} s", least.max.as_ref().map(|r| r.loss), least.proven[0], least.total_nodes, begun.elapsed().as_secs_f64());
         let Some(row) = least.max else { return Ok((rows, least.proven[0])) };
         for &(i, limit) in &raised {
             let own = limited_value(p, b, i, &row)?;
