@@ -163,6 +163,7 @@ async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, pr
   if (!max || out.objective || out.exit === 1) return out;
   if (signal?.aborted || seconds < 0) {
     out.quick_note = 'Max is the lowest-recoil build: no faster one was looked for before the search ended.';
+    out.quick_proven = {quick: false, alternates: false};
     if (solverRequest.alternates) out.alternates_note = alternatesNote(0, false);
     return out;
   }
@@ -181,6 +182,8 @@ async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, pr
   };
   if (quick.note) out.quick_note = quick.note;
   else add(quick, 'Quick');
+  // `out.quick_proven`: is the quick build (or that there is none), and are the alternates, proven? For the tools that compare solvers.
+  out.quick_proven = {quick: certified && quick.certified, alternates: false};
   if (!solverRequest.alternates) return out;
   const difference = createDifference({pack, mode, kernel: modules.kernel, costs: mode === 'bd' ? shop.partCosts : prices});
   const shown = [out.results.find(row => row.label === 'Quick') ?? max];
@@ -193,6 +196,7 @@ async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, pr
     shown.push(alternate.row);
   }
   if (shown.length < 3) out.alternates_note = alternatesNote(shown.length - 1, quick.complete === true && certified);
+  out.quick_proven.alternates = out.quick_proven.quick && certified && (shown.length === 3 || quick.complete === true);
   return out;
 }
 

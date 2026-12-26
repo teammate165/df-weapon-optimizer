@@ -61,7 +61,7 @@ A rule that forbids or allows builds lives in several places; a change is done w
 - **Brute force:** all four `selections(sockets)` loops in `tests/native_oracle.mjs`. Left out, the oracle reports a better build that the rule forbids.
 - **Tests and docs:** `tests/special_effects.mjs`, `tests/test_special_effects.py`, `docs/mechanics/special_effects_and_lasers.md`.
 - **Baseline:** check that every changed benchmark row's old build broke the rule, then `verify_rust.mjs --accept`.
-- **Speed:** `tools/bench_wasm.mjs` before and after. The riser rule slowed proofs on hard weapons with every gate green.
+- **Speed:** `tools/bench_wasm.mjs`, with a baseline from before the change. The riser rule slowed proofs on hard weapons with every gate green.
 
 ## Search
 

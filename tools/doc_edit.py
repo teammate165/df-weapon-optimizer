@@ -3,7 +3,7 @@
     from doc_edit import edit, replace_line
     edit('TODO.md', [(old, new), ...])          # each `old` must occur exactly once, else nothing is written
     edit_files({'a.md': [(old, new)], 'b.py': [...]})   # the same across files: one bad match writes none of them
-    replace_line('docs/handoff.md', '2. **FS-12', 'new line')  # the one line starting at that unique marker
+    replace_line('TODO.md', '2. **FS-12', 'new line')  # the one line starting at that unique marker
 
 Files are read and written as UTF-8 with LF line endings.
 """

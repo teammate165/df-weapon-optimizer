@@ -4,7 +4,7 @@
 //
 //   node tools/diff_rust.mjs --control <exe> [--binary <exe>] [--data <export>/data]
 //        [--weapons <id,id>|bench|all] [--modes bd,sol,mp] [--weights default,pattern,camera,kick,...]
-//        [--limits adsTime:-4%,adsTime:-10%] [--seconds 30] [--concurrency 4] [--out <summary.json>]
+//        [--quick] [--limits adsTime:-4%,adsTime:-10%] [--seconds 30] [--concurrency 4] [--out <summary.json>]
 //
 // --control is the build before the change (copy it to .scratch/rust/control-<sha>.exe before rebuilding);
 // --binary defaults to solver/target/release. --weapons bench (default) takes the benchmark file's weapons; all
@@ -16,6 +16,9 @@
 // JavaScript (tools/rust_solve.mjs), so a replay mismatch is an error, not a difference.
 // --limits adds each case again under each stat limit, set relative to that stat on the case's unlimited best Max (an
 // ADS time limit 4% below it binds). Bounds that only run under stat limits are untested without it.
+// --quick runs the site's whole search: Max, then Quick and (Operations) its alternates; defaults to --modes sol and the
+// builder's weights. Two certified Quick builds may differ within QUICK_PRECISION, which counts as a tie; a build quicker
+// than the other solver's certified Quick allows is a different.
 //
 // Outcomes per case: identical (both certified, same certificates), tie (same cost, loss and Handling per
 // category but another build or tune: an equally optimal witness, e.g. a tune that writes nothing the weights read;
@@ -29,17 +32,21 @@ import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import {cpus} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {detailedStatValues} from './detailed_stat_values.mjs';
+import {QUICK_PRECISION} from './quick_build.mjs';
 import {DEFAULT_BINARY, solveRust} from './rust_solve.mjs';
 import {DEFAULT_DATA, fail, loadRuntime, loadWeapon, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
 import {SHARED_SUPPRESSORS} from './timed_recoil.mjs';
 
 const usage = `node tools/diff_rust.mjs --control <exe> [--binary <exe>] [--data <dir>] [--weapons <ids>|bench|all]
   [--modes bd] [--weights default,pattern,camera,kick | --objectives grid|<name,...>|'<json list>'] [--seconds 30]
-  [--limits adsTime:-4%,...] [--concurrency 4] [--out <json>]`;
-const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {control: undefined, binary: DEFAULT_BINARY,
-  data: undefined, weapons: 'bench', modes: 'bd', weights: 'default,pattern,camera,kick', seconds: '30',
+  [--quick] [--limits adsTime:-4%,...] [--concurrency 4] [--out <json>]`;
+const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['quick'], defaults: {control: undefined, binary: DEFAULT_BINARY,
+  data: undefined, weapons: 'bench', modes: undefined, weights: undefined, seconds: '30',
   concurrency: '4', out: undefined, objectives: undefined, limits: undefined}});
 if (!flags.control) fail('Missing --control <exe>', usage);
+if (flags.quick && flags.objectives) fail('--quick is for Low Recoil, not --objectives', usage);
+flags.modes ??= flags.quick ? 'sol' : 'bd';
+flags.weights ??= flags.quick ? 'default' : 'default,pattern,camera,kick';
 
 const SETS = {
   default: {...defaultRecoilWeights},
@@ -83,8 +90,17 @@ function weaponList() {
 
 const certificate = out => JSON.stringify(out.results.map(({label, cost, loss, handling, tail, config, tunes}) =>
   [label, cost, loss, tail ?? handling, (config ?? []).map(m => m.slotPath + '=' + m.itemId).sort().join(','), tunes ?? {}]));
-/** The certified values alone (label, cost, loss, Handling), bit for bit. */
-const values = key => JSON.stringify(JSON.parse(key).map(row => row.slice(0, 4)));
+/** The certified values alone (label, cost, loss, Handling), bit for bit; with --quick only Max's, the rest hold within a precision. */
+const values = key => JSON.stringify(JSON.parse(key).slice(0, flags.quick ? 1 : undefined).map(row => row.slice(0, 4)));
+
+/** What --quick compares: Max's certificate (the cap both solvers worked under) and the pace of Quick, or of Max without one. */
+async function quickFacts(out, {weapon, mode}) {
+  const max = out.results[0], row = out.results.find(r => r.label === 'Quick') ?? max;
+  if (!max) return null;
+  const {modules} = await loadRuntime(), {pack} = loadWeapon(flags.data, weapon);
+  return {proven: out.quick_proven.quick, max: max.status === 'certified' ? certificate({results: [max]}) : null,
+    pace: detailedStatValues(pack, mode, modules.curves.o(pack, row.config, mode), row.tunes ?? {}, modules, undefined, ['aimPace']).aimPace};
+}
 
 const concurrency = Math.max(1, Number(flags.concurrency));
 const threads = Math.max(1, Math.floor(cpus().length / concurrency));
@@ -119,9 +135,11 @@ async function side(c, binary, seconds, threads) {
   const started = performance.now();
   try {
     const out = await solveRust({weapon: c.weapon, mode: c.mode, weights: c.request.weights, request: c.request, seconds, binary,
-      data: flags.data, threads});
-    return {exit: out.exit, wall_s: (performance.now() - started) / 1e3, nodes: out.stats.nodes,
-      certificate: out.exit === 0 ? certificate(out) : null, max: {proven: out.exit === 0 || out.results[0]?.status === 'certified',
+      data: flags.data, threads, quick: Boolean(flags.quick)});
+    const wall_s = (performance.now() - started) / 1e3, proven = out.quick_proven;
+    const exit = out.exit === 0 && proven && !(proven.quick && (c.mode !== 'sol' || proven.alternates)) ? 2 : out.exit;
+    return {exit, wall_s, nodes: out.stats.nodes, ...(flags.quick && out.exit !== 1 ? {quick: await quickFacts(out, c)} : {}),
+      certificate: exit === 0 ? certificate(out) : null, max: {proven: out.exit === 0 || out.results[0]?.status === 'certified',
         loss: out.results[0]?.loss ?? Infinity}};
   } catch (error) {
     // Every case would fail the same way.
@@ -135,13 +153,14 @@ async function side(c, binary, seconds, threads) {
 
 function outcome(control, treatment) {
   if (control.exit === 1 || treatment.exit === 1) return 'error';
+  // Every row replays, so a real build better than a certified Max, or quicker than a certified Quick allows, disproves that certificate.
+  const beaten = (a, b) => a.max.proven && b.max.loss < a.max.loss
+    || a.quick?.proven && a.quick.max === b.quick?.max && b.quick.pace < a.quick.pace / QUICK_PRECISION * (1 - 1e-9);
+  if (beaten(control, treatment) || beaten(treatment, control)) return 'different';
   if (control.exit === 0 && treatment.exit === 0) {
     if (control.certificate === treatment.certificate) return 'identical';
     return values(control.certificate) === values(treatment.certificate) ? 'tie' : 'different';
   }
-  // Every row replays, so a real build better than a certified Max disproves that certificate.
-  const beaten = (a, b) => a.max.proven && b.max.loss < a.max.loss;
-  if (beaten(control, treatment) || beaten(treatment, control)) return 'different';
   if (treatment.exit === 0) return 'new';
   if (control.exit === 0) return 'lost';
   return 'open';

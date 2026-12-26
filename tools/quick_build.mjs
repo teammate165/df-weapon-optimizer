@@ -15,7 +15,7 @@ export const QUICK_PRECISION = 1.02;
 export const firstRequest = request => request.alternates ? {...request, alternates: false, max_only: true} : request;
 
 /** Solve for the quick build, and in Operations its alternates. `max`: the finished search's Max row; `solve(request)`: one solve on the same model.
- * Returns {row, limits, recoilMax, certified, versus} or {note}; `row` is the solver's, not yet replayed. `alternates`:
+ * Returns {row, limits, recoilMax, certified, versus} or {note, certified}; `row` is the solver's, not yet replayed. `alternates`:
  * [{row, limits, recoilMax, certified, versus}], `complete`: a missing one is proven not to exist. */
 export async function solveQuick({solve, pack, mode, modules, solverRequest, limits = {}, max}) {
   const values = row => detailedStatValues(pack, mode, modules.curves.o(pack, row.config.map(({slotPath, itemId}) => ({slotPath, itemId})), mode),
@@ -36,7 +36,7 @@ export async function solveQuick({solve, pack, mode, modules, solverRequest, lim
   const rest = alternates ? {complete: out.quick?.alternates_complete === true, alternates: others.map(({held, ...row}) =>
     ({row, limits: held.limits, recoilMax: held.recoil_max, certified: row.status === 'certified' && !out.stopped, versus: versus(row, values(row))}))} : {};
   if (!row || got.aimPace >= own.aimPace) {
-    return {...rest, note: certified ? 'Max is the lowest-recoil build: nothing aims faster while its recoil feels as low.'
+    return {...rest, certified, note: certified ? 'Max is the lowest-recoil build: nothing aims faster while its recoil feels as low.'
       : 'Max is the lowest-recoil build: no faster one was found before the search ended.'};
   }
   return {...rest, row, limits: {...quickLimits, aimPace: got.aimPace}, recoilMax, certified, versus: versus(row, got)};

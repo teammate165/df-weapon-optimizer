@@ -25,6 +25,7 @@ Known gaps left by finished items:
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
 - [x] **Site: certify most searches within 30 s** on one core (2026-12-26): 68 of 69 weapons certify every result, all 69 Quick ([cause and numbers](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-sites-30-seconds)).
+- [x] The site's Quick search is guarded (2026-12-26): `diff_rust --quick` compares two solvers on it, and `bench_wasm.mjs` fails when a weapon loses a certificate it had in 30 s.
 - [x] **Slow solves: tight ADS limits, QJB201, Warfare** (2026-12-26). SG552 Warfare in WASM 432.7 to 1.8 s, QJB201 over 50 to 0.6 s on one thread (0.8 s at 50/50; the user accepted this over the 0.5 s target), AKM 300 ms with the suppressor locked 0.15 to 0.3 s, M4A1 260 to 320 ms certified in 4 to 11 s ([causes](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-open-slowdowns-six-causes)).
 - [x] A lock on a part hidden in Detonation ends as no build in the Rust solver, native and WASM; Coordinate passes already refused it (2026-12-26). The lock had become a constant rule that no slot change ever triggered (`legal.rs`).
 - [x] Sideways weight 4 kept for burst and single fire: the user preferred more climb over more sideways on the SKS, as scored (2026-12-26). [Tests](docs/optimization/recoil_generator.md#burst-and-single-fire-2026-12-25)

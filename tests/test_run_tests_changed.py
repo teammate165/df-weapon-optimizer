@@ -37,6 +37,9 @@ class GatesTest(unittest.TestCase):
             self.assertIn(self.BROWSER, run_tests.gates_for([path]), path)
         self.assertEqual(run_tests.gates_for(['TODO.md', 'tools/sweep_cases.mjs']), [])
 
+    def test_solver_needs_the_site_benchmark(self):
+        self.assertIn('node tools/bench_wasm.mjs', run_tests.gates_for(['solver/rust/src/chart.rs']))
+
     def test_last_line_names_open_gates(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):

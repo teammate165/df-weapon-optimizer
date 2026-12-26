@@ -14,7 +14,7 @@ self-checks. --browser builds .scratch/browser-export, serves it and runs the br
 instead (Playwright and Chrome: tests/README.md).
 The gitignored inputs are checked first (tools/local_inputs.py).
 --changed follows each test's imports and the scripts it spawns (a test that reaches the Rust binary also
-depends on solver/); its last line names the gates it does not run (STILL TO RUN: verify/diff, browser suite).
+depends on solver/); its last line names the gates it does not run (STILL TO RUN: verify/diff, site benchmark, browser suite).
 A test over twice its last passing time is reported SLOW, and one over four times (2 min at least) is stopped as TOO SLOW;
 --allow-slow lets it finish, for a busy machine or a slowdown you accept.
 A green run stamps the tree (all files, staged or not), so the same run on an unchanged tree reports
@@ -58,7 +58,7 @@ RUST = 'rust_scoring'
 RUST_INTERFACE = 'rust_interface'
 # Progress hook lines (--hook-ms) leave the search unchanged; the overhead timing is a manual run.
 RUST_SESSION = 'rust_session'
-# The browser's WebAssembly runner vs native: needs the wasm32-wasip1 build (see docs/github_pages.md).
+# The browser's WebAssembly runner vs native: needs the wasm32-wasip1 build (see docs/builder/github_pages.md).
 WASM_SOLVER = 'wasm_solver'
 WASM_SOLVER_FILE = ROOT / 'solver/target/wasm32-wasip1/release/solver.wasm'
 # These run the built solver: without it they are listed in the final line, and the tree is not stamped green.
@@ -261,7 +261,8 @@ def gates_for(changed):
     gates = []
     solver = any(path.startswith('solver/') for path in changed)
     if solver or any(path.startswith('tools/rust') for path in changed):
-        gates.append('node tools/verify_rust.mjs, then node tools/diff_rust.mjs --control <old binary>')
+        gates.append('node tools/verify_rust.mjs, then node tools/diff_rust.mjs --control <old binary>, again with --quick --weapons all')
+        gates.append('node tools/bench_wasm.mjs')
     browser_tests = {f'tests/{name}.cjs' for chain in BROWSER for name in chain}
     if solver or any(path.startswith('builder/') for path in changed) \
             or {'tools/build_github_pages.py', *page_modules(), *browser_tests} & set(changed):

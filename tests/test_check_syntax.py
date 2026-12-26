@@ -33,5 +33,11 @@ class RetiredTermsTest(unittest.TestCase):
         self.assertEqual(self.errors('+Exact ordinary', 'docs/archive/a.md'), [])
 
 
+class DocPathTest(unittest.TestCase):
+    def test_names_only_the_missing_path(self):
+        lines = ['tools/a.py:3:docs/here.md', 'tools/a.py:9:docs/gone.md']
+        self.assertEqual(check_syntax.doc_path_errors(lines, {'docs/here.md'}), ['tools/a.py:9: docs/gone.md does not exist'])
+
+
 if __name__ == '__main__':
     unittest.main()

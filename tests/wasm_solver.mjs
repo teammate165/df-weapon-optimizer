@@ -11,6 +11,7 @@ import {join} from 'node:path';
 import {Worker} from 'node:worker_threads';
 import {exportModel} from '../tools/export_rust_model.mjs';
 import {loadWeapon, parseFlags, REPO} from '../tools/proof_cli.mjs';
+import {prepareSolve, solveAndCheck} from '../tools/rust_core.mjs';
 import {compileWasm, runWasm, solveWasm, WASI_IMPORTS} from '../builder/wasm-solver.mjs';
 
 const {flags} = parseFlags(process.argv.slice(2), {usage: 'node tests/wasm_solver.mjs --data <dir> [--binary <exe>] [--wasm <file>]',
@@ -94,6 +95,20 @@ for (const weapon of ['18020000003', '18010000013']) {
   assert.equal(shape(out), shape(expected), 'quick build: WebAssembly differs from native');
   assert(found.length > 0 && found.at(-1).loss <= 12);
   console.log('AKM quick build: identical');
+}
+
+// The site's whole search (Max, Quick, both alternates): the same rows and proofs as native's.
+{
+  const mode = 'sol', weights = {pattern: 0.6, camera: 0.25, kick: 0.15}, request = {budget: 270000};
+  const {model, pack, shop, prices, modules} = await exportModel({weapon: '18010000006', mode, request, data: flags.data});
+  const whole = solve => solveAndCheck({pack, mode, weights, modules, shop, prices, ...prepareSolve({pack, mode, weights, request, modules}),
+    quick: true, solve: async solverRequest => solve(solverRequest)});
+  const expected = await whole(solverRequest => native(model, solverRequest));
+  const out = await whole(solverRequest => runWasm(module, {model, solverRequest}));
+  assert.deepEqual(expected.results.map(row => [row.label, row.status]), ['Max', 'Quick', 'Alternate 1', 'Alternate 2'].map(label => [label, 'certified']));
+  assert.deepEqual(expected.quick_proven, {quick: true, alternates: true});
+  assert.deepEqual([out.results, out.quick_proven], [expected.results, expected.quick_proven], 'whole search: WebAssembly differs from native');
+  console.log('AKM Quick and alternates: identical');
 }
 
 // Live Operations prices are nearly all different; the export's often tie. Without ties the patch packages once kept

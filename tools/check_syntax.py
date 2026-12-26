@@ -23,6 +23,7 @@ Two more guardrails:
   the shared CSS_WIDTHS and CSS_HEIGHTS breakpoints.
 - Retired terms (--staged only): a doc line a commit adds may not use a name GLOSSARY.md retired, unless the line
   says it is history (HISTORY_WORDS). Dated records and archives (HISTORY_DOCS) are exempt.
+- Doc paths: a Markdown path under docs/ named in code must exist (doc_path_errors).
 - Registered tests: every tests/*.mjs, *.cjs and *.py is named in tools/run_tests.py or listed in
   UNLISTED_TESTS (helpers and files another test runs), so no test silently never runs. Retire one into
   tests/archive/.
@@ -191,6 +192,25 @@ def staged_docs_diff():
                           cwd=ROOT, capture_output=True, check=True).stdout.decode('utf-8', 'replace')
 
 
+DOC_PATH = r'docs/[A-Za-z0-9_./-]+\.md'
+
+
+def doc_path_errors(lines, tracked):
+    """`lines`: `git grep -no` output (file:line:path); `tracked`: the files in the repo."""
+    return [f'{name}:{number}: {path} does not exist' for name, number, path in (line.split(':', 2) for line in lines)
+            if path not in tracked]
+
+
+def missing_doc_paths(staged):
+    found = subprocess.run(['git', 'grep', '-noE', *(['--cached'] if staged else []), DOC_PATH, '--', 'tools', 'tests', 'builder',
+                            'solver/rust/src', '.github', ':!tests/test_check_syntax.py'],
+                           cwd=ROOT, capture_output=True, text=True, encoding='utf-8', errors='replace')
+    if found.returncode > 1:
+        return [f'doc path check failed: {found.stderr.strip()}']
+    tracked = subprocess.run(['git', 'ls-files', '--', 'docs'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split('\n')
+    return doc_path_errors(found.stdout.splitlines(), set(tracked))
+
+
 # Test files tools/run_tests.py does not name, and why: a shared helper, or run by the listed test.
 UNLISTED_TESTS = {
     'site_check.cjs': 'helper shared by the browser tests',
@@ -226,7 +246,7 @@ def main():
         errors = [error for error in pool.map(check, names) if error]
         imports_failed, imports_report = imports.result()
     limit_errors = (word_limit_errors() + weapon_case_errors(names, args.staged) + todo_budget_errors(args.staged)
-                    + unregistered_test_errors(args.staged) + css_errors(read('builder/style.css', args.staged))
+                    + unregistered_test_errors(args.staged) + missing_doc_paths(args.staged) + css_errors(read('builder/style.css', args.staged))
                     + (retired_term_errors(staged_docs_diff()) if args.staged else []))
     for error in errors:
         print(error, file=sys.stderr)
@@ -234,7 +254,7 @@ def main():
         print(error, file=sys.stderr)
     print(f'syntax: {len(names) - len(errors)} of {len(names)} files ok')
     print(imports_report, file=sys.stderr if imports_failed else sys.stdout)
-    print(f'word limit, weapon ids, TODO budget, registered tests, stylesheet, retired terms: {"ok" if not limit_errors else f"{len(limit_errors)} errors"}')
+    print(f'word limit, weapon ids, TODO budget, registered tests, doc paths, stylesheet, retired terms: {"ok" if not limit_errors else f"{len(limit_errors)} errors"}')
     sys.exit(1 if errors or limit_errors or imports_failed else 0)
 
 
