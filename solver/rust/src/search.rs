@@ -2524,7 +2524,7 @@ impl<'a> Search<'a> {
             eprintln!("{}", crate::why::report());
         }
         if std::env::var_os("ACCEL_PROFILE").is_some() {
-            eprintln!("profile s (summed over workers): node bounds {:.1}, pinned tunings {:.1}, tie bounds {:.1}, leaf tunings {:.1}, frontier pop {:.1}, flush {:.1}, idle {:.1}, legality {:.1}, partial sliders {:.1}; frontier pushes {}",
+            eprintln!("profile s (summed over workers): node bounds {:.1}, pinned tunings {:.1}, tie bounds {:.1}, leaf tunings {:.1}, frontier pop {:.1}, flush {:.1}, idle {:.1}, legality {:.1}, priced bound {:.1}; frontier pushes {}",
                 prof[0], prof[1], prof[2], prof[3], prof[4], prof[5], prof[6], prof[7], prof[8], pool.seq.load(AtomicOrdering::Relaxed));
         }
         Ok(out)

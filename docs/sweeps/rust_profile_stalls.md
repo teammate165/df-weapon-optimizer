@@ -473,7 +473,7 @@ Result on the site: 68 of 69 weapons certify every result and all 69 Quick, medi
 
 **Cause.** In its last Quick proof only 144 nodes were left once the main parts were chosen, but they fanned out through sights, patches and rail parts to 173,000. All 19,446 pinned tunings in that proof ended the same way: no slider setting meets the limits and the cap. The sliders of the main parts already ruled each other out. The node bound cannot see that, because it takes every slider at its whole range at once.
 
-**Fix.** Before a node is expanded, the sliders of its mounted parts are set one by one with the open slots kept as a box (`tune::refuted`; [proof](../optimization/pruning_proofs.md#rust-solver-sliders-of-a-partial-build-2026-12-26)).
+**Fix.** Before a node is expanded, the sliders of its mounted parts are set one by one with the open slots kept as a box (`tune::refuted`; replaced on 2026-12-27 [below](#2026-12-27-priced-trade-offs)).
 
 | QBZ95-1, native, one thread | Before | After |
 |---|---|---|
@@ -499,3 +499,26 @@ Checked on every node it slowed M4A1, K416 and M249, where it seldom refutes: M4
 **Still a trade:** the easy weapons pay for checks that find nothing, and the constants were chosen on 6 to 11 hard weapons. The TODO item on a universal bound is the way out.
 
 **Checks:** `verify_rust` 25/25. `diff_rust` against `c2a60d7`: Quick on all 69 weapons, 156 cases with ADS limits and 221 Custom cases, 0 lost, 0 different (one case in each of the last two missed its cutoff under load and was identical alone). Wall time ×1.07, ×0.97 and ×1.00. Sampled bounds under an ADS limit: 69 of 69 weapons pass, and a copy that forgets the open slots fails.
+
+## 2026-12-27: priced trade-offs
+
+**Cause.** The node bound takes each stat's best on its own, so one slider counts as both low recoil and fast ADS. The partial slider check of 2026-12-26 patched one form of this, and needed a budget and a sampling rule because it slowed M4A1, K416 and M249.
+
+**Fix.** One bound sets recoil, the limits and the price against each other ([proof](../optimization/pruning_proofs.md#rust-solver-priced-trade-offs-2026-12-27)). It runs at every open node under a limit and before each new exact tuning. The slider check is removed.
+
+| Site search, WebAssembly, one thread, four weapons at once | Before (`706e781`) | After |
+|---|---|---|
+| All 69 weapons | 420 s | 305 s |
+| Worst (M249) | 26.8 s | 22.4 s |
+| M4A1 | 20.3 s | 15.2 s |
+| The 65 weapons the constants were not chosen on | 349 s | 249 s |
+
+Three runs before and four after, within about 0.3% in total. Every weapon certifies everything. SR9 is the only one slower by more than 0.1 s (2.4 to 2.6 s). Five weapons return another Quick build or alternate; its aim value is equal or up to 0.07% lower (2% is allowed).
+
+**What made it cheap:** the first version spent 50 s on four weapons, 83 to 95% of it in re-mixing the choices, which allocated on every step. Fixed arrays, one hull per main and round, and 8 rounds of 5 steps in place of 4 of 80 brought that to about 8 s.
+
+**Bug found on the way:** a fixed margin for the chart's 5-decimal rounding dropped tied best builds at low recoil (MP5 under an ADS limit, a certified row 8 credits too dear). The allowance is now derived from the rounding.
+
+**Tried and dropped** (ten weapons, one run each): the best build so far as the cap in place of the recoil cap, about 1%, for more code; the old slider check as a fallback, no effect.
+
+**Checks:** `verify_rust` 24/24. `diff_rust` against `706e781`: limits 312 cases, custom goals 442, Quick 69: 2 new, 0 lost, 0 different. Custom goals under an ADS limit take about 4% longer. Sampled bounds: 69 of 69 weapons.
