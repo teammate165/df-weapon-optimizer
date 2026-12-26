@@ -519,6 +519,6 @@ Three runs before and four after, within about 0.3% in total. Every weapon certi
 
 **Bug found on the way:** a fixed margin for the chart's 5-decimal rounding dropped tied best builds at low recoil (MP5 under an ADS limit, a certified row 8 credits too dear). The allowance is now derived from the rounding.
 
-**Tried and dropped** (ten weapons, one run each): the best build so far as the cap in place of the recoil cap, about 1%, for more code; the old slider check as a fallback, no effect.
+**Tried and dropped** (ten weapons, one run each): the best build so far as the cap in place of the recoil cap, about 1%, for more code; the old slider check as a fallback, no effect. Deciding slots that switch others on first: 265 to 278 s over 69 weapons, native (AKS-74 1.8 to 11.1 s), though K416 gains 36% from slot 38 first.
 
 **Checks:** `verify_rust` 24/24. `diff_rust` against `706e781`: limits 312 cases, custom goals 442, Quick 69: 2 new, 0 lost, 0 different. Custom goals under an ADS limit take about 4% longer. Sampled bounds: 69 of 69 weapons.
