@@ -262,11 +262,38 @@ function updateActions(){
  $('fire-timing-help').textContent=timing.length?`Also covers fire modes and firing schedules. Parts in kept slots stay. On this weapon: ${timing.map(name).join(', ')}.`:'No part changes the fire rate of this weapon.';
  $('excluded-count').textContent=`${plural(forbiddenParts.size,'part')} excluded`;
  $('excluded-count').title=[...forbiddenParts].map(name).join(', ');
- // A riser is a scope-category part too, but not a sight.
- $('sight-reminder').hidden=state.config.some(c=>state.locks.has(c.slotPath)&&state.catalog.slots[c.itemId]==='scope'&&!/riser/i.test(state.catalog.names[c.itemId]));
+ updateKeepReminder();
  $('clear-optimizer-constraints').hidden=!state.locks.size&&!forbiddenParts.size;
  $('clear-optimizer-constraints').disabled=state.busy;
  updateOptimizerSummaries();
+}
+// Sight and magazine are taste the search cannot know: say above Generate that it will choose them, until they are kept.
+function updateKeepReminder(){
+ // A riser is a scope-category part too, but not a sight.
+ const isSight=id=>state.catalog.slots[id]==='scope'&&!/riser/i.test(state.catalog.names[id]);
+ const slots=state.model?.build.slots??[],equipped=slot=>state.config.find(c=>c.slotPath===slot.slotPath)?.itemId;
+ const hidden=$('mode').value==='bd'?state.catalog.shop.hiddenItemIds:[];
+ const row=(id,{free,offered,kept,chosen,anyway=false})=>{
+  const own=offered.find(chosen),slot=own??offered[0],box=$(id),button=box.querySelector('button');
+  box.hidden=kept||!slot&&!anyway;
+  box.querySelector('.helper').textContent=own?`${name(equipped(own))} is not kept`:free;
+  button.hidden=!slot;button.textContent=own?'Keep equipped':'Choose yours';
+  button.onclick=()=>{
+   if(own){state.locks.add(own.slotPath);refreshLocks();return;}
+   const tile=[...document.querySelectorAll('[data-slot]')].find(t=>t.dataset.slot===slot.slotPath);
+   // On a phone the tile sits in one of two socket groups.
+   document.querySelector(`.slot-groups [data-slot-group=${tile.closest('.top-rail')?'accessories':'core'}]`).click();
+   tile.click();status(`Equip your ${id==='sight-reminder'?'sight':'magazine'}, then press “Keep this slot as-is”.`);
+  };
+  return !box.hidden;
+ };
+ const sights=slots.filter(s=>s.options.some(o=>isSight(o)&&!hidden.includes(o))).sort((a,b)=>(displaySocket(b)===11)-(displaySocket(a)===11));
+ const magazines=slots.filter(s=>sockets[s.socketId]==='Magazine'&&s.options.some(o=>!hidden.includes(o)));
+ // Some weapons take a sight only on a part the search may add, so that row shows without a slot too.
+ const shown=[row('sight-reminder',{free:'any, or none',offered:sights,anyway:true,chosen:s=>isSight(equipped(s)),
+   kept:state.config.some(c=>state.locks.has(c.slotPath)&&isSight(c.itemId))}),
+  row('magazine-reminder',{free:'any size',offered:magazines,chosen:equipped,kept:magazines.some(s=>state.locks.has(s.slotPath))})];
+ $('keep-reminder').hidden=!shown.some(Boolean);
 }
 $('exclude-fire-timing').onchange=updateOptimizerSummaries;
 $('forbid-part').onclick=()=>{

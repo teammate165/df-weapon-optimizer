@@ -393,9 +393,12 @@ const tileLayout = () => {
       assert.match(await quick.textContent(), /^Recoil feels -?[\d.]+% stronger than the lowest possible · ADS time \d+ → \d+ ms · ADS movement [\d.]+ → [\d.]+ m\/s$/);
       if (versus) assert(parseInt(await versus.textContent(), 10) >= 3);
     }
-    // The sight reminder shows until a sight is kept; a kept riser is not a sight.
-    const reminder = () => ops.$eval('#sight-reminder', p => !p.hidden && p.getBoundingClientRect().height > 0);
+    // The reminder above Generate names the sight and the magazine until each is kept; a kept riser is not a sight.
+    const reminder = (id = '#sight-reminder') => ops.$eval(id, p => p.getBoundingClientRect().height > 0);
     assert.equal(await reminder(), true, 'no sight kept');
+    assert.equal(await reminder('#magazine-reminder'), true, 'no magazine kept');
+    assert.deepEqual(await ops.$$eval('.opt-group>summary h3', titles => titles.filter(h => h.scrollWidth > h.clientWidth).map(h => h.textContent)), [],
+      'a long hint does not cover its group title');
     const keep = async item => {
       await ops.click('#builder-tab'); await ops.click('[data-slot="11"]'); await ops.click(`[data-part="${item}"]`);
       await ops.waitForSelector('#equip:not([disabled])'); await ops.click('#equip'); await ready(ops);
@@ -406,6 +409,16 @@ const tileLayout = () => {
     assert.equal(await reminder(), true, 'a kept riser is not a sight');
     await keep('13110000040');
     assert.equal(await reminder(), false, 'a sight is kept');
+    // Its button leads to the slot, then keeps what is equipped there.
+    await ops.click('#magazine-reminder button');
+    assert.equal(await ops.textContent('#slot-title'), 'Magazine');
+    await ops.click('#parts-list [data-part]:not([data-part=""])');
+    await ops.waitForSelector('#equip:not([disabled])'); await ops.click('#equip'); await ready(ops);
+    await ops.click('#optimizer-tab');
+    assert.match(await ops.textContent('#magazine-reminder'), /is not kept/);
+    await ops.click('#magazine-reminder button');
+    assert.equal(await reminder('#keep-reminder'), false, 'both are kept');
+    assert.equal(await ops.textContent('#kept-count'), '2 slots kept');
     // A budget below the weapon's own price.
     await ops.click('#requirements-group > summary');
     await ops.fill('#budget-0', '1000');
