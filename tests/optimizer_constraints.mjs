@@ -33,4 +33,7 @@ for (const result of [coordinate]) {
     assert(row.detailedValues.adsTime<=1000);
   }
 }
+// A lock on a part hidden in Detonation is refused, never dropped (the M249's HVK kit).
+await assert.rejects(generatePasses({...base, pack:read('weapons/18040000002.json'),
+  request:{mode:'bd', preset:'recoil', passes:1, search_method:'coordinate_passes', fixed:[{slotPath:'2',itemId:'13020000590'}]}},modules), /hidden Detonation item/);
 console.log('Combined constraints passed in Coordinate passes');

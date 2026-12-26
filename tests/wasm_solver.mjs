@@ -64,6 +64,14 @@ for (const [weapon, mode, weights] of cases) {
   console.log(`${kickRow} part kick row: identical`);
 }
 
+// A lock on a part hidden in Detonation (the M249's HVK kit): proven to have no build.
+{
+  const {model} = await exportModel({weapon: '18040000002', mode: 'bd', data: flags.data, request: {fixed: [{slotPath: '2', itemId: '13020000590'}]}});
+  const out = runWasm(module, {model, solverRequest: {weights: kick, stat_limits: {}, minimum_stats: []}});
+  assert(out.search_complete);
+  assert.deepEqual(out.results, [], 'hidden lock');
+}
+
 // Operations: Max and its alternates, all three proven together, equal native's.
 for (const weapon of ['18020000003', '18010000013']) {
   const {model} = await exportModel({weapon, mode: 'sol', request: {budget: 270000}, data: flags.data});

@@ -173,6 +173,16 @@ impl Legality {
                 let i = *names.get(name).ok_or_else(|| format!("constraint {} reads unknown variable {name}", c.name))?;
                 terms.push((i, *a));
             }
+            // A row whose terms all folded to constants holds always or never. One that never holds is a request no
+            // build meets, such as a lock on a part that cannot mount.
+            let holds = match sense {
+                Sense::Eq => c.bound == 0.0,
+                Sense::Le => c.bound >= 0.0,
+                Sense::Ge => c.bound <= 0.0,
+            };
+            if terms.is_empty() && holds {
+                continue;
+            }
             rows.push(Row { terms, constant: 0.0, sense, bound: c.bound });
         }
         let mut legality = Legality { vars, names, rows, groups, player_choice, row_groups: Vec::new() };
@@ -207,7 +217,11 @@ impl Legality {
             m
         }
         let mut memo = vec![None; self.vars.len()];
-        self.rows.iter().map(|r| r.terms.iter().fold(0, |m, &(i, _)| m | deps(self, i as usize, &mut memo, 0))).collect()
+        // A row that depends on no group is checked every time: no change of one would ever trigger it.
+        self.rows.iter().map(|r| match r.terms.iter().fold(0, |m, &(i, _)| m | deps(self, i as usize, &mut memo, 0)) {
+            0 => u64::MAX,
+            m => m,
+        }).collect()
     }
 
     /// The decision groups an atom's value depends on, through the Boolean network (no 64-group limit).
