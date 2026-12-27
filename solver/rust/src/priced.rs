@@ -451,10 +451,10 @@ impl Priced {
             let from = all.len() - rest.len();
             fams.push((all, from, groups.pop()));
         }
-        for (i, (e, limit, minimum)) in ev.stat_bounds.iter().enumerate() {
+        for (i, (e, _, minimum)) in ev.stat_bounds.iter().enumerate() {
             // Soundness sampling: a build's own values as its limits.
-            let limit = &tight.map_or(*limit, |t| t[i]);
-            let (e, limit) = if let BExpr::Floor(a) = e { (&**a, limit + if *minimum { 0.0 } else { 1.0 }) } else { (e, *limit) };
+            let limit = tight.map_or_else(|| ev.limit_at(i), |t| t[i]);
+            let (e, limit) = if let BExpr::Floor(a) = e { (&**a, limit + if *minimum { 0.0 } else { 1.0 }) } else { (e, limit) };
             if !(limit > 0.0) { continue; }
             let Some(x) = c.poly(e, *minimum) else { continue };
             if *minimum {

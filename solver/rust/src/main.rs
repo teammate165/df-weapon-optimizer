@@ -81,6 +81,9 @@ struct QuickSpec {
     /// room (All-Round), costs Low Recoil time (2026-12-27).
     #[serde(default)]
     pairs: bool,
+    /// Experiment: the stat is the goal and the recoil cap a budget, in one search to an exact proof (`single_search`).
+    #[serde(default)]
+    single: bool,
     /// Also find up to two alternates (`quick_alternates`).
     #[serde(default)]
     alternates: Option<QuickAlternates>,
@@ -337,8 +340,8 @@ fn solve(args: &[String]) -> Result<i32, String> {
         v
     };
     let reachable: HashMap<String, Vec<String>> = m.references.keys().map(|k| (k.clone(), gather(k))).collect();
-    let evaluator = |limits: Limits| Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits, &reachable, objective.clone());
-    let eval = evaluator(limits.clone())?;
+    let evaluator = |limits: Limits, objective: solver::objective::Objective| Evaluator::new(&prepared, &weights, (-400, 400), gather("adsRecoilProfileId"), &gather("aimingProfileId"), limits, &reachable, objective);
+    let eval = evaluator(limits.clone(), objective.clone())?;
     // Warfare has no prices (every cost 0, no budget): the budget is 0 and only Max is searched.
     let priceless = m.mode == "mp";
     let budget = if priceless { 0.0 } else { m.mounts.budget.ok_or("Detonation or Operations budget required")? };
@@ -621,7 +624,11 @@ fn solve(args: &[String]) -> Result<i32, String> {
             // Max goes first; alternates get at least a quarter of the time.
             let own = Options { seconds: opts.seconds * if quick_alternates.is_some() { 0.75 } else { 1.0 }, ..opts.clone() };
             let begun = std::time::Instant::now();
-            let (out, limit, below) = quick_search(&prepared, &mut bounder, &legality, own, q)?;
+            let (out, limit, below) = if q.single {
+                single_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget)?
+            } else {
+                quick_search(&prepared, &mut bounder, &legality, own, q)?
+            };
             limits = bounder.eval.limits.clone();
             if let (Some(a), Some(max)) = (quick_alternates, &out.max) {
                 let seconds = if opts.seconds > 0.0 { (opts.seconds - begun.elapsed().as_secs_f64()).max(0.01) } else { 0.0 };
@@ -631,7 +638,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
                 let mut own = limits.clone();
                 own.recoil_max = None;
                 own.stats.retain(|s| s.minimum || s.id != q.stat && !a.limits.iter().any(|(id, _)| *id == s.id));
-                let free = Bounder::new(&prepared, &legality, evaluator(own)?, budget)?;
+                let free = Bounder::new(&prepared, &legality, evaluator(own, objective.clone())?, budget)?;
                 quick_rows = quick_alternates_search(&prepared, &mut bounder, &free, &legality, Options { seconds, ..opts }, q, a, differ, (max, out.proven[0]))?;
             }
             (out, json!({"stat": q.stat, "limit": limit, "none_below": below, "alternates_complete": quick_rows.1}))
@@ -794,6 +801,59 @@ fn quick_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         }
     };
     out.proven[0] = tight && out.max.is_some();
+    Ok((out, value, below))
+}
+
+/// The build with the least `q.stat` within the money, recoil and stat limits, then the least recoil, from one search. The
+/// stat is a Custom list's first entry, perceived recoil its second, and the best value found so far is the stat's limit
+/// (`Evaluator::best_so_far`). A first build comes from `Options::first` and `quicken`. Returns as `quick_search`; the
+/// row carries Lowest Recoil's loss and handling.
+fn single_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options, q: &QuickSpec,
+    evaluator: &dyn Fn(Limits, solver::objective::Objective) -> Result<Evaluator, String>, budget: f64) -> Result<(solver::search::Outcome, f64, f64), String> {
+    let i = b.eval.limits.stats.iter().position(|s| s.id == q.stat && !s.minimum).ok_or("quick needs a stat limit on its stat, lower is better")?;
+    if !opts.max_only || b.eval.limits.recoil_max.is_none() || opts.resume.is_some() || q.alternates.is_some() || b.eval.weights != solver::scorer::default_weights(&p.model.perceived) {
+        return Err("one search needs max_only, a recoil cap and the default weights, and has no alternates or resume".into());
+    }
+    let started = std::time::Instant::now();
+    let left = || if opts.seconds > 0.0 { (opts.seconds - started.elapsed().as_secs_f64()).max(0.01) } else { 0.0 };
+    let over = || STOP_ASKED.load(AtomicOrdering::SeqCst) || opts.seconds > 0.0 && started.elapsed().as_secs_f64() >= opts.seconds;
+    let mut value = b.eval.limits.stats[i].limit;
+    let mut first = Search::new(p, b, legality, Options { first: true, ..opts.clone() }).run()?;
+    clear_own_stop(&opts);
+    let Some(row) = first.max.take() else {
+        let below = if first.proven[0] { value } else { 0.0 };
+        first.proven[0] = false;
+        return Ok((first, value, below));
+    };
+    value = limited_value(p, b, i, &row)?;
+    let (seed, faster) = solver::search::quicken(p, b, legality, &opts, i, row, value, &|b, r| limited_value(p, b, i, r), &over, q.pairs)?;
+    value = faster;
+    eprintln!("single: first build {value:.4} {:.1} s", started.elapsed().as_secs_f64());
+    b.eval.set_limit(i, value);
+    let list = ["perceivedRecoil", &q.stat].map(|stat| solver::objective::TermSpec { stat: stat.into(), direction: "lower".into() });
+    let goal = solver::objective::Objective::parse(p, &[list[1].clone(), list[0].clone()])?;
+    let stock = goal.stock_primary;
+    let mut eval = evaluator(b.eval.limits.clone(), goal)?;
+    eval.best_so_far = Some((i, Arc::new(std::sync::atomic::AtomicU64::new(value.to_bits()))));
+    let one = Bounder::new(p, legality, eval, budget)?;
+    let mut out = Search::new(p, &one, legality, Options { first: false, seconds: left(), ..opts.clone() }).run()?;
+    // The least goal value of any node still open; rounded down past the scaling to a loss.
+    let open = out.open_bound[0].map(|loss| loss * stock / 100.0 * (1.0 - 1e-12));
+    let row = match out.max.take() {
+        Some(r) => {
+            value = r.tail.values()[0];
+            let (mounted, _) = p.graph.mount(&p.model.mounts, &r.config)?;
+            let (loss, tail) = b.exact_unlimited(p, &mounted, &r.tunes)?.ok_or("the found build cannot be scored")?;
+            solver::tune::Row { loss, tail, ..r }
+        }
+        // The first build meets every limit the search had, so a finished search returns a row.
+        None if out.proven[0] => return Err("one search lost its first build".into()),
+        None => seed,
+    };
+    b.eval.set_limit(i, value);
+    let below = if out.proven[0] { value } else { open.unwrap_or(0.0).min(value) };
+    eprintln!("single: {value:.4} proven {} none below {below:.4} {} nodes {:.1} s", out.proven[0], out.total_nodes, started.elapsed().as_secs_f64());
+    out.max = Some(row);
     Ok((out, value, below))
 }
 

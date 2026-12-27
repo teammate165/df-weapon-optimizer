@@ -451,7 +451,10 @@ const report = [];
 // same three-position tune grid, at the default weights (camera weighted), at camera 0, at kick only and at camera only. Every phase must be
 // certified, match the exhaustive optimum's price and scores, take the canonical (smallest key) tied build, and
 // replay natively.
-const rustBinary = fileURLToPath(new URL('../solver/target/release/solver' +
+// --one-search: only the one-search question (`QuickSpec::single`), on every fixture; --binary=<exe> to test another build.
+const oneSearch = options.includes('--one-search');
+let oneSearchCases = 0;
+const rustBinary = optionValue('binary') ?? fileURLToPath(new URL('../solver/target/release/solver' +
   (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
 let rustCase = 0;
 let rustCameraDiffers = 0;
@@ -467,6 +470,8 @@ function verifyRust(fixture, pack, request, sockets) {
   // The process id keeps parallel oracle processes (--claims) off each other's model files.
   const file = join(directory, `${id}-${process.pid}-${rustCase++}.json`);
   writeFileSync(file, JSON.stringify(rustModel));
+  if (oneSearch) return verifyCustomObjectives(fixture, pack, request, sockets, file,
+    [{ objective: [{ stat: 'snapPace', direction: 'lower' }, { stat: 'perceivedRecoil', direction: 'lower' }] }]);
   const checked = [];
   const certificates = [];
   // Known failure: a pattern weight of exactly 0 stalled the Rust pinned tunings forever (2026-12-07).
@@ -603,7 +608,7 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
   const minimums = Object.entries(request.minimum_stats ?? {});
   const bounded = minimums.length > 0 || Number.isFinite(scorer.cap);
   const limitIds = Object.keys(request.stat_limits ?? {});
-  const stats = [...new Set([...objectives.flatMap(({ objective }) => objective.map(term => term.stat)), ...limitIds])];
+  const stats = [...new Set([...objectives.flatMap(({ objective }) => objective.map(term => term.stat)), ...limitIds, ...(oneSearch ? ['breath'] : [])])];
   const mains = stats.filter(stat => mainIds[stat]);
   const detailed = stats.filter(stat => !mainIds[stat] && stat !== 'perceivedRecoil');
   // Every needed stat of one build, once for all objectives (each native state costs about 50 us).
@@ -661,13 +666,40 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
       if (!values.every(Number.isFinite)) continue;
       const keys = objective.map((term, i) => key(term, values[i]));
       const loss = !valid ? keys[0] : objective[0].direction === 'higher' ? 200 - 100 * values[0] / stock : 100 * values[0] / stock;
-      rows.push({ cost: b.cost, configKey: b.configKey, loss, tail: keys, gain: valid ? 100 - loss : 0 });
+      rows.push({ cost: b.cost, configKey: b.configKey, breath: b.stats.breath, loss, tail: keys, gain: valid ? 100 - loss : 0 });
     }
     const lex = (a, b) => {
       if (a.loss !== b.loss) return a.loss - b.loss;
       for (let i = 0; i < a.tail.length; i++) if (a.tail[i] !== b.tail[i]) return a.tail[i] - b.tail[i];
       return (a.cost ?? 0) - (b.cost ?? 0);
     };
+    if (oneSearch) {
+      // The fastest build within a recoil cap: caps from just below the least recoil to the greatest, then with a breathing
+      // sway limit half of the builds meet.
+      const recoils = [...new Set(rows.map(row => row.tail[1]))].sort((a, b) => a - b), at = share => recoils[Math.floor(share * (recoils.length - 1))];
+      const sways = builds.map(b => b.stats.breath).filter(Number.isFinite).sort((a, b) => a - b), sway = sways[Math.floor(sways.length / 2)];
+      const asks = recoils.length ? [recoils[0] * (1 - 1e-9), ...[0, 0.05, 0.25, 0.5, 1].map(at)].map(cap => [cap, null]) : [[100, null]];
+      if (recoils.length && sway && stat_limits.breath === undefined) asks.push([at(0.25), sway], [at(0.6), sway]);
+      for (const [cap, breath] of asks) for (const threads of ['1', '4']) {
+        const allowed = rows.filter(row => row.tail[1] <= cap && (breath === null || row.breath <= breath)), best = allowed.sort(lex)[0];
+        const run = spawnSync(rustBinary, ['solve', '--model', file, '--threads', threads, '--seconds', '0', '--request', JSON.stringify({ weights: mixedWeights, max_only: true,
+          stat_limits: { ...stat_limits, ...(breath !== null && { breath }), snapPace: stat_limits.snapPace ?? 1e6 }, minimum_stats: minimums, recoil_max: cap,
+          ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}), quick: { stat: 'snapPace', precision: 1.03, pairs: true, single: true } })], { encoding: 'utf8', maxBuffer: 1 << 28 });
+        const context = JSON.stringify({ id, mode, cap, breath, threads, best });
+        assert.equal(run.status === 0 || !best, true, `one search: exit ${run.status} ${run.stderr.slice(-400)} ${context}`);
+        const out = JSON.parse(run.stdout), [got] = out.results;
+        oneSearchCases++;
+        if (!best) {
+          assert(!got && out.quick.none_below === (stat_limits.snapPace ?? 1e6), 'one search found or missed a proof of nothing ' + context);
+          continue;
+        }
+        assert.deepEqual([got?.status, got?.detailedValues.snapPace, got?.loss, got?.cost], ['certified', best.tail[0], best.tail[1], best.cost], 'one search ' + context);
+        const tied = allowed.filter(other => lex(other, best) === 0).map(other => other.configKey).sort();
+        assert.equal(ordinaryConfigKey(got.config), tied[0], 'one search did not take the canonical tied build ' + context);
+      }
+      checked.push({ one_search: asks.length, builds: rows.length });
+      continue;
+    }
     const expected = new Map();
     const max = rows.slice().sort(lex)[0];
     if (max) {
@@ -896,7 +928,8 @@ for (const index of skipFixtures ? [] : order) {
   const row = await verifyFixture(fixture);
   report.push({ ...row, fixture_ms: Math.round(performance.now() - started) });
 }
-if (!fixtureFilter && !skipFixtures) {
+if (oneSearch) console.log(`one search: ${oneSearchCases} questions match brute force`);
+else if (!fixtureFilter && !skipFixtures) {
   // Known failure: camera at weight 0 vs weighted. Dropping the camera term must change some certificate.
   if (!claims) assert(rustCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');
   report.push({ rust_camera_changes: rustCameraDiffers, rust_alternates: rustAlternates });

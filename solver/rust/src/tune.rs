@@ -374,7 +374,7 @@ fn restrict(
         for j in depth + 1..end.min(n) {
             // Skipping a control only leaves its hull wider. One that writes no limit input is rarely narrowed (only
             // through a coupled pair), and testing those was most of a pinned tuning's time (AKM, ADS limit: 2026-12-22).
-            if !(slots[j].limited || b.eval.limits.recoil_max.is_some() && slots[j].loss) && b.eval.limits.pattern_max.is_none() {
+            if !(slots[j].limited || b.eval.limits.recoil_max.is_some() && (slots[j].loss || b.eval.objective.custom && slots[j].limit)) && b.eval.limits.pattern_max.is_none() {
                 pre = pre.plus(&h[j]);
                 continue;
             }

@@ -213,6 +213,9 @@ pub struct Evaluator {
     pub velocity_layers: Vec<(u32, usize)>,
     /// Each limited detailed stat as an interval expression over a box, with its limit.
     pub(crate) stat_bounds: Vec<(BExpr, f64, bool)>,
+    /// One search (`QuickSpec::single`): the upper limit that is also the goal, by index, and the best value found so far
+    /// (f64 bits). It only falls, and every row it cuts ranks after a row already offered.
+    pub best_so_far: Option<(usize, std::sync::Arc<std::sync::atomic::AtomicU64>)>,
     /// Box slots each limited stat reads, in `stat_bounds` order.
     stat_slots: Vec<Vec<usize>>,
     /// Floors: (index into `mains`, base, minimum), in request order.
@@ -772,6 +775,7 @@ impl Evaluator {
             reads_refs: stat_bounds.iter().any(|(e, _, _)| e.reads_refs())
                 || obj_terms.iter().any(|(t, _)| matches!(t, ObjBound::Expr(e) if e.reads_refs())),
             stat_bounds,
+            best_so_far: None,
             stat_slots,
             floor_mains,
             limit_reads,
@@ -885,6 +889,13 @@ impl Evaluator {
     /// Under limits these count as loss inputs for pinning: a pinned core's limit values are then fixed.
     pub fn loss_targets(&self) -> Vec<usize> {
         let mut v = self.core_loss_targets();
+        // A recoil cap beside a Custom goal is a limit like the others: a pinned core must fix the recoil too.
+        if self.objective.custom && self.limits.recoil_max.is_some() {
+            let mut recoil = Vec::new();
+            self.recoil_targets(&mut recoil);
+            recoil.retain(|t| !v.contains(t));
+            v.extend(recoil);
+        }
         for &target in &self.limit_reads {
             if let Some(slot) = self.target_ids.iter().position(|&id| id == target) {
                 if !v.contains(&slot) {
@@ -930,6 +941,15 @@ impl Evaluator {
             values.push(v);
         }
         Some(values)
+    }
+
+    /// The `i`th stat limit as the bounds test it: the request's, or the best value found so far.
+    pub(crate) fn limit_at(&self, i: usize) -> f64 {
+        let own = self.stat_bounds[i].1;
+        match &self.best_so_far {
+            Some((k, best)) if *k == i => own.min(f64::from_bits(best.load(std::sync::atomic::Ordering::Relaxed))),
+            _ => own,
+        }
     }
 
     /// Move one stat limit (index into `limits.stats`): only the bounds and the exact check read its value.
@@ -1163,7 +1183,7 @@ impl Evaluator {
             start.add(t.addend).mul(Iv::point(1.0).add(t.mult_a)).mul(t.mult_c)
         };
         if self.objective.custom {
-            return self.custom_bound(p, tb, b, &value);
+            return self.custom_bound(p, tb, b, &value, check_limits);
         }
         let (lower, pattern) = self.recoil_lower(p, &value, b);
         // The pattern cap: every build's pattern is at least the bound.
@@ -1223,7 +1243,7 @@ impl Evaluator {
 
     /// Custom: each entry's lower bound in its minimized key (higher entries: minus the largest value), and priority
     /// 1's engine loss at its best value. None when an entry is undefined or NaN for every build in the box.
-    fn custom_bound(&self, p: &Prepared, tb: &[TargetBox; SCORED], b: &BoxIn, value: &dyn Fn(usize) -> Iv) -> Option<Bound> {
+    fn custom_bound(&self, p: &Prepared, tb: &[TargetBox; SCORED], b: &BoxIn, value: &dyn Fn(usize) -> Iv, check_limits: bool) -> Option<Bound> {
         let mut keys = [0.0; crate::objective::MAX_TERMS];
         let mut loss = f64::NEG_INFINITY;
         for (i, (t, higher)) in self.obj_terms.iter().enumerate() {
@@ -1240,6 +1260,9 @@ impl Evaluator {
                 ObjBound::Recoil => {
                     let (lower, _) = self.recoil_lower(p, value, b);
                     let loss = objectives(&lower, &p.baseline, &self.weights, &p.model.perceived).map_or(f64::NEG_INFINITY, |r| r.0);
+                    if check_limits && self.limits.recoil_max.is_some_and(|cap| loss > cap) {
+                        return None;
+                    }
                     (loss, f64::INFINITY)
                 }
             };
@@ -1307,8 +1330,8 @@ impl Evaluator {
     fn shave_field(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn, t: usize, field: fn(&mut TargetBox) -> &mut Iv) -> bool {
         // Only the limits that read t can change verdict when t narrows. Above 0: refuted (NaN refutes nothing).
         let violated = |tb: &[TargetBox; SCORED]| {
-            self.stat_bounds.iter().zip(&self.stat_slots).filter(|(_, slots)| slots.contains(&t))
-                .map(|((e, limit, minimum), _)| violation(e.eval(tb, b.profile, b.refs.as_ref()), *limit, *minimum))
+            self.stat_bounds.iter().enumerate().zip(&self.stat_slots).filter(|(_, slots)| slots.contains(&t))
+                .map(|((i, (e, _, minimum)), _)| violation(e.eval(tb, b.profile, b.refs.as_ref()), self.limit_at(i), *minimum))
                 .fold(f64::NEG_INFINITY, f64::max)
         };
         for upper in [false, true] {
@@ -1589,8 +1612,8 @@ impl Evaluator {
     /// Can any build in the box meet every limit? Each limited stat's expression is enclosed over the box (with the
     /// main-attribute curve mappings already applied to `tb`), and floors use each main's largest value.
     fn limits_possible(&self, tb: &[TargetBox; SCORED], b: &BoxIn) -> bool {
-        for (e, limit, minimum) in &self.stat_bounds {
-            if limit_impossible(e.eval(tb, b.profile, b.refs.as_ref()), *limit, *minimum) {
+        for (i, (e, _, minimum)) in self.stat_bounds.iter().enumerate() {
+            if limit_impossible(e.eval(tb, b.profile, b.refs.as_ref()), self.limit_at(i), *minimum) {
                 return false;
             }
         }
