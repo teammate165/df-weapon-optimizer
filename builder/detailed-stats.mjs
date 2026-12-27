@@ -80,14 +80,6 @@ const cameraShake = (phase, axis, label) => ({label, unit: 'units', direction: '
 const kickStat = (label, path, kick) => ({label, unit: 'units', direction: 'max', path: ['recoil', path], value: kick,
   feeds: {control: 'higher'}});
 
-// ADS time, ADS movement speed and sprint to fire against the stock weapon, weighted; 100 on stock, lower is quicker.
-const snapPace = (label, id, ads, move, sprint) => ({label, unit: '%', direction: 'max', path: ['handling', id],
-  value: ['add', ['add', ['mul', num(ads), ['ratioToBase', value('GAiming_ADSTime', read('aiming', 'adsOnTimeSeconds'))]],
-    ['mul', num(move), ['ratioToBase', ['div', num(1), ['mul', value('GMovement_WalkSpeed', read('movement', 'walkSpeedCmPerSecond')),
-      ['add', num(1), value('GMovement_ADSSpeed', read('movement', 'adsMovementModifier'))]]]]]],
-    ['mul', num(sprint), ['ratioToBase', value('GSprintToFireTime', read('weapon', 'timings', 'sprintToFireSeconds'))]]],
-  feeds: {handling: 'higher'}, hidden: true});
-
 export const detailedStats = {
   adsTime: {label: 'ADS time', unit: 'ms', direction: 'max', path: ['handling', 'adsTimeMs'],
     value: ['floor', ['mul', ['fround', value('GAiming_ADSTime', read('aiming', 'adsOnTimeSeconds'))], num(1000)]],
@@ -103,10 +95,13 @@ export const detailedStats = {
       ['ratioToBase', ['div', num(1), ['mul', value('GMovement_WalkSpeed', read('movement', 'walkSpeedCmPerSecond')),
         ['add', num(1), value('GMovement_ADSSpeed', read('movement', 'adsMovementModifier'))]]]]]],
     feeds: {handling: 'higher'}, hidden: true},
-  // All-Round trades recoil for these two (tools/all_round.mjs): ADS time, ADS movement speed and sprint to fire, each
-  // against the stock weapon, 100 on stock. `strafePace` is for builds that already move fast enough.
-  snapPace: snapPace('Speed with ADS movement', 'snapPace', 45, 45, 10),
-  strafePace: snapPace('Speed beyond the ADS movement goal', 'strafePace', 80, 10, 10),
+  // All-Round trades recoil for this (tools/all_round.mjs; weights played by the user on the M4A1, 2026-12-28).
+  snapPace: {label: 'ADS time, movement and sprint to fire', unit: '%', direction: 'max', path: ['handling', 'snapPace'],
+    value: ['add', ['add', ['mul', num(45), ['ratioToBase', value('GAiming_ADSTime', read('aiming', 'adsOnTimeSeconds'))]],
+      ['mul', num(45), ['ratioToBase', ['div', num(1), ['mul', value('GMovement_WalkSpeed', read('movement', 'walkSpeedCmPerSecond')),
+        ['add', num(1), value('GMovement_ADSSpeed', read('movement', 'adsMovementModifier'))]]]]]],
+      ['mul', num(10), ['ratioToBase', value('GSprintToFireTime', read('weapon', 'timings', 'sprintToFireSeconds'))]]],
+    feeds: {handling: 'higher'}, hidden: true},
   velocity: {label: 'Muzzle velocity', unit: 'm/s', direction: 'min', path: ['weaponStats', 'muzzleVelocityMps'],
     value: ['div', ['mul', value('GBullet_Velocity', read('bullet', 'initialSpeedCmPerSecond')),
       ['overrideProduct', 'muzzleVelocity']], num(100)],
@@ -167,7 +162,7 @@ export const limitChoiceIds = () => customChoiceIds().filter(id => detailedStats
 export const statFamilies = {
   control: ['vertical', 'horizontal', 'randomKickHorizontal', 'randomKickVertical', 'springKickHorizontal',
     'springKickVertical', 'gunKickHorizontal', 'gunKickVertical'],
-  handling: ['adsTime', 'adsSpeed', 'aimPace', 'snapPace', 'strafePace'],
+  handling: ['adsTime', 'adsSpeed', 'aimPace', 'snapPace'],
   stability: ['breath', 'movementSway', 'hitCameraSway', 'adsCameraShakeVertical', 'adsCameraShakeHorizontal',
     'hipCameraShakeVertical', 'hipCameraShakeHorizontal', 'hitGunSway'],
   accuracy: ['hipMaxSpread'],

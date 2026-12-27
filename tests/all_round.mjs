@@ -19,7 +19,7 @@ for (const [name, base, level] of [['MP5', 'AKM', 0.35], ['Desert Eagle', 'own',
   assert.equal(out.exit, 0, name);
   assert.deepEqual([out.all_round.base, out.all_round.level, out.results.length], [base, level, 1], name);
   assert(out.all_round.felt <= level, name);
-  const {pack} = loadWeapon(data, id(name)), {stat, moveGoal} = out.all_round, move = moveGoal ? {adsSpeed: moveGoal} : {};
+  const {pack} = loadWeapon(data, id(name)), {moveGoal} = out.all_round, stat = 'snapPace', move = moveGoal ? {adsSpeed: moveGoal} : {};
   const got = detailedStatValues(pack, mode, modules.curves.o(pack, row.config, mode), row.tunes ?? {}, modules, undefined, [stat, 'adsSpeed', ...Object.keys(QUICK_SWAY)]);
   for (const [stat, limit] of Object.entries(QUICK_SWAY)) assert(got[stat] <= limit, `${name} ${stat}`);
   if (moveGoal) assert(got.adsSpeed >= moveGoal, `${name} moves ${got.adsSpeed}`);

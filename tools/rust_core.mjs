@@ -208,7 +208,7 @@ async function solveAllRound({solve, seconds, signal, ...context}) {
   const left = () => seconds > 0 ? Math.max(0.01, seconds - (performance.now() - started) / 1e3) : 0;
   const scorer = presets.recoil.create({pack, request: {mode, weights}, ...modules, mode, resolve: config => modules.curves.o(pack, config, mode)});
   const tries = allRoundTries({...context, scorer});
-  for (const {base, level, moveGoal, stat, recoilMax, limits, request} of tries) {
+  for (const {base, level, moveGoal, recoilMax, limits, request} of tries) {
     const out = await solve(request, left(), true), [row] = out.results;
     if (provenEmpty(out)) continue;
     if (out.stopped) out.ignored_stat_limits = ignoredStatLimits(pack, limits);
@@ -217,7 +217,7 @@ async function solveAllRound({solve, seconds, signal, ...context}) {
     checkResult(out, {...context, limits});
     if (!row) return out;
     if (!(row.loss <= recoilMax)) Object.assign(out, {replay_ok: false, exit: 1});
-    out.all_round = {base, level, moveGoal, stat, felt: Math.sqrt(row.loss / recoilMax) * level};
+    out.all_round = {base, level, moveGoal, felt: Math.sqrt(row.loss / recoilMax) * level};
     return out;
   }
   const out = await solveAndCheck({...context, solve, signal, quick: true, seconds: left()});

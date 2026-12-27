@@ -182,3 +182,22 @@ The AKM and M1014 cannot reach 3 m/s and keep their ADS time and movement. Not p
 - `ZoomAnimSpeedInfo.MaxMoveSpeed` 227 on `BP_DFMCharacter` is a cap or reference speed for aiming; the bob is already full at 2.15 m/s.
 
 The recordings are the evidence for the switch. `MOVE_GOAL` stays at 2.15, the slowest speed seen to bob.
+
+**Weights settled** (user, 2026-12-28): of the two M4A1s the user picked B, equal weights. All-Round now scores `snapPace` (ADS time 45, ADS movement 45, sprint to fire 10) for every weapon, still asking for 2.15 m/s first; `strafePace` is removed. All 13 test builds are certified:
+
+| Gun (Holographic Sight, Operations) | Felt recoil | ADS | ADS movement |
+|---|---:|---:|---:|
+| M4A1 | 22.8% | 198 ms | 2.85 |
+| M249 | 24.6% | 223 ms | 2.95 |
+| AN-94 | 33.6% | 160 ms | 3.60 |
+| SCAR-H | 33.6% | 157 ms | 3.35 |
+| CI-19, Rapid Gas Block | 34.4% | 237 ms | 2.76 |
+| PTR-32 | 34.6% | 187 ms | 2.87 |
+| Vector | 34.9% | 176 ms | 3.70 |
+| MP5 | 35.0% | 153 ms | 3.69 |
+| AKM | 35.0% | 282 ms | 2.30 |
+| SKS | 47.2% of own | 182 ms | 3.11 |
+| M16A4 | 51.4% of own | 195 ms | 3.70 |
+| M1014 | 54.9% of own | 300 ms | 2.68 |
+
+The Desert Eagle has no build with this sight under 55% and gets its Low Recoil build.
