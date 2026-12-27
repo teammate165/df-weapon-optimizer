@@ -103,7 +103,7 @@ pub fn trajectory(profile: &RecoilProfile, h: f64, v: f64, single: bool, count: 
 }
 
 /// `SUDDEN_DROP` in `tools/timed_recoil.mjs`.
-const SUDDEN_DROP: f64 = 1.25;
+const SUDDEN_DROP: f64 = 1.5;
 /// `tools/timed_recoil.mjs` `suddenDrop`: how far the climb falls too suddenly, at a vertical multiplier of 1.
 pub fn sudden_drop(coefficients: &[(f64, f64)]) -> f64 {
     let free = SUDDEN_DROP * (jsmath::max(0.0, coefficients.iter().fold(0.0, |sum, c| sum + c.1)) / coefficients.len() as f64);

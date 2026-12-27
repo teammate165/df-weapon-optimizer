@@ -57,7 +57,7 @@ const akm = load('18010000006');
   // It is also the one pattern whose climb falls suddenly, which counts as sideways recoil does. A gentle fall below zero is free.
   const falls = (...climb) => suddenDrop({continuousFire: {verticalValues: climb, horizontalValues: [0]}}, climb.length);
   assert.equal(falls(8, 6, 4, 2, 0, -1), 0);
-  near(falls(4, 4, 4, -4, 4, 4), (8 - 1.25 * 16 / 6) / 10, 1e-12, 'sudden fall');
+  near(falls(4, 4, 4, -4, 4, 4), (8 - 1.5 * 16 / 6) / 10, 1e-12, 'sudden fall');
   assert.equal(stock.sudden_drop, 0);
   assert(barrel.sudden_drop > 0);
   near(barrel.pattern, barrel.vertical_excursion * barrel.random_multiplier[1] + 8 * barrel.horizontal_distance * barrel.random_multiplier[0]

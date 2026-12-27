@@ -156,7 +156,7 @@ export function randomMultipliers(profile, count, single = false) {
 
 // A drop in climb from one shot to the next is sudden above this many times the pattern's average climb: 1.22 (M249) was fine
 // in game, 1.88 (AKM Performance Barrel Combo) was not (docs/optimization/recoil_generator.md#sudden-drops-2026-12-28).
-export const SUDDEN_DROP = 1.25;
+export const SUDDEN_DROP = 1.5;
 /** How far the climb of the first `count` chart shots falls too suddenly, at a vertical multiplier of 1; 0 for gentle changes. */
 export function suddenDrop(profile, count, single = false) {
   const climb = sourceChartCoefficients(profile, count, 'vertical', single);

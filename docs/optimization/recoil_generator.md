@@ -256,14 +256,14 @@ Scripts: `.scratch/horizontal-kick/` (`run.mjs`, `swap.mjs`, `verdict.mjs`, `pai
 
 ## Sudden drops (2026-12-28)
 
-The pattern measure adds `8 × D`. D sums, over the first 20 chart shots, how much the climb falls from one shot to the next beyond 1.25 times the pattern's average climb, times the vertical multiplier ([code](../../tools/timed_recoil.mjs) `suddenDrop`). The player pulls down steadily, so a climb that falls away makes the sight overshoot. A gentle dip costs nothing, even below zero (user: "the actual issue is that the pulldown is too aggressive"). Experiment branch `one-search` only; saves are stamped `perceived-v7`.
+The pattern measure adds `8 × D`. D sums, over the first 20 chart shots, how much the climb falls from one shot to the next beyond 1.5 times the pattern's average climb, times the vertical multiplier ([code](../../tools/timed_recoil.mjs) `suddenDrop`). The player pulls down steadily, so a climb that falls away makes the sight overshoot. A gentle dip costs nothing, even below zero (user: "the actual issue is that the pulldown is too aggressive"). Experiment branch `one-search` only; saves are stamped `perceived-v7`.
 
 - **Why:** the AKM Performance Barrel Combo was "pull down then jolts up quickly" at an equal score ([pair](../research/2026-12-27-acceptable-recoil.md), 2026-12-27) and "off-putting" (2026-12-28).
-- **The 1.25:** largest drop over average climb is 1.88 on that barrel. Guns the user called good reach 1.22 (M249), 0.92 (MP5) and 0.89 (Vector). The limit lies anywhere between 1.22 and 1.88; 1.25 is the low end.
+- **The 1.5** (user, 2026-12-28: "to be safe"): largest drop over average climb is 1.88 on that barrel. Guns the user called good reach 1.22 (M249), 0.92 (MP5) and 0.89 (Vector). The limit lies anywhere between 1.22 and 1.88.
 - **The 8** is the sideways weight reused, not a fit.
 - **Reach:** of the 206 recoil profiles in the weapon packs, D is above 0 on that barrel's and the M16A4's. The M16A4 is scored on its burst, which does not use D. Every other score keeps its bits.
-- **Result** (Operations, Holographic Sight, certified within 3%): All-Round's AKM leaves the barrel for the Practical Long Barrel Combo, at the 35% ceiling (282 ms ADS) and without one (41.0%, 209 ms). The build the user played rises from 35.0 to 36.8% felt recoil.
-- **Limits:** one barrel, one player; the new AKM build was not played. Sudden rises are not counted (the AN-94's 1.15 was fine).
+- **Result** (Operations, Holographic Sight, certified within 3%): All-Round's AKM leaves the barrel for the Practical Long Barrel Combo, at the 35% ceiling (282 ms ADS) and without one (41.0%, 209 ms). The build the user played rises from 35.0 to 36.1% felt recoil.
+- **Limits:** one barrel, one player. The new 35% AKM build is "acceptable though the ads movement speed is on the lower end" (user, 2026-12-28); no build under the ceiling reaches 2.4 m/s (proven), at 38% it is 2.79. Sudden rises are not counted (the AN-94's 1.15 was fine).
 
 ## Kick score (2026-12-07)
 
