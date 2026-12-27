@@ -1606,9 +1606,11 @@ impl<'a> Worker<'a> {
         }
         self.ban = if ban == *n.ban { n.ban.clone() } else { Arc::new(ban) };
         let mut out = self.expand(n);
-        // An only child says nothing new: on to its children without the priced bound, which refuted none of these.
+        // An only child says nothing new: on to its children without the priced bound, which refuted none of these. Only in
+        // a trade: a plain search then finds its first build far later (M4A1 Detonation: 7.8 s to a proof, not 0.9).
+        let trade = self.b.eval.best_so_far.as_ref().is_some_and(|b| b.loss_floor.is_some());
         while let [k] = &out[..] {
-            if k.pinned || k.deferred || k.depth == self.legality.groups.len() || !self.view.alive(k) {
+            if !trade || k.pinned || k.deferred || k.depth == self.legality.groups.len() || !self.view.alive(k) {
                 break;
             }
             let k = out.pop().unwrap();
