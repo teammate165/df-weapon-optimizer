@@ -227,3 +227,7 @@ The Desert Eagle has no build with this sight under 55% and gets its Low Recoil 
 | M1014 (own) | 54.9%, 300, 2.68 | same | 53.9% |
 
 The best trade was not proven to 0.3% in 45 s for the M4A1, M249, CI-19 and Vector, so their 2% is measured from the best build found.
+
+**Built: steadiest build, down to 28%** (user, 2026-12-28: the SCAR-H "feels good", sight housing wobbles while moving, "nothing too serious"; "lets go with 28%"). `steadiest` in `tools/all_round.mjs`: the best trade is proven to 1%; then the recoil limit drops to 28% of a stock AKM and rises by halves until the lowest limit that still holds a build within 3% of the best trade is known to 1%. A gun whose best trade is already under 28% keeps it. Burst and single fire stop at 44% of own stock recoil, the same share of their 55% limit (assumed, not played). `all_round.steadiest` says whether the second part is proven.
+
+Thirteen guns on 5 threads: nine finish in under 26 s, the PTR-32 in 50 s; the M16A4, CI-19 and M1014 run out of 170 s with the trade certified and the steadiest part open.

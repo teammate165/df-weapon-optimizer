@@ -6,7 +6,7 @@ import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_va
 import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs';
 import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs';
 import {timedRecoil} from './timed_recoil.mjs';
-import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty} from './all_round.mjs';
+import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty, steadiest} from './all_round.mjs';
 import {firstRequest, solveQuick} from './quick_build.mjs';
 import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs';
 
@@ -202,7 +202,7 @@ async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, pr
 }
 
 /** All-Round: the best trade at the first recoil limit a build can meet, or Low Recoil's result when none can.
- * `out.all_round`: {base, level, felt}, `level` null for that fallback. */
+ * `out.all_round`: {base, level, felt, steadiest (proven)}, `level` null for that fallback. */
 async function solveAllRound({solve, seconds, signal, ...context}) {
   const {pack, mode, weights, modules} = context, started = performance.now();
   const left = () => seconds > 0 ? Math.max(0.01, seconds - (performance.now() - started) / 1e3) : 0;
@@ -214,10 +214,17 @@ async function solveAllRound({solve, seconds, signal, ...context}) {
     if (out.stopped) out.ignored_stat_limits = ignoredStatLimits(pack, limits);
     // The claim is the trade.
     out.search_complete = row?.status === 'certified' && !out.stopped;
+    let steady = null;
+    if (out.search_complete) {
+      steady = await steadiest({row, base, level, recoilMax, solve: more => solve({...request, ...more}, left(), true)});
+      // Its trade is proven by the first solve, whatever its own solve left open.
+      out.results = [{...steady.row, status: 'certified'}];
+    }
     checkResult(out, {...context, limits});
     if (!row) return out;
-    if (!(row.loss <= recoilMax)) Object.assign(out, {replay_ok: false, exit: 1});
-    out.all_round = {base, level, moveGoal, felt: Math.sqrt(row.loss / recoilMax) * level};
+    const {loss} = out.results[0];
+    if (!(loss <= recoilMax)) Object.assign(out, {replay_ok: false, exit: 1});
+    out.all_round = {base, level, moveGoal, felt: Math.sqrt(loss / recoilMax) * level, steadiest: steady?.proven ?? false};
     return out;
   }
   const out = await solveAndCheck({...context, solve, signal, quick: true, seconds: left()});

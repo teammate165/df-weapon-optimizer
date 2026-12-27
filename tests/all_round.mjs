@@ -1,7 +1,7 @@
 // All-Round (tools/all_round.mjs): the trade, each recoil limit, the Low Recoil fallback and the weapons it leaves out.
 //   node tests/all_round.mjs --data <export>/data
 import assert from 'node:assert/strict';
-import {ALL_ROUND_PRECISION} from '../tools/all_round.mjs';
+import {ALL_ROUND_PRECISION, STEADY_LEVELS, steadiest} from '../tools/all_round.mjs';
 import {detailedStatValues} from '../tools/detailed_stat_values.mjs';
 import {DEFAULT_DATA, loadRuntime, loadWeapon, parseFlags, readJson} from '../tools/proof_cli.mjs';
 import {QUICK_SWAY} from '../tools/quick_build.mjs';
@@ -34,6 +34,24 @@ for (const [name, base, level] of [['MP5', 'AKM', 0.35], ['Desert Eagle', 'own',
     assert(loss > most || Math.sqrt(loss) * value >= goal / ALL_ROUND_PRECISION, `${name}: a better trade at pace ${pace}`);
   }
   console.log(`${name}: ${(100 * out.all_round.felt).toFixed(1)}% of ${base}, ${stat} ${got[stat].toFixed(1)}, moves ${got.adsSpeed.toFixed(2)} m/s`);
+}
+// The steadiest build, against every build of random made-up sets; the fake solver may return any build its precision allows.
+let seed = 1;
+const random = () => (seed = seed * 48271 % 2147483647) / 2147483647;
+for (let round = 0; round < 300; round++) {
+  const builds = Array.from({length: 30}, () => ({status: 'certified', loss: (0.2 + 0.15 * random()) ** 2, detailedValues: {snapPace: 0}}));
+  for (const b of builds) b.detailedValues.snapPace = (1 + 0.08 * random()) / Math.sqrt(b.loss);
+  const goal = b => Math.sqrt(b.loss) * b.detailedValues.snapPace, felt = b => Math.sqrt(b.loss);
+  const pick = (cap, precision) => {
+    const fit = builds.filter(b => b.loss <= cap), best = Math.min(...fit.map(goal)), near = fit.filter(b => goal(b) <= best * precision);
+    return fit.length ? {results: [near[Math.floor(random() * near.length)]], quick: {}} : {results: [], quick: {none_below: 1000}};
+  };
+  const first = pick(0.35 ** 2, 1.01).results[0], most = goal(first) * ALL_ROUND_PRECISION / 1.01;
+  const {row, proven} = await steadiest({row: first, base: 'AKM', level: 0.35, recoilMax: 0.35 ** 2,
+    solve: async ({recoil_max, quick}) => pick(recoil_max, quick.precision)});
+  assert(goal(row) <= most && felt(row) <= felt(first));
+  const least = Math.min(...builds.filter(b => goal(b) <= most).map(felt));
+  if (proven) assert(felt(row) <= STEADY_LEVELS.AKM || felt(row) * 0.99 <= least, `round ${round}: ${felt(row)} against ${least}`);
 }
 // No build reaches the last limit: Low Recoil's own result.
 const [fallback, low] = [await solve('G18', {allRound: true}), await solve('G18', {quick: true})];
