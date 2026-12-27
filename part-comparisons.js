@@ -1,6 +1,6 @@
 // Colors describe modeled benefit/trade-off. Signed deltas retain the actual
 // direction, so e.g. a reduction in ADS milliseconds is shown as a green minus.
-import {majorStatGroups,recoilSpanMetrics,statDefinitions,statRowPlan,valueAt} from './stat-definitions.js?v=61a042b1777462b2';
+import {majorStatGroups,recoilSpanMetrics,statDefinitions,statRowPlan,valueAt} from './stat-definitions.js?v=e2a12ff03cc5175c';
 export {majorStatGroups,recoilSpanMetrics};
 
 // ADS spread goes with range and velocity: the client lists GSpread_ADS under Range, not Accuracy (WeaponMainAttributeTable).

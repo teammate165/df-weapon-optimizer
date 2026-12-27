@@ -1,13 +1,13 @@
 // Host-neutral core of the Rust solver's JavaScript side: request mapping, native replay of every returned row,
 // and conversion to Exact ordinary's and the Workshop's result shapes. Shared by the Node CLI (rust_solve.mjs,
 // rust_workshop.mjs) and the browser runner (builder/wasm-solver.mjs), so it imports nothing from node:*.
-import {presets} from './optimizer_presets.mjs?v=61a042b1777462b2';
-import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=61a042b1777462b2';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=61a042b1777462b2';
-import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=61a042b1777462b2';
-import {timedRecoil} from './timed_recoil.mjs?v=61a042b1777462b2';
-import {firstRequest, solveQuick} from './quick_build.mjs?v=61a042b1777462b2';
-import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=61a042b1777462b2';
+import {presets} from './optimizer_presets.mjs?v=e2a12ff03cc5175c';
+import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=e2a12ff03cc5175c';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=e2a12ff03cc5175c';
+import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=e2a12ff03cc5175c';
+import {timedRecoil} from './timed_recoil.mjs?v=e2a12ff03cc5175c';
+import {firstRequest, solveQuick} from './quick_build.mjs?v=e2a12ff03cc5175c';
+import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=e2a12ff03cc5175c';
 
 // The request keys the Rust solver models: Lowest Recoil with every constraint Exact ordinary accepts
 // (user ruling 2026-12-05). Anything else would change the question.
