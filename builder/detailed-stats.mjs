@@ -199,6 +199,12 @@ for (const stat of Object.values(detailedStats)) {
   stat.lossAligned ??= false;
   stat.solver ??= ['exact', 'rust'];
 }
+// Frozen: a stat changed after `exportModel` never reaches the solver, which still certifies the old one (a study's speed
+// tables were wrong that way, 2026-12-27). Add a new measure above instead (`hidden: true` keeps it off the page).
+const freeze = value => {
+  if (value && typeof value === 'object') Object.values(Object.freeze(value)).forEach(freeze);
+};
+freeze(detailedStats);
 
 // Pack data an expression reads (`read`): a profile table chosen by one of the build's resolved references, or a
 // fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs` P).

@@ -6,6 +6,7 @@
     python tools/run_tests.py rust kick     # only tests whose name contains one of these
     python tools/run_tests.py --portable      # only tests that need no gitignored input (CI)
     python tools/run_tests.py --browser       # browser tests (*.cjs) on a fresh export (~2 min)
+    python tools/run_tests.py --status        # which runs passed on this exact code, and what changed since the others
     python tools/run_tests.py --all           # --data and --browser together on one fresh export (~4 min)
 
 Data-dependent tests need a current Pages export (python tools/build_github_pages.py
@@ -67,7 +68,7 @@ RUST_BINARY = ROOT / 'solver/target/release' / ('solver.exe' if sys.platform == 
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_rust_ctrl_c', 'test_run_sweep',
-          'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_client_firing_kick', 'test_client_packs', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_build_github_pages', 'test_shot_times', 'test_checks_lock', 'test_recoil_climb']
+          'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_client_firing_kick', 'test_client_packs', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_build_github_pages', 'test_shot_times', 'test_checks_lock', 'test_recoil_climb', 'test_edit_hook']
 # Tests that pass in a bare clone, without the gitignored inputs, on Linux too: CI runs them (.github/workflows/check.yml).
 # Left out for Linux: v8-norm-floor (this machine's Node build) and test_worker_workspace (Windows process lookup).
 PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'optimizer_selection', 'part_comparisons', 'proof_digest',
@@ -124,6 +125,7 @@ def main():
     parser.add_argument('--allow-slow', action='store_true', help='let a test run past four times its last passing time')
     parser.add_argument('--jobs', type=int, default=max(1, min(6, (os.cpu_count() or 2) // 4)),
                         help='tests run at once (default: a quarter of the CPUs, at most 6); browser tests run in two chains besides')
+    parser.add_argument('--status', action='store_true', help='list the runs that passed, and the files changed since each')
     parser.add_argument('--known', action='store_true', help='print the known failures and exit')
     parser.add_argument('--portable', action='store_true', help='run only the tests that need no gitignored input')
     parser.add_argument('--browser', action='store_true', help='run the browser tests on a fresh export instead')
@@ -135,6 +137,8 @@ def main():
         for name, (failure, notes) in KNOWN_FAILING.items():
             print(f'{name}: {failure}. {notes}')
         return
+    if args.status:
+        return status()
     if not args.portable and not local_inputs.report():
         sys.exit('Set up the missing inputs first: python tools/local_inputs.py')
     if args.filter and not (args.browser or args.all):
@@ -295,19 +299,43 @@ def changed_jobs(jobs, ref):
     return picked, gates_for(changed)
 
 
-def green_stamp(parts, data):
-    """Key of this run on this exact tree (every file, staged or not), solver binaries and export."""
+def working_tree():
+    """Git tree id of every file as it is now, staged or not. Committing it does not change the id."""
     index = ROOT / '.scratch/test-stamps/index'
     index.parent.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, GIT_INDEX_FILE=str(index))
     git('read-tree', 'HEAD', env=env)
     git('add', '-A', env=env)
-    tree = git('write-tree', env=env).strip()
+    return git('write-tree', env=env).strip()
+
+
+def green_stamp(parts, data):
+    """Key of this run on this exact tree, solver binaries and export: the file a passing run leaves."""
+    tree = working_tree()
     binaries = [RUST_BINARY, WASM_SOLVER_FILE]
     times = [str(path.stat().st_mtime_ns) if path.exists() else '-' for path in binaries]
     if data:  # content, not mtime: the default export is rebuilt before every run
         times += [hashlib.sha1(path.read_bytes()).hexdigest() for path in sorted((ROOT / data).rglob('*.json'))]
-    return ROOT / '.scratch/test-stamps' / hashlib.sha1('\n'.join([tree, *times, *parts]).encode()).hexdigest()
+    return ROOT / '.scratch/test-stamps' / f"{tree}-{hashlib.sha1(chr(10).join([*times, *parts]).encode()).hexdigest()}"
+
+
+def status():
+    """The last passing run of each command: on this code, or the files changed since."""
+    passed = {}
+    for stamp in sorted((ROOT / '.scratch/test-stamps').glob('?' * 40 + '-*'), key=lambda path: path.stat().st_mtime):
+        when, _, command = stamp.read_text('utf-8').partition(' | ')
+        passed[command] = (stamp.name[:40], when)
+    now = working_tree()
+    for command, (tree, when) in passed.items():
+        try:
+            changed = [] if tree == now else git('diff', '--name-only', tree, now).split()
+            state = f'{len(changed)} files changed since: {", ".join(changed[:6])}{", ..." if len(changed) > 6 else ""}' if changed else 'PASSED on this code'
+        except subprocess.CalledProcessError:
+            state = 'older code, no longer in git'
+        print(f'run_tests.py {command}'.rstrip() + f'  ({when}): {state}')
+    if not passed:
+        print('No passing run recorded yet.')
+    print('Not listed: failing runs, verify_rust, diff_rust and bench_wasm.')
 
 
 def stamp_hit(stamp, force):
@@ -423,7 +451,7 @@ def finish(new_failures, data, browser, stamp, count, not_run=(), gates=()):
              'tools/build_github_pages.py builds the WebAssembly one)' if not_run else '')
           + (f'; STILL TO RUN: {"; ".join(gates)}' if gates else ''))
     if stamp and not new_failures:
-        stamp.write_text(time.strftime('%Y-%m-%d %H:%M') + f', {count} tests')
+        stamp.write_text(time.strftime('%Y-%m-%d %H:%M') + f', {count} tests | ' + ' '.join(sys.argv[1:]), 'utf-8')
     sys.exit(1 if new_failures else 0)
 
 

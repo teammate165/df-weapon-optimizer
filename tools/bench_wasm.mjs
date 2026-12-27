@@ -6,6 +6,7 @@
 // (.scratch/rust/site-baseline.json, this machine only) must still do so; a lost one is run again alone before it counts.
 // --out saves each weapon's time and builds; --baseline compares with such a file (time, builds that changed). Take both
 // with the same --jobs on a quiet machine: control first, then treatment.
+// With the game running, times and certificates lost to the clock mean nothing: it warns, marks --out and refuses --accept.
 // --accept makes these results the baseline for the weapons run. Exit codes: 0 = nothing lost, 1 = lost or a failed replay.
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
@@ -15,7 +16,7 @@ import {fileURLToPath} from 'node:url';
 import {isMainThread, parentPort, Worker, workerData} from 'node:worker_threads';
 import {runWasm} from '../builder/wasm-solver.mjs';
 import {defaultRecoilWeights as weights} from '../builder/optimizer_weights.mjs';
-import {holdChecks} from './checks_lock.mjs';
+import {gameRunning, holdChecks} from './checks_lock.mjs';
 import {exportModel} from './export_rust_model.mjs';
 import {DEFAULT_DATA, fail, parseFlags, readJson, REPO, rustScratch} from './proof_cli.mjs';
 import {prepareSolve, solveAndCheck} from './rust_core.mjs';
@@ -56,6 +57,10 @@ if (!isMainThread) {
   const cases = flags.weapons === 'all' ? all.filter(x => x.case === x.id && !/\bbow\b/i.test(x.weapon))
     : flags.weapons.split(',').map(id => all.find(x => x.case === id) ?? fail(`No sweep case ${id}`, usage));
   if (flags.weapons === 'all') await holdChecks('bench_wasm');
+  const busy = 'Delta Force is running: these times are not comparable. Close it and run again.';
+  let game = gameRunning();
+  if (game && flags.accept) fail(`${busy} No baseline is taken.`);
+  if (game) console.log(busy);
   const context = {module: await WebAssembly.compile(readFileSync(flags.wasm)), data: flags.data, limit: Number(flags.seconds)};
   const run = (entries, jobs) => Promise.all(Array.from({length: Math.min(jobs, entries.length)}, () => new Promise((resolve, reject) => {
     const worker = new Worker(fileURLToPath(import.meta.url), {workerData: context}), done = [];
@@ -78,13 +83,16 @@ if (!isMainThread) {
   const count = key => rows.filter(row => row.certified[key]).length, times = rows.map(row => row.seconds).sort((a, b) => a - b);
   console.log(`${rows.length} weapons, certified: lowest recoil ${count('max')}, Quick ${count('quick')}, ` +
     `everything ${rows.filter(row => Object.values(row.certified).every(Boolean)).length}; median ${times[times.length >> 1].toFixed(1)} s`);
-  if (flags.out) writeFileSync(flags.out, JSON.stringify({seconds: context.limit, jobs: Number(flags.jobs), weapons: rows}, null, 1));
+  // It may have started meanwhile.
+  if (!game && (game = gameRunning())) console.log(busy);
+  if (control?.game_running) console.log('The --baseline run was taken with Delta Force running: its times are not comparable.');
+  if (flags.out) writeFileSync(flags.out, JSON.stringify({...(game && {game_running: true}), seconds: context.limit, jobs: Number(flags.jobs), weapons: rows}, null, 1));
   if (control) compare(control.weapons, rows);
   const missing = rows.filter(row => !before[row.id]).length;
   if (missing) console.log(`${missing} not in the baseline (--accept adds them)`);
   const bad = rows.filter(row => !row.replay_ok || lost(row).length);
   for (const row of bad) console.log(`${row.replay_ok ? `LOST ${lost(row).join(', ')}` : 'REPLAY FAILED'}: ${row.text}`);
-  if (flags.accept && rows.every(row => row.replay_ok)) {
+  if (flags.accept && !game && rows.every(row => row.replay_ok)) {
     writeFileSync(file, JSON.stringify({seconds: context.limit, weapons: {...before, ...Object.fromEntries(rows.map(row => [row.id, row.certified]))}}, null, 1));
     console.log(`baseline ${file}`);
   } else if (bad.length) process.exitCode = 1;

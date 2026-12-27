@@ -41,6 +41,23 @@ exports.selectWeapon = async (page, weaponId, mode) => {
     document.getElementById('stats').innerHTML !== old, before.stats, {timeout: 120000});
 };
 
+// One search through the page: opens the optimizer and its folded settings, sets what is given, waits for the end.
+// Returns the text of the whole result, its context line (build and proof status) and the solver details.
+exports.runSearch = async (page, {preset, method, seconds, timeout = 180000} = {}) => {
+  await page.click('#optimizer-tab');
+  for (const summary of await page.$$('.opt-group:not([open])>summary')) await summary.click();
+  for (const [id, value] of [['optimizer-preset', preset], ['optimizer-search-method', method], ['solver-time-limit', seconds]]) {
+    if (value !== undefined) await page.selectOption('#' + id, String(value));
+  }
+  await page.click('#generate');
+  await page.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false' && !document.querySelector('.search-progress') &&
+    document.querySelector('#results').textContent.trim(), null, {timeout});
+  return page.$eval('#results', results => {
+    const text = selector => results.querySelector(selector)?.textContent ?? '';
+    return {text: results.textContent, context: text('.solution-context'), details: text('#rust-result')};
+  });
+};
+
 // Select the first socket whose part list offers `partId`; returns its slot path.
 exports.openSlotWith = async (page, partId) => {
   for (const slot of await page.$$eval('[data-slot]', tiles => tiles.map(tile => tile.dataset.slot))) {

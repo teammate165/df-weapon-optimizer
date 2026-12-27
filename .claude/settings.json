@@ -1,5 +1,13 @@
 {
   "env": {
     "PYTHONUTF8": "1"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [{"type": "command", "command": "python \"$CLAUDE_PROJECT_DIR/tools/edit_hook.py\"", "timeout": 10}]
+      }
+    ]
   }
 }
