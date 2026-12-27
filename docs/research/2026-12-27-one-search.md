@@ -119,3 +119,7 @@ With it and no ceiling, the trade still picks that barrel (43.1%, 204 ms). To te
 - **Jolt:** the score stops at shot 20. In the model the Vector's pattern starts over at shot 30: climb per shot goes from about 0.2 to 0.56, with the opening's sideways flips.
 - **Ceiling:** the AKM without the barrel was acceptable at 35% (2026-12-27) and too bouncy at 41%, so the ceiling stays. The 41% build has the highest pattern term of the set; its kick term is not (MP5), so the cause of the bounce is open.
 - **Proposed, not built:** count sideways travel, and more than 20 shots. Both change Low Recoil too and need the sideways weight checked against the earlier in-game pairs.
+
+**Vector, revised** (user, 2026-12-28): most of the spray was manageable; the user suspects an unlucky run of random kicks that stack at its fire rate. The score's fade estimate allows it: 52% of a Vector kick is left at the next shot, the most of the nine chart guns (CI-19 46%, AKM 39%, SCAR-H 30%). Independent kicks then spread 17% wider than one alone, against 12% on the CI-19, so the usual effect is small and only streaks stand out. The fade was measured on one gun, and stacking itself is inferred.
+
+This weakens the sideways-travel idea: the Vector (2.92) is manageable, which leaves the AKM's Performance Barrel as its only case. Not built. **Test:** several full 40-round sprays. A jolt near shot 30 each time is the pattern starting over; one that moves around is random kick.
