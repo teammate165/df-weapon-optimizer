@@ -21,6 +21,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Sideways kick counts double in Low Recoil** (2026-12-27): two fair AKM tests agree, and the new best AKM and Thompson builds feel better in game; 13 of 69 best builds change. [Tests and limits](docs/optimization/recoil_generator.md#horizontal-kick-test-2026-12-27)
 - [x] **Solver: special-case rules reviewed** (2026-12-27): coupled pairs, split trades, shared curves and joint kick all still make some search faster, so none was removed ([numbers](docs/sweeps/rust_profile_stalls.md#2026-12-27-last-which-older-rules-the-priced-bound-replaces)). Joint kick was rewritten with 215 fewer lines at the same speed ([what else was tried](docs/sweeps/rust_profile_stalls.md#2026-12-27-a-simpler-joint-kick)).
 - [x] **Solver: coupled pairs no longer slow Quick as much** (2026-12-27): site benchmark 264 to 253 s, worst unchanged, no weapon slower. [Cause and numbers](docs/sweeps/rust_profile_stalls.md#2026-12-27-coupled-pairs-in-quick).
 - [x] **Solver: one bound for recoil, limits and price** (2026-12-27): site benchmark over the 69 weapons 420 to 263 s, worst 26.8 to 17.4 s, all certified. [Proof](docs/optimization/pruning_proofs.md#rust-solver-priced-trade-offs-2026-12-27), [numbers and the dropped per-branch order](docs/sweeps/rust_profile_stalls.md#2026-12-27-later-ruled-out-choices-and-the-patch-table).

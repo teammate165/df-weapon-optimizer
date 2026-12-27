@@ -2,13 +2,13 @@
 //
 //   gH = (GGunKickH * GGunkickH) / reference          (likewise gV)
 //   H  = gH * ((h.random * R + h.spring * S) + h.constant)    R = GGunkickRandom, S = GGunkickSpring
-//   kick = H * H + V * V
+//   kick = H * H + V * V, the h coefficients already times KICK_SIDEWAYS_WEIGHT
 //
 // Felt form (weapons with a firing-kick profile): the coefficients turn R and S into the registry's unit kicks
-// (builder/detailed-stats.mjs randomKick/springKick) divided by the felt level L, so kick = (H/L)² + (V/L)²; the
+// (builder/detailed-stats.mjs randomKick/springKick) divided by the felt level L, so kick = (2·H/L)² + (V/L)²; the
 // constant is 0. Gun-kick form (no firing animation of its own, 9 weapons): the client gives them no random or spring
-// kick, so R and S count for nothing and each axis is its gun kick over the stock value (constant 1/stock gH): stock
-// scores 2 (docs/mechanics/game_client_weapon_mechanics.md#todo-checks-2026-12-20).
+// kick, so R and S count for nothing and each axis is its gun kick over the stock value (constant 1/stock gH), sideways doubled: stock
+// scores 5 (docs/mechanics/game_client_weapon_mechanics.md#todo-checks-2026-12-20).
 // Parts can select another firing-animation row (`FIRING_ANIM_TARGET`, data/client_firing_anim.json): `row` holds
 // the coefficients per row, and the build's resolved row picks them. Only weapons with
 // a kick of their own carry rows (tools/client_packs.py), so a part's kick never counts on a gun-kick weapon.
@@ -16,6 +16,9 @@
 // Dual-host: no Node-only APIs.
 
 export const KICK_FELT_LEVEL = 0.2;
+// Sideways kick against vertical, from in-game AKM pairs (docs/optimization/recoil_generator.md#horizontal-kick-test-2026-12-27).
+// Carried by the coefficients, so the Rust solver gets it with the model.
+export const KICK_SIDEWAYS_WEIGHT = 2;
 export const FIRING_ANIM_TARGET = 'WeaponAppearanceTable.FiringAnimId';
 
 const behaviorOf = pack => pack.handling?.weaponBehaviorProfiles?.[pack.weapon?.references?.weaponBehaviorProfileId];
@@ -60,10 +63,12 @@ export function kickCoefficients(pack, stockState) {
   const value = (target, fallback) => stockState.value(target, fallback);
   const gun = (kick, modifier) => own ? 0 : 1 / ((value(kick, reference) * value(modifier, 1)) / reference);
   const constant = {h: gun('GGunKickH', 'GGunkickH'), v: gun('GGunKickV', 'GGunkickV')};
+  const sideways = ({random, spring, constant}) => ({random: random * KICK_SIDEWAYS_WEIGHT, spring: spring * KICK_SIDEWAYS_WEIGHT,
+    constant: constant * KICK_SIDEWAYS_WEIGHT});
   const axes = profile => profile
-    ? {h: {...feltAxis(profile, 'yaw', 'randomYaw', 'leftRight', ['springLeftRight', 'springHorizontal']), constant: constant.h},
+    ? {h: sideways({...feltAxis(profile, 'yaw', 'randomYaw', 'leftRight', ['springLeftRight', 'springHorizontal']), constant: constant.h}),
       v: {...feltAxis(profile, 'pitch', 'randomPitch', 'up', ['springUp', 'springVertical']), constant: constant.v}}
-    : {h: {random: 0, spring: 0, constant: constant.h}, v: {random: 0, spring: 0, constant: constant.v}};
+    : {h: sideways({random: 0, spring: 0, constant: constant.h}), v: {random: 0, spring: 0, constant: constant.v}};
   const c = {form: own ? 'felt' : 'gunkick', reference, fallbacks, ...axes(own)};
   const rows = Object.entries(pack.firingKickRows ?? {});
   // `own`: the row the weapon fires with when no part selects one (0: no firing animation, or a bolt-action row).

@@ -1,12 +1,12 @@
 // The Lowest Recoil kick score (`tools/kick_score.mjs`): felt-level form equals the registry's unit kicks
-// squared against L, the gun-kick form is 2 at stock and ignores random/spring kick, axis-only parts move one axis,
+// squared against L with sideways doubled, the gun-kick form is 5 at stock and ignores random/spring kick, axis-only parts move one axis,
 // a part's firing-animation row picks its coefficients, and the score is monotone.
 //
 //   node tests/kick_score.mjs <export>/data
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {FIRING_ANIM_TARGET, KICK_FELT_LEVEL, kickCoefficients, kickScore, kickScoreLower} from '../tools/kick_score.mjs';
+import {FIRING_ANIM_TARGET, KICK_FELT_LEVEL, KICK_SIDEWAYS_WEIGHT, kickCoefficients, kickScore, kickScoreLower} from '../tools/kick_score.mjs';
 import {kickScoreTargets} from '../tools/stat_targets.mjs';
 import {detailedStatValues} from '../tools/detailed_stat_values.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
@@ -27,6 +27,7 @@ const near = (actual, expected, tolerance, message) =>
 const value = state => (target, fallback) => state.value(target, fallback);
 
 assert.equal(KICK_FELT_LEVEL, 0.2);
+assert.equal(KICK_SIDEWAYS_WEIGHT, 2);
 assert.deepEqual([...kickScoreTargets], ['GGunkickRandom', 'GGunkickSpring', 'GGunKickH', 'GGunkickH', 'GGunKickV', 'GGunkickV',
   FIRING_ANIM_TARGET]);
 const inputs = kickScoreTargets.filter(target => target !== FIRING_ANIM_TARGET);
@@ -43,11 +44,11 @@ const unitIdentity = (config, tunes, expected) => {
   const h = stats.randomKickHorizontal + stats.springKickHorizontal;
   const v = stats.randomKickVertical + stats.springKickVertical;
   const score = kickScore(coefficients, value(state));
-  near(score, (h / 0.2) ** 2 + (v / 0.2) ** 2, 1e-9, 'felt form equals unit kicks squared');
+  near(score, (2 * h / 0.2) ** 2 + (v / 0.2) ** 2, 1e-9, 'felt form equals unit kicks squared, sideways doubled');
   near(score, expected, 0.01, 'felt form value');
   return score;
 };
-unitIdentity([], {}, 41.9225);
+unitIdentity([], {}, 100.0025);
 const minKick = [{slotPath: '2', itemId: '13020000491'}, {slotPath: '2/6', itemId: '13130000202'}, {slotPath: '3', itemId: '13040000182'},
   {slotPath: '4/8', itemId: '13140000040'}, {slotPath: '1', itemId: '13030000170'}, {slotPath: '4/17', itemId: '13320000001'},
   {slotPath: '4/19', itemId: '13160000005'}, {slotPath: '4/34', itemId: '13320000001'}, {slotPath: '4/35', itemId: '13320000001'},
@@ -56,9 +57,9 @@ const minKick = [{slotPath: '2', itemId: '13020000491'}, {slotPath: '2/6', itemI
 const minTunes = {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   2: {'authoring:part:13020000491:tune:length:0': -10, 'authoring:part:13020000491:tune:weight:1': 50},
   3: {'authoring:part:13040000182:tune:stockPadPosition:1': 98}, '4/8': {'authoring:part:13140000040:tune:position:1': 0}};
-unitIdentity(minKick, minTunes, 8.917);
+unitIdentity(minKick, minTunes, 21.256);
 
-// Gun-kick form: weapons without a firing animation of their own score 2 at stock, and random/spring kick count for
+// Gun-kick form: weapons without a firing animation of their own score 5 at stock, and random/spring kick count for
 // nothing (the client gives them none).
 for (const id of ['18060000011', '18070000004']) {
   const pack = load(id);
@@ -66,7 +67,7 @@ for (const id of ['18060000011', '18070000004']) {
   const {state} = stateOf(pack);
   const coefficients = kickCoefficients(pack, state);
   assert.equal(coefficients.form, 'gunkick');
-  near(kickScore(coefficients, value(state)), 2, 1e-12, `${id} gun-kick stock`);
+  near(kickScore(coefficients, value(state)), 5, 1e-12, `${id} gun-kick stock`);
   const scaled = (target, fallback) => ['GGunkickRandom', 'GGunkickSpring'].includes(target) ? 3 * state.value(target, fallback)
     : state.value(target, fallback);
   assert.equal(kickScore(coefficients, scaled), kickScore(coefficients, value(state)), `${id} ignores random/spring kick`);
@@ -92,7 +93,7 @@ for (const id of ['18060000011', '18070000004']) {
   const own = stateOf(revolver);
   const c = kickCoefficients(revolver, own.state);
   assert.equal(c.form, 'gunkick');
-  near(kickScore(c, value(own.state)), 2, 1e-12, '.357 stock');
+  near(kickScore(c, value(own.state)), 5, 1e-12, '.357 stock');
   const grip = stateOf(revolver, [{slotPath: '1', itemId: '13030000060'}]);
   assert.equal(grip.state.value(FIRING_ANIM_TARGET, 0), 47, 'the grip mounts');
   assert.equal(kickScore(c, value(grip.state)), kickScore(c, (target, fallback) => target === FIRING_ANIM_TARGET ? 0

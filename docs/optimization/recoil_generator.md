@@ -83,15 +83,15 @@ The user fired the [recoil isolation builds](../research/2026-12-20-recoil-isola
 
 - **P:** the pattern measure below (20-point ADS chart, sideways weight, random multipliers).
 - **Sh²:** the two ADS camera-shake amplitudes squared and summed. The amplitude follows the build's ADS recoil row: a part that swaps the row brings its shake (AKM Performance Barrel Combo halves it).
-- **K²:** the [kick score](#kick-score-2026-12-07) × 0.2², kick in units squared.
-- **Reference scale:** the stock AKM (Operations), frozen: `P_ref = 45.70036596159056`, `Sh_ref² = 0.7274450000000001`, `K_ref² = 1.6769`. The weights are the terms' sizes on a stock AKM.
+- **K²:** the [kick score](#kick-score-2026-12-07) × 0.2², kick in units squared, [sideways counted double](#horizontal-kick-test-2026-12-27): `(2·H)² + V²`.
+- **Reference scale:** the stock AKM (Operations), frozen: `P_ref = 45.70036596159056`, `Sh_ref² = 0.7274450000000001`, `K_ref² = 4.0001` (1.6769 before sideways kick counted double). The weights are the terms' sizes on a stock AKM.
 - **Own-stock scales:** trigger-pattern and legacy patterns (other scales) use `P_n = P(stock)`; weapons without ADS shake amplitude (SR9, .357, Desert Eagle) score shake by its multipliers against their own stock.
 - **Default weights:** pattern 60, camera shake 25, kick 15 (stored as 0.6/0.25/0.15).
 - **Custom:** the entry *Perceived recoil* (`perceivedRecoil`, lower only) is this loss at the default weights.
 - **Highest Agility** was removed ([archived](../archive/agility_optimizer.md)); saves made with it load their build only.
 - **Rust solver:** it bounds each squared term from its base's lower bound.
 
-Saves were stamped `perceived-v1` (now `perceived-v5`); older Lowest Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/rust_scoring.mjs`.
+Saves were stamped `perceived-v1` (now `perceived-v6`); older Low Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/rust_scoring.mjs`.
 
 ### Burst and single fire (2026-12-25)
 
@@ -217,19 +217,54 @@ The user found CI-19 flaky with a fire-rate increaser and a "laser" with a reduc
 - **In-game check** (PTR-32, user, 2026-12-24, not blind): the lower-kick build is "probably better? the kick isn't as annoying, both patterns are low enough that it doesn't matter".
 - **Limit:** four parts swap in a recoil row with another push time (AR SpecOps Integrally Suppressed Combo, three HVK kits); the weapon's own is used.
 
+## Horizontal kick test (2026-12-27)
+
+**Sideways kick now counts double:** `(2·H)² + V²` (`KICK_SIDEWAYS_WEIGHT` in [the code](../../tools/kick_score.mjs); stamp `perceived-v6`). It was `H² + V²`. The coefficients carry it, so the Rust solver needed no change. The user compared two AKMs that differ only in the barrel (Operations; VMX Frameless Sight, Bastion Horizontal Compensator, Secret Order Bevel Foregrip, 416 Stable Stock, Scorpio Rear Grip, tuned; not blind, one player; client version, place and distance not recorded).
+
+| | A: Practical Long Barrel Combo | B: Beaver Long Barrel Combo |
+| --- | ---: | ---: |
+| Horizontal / vertical kick, units | 0.30 / 0.98 | 0.53 / 0.74 |
+| Horizontal random kick, units | 0.24 | 0.47 |
+| Climb / sideways | 6.04 / 1.18 | 6.69 / 1.16 |
+| Score, equal axes (lower is better) | 16.6 | 14.7 |
+
+**A was easier**, with tighter grouping for the same effort; B "was more likely to spike out".
+
+- **Against the score:** with `(m·H)² + V²`, A wins only above m = 1.47. This gives a lower limit, not a value.
+- **Not the pattern:** the two sideways paths match within 0.02 at every shot, and neither row has random recoil. With no kick term the builds are level (8.5 / 8.6), so lowering the whole kick weight does not explain it either. B's 11% more climb is already in the score.
+- **Effect on best builds** (all 69 weapons, Operations, Max, default weights, all certified; the stock AKM's kick term held constant): 2 times changes 13 weapons, 4 times 17, 8 times 21.
+- **First pair inconclusive:** two AKMs scoring about 50 were "equally horrible to control".
+- **Other guns:** ordinary parts move the horizontal to vertical ratio by at most 14%; the AKM long barrel and the ASh-12 Tomahawk barrel (which also changes fire rate) move it by more than half.
+
+**Choosing the multiplier** (2026-12-27; the stock AKM's kick term held constant):
+
+- **Final test** (user, 2026-12-27; outcome rule fixed before play: A easier means 2, anything else keeps equal axes). AKM, Operations; shake, breathing and movement sway equal, both suppressed. **A:** Practical Long Barrel Combo, Whisper Tactical Suppressor, CT Enhanced Stock, AK Heavy Tower Grip (kick 0.37 sideways, 1.05 vertical). **B:** Transcendent Long Barrel Combo, Practical Suppressor, Anchor Point Rail Stock, Scorpio Rear Grip (0.64, 0.78). Climb 6.47 / 6.92, sideways recoil 2.09 / 2.02. **Result:** A "was less likely to jolt out sideways". Scores with equal axes 28.6 / 26.6, at 2 times 23.7 / 25.9; level at 1.35.
+- **Thompson, old best build against new** (user, 2026-12-27, not blind; Operations; the muzzle changes from Sandstorm Vertical Compensator to Titanium Contest Muzzle Brake): the new one "feels better". Sideways kick 0.38 to 0.34, sideways recoil 0.73 to 0.60, climb 2.97 to 4.58, ADS 418 to 458 ms. The user picked this gun because its pattern is almost a straight line up, which leaves little sideways recoil to confuse with kick; the 0.12 drop in sideways recoil is still a small confound, and the new build climbs more.
+- **AKM, old best build against new** (user, 2026-12-27, not blind; Operations; both with VMX Frameless Sight for equal zoom): the new one "feels much better". Before: Performance Barrel Combo, FFC Double Port Muzzle Brake. After: Practical Long Barrel Combo, Bastion Horizontal Compensator, Secret Order Bevel Foregrip. Solved with a free sight: sideways kick 0.56 to 0.29, vertical 0.60 to 0.94, climb and sideways recoil within 6%, breathing sway 0.21 to 0.17, ADS 366 to 500 ms.
+- **Limits:** one player, clean kick pairs on one gun only (few others can separate the axes), not blind. The tests set a lower limit near 1.5; 2 is a choice above it.
+- **Check:** all 69 weapons certified (Operations, Max), equal to the experiment's builds at 2 times; 13 best builds change.
+- **dfttk has none.** Its spread is `hypot(sd x, sd y)`, both axes equal, after projecting sideways kick at 1.8 and vertical at 2.5. It counts only shot-to-shot variation; steady kick goes into the path it assumes the player pulls down. That suggests a rival explanation, not tested: vertical kick is mostly a steady spring (0.51 of the long barrel's), sideways kick mostly random.
+- **Earlier pairs rebuilt from their part names:** M16A4, SKS, ASh-12, M14 and both M4A1 pairs keep their order at every multiplier from 1 to 8. The AK-12 tracking pair, a tie on a still target, moves from 6% apart to 13% at 1.5, 16% at 2, 20% at 3, so it speaks against a large one. Not checked: the CI-19, AK-12 and K416 foregrip tests and the AK-12 Daybreak pair, whose full builds are not recorded here.
+- **1.5, 2 or 3:** against equal axes, 6, 13 and 15 best builds change. 1.5 and 2 differ on 7; 2 and 3 on 3, worth at most 1.2%. Using 1.5 if 2 is right costs at most 3.1%; using 2 if 1.5 is right costs over 5% only on the AKM (11.7%).
+
+- **Third AKM pair, not a fair test** (user, 2026-12-27; same setup as above): the long barrel build against Performance Barrel Combo, FFC Double Port Muzzle Brake, Cardinal Stable Stock (default sliders), Scorpio Rear Grip, no foregrip. The second was "horrible to use" because "so random". It also has more breathing sway (0.31 against 0.21) and movement sway (0.80 against 0.51), which the score leaves out, so this does not set the multiplier. Scores with equal axes 16.6 / 12.9, level at 1.74.
+- **What the two disliked builds share** is random sideways kick: 0.47 and 0.49 units, against 0.24. Random vertical kick is the other way round (0.31 and 0.25 against 0.55), and both axes together are about level (0.56 and 0.55 against 0.60), so randomness alone, whatever its axis, does not explain the preference.
+
+Scripts: `.scratch/horizontal-kick/` (`run.mjs`, `swap.mjs`, `verdict.mjs`, `pairs.mjs`, `fine.mjs`, `decide.mjs`, `final.mjs`, `confirm.mjs`, local only; all but the last were written for the score before the change).
+
 ## Kick score (2026-12-07)
 
 *Its weights (kick only) were superseded on 2026-12-21 by the [perceived recoil score](#perceived-recoil-score-2026-12-21); its kick inputs are that score's K.*
 
 In-game testing (AKM, APX Hybrid Sight, lowest-kick vs highest-kick builds) found that kick is what players feel as recoil. Two builds with the same kick feel the same at different fire rates. The pattern stops mattering once it is small. Gun Stability RMS gives slower fire credit for kick settling between shots, so it does not measure felt kick. The objective is now the [kick score](../../tools/kick_score.mjs). [Design](../superpowers/specs/2026-12-07-lowest-recoil-kick-design.md).
 
-`kick = (H / L)² + (V / L)²`, `L = 0.2`
+`kick = (2·H / L)² + (V / L)²`, `L = 0.2` (sideways doubled [since 2026-12-27](#horizontal-kick-test-2026-12-27))
 
 - **H and V:** each axis's random plus spring kick, in model units (the registry's unit kicks).
 - **Random kick = spread + drift** (2026-12-22, user): a random range `[min, max]` counts `(max − min) + |(min + max)/2|`, so a one-sided range's steady push adds to its wobble. Symmetric ranges (the AKM reference) are unchanged; about 50 rows with one-sided ranges score more kick (largest: Marlin pitch 0.5 → 3.25, Citori 725, M1014/S12K pitch, ASh-12). Stamps `felt-v2`, `perceived-v2`. **In-game check (2026-12-22, user):** CI-19 (Operations, default weights), certified Max under the new rule (random H 0.30) against the old rule's Max (0.45, better pattern): the new build "feels much better".
 - **Single and burst fire** (2026-12-22): scoring version `perceived-v3`. Each shot of a trigger pull repeats the single/burst recoil value, and single/burst recoil bonuses count ([recordings](../mechanics/game_client_weapon_mechanics.md#m16a4-burst-check-2026-12-22)). Full-auto weapons score as before.
 - **L:** the felt level. About 0.4 is far too noticeable, mid-0.2 to low-0.3 is tolerable, and 0.2 is desirable.
-- **Weapons without a firing animation** (9, 2026-12-20): the client gives them no random or spring kick, so they use a gun-kick form. Each axis is its gun kick (`GGunKickH·GGunkickH`) over the stock value, random and spring modifiers count for nothing, and stock scores 2. Before 2026-12-20, a relative form credited random/spring modifiers.
+- **Weapons without a firing animation** (9, 2026-12-20): the client gives them no random or spring kick, so they use a gun-kick form. Each axis is its gun kick (`GGunKickH·GGunkickH`) over the stock value, random and spring modifiers count for nothing, and stock scores 5 (2 before sideways counted double). Before 2026-12-20, a relative form credited random/spring modifiers.
 - **Parts that swap the firing animation** (9 parts on 10 weapons, [client data](../mechanics/game_client_weapon_mechanics.md#todo-checks-2026-12-20)): the build scores with the selected row's coefficients. On a gun-kick weapon the row does not count (user, 2026-12-23: .357 Sniper Rear Grip and Zephyr Stock, M700 Whirlwind Frame), because its stock kick is unmeasured and the part would lose by default. [Bound](pruning_proofs.md#firing-animation-rows-and-the-gun-kick-form-2026-12-20)
 
 `loss = 100 × S(build) / S(stock)`, with `S = w_kick·kick + w_pattern·pattern/pattern₀ + w_camera·camera/camera₀`.
