@@ -221,6 +221,8 @@ struct Node {
     /// Its pinned tuning ran over budget: the node keeps its plain bound and waits in the deferred queue, where
     /// it is bounded again (with a larger budget) once the frontier has run dry.
     deferred: bool,
+    /// Per group: the choices that the limits leave no completion with (`Priced::refutes`), as bits.
+    ban: Arc<Vec<u64>>,
 }
 
 impl Node {
@@ -963,6 +965,9 @@ impl Shared {
 struct Worker<'a> {
     goal_floors: HashMap<Vec<usize>, Option<(f64, f64)>>,
     priced: Option<crate::priced::Priced>,
+    /// `Node::ban` of the node being expanded; none banned otherwise.
+    ban: Arc<Vec<u64>>,
+    no_ban: Arc<Vec<u64>>,
     id: usize,
     p: &'a Prepared,
     b: &'a Bounder,
@@ -1069,7 +1074,7 @@ impl<'a> Worker<'a> {
             tail = tail.lift_first(first);
             self.refresh_view();
             let node = Node { assign: assign.into(), depth, selected_cost, pinned, ties: None, loss, tail,
-                open_costs: nb.costs.0.clone().into_boxed_slice(), deferred };
+                open_costs: nb.costs.0.clone().into_boxed_slice(), deferred, ban: self.ban.clone() };
             dead |= !self.view.alive(&node);
         }
         if dead && crate::why::on() {
@@ -1086,7 +1091,7 @@ impl<'a> Worker<'a> {
             let t_pin = std::time::Instant::now();
             let claim = self.pinned.claim(&core, reuse);
             // Most tunings of a Quick proof only showed that nothing fits; the priced bound often shows it for far less.
-            if matches!(claim, Claim::Mine(_)) && self.limits_refute(selected_cost) {
+            if matches!(claim, Claim::Mine(_)) && self.limits_refute(selected_cost, &mut self.ban.to_vec()) {
                 self.pinned.finish(&core, None);
                 return None;
             }
@@ -1121,7 +1126,7 @@ impl<'a> Worker<'a> {
                         loss = loss.max(self.tune.root_loss.min(nb.plateau.as_ref().map_or(f64::INFINITY, |x| x.1)));
                         if let Pin::Exact(found, Some(ties), _) = v {
                             let node = Node { assign: assign.into(), depth, selected_cost, pinned: false, ties: Some(std::sync::Arc::new(vec![ties[0].clone()])),
-                                loss: found, tail, open_costs: nb.costs.0.clone().into_boxed_slice(), deferred };
+                                loss: found, tail, open_costs: nb.costs.0.clone().into_boxed_slice(), deferred, ban: self.ban.clone() };
                             if self.opts.propose && self.view.alive(&node) {
                                 self.propose(&node);
                             }
@@ -1219,6 +1224,7 @@ impl<'a> Worker<'a> {
             tail,
             open_costs: nb.costs.0.into_boxed_slice(),
             deferred,
+            ban: self.ban.clone(),
         };
         if let Some(target) = target_build() {
             let config = self.config_of(&node.assign);
@@ -1532,11 +1538,19 @@ impl<'a> Worker<'a> {
     // ---- expansion ----
 
     fn children(&mut self, n: &Node) -> Vec<Node> {
+        let mut ban = n.ban.to_vec();
+        if self.sliders_refute(n, &mut ban) {
+            return Vec::new();
+        }
+        self.ban = if ban == *n.ban { n.ban.clone() } else { Arc::new(ban) };
+        let out = self.expand(n);
+        self.ban = self.no_ban.clone();
+        out
+    }
+
+    fn expand(&mut self, n: &Node) -> Vec<Node> {
         let d = n.depth;
         let mut out = Vec::new();
-        if self.sliders_refute(n) {
-            return out;
-        }
         let mut assign = n.assign.to_vec();
         if let Some(&end) = self.opts.block_end.get(d) {
             if end > d + 1 {
@@ -1545,7 +1559,8 @@ impl<'a> Worker<'a> {
             }
         }
         let choices = self.legality.groups[d].choices.len();
-        for c in 0..=choices {
+        let ban = self.ban.clone();
+        for c in (0..=choices).filter(|&c| !crate::priced::banned(&ban, d, c)) {
             assign[d] = c as u16;
             if self.opts.symmetry.violates(&assign, d) {
                 self.symmetry_cuts += 1;
@@ -1573,25 +1588,25 @@ impl<'a> Worker<'a> {
     /// Do the stat limits and the recoil cap together leave no completion of the session's assignment
     /// (`Priced::refutes`)? The node bound takes each stat's best on its own, so QBZ95-1 walked 170,000 nodes of sights
     /// and patches under main parts whose sliders already ruled each other out.
-    fn limits_refute(&mut self, selected_cost: f64) -> bool {
+    fn limits_refute(&mut self, selected_cost: f64, ban: &mut [u64]) -> bool {
         if !self.b.eval.limits.any() {
             return false;
         }
         let t = Instant::now();
         let out = self.priced.get_or_insert_with(|| crate::priced::Priced::new(self.p, self.b, self.legality))
-            .refutes(self.p, self.b, &mut self.s, selected_cost, self.b.eval.limits.recoil_max, None);
+            .refutes(self.p, self.b, &mut self.s, selected_cost, self.b.eval.limits.recoil_max, None, ban);
         self.prof[8] += t.elapsed().as_secs_f64();
         out == Some(true)
     }
 
     /// Before a node is expanded; a pinned one has its exact loss under the limits.
-    fn sliders_refute(&mut self, n: &Node) -> bool {
+    fn sliders_refute(&mut self, n: &Node, ban: &mut [u64]) -> bool {
         if n.pinned || !self.b.eval.limits.any() {
             return false;
         }
         self.s.assignment.copy_from_slice(&n.assign);
         self.s.touch();
-        self.limits_refute(n.selected_cost)
+        self.limits_refute(n.selected_cost, ban)
     }
 
     /// Every legal completion of groups d..end within the budget, each bounded once as one composite choice.
@@ -2226,6 +2241,7 @@ impl<'a> Search<'a> {
         pool.park_overflow.store(resume.as_ref().is_some_and(|r| r.rewalk), AtomicOrdering::SeqCst);
         let pinned = PinCache::new();
         let view = locked(&shared).view(self.b);
+        let no_ban = Arc::new(vec![0; self.legality.groups.len()]);
         let mut workers: Vec<Worker> = (0..threads)
             .map(|id| Worker {
                 id,
@@ -2237,6 +2253,8 @@ impl<'a> Search<'a> {
                 pool: &pool,
                 goal_floors: HashMap::new(),
                 priced: None,
+                ban: no_ban.clone(),
+                no_ban: no_ban.clone(),
                 pinned: &pinned,
                 s: self.legality.session(),
                 tune: TuneStats {

@@ -28,6 +28,9 @@ pub struct Priced {
     fixed: Vec<Part>,
     controls: Vec<Vec<Vec<Part>>>,
     cost: Vec<f64>,
+    /// Per node: its choice in its decision group (0: none), and whether it can be mounted without being bought.
+    choice: Vec<usize>,
+    stock: Vec<bool>,
     weapon: Part,
     /// ln of each main-attribute curve (`Evaluator::mappings` order).
     logs: Vec<Vec<f64>>,
@@ -357,9 +360,13 @@ impl Ctx<'_> {
     }
 }
 
-struct Slot { optional: bool, open: bool, items: Vec<(usize, Option<usize>)> }
+/// `sure`: its host is mounted in every completion.
+struct Slot { decision: usize, sure: bool, optional: bool, open: bool, items: Vec<(usize, Option<usize>)> }
 
-fn tree(b: &Bounder, s: &mut Session, g: usize, depth: usize, out: &mut Vec<Vec<Slot>>) -> usize {
+/// Is choice `c` (below 64) of group `g` ruled out?
+pub fn banned(ban: &[u64], g: usize, c: usize) -> bool { c < 64 && ban[g] >> c & 1 == 1 }
+
+fn tree(q: &Priced, ban: &[u64], b: &Bounder, s: &mut Session, g: usize, depth: usize, sure: bool, out: &mut Vec<Vec<Slot>>) -> usize {
     let me = out.len();
     out.push(Vec::new());
     if depth > 16 { return me; }
@@ -368,12 +375,12 @@ fn tree(b: &Bounder, s: &mut Session, g: usize, depth: usize, out: &mut Vec<Vec<
         let (mut items, mut definite) = (Vec::new(), false);
         for &n in list {
             let (lo, hi) = s.atom_bounds(b.nodes[n].active);
-            if hi != 1 { continue; }
+            if hi != 1 || open && !q.stock[n] && banned(ban, decision.unwrap(), q.choice[n]) { continue; }
             definite |= lo == 1;
-            let child = b.nodes[n].child.map(|c| tree(b, s, c, depth + 1, out));
+            let child = b.nodes[n].child.map(|c| tree(q, ban, b, s, c, depth + 1, sure && lo == 1, out));
             items.push((n, child));
         }
-        if !items.is_empty() { out[me].push(Slot { optional: open || !definite, open, items }); }
+        if !items.is_empty() { out[me].push(Slot { decision: decision.unwrap_or(usize::MAX), sure, optional: open || !definite, open, items }); }
     }
     me
 }
@@ -389,6 +396,8 @@ impl Priced {
             fixed: b.nodes.iter().map(|n| part(&n.fixed)).collect(),
             controls: b.nodes.iter().map(|n| n.controls.iter().map(|c| corners(c.distinct.iter().map(|&k| part(&c.points[k])).collect())).collect()).collect(),
             cost: p.model.mounts.nodes.iter().map(|n| if matches!(n.default_mounted, crate::model::Ref::Const(v) if v == 0.0) { costs.get(&(n.path.as_str(), n.item.as_str())).copied().unwrap_or(0.0) } else { 0.0 }).collect(),
+            choice: p.model.mounts.nodes.iter().map(|n| legality.groups.iter().find(|g| g.path == n.path).and_then(|g| g.choices.iter().position(|c| c.item == n.item)).map_or(0, |c| c + 1)).collect(),
+            stock: p.model.mounts.nodes.iter().map(|n| !matches!(n.default_mounted, crate::model::Ref::Const(v) if v == 0.0)).collect(),
             weapon: part(&b.weapon),
             logs: b.eval.mappings.iter().map(|m| m.table.iter().map(|x| x.ln()).collect()).collect(),
         }
@@ -425,7 +434,8 @@ impl Priced {
     }
 
     /// Is no build left below this node? None: the test does not apply. `cap`: the recoil cap to use.
-    pub fn refutes(&self, p: &Prepared, b: &Bounder, s: &mut Session, selected: f64, cap: Option<f64>, tight: Option<&[f64]>) -> Option<bool> {
+    /// `ban`: per group, the choices already ruled out as bits; those ruled out here are added.
+    pub fn refutes(&self, p: &Prepared, b: &Bounder, s: &mut Session, selected: f64, cap: Option<f64>, tight: Option<&[f64]>, ban: &mut [u64]) -> Option<bool> {
         let (mut acc, timing, items) = b.open_part(p, s, selected)?;
         for &n in &items { for c in &b.nodes[n].controls { acc = acc.plus(&c.hull); } }
         let bx = acc.to_box(&b.weapon, timing, b.relevant_mains);
@@ -485,7 +495,7 @@ impl Priced {
         }).collect();
         let mix = Mix::new(&vars, &ma, &other, &fams, remaining);
         let mut t = Vec::new();
-        let root = tree(b, s, b.root, 0, &mut t);
+        let root = tree(self, ban, b, s, b.root, 0, true, &mut t);
         // The mix of the choices so far, starting at the middle of the box.
         let mains = bx.mains.len();
         let mut at = Point::default();
@@ -590,6 +600,19 @@ impl Priced {
             take(&self.weapon, &a, &mut y);
             best = best.max(bound);
             if bound > MARGIN { return Some(true); }
+            // The same total with one choice held: above 0, no completion has it. `kept`: another host's copy may stay.
+            let (mut out, mut kept) = (vec![0u64; ban.len()], vec![0u64; ban.len()]);
+            for s in t.iter().flatten().filter(|s| s.open) {
+                let low = s.items.iter().map(|i| memo[i.0]).fold(0.0, f64::min);
+                let mut put = |c: usize, x: f64| if c < 64 { if bound + (x - low) > MARGIN { out[s.decision] |= 1 << c } else { kept[s.decision] |= 1 << c } };
+                // Without its host, an empty slot costs nothing.
+                put(0, if s.sure { 0.0 } else { low });
+                for &(n, _) in &s.items {
+                    put(self.choice[n], memo[n]);
+                    if self.stock[n] { put(0, memo[n]); }
+                }
+            }
+            for (b, (o, k)) in ban.iter_mut().zip(out.iter().zip(&kept)) { *b |= o & !k; }
             // A mix that breaks no limit, or nothing left to gain: this bound cannot refute the node.
             if round > 0 && (top <= 0.0 || top - best < 1e-4) { break; }
             let mut q = Point { cost: y[COST], ..Point::default() };

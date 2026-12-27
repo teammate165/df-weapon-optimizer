@@ -252,22 +252,19 @@ impl Packages {
         let mut dropped = HashSet::new();
         let mut leaf_twins: HashMap<Vec<u16>, Vec<(Vec<u16>, f64)>> = HashMap::new();
         let (mut layer1, mut layer3) = (0, 0);
+        let mut by_fill: HashMap<Vec<bool>, Vec<usize>> = HashMap::new();
         for (at, p) in packages.iter().enumerate() {
-            let mut twins: Vec<(Vec<u16>, f64)> = Vec::new();
-            let mut node_cut = None;
-            for q in &packages[..at] {
-                if !covers(&q.1, &p.1, &key_dirs) || (q.2 == p.2 && !less(&q.0, &p.0)) {
-                    continue;
-                }
-                let same_fill = q.0.iter().zip(&p.0).enumerate().all(|(i, (&a, &b))| (a == 0) == (b == 0) && (a == 0 || slots[i].swap[b as usize][a as usize]));
-                if same_fill {
-                    node_cut = Some(q.1 == p.1);
-                    break;
-                }
-                if twins.len() < MAX_TWINS {
-                    twins.push((q.0.clone(), q.2));
-                }
-            }
+            let preferred = |q: &(Vec<u16>, Vec<i64>, f64)| covers(&q.1, &p.1, &key_dirs) && (q.2 != p.2 || less(&q.0, &p.0));
+            // The node cut first, among the packages that fill the same slots: it drops most packages, and only the rest
+            // need their twins (M249: 2.8 s of comparing every pair).
+            let filled = by_fill.entry(p.0.iter().map(|&c| c != 0).collect::<Vec<bool>>()).or_default();
+            let node_cut = filled.iter().map(|&i: &usize| &packages[i])
+                .find(|q| q.0.iter().zip(&p.0).enumerate().all(|(i, (&a, &b))| a == 0 || slots[i].swap[b as usize][a as usize]) && preferred(q))
+                .map(|q| q.1 == p.1);
+            filled.push(at);
+            let twins: Vec<(Vec<u16>, f64)> = if node_cut.is_some() { Vec::new() } else {
+                packages[..at].iter().filter(|q| preferred(q)).take(MAX_TWINS).map(|q| (q.0.clone(), q.2)).collect()
+            };
             match node_cut {
                 Some(equal) => {
                     dropped.insert(p.0.clone());

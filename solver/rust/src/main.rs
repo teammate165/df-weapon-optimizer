@@ -974,16 +974,26 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
             let state = solver::fold::evaluate(p, &mounted, tunes)?;
             let own = b.eval.limits.stats.iter().map(|x| Ok(solver::stats::value(p, &state, &p.model.detailed_stats[x.stat].value)?.num())).collect::<Result<Vec<f64>, String>>()?;
             let priced = priced.get_or_insert_with(|| solver::priced::Priced::new(p, b, legality));
-            // This prefix, and the whole build.
-            for (at, cost) in [(prefix.clone(), pc), (assign.clone(), cost)] {
+            // Every prefix, up to the whole build.
+            let (mut at, mut cost) = (vec![solver::legal::UNDECIDED; groups], 0.0);
+            for cut in 0..=groups {
+                if cut > 0 {
+                    at[cut - 1] = assign[cut - 1];
+                    if assign[cut - 1] > 0 { cost += legality.groups[cut - 1].choices[assign[cut - 1] as usize - 1].cost; }
+                }
                 s.set(&at);
-                match priced.refutes(p, b, &mut s, cost, Some(loss), Some(&own)) {
+                let mut ban = vec![0; groups];
+                match priced.refutes(p, b, &mut s, cost, Some(loss), Some(&own), &mut ban) {
                     Some(true) => {
                         violations += 1;
                         eprintln!("PRICED VIOLATION depth {cut} refuted, exact {loss} own {own:?} {:?}", config);
                     }
                     None => na += 1,
-                    _ => {}
+                    // Nor may a choice of the build itself be ruled out.
+                    Some(false) => for g in (0..groups).filter(|&g| at[g] == solver::legal::UNDECIDED && solver::priced::banned(&ban, g, assign[g] as usize)) {
+                        violations += 1;
+                        eprintln!("BAN VIOLATION depth {cut} {}={} {:?}", legality.groups[g].path, assign[g], config);
+                    },
                 }
             }
             }
