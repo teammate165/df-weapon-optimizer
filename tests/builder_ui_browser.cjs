@@ -248,6 +248,11 @@ const tileLayout = () => {
     assert.equal(await page.textContent('#excluded-count'), '0 parts excluded');
     assert.equal(await page.textContent('#lock'), 'Release all kept');
     assert.equal(await page.textContent('#requirements-summary'), '1 kept · Fire rate kept');
+    assert(!await page.isChecked('#exclude-lasers'));  // lasers allowed by default (user, 2026-12-27)
+    assert.match(await page.textContent('#lasers-help'), /PEQ-2 Red Laser-Light Combo/);
+    await page.check('#exclude-lasers');
+    assert.equal(await page.textContent('#requirements-summary'), '1 kept · Fire rate kept · No lasers');
+    await page.uncheck('#exclude-lasers');
     await page.click('#clear-optimizer-constraints');
     assert.equal(await page.textContent('#kept-count'), '0 slots kept');
     assert(await page.$eval('#clear-optimizer-constraints', b => b.hidden));
