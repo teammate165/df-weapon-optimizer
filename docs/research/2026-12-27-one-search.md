@@ -208,3 +208,22 @@ The Desert Eagle has no build with this sight under 55% and gets its Low Recoil 
 - What separates the liked and disliked builds is the pattern part of the score: AN-94 17.3 → 21.5, SCAR-H 16.4 → 21.7. Kick and camera shake barely rose or fell (SCAR-H camera 11.7 → 9.6, although the user felt more shake).
 - **Tie-break tried:** the lowest felt recoil among builds that trade at least as well as the certified one. Exact with Low Recoil solves: limit the pace to G/√loss, raise the loss floor to each proven result, repeat until the build's own trade is within G. AN-94: 33.3 → 27.5%, 34 s on 3 threads. It needs up to 24 solves, and the M4A1, SCAR-H and CI-19 did not finish at 60 s a solve, the M16A4 not in 280 s; it needs a place in the Rust search.
 - Not built into All-Round yet; waiting for the user's verdict on AN-94 27.5% (199 ms, 3.15 m/s) and SCAR-H 29.0% (183 ms, 2.99 m/s; not proven to be the lowest).
+
+**Tie-break accepted** (user, 2026-12-28): both guns "feel controllable again". The user went back to equal weights (45/45/10), keeping the tie-break. Rule under test: find the best trade, then take the lowest felt recoil whose trade is within 2% of it, by lowering the recoil limit. Holographic Sight, Operations; 10 s to 3 min a gun on 4 threads; prototype only, not in `tools/all_round.mjs`.
+
+| Gun | Best trade: felt, ADS ms, m/s | Steadiest within 2% | Proven lowest possible |
+|---|---|---|---:|
+| M4A1 | 22.8%, 198, 2.85 | 19.6%, 220, 2.42 | 18.2% |
+| M249 | 26.4%, 191, 3.01 | 24.6%, 223, 2.94 | 22.8% |
+| AN-94 | 28.0%, 192, 3.16 | 27.0%, 209, 3.15 | 26.5% |
+| SCAR-H | 30.4%, 170, 3.13 | 28.3%, 195, 2.99 | 27.3% |
+| MP5 | 35.0%, 153, 3.69 | 30.5%, 194, 3.53 | 30.2% |
+| PTR-32 | 35.0%, 178, 2.85 | 32.4%, 205, 2.74 | 32.1% |
+| Vector | 35.0%, 174, 3.70 | 33.4%, 193, 3.62 | 33.1% |
+| CI-19, Rapid Gas Block | 34.8%, 226, 2.74 | 33.6%, 248, 2.74 | 33.3% |
+| AKM | 35.0%, 282, 2.30 | 34.7%, 288, 2.24 | 34.4% |
+| SKS (own) | 41.0%, 215, 2.95 | same | 40.6% |
+| M16A4 (own) | 50.0%, 195, 3.50 | 45.1%, 212, 3.04 (Best found) | 44.3% |
+| M1014 (own) | 54.9%, 300, 2.68 | same | 53.9% |
+
+The best trade was not proven to 0.3% in 45 s for the M4A1, M249, CI-19 and Vector, so their 2% is measured from the best build found.
