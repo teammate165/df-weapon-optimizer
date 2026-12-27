@@ -448,6 +448,8 @@ function drawGraph(){
 // Presets share controls, constraints and solution rendering; add display metadata here.
 const presetTemplates={
  recoil:{title:'Low Recoil',summary:'The fastest aiming build within 2% of the lowest felt recoil. For the lowest itself, use Custom with Perceived recoil.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
+ // The Low Recoil score at its default weights, as a limit on the fastest build (tools/all_round.mjs).
+ allround:{title:'All-Round',summary:'The fastest build (ADS time, sprint to fire and ADS movement speed) with recoil you need not watch: at most 30% of a stock AKM\'s felt recoil, or 35% if the weapon can\'t reach that. Burst and single fire: at most 55% of the weapon\'s own stock recoil. A weapon that can\'t reach its limit gets the Low Recoil build.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // No weights: the priority list (custom-objective.js) is the objective.
  custom:{title:'Custom',defaults:{},labels:{},field:'objective'}
 };
@@ -467,6 +469,7 @@ function objectiveRequest(r){
    ...(r.search_method==='coordinate_passes'?{passes:r.passes}:{})}:{})};
 }
 const currentObjective=()=>selectedPreset()==='custom'?objectiveRequest({preset:'custom',objective:customObjective.value()})
+ :selectedPreset()==='allround'?{...objectiveRequest({preset:'recoil'}),all_round:true}
  :objectiveRequest({preset:selectedPreset(),[presetTemplates[selectedPreset()].field]:weightSelections[selectedPreset()]});
 let redistribution;
 function editWeight(key,metric,points){
@@ -533,7 +536,7 @@ $('reset-optimizer-weights').onclick=()=>{
 };
 function updatePreset(){
  const preset=presetTemplates[$('optimizer-preset').value],custom=selectedPreset()==='custom';
- $('optimizer-weights').hidden=custom;$('custom-objective').hidden=!custom;
+ $('optimizer-weights').hidden=custom||selectedPreset()==='allround';$('custom-objective').hidden=!custom;
  updateWeightControls();
  syncSearchMethod();
  $('optimizer-panel').dataset.preset=$('optimizer-preset').value;
@@ -569,7 +572,7 @@ new MutationObserver(updateOptimizerSummaries).observe($('limit-rows'),{childLis
 function syncSearchMethod(){
  const select=$('optimizer-search-method');
  const passes=select.querySelector('option[value="coordinate_passes"]');
- passes.disabled=selectedPreset()==='custom';
+ passes.disabled=selectedPreset()!=='recoil';
  // Empty: a saved build names Rust (local), which the live site does not have.
  if(!select.value||(passes.disabled&&coordinatePasses()))select.value='exact_ordinary_staged';
  const coordinate=coordinatePasses();
@@ -715,11 +718,13 @@ function renderResults(){
  const versus=row.differences?.length?`<p class="helper" id="alternate-result">${row.differences[0]} main parts differ from Max &middot; score ${fmt(solutionScore(run,row)-solutionScore(run,max))}</p>`:'';
  const change=row.versus_max;
  const quick=change?`<p class="helper" id="quick-result">Recoil feels ${fmt(100*(change.felt_recoil-1),1)}% stronger than the lowest possible &middot; ADS time ${fmt(change.ads_time[0],0)} &rarr; ${fmt(change.ads_time[1],0)} ms &middot; ADS movement ${fmt(change.ads_speed[0],2)} &rarr; ${fmt(change.ads_speed[1],2)} m/s</p>`:run.quick_note?`<p class="helper" id="quick-note">${esc(run.quick_note)}</p>`:'';
+ const round=run.all_round,whose=round?.base==='AKM'?'a stock AKM\'s':'its own stock';
+ const allRound=!round?'':`<p class="helper" id="all-round-result">${round.level?`All-Round &middot; felt recoil ${fmt(100*round.felt,1)}% of ${whose} (limit ${fmt(100*round.level,0)}%)`:`No build that sways little enough gets down to ${fmt(100*round.tried,0)}% of ${whose} recoil, so this is the Low Recoil result.`}</p>`;
  const note=run.alternates_note?`<p class="helper" id="alternates-note">${esc(run.alternates_note)}</p>`:'';
  const total=run.mode==='sol'&&row.cost!==null&&Number.isFinite(weapon?.price);
  const cost=row.cost===null?'Unpriced':fmt(total?row.cost+weapon.price:row.cost,0);
  const split=total?`<small>Weapon ${fmt(weapon.price,0)} + attachments ${fmt(row.cost,0)}</small>`:'';
- $('results').innerHTML=picker+context+versus+quick+note+pattern+custom+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>${total?'Total cost':'Cost'}</span><strong>${cost}</strong>${split}</section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`)+solver;
+ $('results').innerHTML=picker+context+allRound+versus+quick+note+pattern+custom+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>${total?'Total cost':'Cost'}</span><strong>${cost}</strong>${split}</section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`)+solver;
  document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);renderResults();});
  const apply=$('results').querySelector('[data-apply]');setGenerateAction(Boolean(apply));
  if(apply)apply.onclick=()=>{
@@ -745,7 +750,7 @@ function showAccuracyInfo(button,objective){
   scoreInfo.show(button,`<strong>Custom scoring</strong><p>${list}</p><p>Builds rank on the first stat; each next stat breaks exact ties. Relative score is the first stat's improvement over the default build, in percent. Detonation's Min and Balanced need a nonzero default value.</p>`);
   return;
  }
- const template=presetTemplates[objective.preset],weights=objective[template.field];
+ const template=presetTemplates[objective.all_round?'allround':objective.preset],weights=objective[template.field];
  const total=Object.values(weights).reduce((sum,value)=>sum+value,0);
  const mix=total>0?Object.entries(template.labels).map(([key,label])=>`${label} ${fmt(100*weights[key]/total)}%`).join(' / '):'Set at least one weight above zero.';
  scoreInfo.show(button,`<strong>${template.title}</strong><p>${template.summary}</p><p>${mix}</p>${objective.preset==='recoil'?'<p>Each term is squared against a fixed reference scale (the stock AKM), so cutting a large term earns more than cutting a small one. The pattern includes the aim recovering between shots, and kick fades between shots, so slower fire lowers both. Firing faster than the weapon\'s stock rate makes it count more.</p>':''}<p>Relative score measures weighted improvement over the default build. Higher is better. Handling breaks equal-recoil ties.</p>`);

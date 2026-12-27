@@ -2019,14 +2019,14 @@ fn assignment_of(legality: &Legality, config: &[(String, String)]) -> Vec<u16> {
 /// Leaves the limit moved; returns the last build and its value.
 #[allow(clippy::too_many_arguments)]
 pub fn quicken(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: &Options, i: usize, mut row: Row, mut value: f64,
-    value_of: &dyn Fn(&Bounder, &Row) -> Result<f64, String>, over: &dyn Fn() -> bool) -> Result<(Row, f64), String> {
+    value_of: &dyn Fn(&Bounder, &Row) -> Result<f64, String>, over: &dyn Fn() -> bool, pairs: bool) -> Result<(Row, f64), String> {
     let mut s = legality.session();
     let mut tuning = TuneStats { stop: Some(opts.stop.clone()), loss_only: true, ..TuneStats::default() };
-    let mut tuned = |b: &Bounder, assign: &[u16], cost: f64| -> Result<Option<Row>, String> {
+    let mut tuned = |b: &Bounder, assign: &[u16], cost: f64, budget: u64| -> Result<Option<Row>, String> {
         let config = config_from(legality, assign);
         let Ok((mounted, _)) = p.graph.mount(&p.model.mounts, &config) else { return Ok(None) };
         tuning.cutoff = b.eval.limits.recoil_max;
-        tuning.budget = Some(tuning.bounds + QUICKEN_BUDGET);
+        tuning.budget = Some(tuning.bounds + budget);
         tuning.over_budget = false;
         best_tuning(p, b, &config, &mounted, cost, &mut tuning, None)
     };
@@ -2042,7 +2042,7 @@ pub fn quicken(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: &Option
             let mut cut = 0.08;
             while cut > QUICKEN_STEP && !over() {
                 b.eval.set_limit(i, value * (1.0 - cut));
-                match tuned(b, &at, row.cost)? {
+                match tuned(b, &at, row.cost, QUICKEN_BUDGET)? {
                     Some(r) => (value, row) = (value_of(b, &r)?, r),
                     None => cut *= 0.5,
                 }
@@ -2050,7 +2050,12 @@ pub fn quicken(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: &Option
             b.eval.set_limit(i, value * (1.0 - QUICKEN_STEP));
         }
         if quiet == slots {
-            break;
+            if !pairs {
+                break;
+            }
+            let Some((next, r)) = pair_swap(p, b, legality, opts, &at, &mut s, &price, &mut tuned, over)? else { break };
+            (value, row, at, own, quiet) = (value_of(b, &r)?, r, next, true, 0);
+            continue;
         }
         let hosted = format!("{}/", legality.groups[g].path);
         let below: Vec<usize> = (0..slots).filter(|&k| at[k] != 0 && legality.groups[k].path.starts_with(&hosted)).collect();
@@ -2073,7 +2078,7 @@ pub fn quicken(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: &Option
                 if !s.possible() || !b.node(p, &mut s, cost).feasible {
                     continue;
                 }
-                if let Some(r) = tuned(b, &next, cost)? {
+                if let Some(r) = tuned(b, &next, cost, QUICKEN_BUDGET)? {
                     (value, row, at, own, quiet) = (value_of(b, &r)?, r, next, true, 0);
                     break 'slot;
                 }
@@ -2087,8 +2092,51 @@ pub fn quicken(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: &Option
     Ok((row, value))
 }
 
+/// `quicken`'s last resort: the first build two swaps away that fits the tightened limit. A swapped host keeps its
+/// attachments; pairs that differ only in how a slot's leftovers fall are left to the proof.
+#[allow(clippy::too_many_arguments)]
+fn pair_swap(p: &Prepared, b: &Bounder, legality: &Legality, opts: &Options, at: &[u16], s: &mut Session, price: &dyn Fn(&[u16]) -> f64,
+    tuned: &mut dyn FnMut(&Bounder, &[u16], f64, u64) -> Result<Option<Row>, String>, over: &dyn Fn() -> bool) -> Result<Option<(Vec<u16>, Row)>, String> {
+    let slots = legality.groups.len();
+    let (mut tried, mut fit) = (0u64, 0u64);
+    for g in 0..slots {
+        for h in g + 1..slots {
+            for c in (0..=legality.groups[g].choices.len() as u16).filter(|&c| c != at[g]) {
+                for d in (0..=legality.groups[h].choices.len() as u16).filter(|&d| d != at[h]) {
+                    if over() {
+                        return Ok(None);
+                    }
+                    let mut next = at.to_vec();
+                    (next[g], next[h]) = (c, d);
+                    let cost = price(&next);
+                    if cost > b.budget || opts.apart.as_ref().is_some_and(|a| !a.reaches(&next)) {
+                        continue;
+                    }
+                    s.assignment.copy_from_slice(&next);
+                    s.touch();
+                    if !s.possible() {
+                        continue;
+                    }
+                    tried += 1;
+                    if !b.node(p, s, cost).feasible {
+                        continue;
+                    }
+                    fit += 1;
+                    if let Some(r) = tuned(b, &next, cost, PAIR_BUDGET)? {
+                        eprintln!("quick pairs: found after {tried} bounds, {fit} tunings");
+                        return Ok(Some((next, r)));
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("quick pairs: none in {tried} bounds, {fit} tunings");
+    Ok(None)
+}
+
 /// `quicken`: bounds per tuning, and the least relative gain worth a step.
 const QUICKEN_BUDGET: u64 = 4_000;
+const PAIR_BUDGET: u64 = 4_000;
 const QUICKEN_STEP: f64 = 0.004;
 
 pub struct Search<'a> {

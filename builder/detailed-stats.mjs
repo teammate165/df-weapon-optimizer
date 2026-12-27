@@ -95,6 +95,13 @@ export const detailedStats = {
       ['ratioToBase', ['div', num(1), ['mul', value('GMovement_WalkSpeed', read('movement', 'walkSpeedCmPerSecond')),
         ['add', num(1), value('GMovement_ADSSpeed', read('movement', 'adsMovementModifier'))]]]]]],
     feeds: {handling: 'higher'}, hidden: true},
+  // aimPace with sprint-to-fire added to ADS time: All-Round minimizes it (tools/all_round.mjs).
+  snapPace: {label: 'ADS time, sprint to fire and movement', unit: '%', direction: 'max', path: ['handling', 'snapPace'],
+    value: ['mul', num(50), ['add', ['ratioToBase', ['add', value('GAiming_ADSTime', read('aiming', 'adsOnTimeSeconds')),
+      value('GSprintToFireTime', read('weapon', 'timings', 'sprintToFireSeconds'))]],
+      ['ratioToBase', ['div', num(1), ['mul', value('GMovement_WalkSpeed', read('movement', 'walkSpeedCmPerSecond')),
+        ['add', num(1), value('GMovement_ADSSpeed', read('movement', 'adsMovementModifier'))]]]]]],
+    feeds: {handling: 'higher'}, hidden: true},
   velocity: {label: 'Muzzle velocity', unit: 'm/s', direction: 'min', path: ['weaponStats', 'muzzleVelocityMps'],
     value: ['div', ['mul', value('GBullet_Velocity', read('bullet', 'initialSpeedCmPerSecond')),
       ['overrideProduct', 'muzzleVelocity']], num(100)],
@@ -155,7 +162,7 @@ export const limitChoiceIds = () => customChoiceIds().filter(id => detailedStats
 export const statFamilies = {
   control: ['vertical', 'horizontal', 'randomKickHorizontal', 'randomKickVertical', 'springKickHorizontal',
     'springKickVertical', 'gunKickHorizontal', 'gunKickVertical'],
-  handling: ['adsTime', 'adsSpeed', 'aimPace'],
+  handling: ['adsTime', 'adsSpeed', 'aimPace', 'snapPace'],
   stability: ['breath', 'movementSway', 'hitCameraSway', 'adsCameraShakeVertical', 'adsCameraShakeHorizontal',
     'hipCameraShakeVertical', 'hipCameraShakeHorizontal', 'hitGunSway'],
   accuracy: ['hipMaxSpread'],

@@ -18,7 +18,7 @@ from builder_server import ROOT, REFERENCE, catalog, pack
 SHIPPED = ('builder', 'tools')  # Source folders the export is built from.
 # tools/ modules the site runs; a change to one needs the browser tests (tools/run_tests.py).
 PAGE_MODULES = ['builder_model', 'kick_score', 'perceived_recoil', 'recoil_span', 'builder_stat_response', 'optimizer_engine', 'pass_optimizer', 'choice_groups', 'optimizer_mounts', 'optimizer_policy', 'custom_objective', 'detailed_stat_values', 'optimizer_presets', 'optimizer_selection', 'scip_linear_model', 'scip_mount_model', 'timed_recoil', 'stat_targets', 'stat_directions',
-                'rust_core', 'rust_model', 'build_difference', 'quick_build']
+                'rust_core', 'rust_model', 'build_difference', 'quick_build', 'all_round']
 
 
 def source_state():

@@ -77,6 +77,10 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 struct QuickSpec {
     stat: String,
     precision: f64,
+    /// Look for a slightly faster build before each proof, and try two swaps at once: pays off when the recoil cap leaves
+    /// room (All-Round), costs Low Recoil time (2026-12-27).
+    #[serde(default)]
+    pairs: bool,
     /// Also find up to two alternates (`quick_alternates`).
     #[serde(default)]
     alternates: Option<QuickAlternates>,
@@ -738,20 +742,30 @@ fn quick_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     // Each step proves that nothing fits at value / precision, or finds a build there, which `quicken` takes as far as it
     // can. The limit only tightens, so the next step continues with the nodes still open.
     while value > below * reach && !over() {
-        let limit = value / q.precision;
-        b.eval.set_limit(i, limit);
-        let mut out = step(b, true, 1.0, open.take())?;
-        open = out.saved.take().map(solver::search::Saved::tighter);
-        clear_own_stop(&opts);
-        eprintln!("quick {label}: limit {limit:.3} found {} proven {} {} nodes {:.1} s", out.max.is_some(), out.proven[0], out.total_nodes, started.elapsed().as_secs_f64());
-        let Some(row) = out.max.take() else {
-            if out.proven[0] {
+        // First a short look just below the build at hand: a slightly faster one makes the proof much smaller. The
+        // proof's limit is lower, so it continues with the nodes the look leaves open.
+        let mut out = None;
+        let looks = [(1.0 + (q.precision - 1.0) * 0.4, 0.1), (q.precision, 1.0)];
+        for &(precision, share) in if q.pairs { &looks[..] } else { &looks[1..] } {
+            let limit = value / precision;
+            b.eval.set_limit(i, limit);
+            let mut o = step(b, true, share, open.take())?;
+            open = o.saved.take().map(solver::search::Saved::tighter);
+            clear_own_stop(&opts);
+            eprintln!("quick {label}: limit {limit:.3} found {} proven {} {} nodes {:.1} s", o.max.is_some(), o.proven[0], o.total_nodes, started.elapsed().as_secs_f64());
+            if o.max.is_none() && o.proven[0] {
                 below = limit;
             }
-            break;
-        };
+            let done = o.max.is_some() || o.proven[0] || over();
+            out = Some(o);
+            if done {
+                break;
+            }
+        }
+        let mut out = out.ok_or("no quick step ran")?;
+        let Some(row) = out.max.take() else { break };
         value = limited_value(p, b, i, &row)?;
-        let (row, faster) = solver::search::quicken(p, b, legality, &opts, i, row, value, &|b, r| limited_value(p, b, i, r), &over)?;
+        let (row, faster) = solver::search::quicken(p, b, legality, &opts, i, row, value, &|b, r| limited_value(p, b, i, r), &over, q.pairs)?;
         value = faster;
         eprintln!("quick {label}: quickened to {value:.3} {:.1} s", started.elapsed().as_secs_f64());
         if opts.hook_every > 0.0 {

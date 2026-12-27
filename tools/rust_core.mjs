@@ -6,6 +6,7 @@ import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_va
 import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs';
 import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs';
 import {timedRecoil} from './timed_recoil.mjs';
+import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty} from './all_round.mjs';
 import {firstRequest, solveQuick} from './quick_build.mjs';
 import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs';
 
@@ -200,10 +201,35 @@ async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, pr
   return out;
 }
 
+/** All-Round: the fastest build at the first recoil limit a build can meet, or Low Recoil's result when none can.
+ * `out.all_round`: {base, level, felt}, `level` null for that fallback. */
+async function solveAllRound({solve, seconds, signal, ...context}) {
+  const {pack, mode, weights, modules} = context, started = performance.now();
+  const left = () => seconds > 0 ? Math.max(0.01, seconds - (performance.now() - started) / 1e3) : 0;
+  const scorer = presets.recoil.create({pack, request: {mode, weights}, ...modules, mode, resolve: config => modules.curves.o(pack, config, mode)});
+  const tries = allRoundTries({...context, scorer});
+  for (const {base, level, recoilMax, limits, request} of tries) {
+    const out = await solve(request, left(), true), [row] = out.results;
+    if (provenEmpty(out)) continue;
+    if (out.stopped) out.ignored_stat_limits = ignoredStatLimits(pack, limits);
+    // The claim is the speed; the solver's flag also covers its last step, less recoil at that speed, which may be cut short.
+    out.search_complete = row?.status === 'certified' && !out.stopped;
+    checkResult(out, {...context, limits});
+    if (!row) return out;
+    if (!(row.loss <= recoilMax)) Object.assign(out, {replay_ok: false, exit: 1});
+    out.all_round = {base, level, felt: Math.sqrt(row.loss / recoilMax) * level};
+    return out;
+  }
+  const out = await solveAndCheck({...context, solve, signal, quick: true, seconds: left()});
+  out.all_round = {base: tries[0].base, level: null, tried: tries.at(-1).level};
+  return out;
+}
+
 /** One whole search, the same for the site, the local solver and tools/bench_wasm.mjs: solve, check every row, then with
  * `quick` the quick build in what is left of `seconds` (0: no limit). `solve(solverRequest, seconds, isQuick)` runs the
  * solver once; `context`: what `checkResult` takes, plus `solverRequest`. */
-export async function solveAndCheck({solve, quick = false, seconds = 0, signal, ...context}) {
+export async function solveAndCheck({solve, quick = false, allRound = false, seconds = 0, signal, ...context}) {
+  if (allRound) return solveAllRound({solve, seconds, signal, ...context});
   const started = performance.now(), {solverRequest} = context;
   const out = await solve(quick ? firstRequest(solverRequest) : solverRequest, seconds, false);
   if (out.stopped) out.ignored_stat_limits = ignoredStatLimits(context.pack, context.limits);
@@ -242,7 +268,7 @@ export function exactOrdinaryResult(out, {weights}) {
 
 // Workshop request keys that are not constraints: the weapon, the display and the search knobs.
 const SEARCH_KEYS = ['weapon_id', 'mode', 'search_method', 'time_limit_seconds', 'shot_count',
-  'budgets', 'budget', 'weights', 'objective_weights', 'quick_build'];
+  'budgets', 'budget', 'weights', 'objective_weights', 'quick_build', 'all_round'];
 const PHASES = {max: 'maximum', min: 'minimum', bal: 'balanced', top: 'alternates', quick: 'quick'};
 const PHASE_OF_LABEL = Object.fromEntries(Object.entries(PHASE_LABELS).map(([phase, label]) => [label, phase]));
 
@@ -286,13 +312,15 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
       throw Error(`Rust (local) ${row.label} failed the Workshop replay: loss ${loss} vs ${row.loss}`);
     }
     const details = detailedStatsFor?.(build, tunes, state);
-    const gap = row.certified ? 0 : gaps[PHASE_OF_LABEL[row.label]] ?? null;
+    // All-Round claims speed, not recoil: the solver's recoil gap says nothing about it.
+    const gap = row.certified ? 0 : out.all_round?.level ? null : gaps[PHASE_OF_LABEL[row.label]] ?? null;
     return {cost: row.cost, ...(custom ? {loss: row.loss, score: row.score, objective_values: row.objective_values}
       : {loss, handling, score: 100 - loss}),
       stats: Object.fromEntries(Object.entries(statIds).map(([key, id]) => [key, state.numeric.mainAttr[id]])),
       components, config: build.config, tunes, mounted: build.mounted,
       ...(details && {detailedValues: details.detailedValues}), label: row.label, ...(row.differences && {differences: row.differences}), ...(row.versus_max && {versus_max: row.versus_max}), budget: budget ?? null,
-      status: 'best_found', proof: row.proof, certified: row.certified, gap,
+      status: 'best_found', certified: row.certified, gap,
+      proof: out.all_round?.level && row.certified ? `Certified: within ${Math.round(100 * (ALL_ROUND_PRECISION - 1))}% of the fastest` : row.proof,
       recoil_path: timedRecoil(pack, build, tunes, request, modules)};
   });
   const searchComplete = out.search_complete !== false && !out.interrupted;
@@ -305,6 +333,7 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
   return {weapon_id: pack.entryId ?? pack.weaponId, mode, preset: out.objective ? 'custom' : 'recoil', search_method: 'rust', weights,
     ...(out.objective && {objective: out.objective, objective_stock: out.objective_stock,
       ...(out.objective_note && {objective_note: out.objective_note})}),
+    ...(out.all_round && {all_round: out.all_round}),
     baseline: scorer.baseline, score_direction: 'higher',
     proof_scope: 'Ordinary attachment identities and all legal tuning positions under the modeled catalog rules',
     ...(converted.pattern_constraint && {pattern_constraint: converted.pattern_constraint}),

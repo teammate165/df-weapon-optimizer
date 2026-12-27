@@ -43,7 +43,7 @@ export async function runRustWorkshop(input, modules, runtimeDir, {onProgress, s
   const threads = process.env.DF_RUST_THREADS;
   if (threads !== undefined && !/^[1-9]\d{0,3}$/.test(threads)) throw Error(`Invalid DF_RUST_THREADS ${threads}`);
   const out = await solveRust({weapon: pack.weaponId, mode, weights, request: constraints, threads,
-    quick: request.quick_build === true, seconds: request.time_limit_seconds ?? 30, runtime: runtimeDir, binary, signal: stop, progressSeconds: 1,
+    quick: request.quick_build === true, allRound: request.all_round === true, seconds: request.time_limit_seconds ?? 30, runtime: runtimeDir, binary, signal: stop, progressSeconds: 1,
     inline: {pack, shop, prices, modules, dataVersion: provenance?.data_version ?? null},
     onProgress: line => onProgress?.(workshopProgress(line))});
   if (out.exit === 1) {
