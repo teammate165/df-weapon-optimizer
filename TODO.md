@@ -7,13 +7,13 @@ A source-model match and a client measurement establish different things. Code i
 
 ## Now
 
-- [ ] **Solver: a universal bound instead of per-case tuning** (user, 2026-12-26: speed-ups should not trade one weapon for another). Finished 2026-12-27 on branch `priced-bound`, **waiting to be merged**. Site benchmark over the 69 weapons: 420 to 263 s, worst 26.8 to 17.4 s, all certified, no new constants.
-  1. One bound [prices recoil, limits and price together](docs/optimization/pruning_proofs.md#rust-solver-priced-trade-offs-2026-12-27) in place of the partial slider check and its two constants ([numbers](docs/sweeps/rust_profile_stalls.md#2026-12-27-priced-trade-offs)).
-  2. Choices that bound rules out are dropped for the whole branch, and the patch table is built faster ([numbers](docs/sweeps/rust_profile_stalls.md#2026-12-27-later-ruled-out-choices-and-the-patch-table)).
-  3. Tried and dropped: a decision order picked per branch by measured progress. Every version made some weapons faster and others slower (M700 10.6 to 7.4 s, Thompson 3.1 to 24.2 s).
+- [ ] **Solver: remove special-case rules the priced bound made unnecessary** (user, 2026-12-27). Candidates: coupled pairs, joint kick, shared curves, split trades. The main bound still uses them.
+  - Switch one off at a time and measure on a few hard weapons; remove it only if no weapon gets noticeably slower.
+  - The priced bound runs only under a stat limit, floor or recoil cap. So also measure searches without limits: the site's first lowest-recoil search and custom goals.
+  - **Accept when:** a rule and its code are gone, `verify_rust` and `diff_rust` show nothing lost or different, and `bench_wasm.mjs` over all 69 weapons is no slower in total or at worst.
 
 Known gaps left by finished items:
-- Site, 30 s on one core: every weapon certifies, but M249 has little time to spare (30 s with preparation; 9 s less on branch `priced-bound`), so a slower computer can leave its alternates *Best found*. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
+- Site, 30 s on one core: every weapon certifies, but M249 has little time to spare (30 s with preparation; 9 s less since 2026-12-27), so a slower computer can leave its alternates *Best found*. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
 - Two-sided ±5% limits (only the recoil research script asks for them): 7 of the 18 M4A1 cases stay *Best found* at 10 s. Kick lower, kick higher, pattern V higher and pattern lower ([causes](docs/sweeps/rust_profile_stalls.md#2026-12-26-later-exact-shake-values-and-tied-tails)); closed by the user 2026-12-26.
 - Rust: gun kick then perceived recoil under an ADS limit is still slow (MP5 at 230 ms: *Best found* after 12 s; [cause](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-open-slowdowns-six-causes)).
 - The Desert Eagle's visible firing animation (gun up and left, 2° camera roll) is a baked clip our exporter cannot read, so its kick score leaves it out ([recordings](docs/recoil/random_recoil.md#desert-eagle-recordings-2026-12-26)).
@@ -26,6 +26,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Solver: one bound for recoil, limits and price** (2026-12-27): site benchmark over the 69 weapons 420 to 263 s, worst 26.8 to 17.4 s, all certified. [Proof](docs/optimization/pruning_proofs.md#rust-solver-priced-trade-offs-2026-12-27), [numbers and the dropped per-branch order](docs/sweeps/rust_profile_stalls.md#2026-12-27-later-ruled-out-choices-and-the-patch-table).
 - [x] **Quick build released** (2026-12-27): fastest aim within 2% felt recoil ([rule and in-game check](docs/optimization/category_rules.md#quick-build-2026-12-26)), with the faster solver and the sight and magazine reminder.
 - [x] **Site: certify most searches within 30 s** on one core (2026-12-26): all 69 weapons certify every result ([cause and numbers](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-sites-30-seconds)).
 - [x] The site's Quick search is guarded (2026-12-26): `diff_rust --quick` compares two solvers on it, and `bench_wasm.mjs` fails when a weapon loses a certificate it had in 30 s.
