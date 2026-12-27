@@ -101,3 +101,14 @@ Thirteen guns with the Holographic Sight, all certified in under 10 s. User: "ev
 | Desert Eagle | Low Recoil build → 58.7% of own | 207 → 212 ms |
 
 The other seven stop below it either way; their small changes are inside the 3% margin.
+
+**AKM** (user, 2026-12-28): not that bad, but the Performance Barrel Combo's movement is off-putting and takes attention; it is the one pattern that pulls down repeatedly, which the score does not count. Without that barrel (all certified, about 7 s):
+
+| Ceiling | Felt recoil | ADS | ADS movement |
+|---|---:|---:|---:|
+| 35% | 35.0% | 282 ms | 2.30 m/s |
+| 38% | 38.0% | 249 ms | 2.75 m/s |
+| 40% | 40.0% | 212 ms | 2.93 m/s |
+| none | 41.0% | 209 ms | 3.17 m/s |
+
+With it and no ceiling, the trade still picks that barrel (43.1%, 204 ms). To test in game: the 41.0% build.
