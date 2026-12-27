@@ -5,7 +5,6 @@ Attachment optimizer for the Delta Force video game; the first objective minimiz
 - **Exactness first:** label every result *certified* or *Best found*.
 - **Fixes are global:** no per-weapon special cases.
 - **Finish what was asked**, releases included.
-- **Scripted edits** use `edit` from `tools/doc_edit.py`.
 
 Read before acting:
 - `.claude/reference/working-agreements.md`: solver speed, regressions, defaults, previews or reports.

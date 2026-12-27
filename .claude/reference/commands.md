@@ -22,6 +22,7 @@ python tools/run_tests.py --changed [<ref>]          # only tests that reach fil
 python tools/run_tests.py <substring>                # filter by test name
 python tools/run_tests.py --portable                 # the tests that need no gitignored input (what CI runs)
 python tools/run_tests.py --browser                  # browser tests (*.cjs) on a fresh export, served for you
+python tools/run_tests.py --status                   # which runs passed on this exact code: check before saying a suite has or has not run
 python tools/run_tests.py --all                      # --data and --browser together on one fresh export (~4 min): before a release
 # Reproducing a UI bug: script `openWorkshop` (tests/site_check.cjs) against `builder_server.py --dev`
 node tools/ui_shots.cjs [name filter]                # screenshots and layout checks of a served export (STATIC_SITE_URL)
@@ -29,6 +30,7 @@ node tests/<name>.mjs [args]                         # one Node test (args per t
 python -m unittest discover -s tests -p test_<name>.py   # one Python test
 
 python tools/run_sweep.py new|run|status|skip ...    # certified all-weapon sweeps (see arsenal-sweep skill)
+node tools/solve_at.mjs --weapon <name>[,...] [--recoil 25,30,35] [--stat aimPace] [--engine wasm]   # the fastest build at a felt-recoil level, with its speeds: use it for studies instead of a new script
 node tools/find_test_pair.mjs --weapon <name> --more shake [--less climb,sideways] [--hold score]   # two builds that differ only in the named measures (in-game-check skill)
 python tools/shot_times.py <video> [--sheet <dir>]   # shot times and ammo-counter changes in an in-game recording (in-game-check skill)
 python tools/recoil_climb.py <video> --pull START:END [--shots a,b,c]   # camera climb of a trigger pull in a recording, share after each shot

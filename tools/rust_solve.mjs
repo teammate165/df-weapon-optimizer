@@ -32,7 +32,7 @@ export const DEFAULT_BINARY = join(REPO, 'solver/target/release', process.platfo
 
 /** Run `solver solve --stdin`: progress lines go to onProgress as they arrive, the last line is the result.
  * With stopOnSigint, the first SIGINT asks the solver to stop (it answers with Best found results), a second kills it. */
-function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false, signal} = {}) {
+export function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false, signal} = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(binary, args, {stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true});
     let pending = '', result, stderr = '', interrupts = 0;

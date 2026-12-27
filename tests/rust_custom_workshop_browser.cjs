@@ -7,6 +7,7 @@
 // Starts tools/builder_server.py (live site + local solver) on a spare port unless LOCAL_SITE_URL names a running server. The Pages check runs
 // when STATIC_SITE_URL names a served export (tools/run_tests.py --browser sets it).
 const assert = require('node:assert/strict');
+const {runSearch} = require('./site_check.cjs');
 const {spawn} = require('node:child_process');
 const path = require('node:path');
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
@@ -116,13 +117,9 @@ async function run() {
     const shown = () => page.locator('#results').evaluate(el => [el.querySelector('#custom-objective-result').textContent,
       ...[...el.querySelectorAll('.solution-panel strong')].map(e => e.textContent)]);
     const generateWasm = async p => {
-      for (const summary of await p.$$('.opt-group:not([open])>summary')) await summary.click();
-      await p.locator('#optimizer-search-method').selectOption('exact_ordinary_staged');
-      await p.locator('#solver-time-limit').selectOption('120');
-      await p.locator('#generate').click();
-      await p.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false' && document.querySelector('#custom-objective-result'), null, {timeout: 180000});
-      assert.match(await p.locator('#rust-result').textContent(), /^WASM/);
-      assert.match(await p.locator('.solution-context').innerText(), /Proven optimal/);
+      const {context, details} = await runSearch(p, {method: 'exact_ordinary_staged', seconds: 120});
+      assert.match(details, /^WASM/);
+      assert.match(context, /Proven optimal/);
     };
     const local = await shown();
     await generateWasm(page);

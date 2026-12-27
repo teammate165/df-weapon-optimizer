@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {writeFileSync} from 'node:fs';
-import {detailedStats} from '../../builder/detailed-stats.mjs';
 import {defaultRecoilWeights as weights} from '../../builder/optimizer_weights.mjs';
 import {detailedStatValues} from '../../tools/detailed_stat_values.mjs';
 import {exportModel} from '../../tools/export_rust_model.mjs';
@@ -21,12 +20,8 @@ const cases = JSON.parse(spawnSync(process.execPath, ['tools/sweep_cases.mjs', '
 const base = cases.find(c => c.case === weapon).request;
 const request = {...base, budget: 1e9, max_only: true, fixed: [...(base.fixed ?? []), sight]};
 const stf0 = loadWeapon(DEFAULT_DATA, weapon).pack.weapon.timings.sprintToFireSeconds;
-// Half ADS time plus sprint-to-fire, half ADS movement speed. In memory only: the site's measure has no sprint-to-fire.
-const pace = detailedStats.aimPace.value, ads = pace[2][1][1], move = pace[2][2];
-detailedStats.aimPace.value = ['mul', ['num', 50], ['add', ['ratioToBase', ['add', ads, ['value', 'GSprintToFireTime', ['num', stf0]]]], move]];
-// After the change above: the export writes the measure into the solver's model.
+// `snapPace`: half ADS time plus sprint-to-fire, half ADS movement speed.
 const ex = await exportModel({weapon, mode, data: DEFAULT_DATA, request});
-assert.equal(ex.model.detailed_stats.find(s => s.id === 'aimPace').value.args[1].args[0].args[0].op, 'add', 'the solver must minimize the measure with sprint-to-fire');
 const {pack, modules} = ex, {curves, kernel, calculate} = modules;
 
 const resolve = config => curves.o(pack, config, mode);
@@ -40,7 +35,7 @@ function stats(config, tunes) {
   const b = resolve(config), st = kernel.u(pack, b, {mode, tacticalEffective: true, tunes});
   const d = detailedStatValues(pack, mode, b, tunes, modules);
   return {ads: d.adsTime, stf: Math.floor(Math.fround(st.value('GSprintToFireTime', stf0)) * 1000), move: d.adsSpeed, breath: d.breath,
-    sway: d.movementSway, pace: d.aimPace};
+    sway: d.movementSway, pace: d.snapPace};
 }
 function solve(limits, extra) {
   const own = {...request, ...(limits ? {stat_limits: limits} : {})};
@@ -63,7 +58,7 @@ const rows = [];
 for (const level of levels?.split(',').map(Number) ?? Array.from({length: 18}, (_, i) => (i + 3) / 20)) {
   const cap = 100 * level ** 2;
   if (cap < steadiest.score || cap > stockScore) continue;
-  const row = solve({...swayLimits, aimPace: steadiest.pace}, {recoil_max: 100 * cap / stockScore, quick: {stat: 'aimPace', precision: QUICK_PRECISION}});
+  const row = solve({...swayLimits, snapPace: steadiest.pace}, {recoil_max: 100 * cap / stockScore, quick: {stat: 'snapPace', precision: QUICK_PRECISION}});
   assert.ok(row, `no build at ${cap}`);
   assert.ok(row.score <= cap * (1 + 1e-9), 'score above its level');
   assert.ok(row.breath <= swayLimits.breath + 1e-6 && row.sway <= swayLimits.movementSway + 1e-6, 'sway limit broken');
