@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {presets} from '../tools/optimizer_presets.mjs';
-import {RECOVERY_DELAY_MS, recoveryFactor} from '../tools/timed_recoil.mjs';
+import {RECOVERY_DELAY_MS, recoveryFactor, suddenDrop} from '../tools/timed_recoil.mjs';
 import {PERCEIVED_REFERENCE, KICK_FADE_RATE, KICK_TO_UNITS2, kickFade, kickTerm, perceivedSum} from '../tools/perceived_recoil.mjs';
 import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import {detailedStatValues} from '../tools/detailed_stat_values.mjs';
@@ -54,11 +54,14 @@ const akm = load('18010000006');
   // The AKM Performance Barrel Combo swaps in a recoil row with half the shake.
   const barrel = recoil.raw(curves.o(akm, [{slotPath: '2', itemId: '13020000355'}], mode), {});
   assert(barrel.shake2 < stock.shake2 / 3, `barrel shake2 ${barrel.shake2}`);
-  // It is also the one pattern with shots that pull the aim down, which count as sideways recoil does.
-  assert.equal(stock.pull_down, 0);
-  assert(barrel.pull_down > 0);
+  // It is also the one pattern whose climb falls suddenly, which counts as sideways recoil does. A gentle fall below zero is free.
+  const falls = (...climb) => suddenDrop({continuousFire: {verticalValues: climb, horizontalValues: [0]}}, climb.length);
+  assert.equal(falls(8, 6, 4, 2, 0, -1), 0);
+  near(falls(4, 4, 4, -4, 4, 4), (8 - 1.25 * 16 / 6) / 10, 1e-12, 'sudden fall');
+  assert.equal(stock.sudden_drop, 0);
+  assert(barrel.sudden_drop > 0);
   near(barrel.pattern, barrel.vertical_excursion * barrel.random_multiplier[1] + 8 * barrel.horizontal_distance * barrel.random_multiplier[0]
-    + 8 * barrel.pull_down * barrel.random_multiplier[1], 1e-12, 'barrel pattern');
+    + 8 * barrel.sudden_drop * barrel.random_multiplier[1], 1e-12, 'barrel pattern');
   // Loss is 100 · S(build) / S(stock).
   near(recoil.score(barrel), 100 * perceivedSum(barrel, defaultRecoilWeights, scale) / perceivedSum(stock, defaultRecoilWeights, scale),
     1e-12, 'barrel loss');

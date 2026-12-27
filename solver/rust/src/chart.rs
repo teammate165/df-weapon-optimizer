@@ -102,9 +102,12 @@ pub fn trajectory(profile: &RecoilProfile, h: f64, v: f64, single: bool, count: 
     accumulate(shot_coefficients(profile, single, count), h, v)
 }
 
-/// `tools/timed_recoil.mjs` `pullDown`: how far the shots pull the aim down, at a vertical multiplier of 1.
-pub fn pull_down(coefficients: &[(f64, f64)]) -> f64 {
-    coefficients.iter().fold(0.0, |sum, &(_, cv)| sum + jsmath::max(0.0, -cv)) / 10.0
+/// `SUDDEN_DROP` in `tools/timed_recoil.mjs`.
+const SUDDEN_DROP: f64 = 1.25;
+/// `tools/timed_recoil.mjs` `suddenDrop`: how far the climb falls too suddenly, at a vertical multiplier of 1.
+pub fn sudden_drop(coefficients: &[(f64, f64)]) -> f64 {
+    let free = SUDDEN_DROP * (jsmath::max(0.0, coefficients.iter().fold(0.0, |sum, c| sum + c.1)) / coefficients.len() as f64);
+    coefficients.windows(2).fold(0.0, |sum, w| sum + jsmath::max(0.0, w[0].1 - w[1].1 - free)) / 10.0
 }
 
 /// `tools/timed_recoil.mjs` `recoveryFactor`: the share of the aim offset left when the next shot fires, in [0, 1].

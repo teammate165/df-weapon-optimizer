@@ -399,7 +399,7 @@ const fixtures = [
       ['4/10', '13170000004'], ['54', '13430000001']],
     restrictSockets: true,
   },
-  // The one recoil pattern that pulls the aim down, against the barrel that competes with it (`pullDown`, 2026-12-28).
+  // The one recoil pattern with a sudden drop in climb, against the barrel that competes with it (`suddenDrop`, 2026-12-28).
   {
     id: '18010000006', mode: 'sol', budget: 400000,
     sockets: [['2', '13020000355', '13020000357'], ['2/6', '13130000167'], ['3', '13040000116']],

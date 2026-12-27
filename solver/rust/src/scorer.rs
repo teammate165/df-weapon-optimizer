@@ -250,8 +250,8 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
                 return Err("Invalid recoil scoring trajectory".into());
             }
             let [mh, mv] = profile.random;
-            let down = chart::pull_down(&chart::shot_coefficients(profile, timing.single, 20)) * jsmath::max(0.0, v);
-            vertical * mv + chart::SIDEWAYS_WEIGHT * (horizontal * mh) + chart::SIDEWAYS_WEIGHT * (down * mv)
+            let drop = chart::sudden_drop(&chart::shot_coefficients(profile, timing.single, 20)) * jsmath::max(0.0, v);
+            vertical * mv + chart::SIDEWAYS_WEIGHT * (horizontal * mh) + chart::SIDEWAYS_WEIGHT * (drop * mv)
         }
         "trigger" => {
             if m.pattern.chart == Some(true) {

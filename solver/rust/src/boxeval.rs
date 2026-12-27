@@ -1888,7 +1888,7 @@ fn pattern_lower(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, single: bo
     let vertical = (y_max_lo - y_min_hi).max(0.0);
     // The scorer's `vertical·m_v + SIDEWAYS_WEIGHT·(horizontal·m_h)`, on non-negative lower values: monotone.
     let [mh, mv] = profile.random;
-    vertical * mv + chart::SIDEWAYS_WEIGHT * (horizontal * mh) + chart::SIDEWAYS_WEIGHT * (chart::pull_down(&coefficients) * jsmath::max(0.0, v.lo) * mv)
+    vertical * mv + chart::SIDEWAYS_WEIGHT * (horizontal * mh) + chart::SIDEWAYS_WEIGHT * (chart::sudden_drop(&coefficients) * jsmath::max(0.0, v.lo) * mv)
 }
 
 /// Real interval of x/10 for a float x (division is correctly rounded: within one ulp).
@@ -1956,9 +1956,9 @@ fn pattern_lower_affine(profile: &crate::model::RecoilProfile, h: Iv, v: Iv, sin
     let d = Iv::new(down(ts[b].lo - ts[a].hi), up(ts[b].hi - ts[a].lo));
     let vertical = down(down(mul_out(v, d).lo - my[a]) - my[b]).max(0.0);
     let [mh, mv] = profile.random;
-    // The aim pulled down is the same product as in the scorer, monotone in V.
-    let pulled = chart::SIDEWAYS_WEIGHT * (chart::pull_down(&coefficients) * jsmath::max(0.0, v.lo) * mv);
-    down(down(down(vertical * mv) + down(chart::SIDEWAYS_WEIGHT * down(horizontal * mh))) + pulled)
+    // The sudden drop is the same product as in the scorer, monotone in V.
+    let drop = chart::SIDEWAYS_WEIGHT * (chart::sudden_drop(&coefficients) * jsmath::max(0.0, v.lo) * mv);
+    down(down(down(vertical * mv) + down(chart::SIDEWAYS_WEIGHT * down(horizontal * mh))) + drop)
 }
 
 #[cfg(test)]
