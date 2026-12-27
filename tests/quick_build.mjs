@@ -72,8 +72,8 @@ for (const r of others) assert(detailedStatValues(akm, 'sol', modules.curves.o(a
 const site = await solve('18010000038', 'sol', {budget: 266456}, {quick: true, seconds: 30, threads: 1});
 for (const name of ['Quick', 'Alternate 1', 'Alternate 2']) assert.equal(row(site, name)?.status, 'certified', `CI-19 on one thread: ${name}`);
 
-// Out of time (M4A1's quick proof alone needs about 7 s on one thread): never called certified, and Max keeps its certificate.
-const short = await solve('18010000001', 'sol', {budget: 266456}, {quick: true, seconds: 3, threads: 1});
+// Out of time (on one thread M4A1's Max certifies within 1.5 s, its Quick needs about 2.5 s; when that gets faster, lower the limit): never called certified, and Max keeps its certificate.
+const short = await solve('18010000001', 'sol', {budget: 266456}, {quick: true, seconds: 2, threads: 1});
 assert.equal(row(short, 'Max').status, 'certified');
 assert(short.results.every(r => r.label === 'Max' || r.status === 'best_found'));
 assert(row(short, 'Quick') ? row(short, 'Quick').status === 'best_found' : /before the search ended/.test(short.quick_note));
