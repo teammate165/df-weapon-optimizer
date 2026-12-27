@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
-const {requireSite, selectWeapon, runSearch} = require('./site_check.cjs');
+const {requireSite, workshopReady, selectWeapon, runSearch} = require('./site_check.cjs');
 
 const url = process.env.STATIC_SITE_URL ?? 'http://127.0.0.1:8798/pages-wasm/';
 const data = process.env.RUST_DATA;
@@ -145,6 +145,7 @@ async function run() {
     // All-Round through the page: the certificate says what it covers.
     {
       const {page, errors} = await open();
+      await workshopReady(page);
       await selectWeapon(page, '18020000001', 'sol'); // MP5
       const out = await runSearch(page, {preset: 'allround', seconds: 30});
       assert.match(out.context, /Certified: within 3% of the best trade/);
