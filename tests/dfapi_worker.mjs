@@ -67,9 +67,12 @@ assert.equal((await handleRequest(new Request(`https://w/history/${day(0)}.json`
 now += 864e5; seriesDown = true;
 await night();
 assert.equal(saved().length, 3, 'a night of failures saves nothing');
+const history = async () => (await (await handleRequest(new Request('https://w/status.json'), env)).json()).history;
+assert.deepEqual([(await history()).ok, (await history()).saved, (await history()).failed], [false, day(-12), 100], 'and /status.json says so');
 assert.equal(JSON.parse(store.get('prices')).prices['cat-0'], 1, 'and leaves the prices alone');
 seriesDown = false;
 for (let i = 0; i < 9; i++) { now += 864e5; await night(); }
+assert.deepEqual([(await history()).ok, (await history()).saved], [true, day(-1)]);
 assert.equal(saved().at(-1), day(-1), 'later nights catch up to yesterday');
 assert.equal(new Set(saved()).size, (Date.parse(saved().at(-1)) - Date.parse(saved()[0])) / 864e5 + 1, 'with no day missing');
 calls = 0;

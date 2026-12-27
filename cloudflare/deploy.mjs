@@ -5,8 +5,10 @@
 //
 // Needs CLOUDFLARE_API_TOKEN (Account: Workers Scripts Edit, Workers KV Storage Edit, Account Settings Read) and
 // DF_API_KEY, from the environment or (Windows) the user environment. Re-running updates the Worker and keeps the KV data.
+// It refuses uncommitted Worker code, and code that disagrees with the live API (tools/check_price_worker.mjs).
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
+import {checkPriceWorker} from '../tools/check_price_worker.mjs';
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
 const NAME = arg('--name', 'dfwo-api');
@@ -25,6 +27,10 @@ function secret(name) {
 }
 const token = secret('CLOUDFLARE_API_TOKEN'), apiKey = secret('DF_API_KEY');
 if (!token || !apiKey) throw Error(`Set ${token ? 'DF_API_KEY' : 'CLOUDFLARE_API_TOKEN'} as a user environment variable first.`);
+
+const dirty = execFileSync('git', ['status', '--porcelain', '--', '.'], {cwd: new URL('.', import.meta.url), encoding: 'utf8'});
+if (dirty) throw Error(`Commit cloudflare/ first, so a commit matches what is live:\n${dirty}`);
+console.log(await checkPriceWorker(apiKey));
 
 async function cf(method, path, body) {
   const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {method,
@@ -69,4 +75,4 @@ form.append('index.js', new Blob([await readFile(new URL('./dfapi-worker.js', im
 await cf('PUT', `${base}/workers/scripts/${NAME}`, form);
 await cf('PUT', `${base}/workers/scripts/${NAME}/schedules`, [{cron: CRON}]);
 await cf('POST', `${base}/workers/scripts/${NAME}/subdomain`, {enabled: true, previews_enabled: false});
-console.log(`Deployed ${NAME} to ${account.name}: ${url} (KV ${title}, cron ${CRON})`);
+console.log(`Deployed ${NAME}: ${url} (KV ${title}, cron ${CRON})`);

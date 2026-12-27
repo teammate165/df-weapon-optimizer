@@ -3,7 +3,8 @@
 //
 //   POST /build        {code}  -> {weaponBuildConfig}           (GetWeaponBuild)
 //   GET  /prices.json          -> {updated_at, region, prices: {catalogId: priceReference}}
-//   GET  /status.json          -> the last finished price run: {date, finished_at, items, priced, failed: {catalogId: reason}}
+//   GET  /status.json          -> the last finished price run: {date, finished_at, items, priced, failed: {catalogId: reason},
+//                                 history: {date, ok, saved: last saved day, from, to, failed: count}}
 //   GET  /history/<YYYY-MM-DD>.json -> that day's trades: {catalogId: [low, average, high, reference]}
 //   scheduled                  -> refreshes prices in batches (free plan: 50 subrequests per run), then saves the
 //                                 price history of the days that ended since the last save
@@ -17,7 +18,7 @@
 const API = 'https://api.deltaforceapi.com/deltaforceapi.gateway.ApiService/';
 const BATCH = 45;  // Under the free plan's 50 subrequests, leaving room for the map fetch.
 
-async function callApi(env, method, body) {
+export async function callApi(env, method, body) {
   const response = await fetch(API + method, {
     method: 'POST',
     headers: {'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', 'Deltaforceapi-Gateway-Key': env.DF_API_KEY,
@@ -49,7 +50,7 @@ export async function handleRequest(request, env) {
   }
   if (url.pathname === '/status.json' && request.method === 'GET') {
     const last = await env.PRICES.get('lastRun');
-    return last ? new Response(last, {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers}})
+    return last ? json({...JSON.parse(last), history: await env.PRICES.get('lastHistory', 'json')}, 200, {'Cache-Control': 'no-store', ...headers})
       : json({error: 'No finished run yet'}, 404, headers);
   }
   const day = url.pathname.match(/^\/history\/(\d{4}-\d{2}-\d{2})\.json$/)?.[1];
@@ -146,6 +147,12 @@ export async function refreshPrices(env) {
 
 const DAY = 864e5, iso = time => new Date(time).toISOString().slice(0, 10), hourNow = () => new Date(Date.now()).toISOString().slice(0, 13);
 
+async function finishHistory(env, run, ok) {
+  const summary = {date: run.date, ok, saved: run.saved, from: run.from, to: run.to, items: run.items.length, failed: run.failed};
+  await env.PRICES.put('lastHistory', JSON.stringify(summary));
+  log(ok ? 'history-done' : 'history-failed', summary);
+}
+
 // The API keeps about 14 days, so every finished day is saved for a year, gzipped (about 10 KB) under 'history:<day>'.
 // Same batching as the prices, with its own state so a failure here never delays them. Once per
 // day, up to 3 days at a time, which fills gaps after missed runs without a large run state.
@@ -170,7 +177,7 @@ export async function saveHistory(env) {
     if (!Object.keys(run.days).length) {
       run.done = true;
       run.saved = run.to;
-      log('history-done', {from: run.from, to: run.to, items: run.items.length, failed: run.failed});
+      await finishHistory(env, run, true);
     }
   } else if (!run.done) {
     const batch = run.items.slice(run.cursor, run.cursor + BATCH);
@@ -190,7 +197,7 @@ export async function saveHistory(env) {
     if (run.cursor >= run.items.length && (run.failed > run.items.length / 10 || !Object.keys(run.days).length)) {
       run.done = true;
       run.days = {};
-      log('history-failed', {from: run.from, to: run.to, items: run.items.length, failed: run.failed});
+      await finishHistory(env, run, false);
     }
   }
   await env.PRICES.put('historyRun', JSON.stringify(run));

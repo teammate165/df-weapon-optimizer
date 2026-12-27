@@ -1,6 +1,6 @@
 ---
 name: deltaforce-api
-description: Query DeltaForceAPI (api.deltaforceapi.com) for live-server data only: market prices and weapon build codes (stats and rules come from the game client, see client-data). Use when the user mentions DeltaForceAPI or deltaforceapi.com, wants to decode a weapon build sharing code, or needs item, attachment-slot, auction price, player, match, map or season data from it.
+description: Query DeltaForceAPI (api.deltaforceapi.com) for live-server data only: market prices, price history and weapon build codes (stats and rules come from the game client, see client-data). Use when the user mentions DeltaForceAPI or deltaforceapi.com, wants to decode a weapon build sharing code, or needs item, attachment-slot, auction price, price trend, player, match, map or season data from it.
 ---
 
 # DeltaForceAPI
@@ -19,6 +19,8 @@ python .claude/skills/deltaforce-api/scripts/dfapi.py <Method> '<json body>' [--
 - **Look up a method's request and response** in `reference/api.yaml`: grep `/<Method>:` for the path, then `<Method>Request:` and `<Method>Response:` under `components`. Filter and orderBy fields each method supports are listed in its request schema's `filter`/`orderBy` descriptions. Done when every field you send appears in the request schema.
 - **List methods** take `filter` ([AIP-160](https://google.aip.dev/160), e.g. `type = "ITEM_TYPE_WEAPON" AND quality >= 3`), `orderBy`, `pageSize` (1–100), `pageToken`. `--all` follows `nextPageToken` and concatenates the list field.
 - **Language:** most requests take `"language": "LANGUAGE_EN"` (also `LANGUAGE_ZH_HANS`, `LANGUAGE_JA`, ...); English is the default.
+- **Many calls from Python:** import `call` from `scripts/dfapi.py`; it already sends the right headers.
+- **Price history:** our Worker keeps a year of daily trades (`GET /history/<YYYY-MM-DD>.json`, from 2026-12-14): use it first. `GetItemAuctionPriceSeries` (`itemId`, `region`, `startTime`, `endTime` no later than now) holds about 14 days. Windows of 7 days or more return one point per UTC day; shorter ones return hourly or 15-minute slices. `priceReference` is the game's own price and moves about weekly; trades (`priceLow`, `priceAvg`, `priceHigh`) move daily, and guns rise at weekends.
 - **Stream\*** methods are Connect server-streams; the script handles unary calls only.
 - **Errors** are Connect JSON (`code`, `message`, `details[].debug.fieldViolations`): 400 bad field, 401 missing key, 403 bad or expired key, 429 rate limit.
 
@@ -53,7 +55,7 @@ The map is 100 KB: load it in Python and print only the entries you need. It goe
 
 - `tools/build_deltaforceapi_map.py` builds `data/deltaforceapi_map.json` (API item, slot and tune ids -> catalog) from `item_map.json` and the packs; `tests/test_deltaforceapi_map.py` fails when it no longer matches the catalog. It takes about 2 minutes: `ListItems` and `ListItemCompatibleParts` no longer return sockets or tunes (seen 2026-12-22), so it asks for each item. Handguards a barrel combo brings along count as `internal` (matched on the client's Chinese names); an import error "cannot place: attachment <id>" names an item in neither `items` nor `internal` whose slot is not in `builtInSockets` (slots with only built-in parts), or a slot the map lacks.
 - `tools/audit_slot_legality.py` compares catalog slot options with `ListItemCompatibleParts` (cached in `.scratch/slot-legality/`; it needs the `guests.json` the map builder writes there).
-- The site never holds the key: the `dfwo-api` Cloudflare Worker (`cloudflare/dfapi-worker.js`, deployed by `cloudflare/deploy.mjs`) decodes codes at `POST /build` and serves the Garena prices (07:00 and 19:00 UTC+7) at `GET /prices.json` and each past day's trades at `GET /history/<YYYY-MM-DD>.json`. Check a price run or failed imports with `GET /status.json` (last finished run, failed items with reasons) and `node cloudflare/logs.mjs [--minutes N]`.
+- The site never holds the key: the `dfwo-api` Cloudflare Worker (`cloudflare/dfapi-worker.js`, deployed by `cloudflare/deploy.mjs` once committed and checked against the live API by `tools/check_price_worker.mjs`; deploy only when the user asks) decodes codes at `POST /build` and serves the Garena prices (07:00 and 19:00 UTC+7) at `GET /prices.json` and each past day's trades at `GET /history/<YYYY-MM-DD>.json`. Check a price run or failed imports with `GET /status.json` (last finished run, failed items with reasons, last history save) and `node cloudflare/logs.mjs [--minutes N]`.
 
 ## Data and keys
 
