@@ -201,3 +201,10 @@ The recordings are the evidence for the switch. `MOVE_GOAL` stays at 2.15, the s
 | M1014 | 54.9% of own | 300 ms | 2.68 |
 
 The Desert Eagle has no build with this sight under 55% and gets its Low Recoil build.
+
+**Equal weights played** (user, 2026-12-28): AN-94 at 33.6% "very bad to control now (sideways wobble again)"; SCAR-H at 33.6% "bouncier and camera shake more noticeable". The user asked for ADS time 60, movement 30, sprint to fire 10.
+
+- The weights are not the main cause. With 60/30/10 and the 35% ceiling the AN-94 still came out at 33.9% (trade score 322.6), while a 28.8% build scores better (317.9). The 3% certificate margin lets the solver stop at either.
+- What separates the liked and disliked builds is the pattern part of the score: AN-94 17.3 → 21.5, SCAR-H 16.4 → 21.7. Kick and camera shake barely rose or fell (SCAR-H camera 11.7 → 9.6, although the user felt more shake).
+- **Tie-break tried:** the lowest felt recoil among builds that trade at least as well as the certified one. Exact with Low Recoil solves: limit the pace to G/√loss, raise the loss floor to each proven result, repeat until the build's own trade is within G. AN-94: 33.3 → 27.5%, 34 s on 3 threads. It needs up to 24 solves, and the M4A1, SCAR-H and CI-19 did not finish at 60 s a solve, the M16A4 not in 280 s; it needs a place in the Rust search.
+- Not built into All-Round yet; waiting for the user's verdict on AN-94 27.5% (199 ms, 3.15 m/s) and SCAR-H 29.0% (183 ms, 2.99 m/s; not proven to be the lowest).
