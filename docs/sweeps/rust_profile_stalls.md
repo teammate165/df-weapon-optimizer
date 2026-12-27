@@ -550,3 +550,18 @@ One run each. Every weapon certifies everything, and none is slower by more than
 A cheaper trial (under about 30 µs) would reopen this.
 
 **Checks:** `verify_rust` 24/24. Sampled bounds at every prefix: 69 of 69 weapons. `diff_rust` against `706e781`: Quick on 69 weapons, 156 cases with ADS limits and 442 Custom cases, 0 lost, 0 different (two missed their cutoff under load and were identical alone).
+
+## 2026-12-27, last: which older rules the priced bound replaces
+
+**None.** Each rule was switched off alone against `896d65b`. Each one still earns its place somewhere.
+
+| Rule | Without it |
+|---|---|
+| Coupled pairs | M4A1 Operations at 320 and 260 ms ADS: 2.8 and 10.7 s to not certified in 30 s |
+| Split trades | The same two cases: 2.8 to 11.4 s and 10.7 to 20.7 s |
+| Shared curves | No effect on Quick or one-sided limits. M4A1 ±5% bands (4 threads, three at once): fire rate lower 1.2 to 10.4 s, gun kick H lower 0.4 to 6.2 s, and the shake lower bounds fall from 72 to 9 |
+| Joint kick | Site search over 69 weapons 265.3 to 267.0 s, worst (M249) 17.4 to 17.7 s, all certified. 8 weapons over 0.2 s slower (MP7 2.3 to 2.9 s, G3 3.8 to 4.4 s), 2 faster |
+
+Joint kick was measured with its code deleted (about 400 lines), the others with a switch. Its cost falls on searches without limits, where the priced bound does not run. One run each for the ADS cases, the bands and the site search; five weapons were repeated three times natively for joint kick, with the same result (MP7 +20%, M4A1 +0%).
+
+**Lead: coupled pairs slow down Quick.** Without them Quick walks the same nodes in less time (native, one thread, medians of three): QBZ95-1 4.68 to 3.67 s, SG552 3.74 to 3.12 s, K416 5.36 to 4.69 s. Only searches with an ADS limit were seen to need them. Not explained yet, and not measured on all weapons.

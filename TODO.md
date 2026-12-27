@@ -7,10 +7,10 @@ A source-model match and a client measurement establish different things. Code i
 
 ## Now
 
-- [ ] **Solver: remove special-case rules the priced bound made unnecessary** (user, 2026-12-27). Candidates: coupled pairs, joint kick, shared curves, split trades. The main bound still uses them.
-  - Switch one off at a time and measure on a few hard weapons; remove it only if no weapon gets noticeably slower.
-  - The priced bound runs only under a stat limit, floor or recoil cap. So also measure searches without limits: the site's first lowest-recoil search and custom goals.
-  - **Accept when:** a rule and its code are gone, `verify_rust` and `diff_rust` show nothing lost or different, and `bench_wasm.mjs` over all 69 weapons is no slower in total or at worst.
+- [ ] **Solver: remove special-case rules the priced bound made unnecessary** (user, 2026-12-27). Measured 2026-12-27: coupled pairs, split trades, shared curves and joint kick all still make some search faster, so none was removed ([numbers](docs/sweeps/rust_profile_stalls.md#2026-12-27-last-which-older-rules-the-priced-bound-replaces)).
+  - Open, for the user: joint kick is the cheapest to give up (about 400 lines, for 0.6% more time in total and up to 0.6 s on one weapon).
+- [ ] **Solver: stop coupled pairs from slowing Quick.** Quick takes 12 to 21% less time without them on three weapons, with the same nodes, but ADS limits need them. Find where the time goes first.
+  - **Accept when:** `bench_wasm.mjs` over all 69 weapons is faster in total and no slower at worst, the M4A1 ADS 320 and 260 benchmarks are no slower, and `verify_rust` and `diff_rust` show nothing lost or different.
 
 Known gaps left by finished items:
 - Site, 30 s on one core: every weapon certifies, but M249 has little time to spare (30 s with preparation; 9 s less since 2026-12-27), so a slower computer can leave its alternates *Best found*. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
