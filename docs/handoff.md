@@ -15,7 +15,7 @@
 
 Use the `solver-experiment` skill. The target is the site's setting: one thread, 30 s, trade and tie-break both proven.
 
-Baseline (native binary, 1 thread, 30 s, Operations, ten runs at once, one run each; WebAssembly not measured):
+Baseline (native binary, 1 thread, 30 s, Operations, ten runs at once, one run each). WebAssembly, which the site runs, is slower: the MP5 with the sight took 27 s against 11 s (one run, other solves running), so measure with `--engine wasm` before calling a target met:
 
 | | Trade certified | Tie-break proven too |
 |---|---|---|
@@ -25,10 +25,10 @@ Baseline (native binary, 1 thread, 30 s, Operations, ten runs at once, one run e
 First step: rerun one case alone for a clean time, then profile where the M4A1 and SCAR-H spend theirs without a locked sight:
 
 ```
-SIGHT=0 node .scratch/all-round-speed/solve.mjs 18010000001 1 30     # SIGHT=1 locks the sight; args: case, threads, seconds
+node tools/solve_at.mjs --all-round --weapon M4A1 --threads 1 --seconds 30     # --sight "Holographic Sight" locks it; --engine wasm runs the site's solver
 ```
 
-Stop when all 12 guns prove both parts at 1 thread in 30 s without a locked sight, or when the user accepts less. Then: `bench_wasm`, the release checks listed above, and the design doc for the user's approval.
+Stop when all 12 guns prove both parts in WebAssembly (1 thread, 30 s) without a locked sight, or when the user accepts less. Then: `bench_wasm`, the release checks listed above, and the design doc for the user's approval.
 
 ## Evidence
 

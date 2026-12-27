@@ -20,7 +20,7 @@ For two builds to compare by feel, use `tools/find_test_pair.mjs` ([in-game-chec
    ```
    POST to `http://127.0.0.1:8766/api/optimize` (add header `X-Progress-Stream: 1` for streamed progress, which is also recorded). For a certified answer use `"search_method":"exact_ordinary_staged"`. For several weapons, run them in parallel, at most 4 at once.
 3. **Verify.** POST each returned build to `/api/evaluate` and confirm it meets every floor and limit. Save the request, result and evaluation to `.scratch/<task-name>/<weapon-id>.json`.
-4. **Write the instructions** as a table per build variant (Max / Balanced / Min):
+4. **Write the instructions** as a table per build variant (Max / Balanced / Min). `node tools/show_build.mjs <solve_at --out json>` prints it, stats included, for builds from `tools/solve_at.mjs`:
    - Slot → part name (English)
    - Calibration slider values as the game shows them: a discrete slider (position, stock pad) in notches from its
      centre, e.g. "position −5 of ±8", as the builder's `tuningDisplay` does; never the raw 0–100 request value

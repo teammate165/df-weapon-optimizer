@@ -1,6 +1,6 @@
 # Working agreements
 
-- **Exactness first.** Solver speed work is judged by time to close a certified proof, with identical certificates, native replay and the oracle passing. Time to find a better build doesn't count. Label every result *certified* or *Best found*.
+- **Exactness first.** Solver speed work is judged by time to close a certified proof, with identical certificates, native replay and the oracle passing. Time to find a better build doesn't count. Label every result *certified* or *Best found*. A certificate with a margin is reported with the margin and the most different build it allows: two builds within 3% felt far apart in game (user, 2026-12-28).
 - **Fixes are global.** Cover both search methods (Coordinate passes, the exact Rust solver native and WebAssembly) and preflight, for all major and detailed stat limits. Add no per-weapon special cases.
 - **Defaults:** WASM (exact) is the Workshop default (user, 2026-12-22). Sweep defaults (modes, workers, cases at once) live in the `arsenal-sweep` skill. Keep worker and thread counts unchanged when diagnosing speed.
 - **When something regresses, first ask what changed since the last fast run** (`git diff` the solver files), after checking that run's certificate still holds (the `diagnose-rust-stall` skill). Check local fixtures before blaming missing data.
