@@ -154,3 +154,9 @@ This weakens the sideways-travel idea: the Vector (2.92) is manageable, which le
 The AKM and M1014 cannot reach 3 m/s and keep their ADS time and movement. Not played.
 
 **Ceiling** (user, 2026-12-28): the AKM's bounce at 35% is "already rather annoying", "borderline", so it does not go up.
+
+**Strafe test, first ladder** (user's recordings, 2026-12-28; one M4A1, six slider settings from 2.80 to 3.32 m/s, client version not recorded). The user filmed the operator's shadow on the floor; the helmet's top edge was tracked at 60 FPS.
+
+- The floor stripe crosses the screen 18.8% faster in clip 6 than in clip 1; the model says 18.6%. The clips are in order and the speeds are right.
+- The helmet bobs in all six: median swing 35, 28, 29, 26, 33 and 28 px (540-line frame), 1.6 px standing still. No step up between speeds.
+- So the bob starts below 2.80 m/s, if there is a switch at all. `MOVE_GOAL` 3 is too high. A second ladder from 1.85 to 2.75 m/s is with the user.
