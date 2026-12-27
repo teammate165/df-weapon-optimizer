@@ -127,3 +127,11 @@ This weakens the sideways-travel idea: the Vector (2.92) is manageable, which le
 **Vector jolt settled** (user, 2026-12-28): it jolts vertically about 8 to 5 bullets before the end of 40, so shots 33 to 36; sideways was luck. That is the pattern starting over (modeled shots 30 to 36). Late jolts are rare: over the 42 stock guns with a modeled pattern and a magazine above 20 (28 others skipped, first 60 shots only), four shots after shot 20 against the six before them climb 2.8 times as fast on the Vector (shot 30) and 2.0 times on the MP7 (shot 50); the rest stay below 1.5. No score change: parts scale the whole pattern, so they cannot remove it. A 30-round magazine ends as it starts.
 
 **AKM barrel, without a ban** (2026-12-28): a sudden drop in climb now counts in the pattern ([rule and evidence](../optimization/recoil_generator.md#sudden-drops-2026-12-28)). A first version counted every downward shot; the user rejected it, as a gentle dip is no problem.
+
+### What speed is worth (user, 2026-12-28; not built)
+
+- Sprint to fire matters much less than ADS time and ADS movement speed.
+- ADS movement above about 3 m/s (the user is not sure of the number) switches to another third-person strafing animation, with a slight head bob, "which is very good". Faster than that is a plain, small gain.
+- None of the three follows Handling in a straight line. Confirmed on the stock M4A1 (Handling 58): from 40 to 60 points ADS movement rises 0.38 m/s, from 60 to 80 0.82, from 90 on nothing. The solver scores the resulting ms and m/s, so the curves are already in; what a gain is worth is not.
+- The client tables searched for the animation switch (movement, animation and character tables) do not hold it; it needs an in-game test.
+- Dropping sprint to fire alone (`aimPace`) speeds up ADS on seven of twelve guns by 5 to 40 ms, but takes the M4A1 from 3.35 to 2.85 m/s and the SKS from 3.09 to 2.95. The movement step has to come with it.
