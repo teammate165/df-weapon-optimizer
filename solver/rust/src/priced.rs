@@ -34,6 +34,9 @@ const DEEP: (usize, f64) = (400, 2e-5);
 type Part = Vec<(usize, f64, f64)>;
 
 pub struct Priced {
+    /// Of the last node not refuted: (group, choice, share) of the mix that breaks its limits the least. A build close to it
+    /// is a good one to try first.
+    pub lean: Vec<(usize, usize, f64)>,
     fixed: Vec<Part>,
     controls: Vec<Vec<Vec<Part>>>,
     cost: Vec<f64>,
@@ -44,8 +47,9 @@ pub struct Priced {
     choice: Vec<usize>,
     stock: Vec<bool>,
     weapon: Part,
-    /// ln of each main-attribute curve (`Evaluator::mappings` order).
+    /// ln of each main-attribute curve (`Evaluator::mappings` order), and the slot it scales.
     logs: Vec<Vec<f64>>,
+    targets: Vec<usize>,
 }
 
 fn part(c: &Contrib) -> Part {
@@ -111,7 +115,7 @@ impl Point {
 struct Hull { at: Vec<usize>, flat: [bool; 2] }
 
 /// One part of a node's completions: those whose Mult_A sums lie in `tb`, and where its search for prices starts.
-struct Piece { tb: [TargetBox; SCORED], ban: Vec<u64>, at: Point, columns: Vec<(Point, f64)>, hulls: Vec<Hull> }
+struct Piece { tb: [TargetBox; SCORED], ban: Vec<u64>, at: Point, columns: Vec<(Point, f64)>, picks: Vec<Vec<(usize, usize)>>, hulls: Vec<Hull> }
 
 /// Weights lean on the most violated limits; also the smooth maximum they are the slope of.
 fn weigh(value: &[f64], beta: f64) -> ([f64; MF], f64) {
@@ -454,6 +458,7 @@ impl Priced {
     pub fn new(p: &Prepared, b: &Bounder, legality: &Legality) -> Priced {
         let costs: std::collections::HashMap<(&str, &str), f64> = legality.groups.iter().flat_map(|g| g.choices.iter().map(move |c| ((g.path.as_str(), c.item.as_str()), c.cost))).collect();
         Priced {
+            lean: Vec::new(),
             fixed: b.nodes.iter().map(|n| part(&n.fixed)).collect(),
             controls: b.nodes.iter().map(|n| n.controls.iter().map(|c| corners(c.distinct.iter().map(|&k| part(&c.points[k])).collect())).collect()).collect(),
             cost: p.model.mounts.nodes.iter().map(|n| if matches!(n.default_mounted, crate::model::Ref::Const(v) if v == 0.0) { costs.get(&(n.path.as_str(), n.item.as_str())).copied().unwrap_or(0.0) } else { 0.0 }).collect(),
@@ -461,8 +466,26 @@ impl Priced {
             stock: p.model.mounts.nodes.iter().map(|n| !matches!(n.default_mounted, crate::model::Ref::Const(v) if v == 0.0)).collect(),
             weapon: part(&b.weapon),
             lasers: b.nodes.iter().map(|n| n.fixed.lasers.map(|l| l.1)).collect(),
+            targets: b.eval.mappings.iter().map(|m| m.target).collect(),
             logs: b.eval.mappings.iter().map(|m| m.table.iter().map(|x| x.ln()).collect()).collect(),
         }
+    }
+
+    /// A value of the term that no kept build is below: each factor at its least, or its greatest under a negative power.
+    fn least_term(&self, t: &Term, vars: &[Var], tb: &[TargetBox; SCORED], bx: &BoxIn) -> f64 {
+        let ends = |y: &[f64]| y.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |r, &y| (r.0.min(y), r.1.max(y)));
+        t.e.iter().fold(t.c * (1.0 - 1e-9), |at, &(v, power)| {
+            let (x, raw) = (&vars[v], &bx.targets[vars[v].slot]);
+            let (lo, hi) = if let Some((k0, f)) = x.one_plus {
+                let c = x.curve.as_ref().map_or((0.0, 0.0), |c| ends(&c.1));
+                (k0 + f * raw.addend.lo + c.0, k0 + f * raw.addend.hi + c.1)
+            } else {
+                let a = tb[x.slot].mult_a;
+                self.logs.iter().zip(&self.targets).filter(|m| *m.1 == x.slot)
+                    .fold(((1.0 + a.lo) * raw.mult_c.lo, (1.0 + a.hi) * raw.mult_c.hi), |r, m| { let c = ends(m.0); (r.0 * c.0.exp(), r.1 * c.1.exp()) })
+            };
+            at * if power > 0.0 { lo.max(0.0) } else { hi }.powf(power)
+        })
     }
 
     /// What a node's laser adds to main `k` over the sure one, when more of the main is wanted (`a`: the prices).
@@ -480,7 +503,7 @@ impl Priced {
         memo[n]
     }
 
-    fn least(&self, g: usize, a: &[f64; NF], t: &[Vec<Slot>], memo: &mut [f64], mut z: Option<&mut [f64; NF]>, sure: &[(i64, i64); MAX_MAINS]) -> f64 {
+    fn least(&self, g: usize, a: &[f64; NF], t: &[Vec<Slot>], memo: &mut [f64], mut z: Option<(&mut [f64; NF], &mut Vec<(usize, usize)>)>, sure: &[(i64, i64); MAX_MAINS]) -> f64 {
         let mut sum = 0.0;
         for s in &t[g] {
             let mut best = if s.optional { (0.0, None) } else { (f64::INFINITY, None) };
@@ -489,14 +512,15 @@ impl Priced {
                 if x < best.0 { best = (x, Some((n, child))); }
             }
             sum += best.0;
-            if let (Some(z), Some((n, child))) = (z.as_deref_mut(), best.1) {
+            if let (Some((z, picks)), Some((n, child))) = (&mut z, best.1) {
+                if s.open { picks.push((s.decision, self.choice[n])); }
                 take(&self.fixed[n], a, z);
                 for k in 0..MAX_MAINS { z[LASER + k] += self.laser(n, k, a, sure); }
                 if s.open { z[COST] += self.cost[n]; }
                 for c in &self.controls[n] {
                     if let Some(x) = c.iter().min_by(|x, y| score(x, a).total_cmp(&score(y, a))) { take(x, a, z); }
                 }
-                if let Some(c) = child { self.least(c, a, t, memo, Some(z), sure); }
+                if let Some(c) = child { self.least(c, a, t, memo, Some((z, picks)), sure); }
             }
         }
         sum
@@ -504,7 +528,7 @@ impl Priced {
 
     /// Is no build left below this node? None: the test does not apply. `cap`: the recoil cap to use.
     /// `ban`: per group, the choices already ruled out as bits; those ruled out here are added.
-    pub fn refutes(&self, p: &Prepared, b: &Bounder, s: &mut Session, selected: f64, cap: Option<f64>, tight: Option<&[f64]>, ban: &mut [u64], deep: bool) -> Option<bool> {
+    pub fn refutes(&mut self, p: &Prepared, b: &Bounder, s: &mut Session, selected: f64, cap: Option<f64>, tight: Option<&[f64]>, ban: &mut [u64], deep: bool) -> Option<bool> {
         let (most, gap) = if deep { DEEP } else { (PIECES, GAP) };
         let (mut acc, timing, items) = b.open_part(p, s, selected)?;
         for &n in &items { for c in &b.nodes[n].controls { acc = acc.plus(&c.hull); } }
@@ -539,8 +563,10 @@ impl Priced {
                 let group = (!plain.is_empty()).then(|| (1.0, 1, plain.iter().map(|t| (t.c, t.e.iter().map(|e| e.0).collect())).collect()));
                 let from = plain.len();
                 if trade.is_some_and(|t| t.stat == i) {
-                    let least = e.eval(&tb, bx.profile, bx.refs.as_ref()).iv.map_or(0.0, |x| x.lo);
-                    if least > 0.0 { traded = Some((fams.len(), limit, (least / limit).min(1.0))); }
+                    let mut least = e.eval(&tb, bx.profile, bx.refs.as_ref()).iv.map_or(0.0, |x| x.lo) / limit;
+                    // No range from the stat itself (R14M's conversion: one over a speed that may be 0): the terms' own.
+                    if !(least > 0.0) { least = plain.iter().chain(&rest).map(|t| self.least_term(t, &c.vars, &tb, &bx)).sum(); }
+                    if least > 0.0 { traded = Some((fams.len(), limit, least.min(1.0))); }
                 }
                 fams.push((plain.into_iter().chain(rest).collect(), from, group));
             }
@@ -669,9 +695,9 @@ impl Priced {
         let groups = &s.legality.groups;
         let stuck = |held: &[u64]| (0..must.len()).any(|g| undecided[g] && (must[g] as usize..=groups[g].choices.len()).all(|c| banned(held, g, c)));
         // Every kept build's sums lie in some piece, so the node is refuted once each piece is.
-        let mut open = vec![Piece { tb, ban: ban.to_vec(), at, columns: Vec::with_capacity(ROUNDS), hulls }];
+        let mut open = vec![Piece { tb, ban: ban.to_vec(), at, columns: Vec::with_capacity(ROUNDS), picks: Vec::new(), hulls }];
         let mut pieces = 0;
-        'piece: while let Some(Piece { mut tb, ban: mut held, mut at, mut columns, mut hulls }) = open.pop() {
+        'piece: while let Some(Piece { mut tb, ban: mut held, mut at, mut columns, picks: mut chosen, mut hulls }) = open.pop() {
             if pieces > 0 && !ev.narrow(&mut tb, &bx) { continue; }
             pieces += 1;
             if stuck(&held) { continue; }
@@ -761,7 +787,8 @@ impl Priced {
                 }
                 memo.iter_mut().for_each(|x| *x = f64::NAN);
                 let mut y = [0.0; NF];
-                bound += score(&self.weapon, &a) + self.least(root, &a, &t, &mut memo, Some(&mut y), &lasers);
+                let mut picks = Vec::new();
+                bound += score(&self.weapon, &a) + self.least(root, &a, &t, &mut memo, Some((&mut y, &mut picks)), &lasers);
                 take(&self.weapon, &a, &mut y);
                 best = best.max(bound);
                 if bound > MARGIN { continue 'piece; }
@@ -790,6 +817,7 @@ impl Priced {
                 for k in 0..mains { q.total[k] = y[P + k] + lasers[k].0 as f64; q.laser[k] = y[LASER + k]; }
                 if columns.is_empty() { at = q; }
                 columns.push((q, if columns.is_empty() { 1.0 } else { 0.0 }));
+                chosen.push(picks);
             }
             // What holds for the first piece, all completions, holds for the node.
             if pieces == 1 { ban.copy_from_slice(&held); }
@@ -797,12 +825,15 @@ impl Priced {
             let goal = match (sums.first(), traded) { (Some(s), Some((f, _, _))) => s.4 + 0.5 * own_values[0] + own_values[f], _ => f64::NEG_INFINITY };
             let worst = own_values[..fams.len()].iter().copied().fold(goal.max(price), f64::max);
             // The mix itself breaks nothing: no cut refutes this piece.
-            let Some((v, x)) = cut.filter(|_| worst > gap && pieces + open.len() < most) else { return Some(false) };
+            let Some((v, x)) = cut.filter(|_| worst > gap && pieces + open.len() < most) else {
+                self.lean = columns.iter().zip(&chosen).filter(|c| c.0.1 > 0.0).flat_map(|(c, picks)| picks.iter().map(|&(g, i)| (g, i, c.1))).collect();
+                return Some(false);
+            };
             for upper in [false, true] {
                 let mut part = tb;
                 let r = &mut part[vars[v].slot].mult_a;
                 *r = if upper { Iv::new(x, r.hi) } else { Iv::new(r.lo, x) };
-                open.push(Piece { tb: part, ban: held.clone(), at, columns: columns.clone(), hulls: hulls.clone() });
+                open.push(Piece { tb: part, ban: held.clone(), at, columns: columns.clone(), picks: chosen.clone(), hulls: hulls.clone() });
             }
         }
         Some(true)

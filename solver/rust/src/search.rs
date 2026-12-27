@@ -2201,7 +2201,16 @@ impl<'a> Climb<'a> {
             return Ok(None);
         }
         if let Some(g) = at.iter().position(|&c| c == UNDECIDED) {
-            for c in (0..=legality.groups[g].choices.len()).filter(|&c| !crate::priced::banned(&ban, g, c)) {
+            let mut order: Vec<(f64, usize)> = (0..=legality.groups[g].choices.len()).filter(|&c| !crate::priced::banned(&ban, g, c)).map(|c| (0.0, c)).collect();
+            // The parts of the bound's best mix first; what no part has is the empty slot's share.
+            let mut rest = 1.0;
+            for &(_, c, share) in self.priced.lean.iter().filter(|x| x.0 == g) {
+                rest -= share;
+                order.iter_mut().filter(|x| x.1 == c).for_each(|x| x.0 += share);
+            }
+            order.iter_mut().filter(|x| x.1 == 0).for_each(|x| x.0 += rest);
+            order.sort_by(|a, b| b.0.total_cmp(&a.0));
+            for (_, c) in order {
                 at[g] = c as u16;
                 let found = self.better(at, &ban, over)?;
                 at[g] = UNDECIDED;
@@ -2242,21 +2251,48 @@ pub fn climb(p: &Prepared, b: &Bounder, legality: &Legality, opts: &Options, row
     sets.extend((0..families.len()).flat_map(|i| (i..families.len()).map(move |j| (i, j)))
         .map(|(i, j)| (0..none.len()).filter(|&g| [families[i], families[j]].contains(&family(g))).collect::<Vec<_>>()));
     sets.extend((0..none.len()).flat_map(|g| (g + 1..none.len()).map(move |h| vec![g, h])));
-    // Since the last better build: `quiet`, sets tried; `since`, the tunings before it.
-    let (mut k, mut quiet, mut since) = (0, 0, 0);
-    while quiet < sets.len() && c.tunings - since < CLIMB_TUNINGS && !over() {
-        c.left = CLIMB_NODES;
-        let mut next = at.clone();
-        sets[k].iter().for_each(|&g| next[g] = UNDECIDED);
-        if let Some((found, r)) = c.better(&mut next, &none, over)? {
-            (at, out, quiet, since) = (found, Some(r), 0, c.tunings);
-            if sets[k].len() > 1 { k = 0; }
-            continue;
+    let goal = &b.eval.best_so_far.as_ref().unwrap().goal;
+    loop {
+        // Since the last better build: `quiet`, sets tried; `since`, the tunings before it.
+        let (mut k, mut quiet, mut since) = (0, 0, c.tunings);
+        while quiet < sets.len() && c.tunings - since < CLIMB_TUNINGS && !over() {
+            c.left = CLIMB_NODES;
+            let mut next = at.clone();
+            sets[k].iter().for_each(|&g| next[g] = UNDECIDED);
+            if let Some((found, r)) = c.better(&mut next, &none, over)? {
+                (at, out, quiet, since) = (found, Some(r), 0, c.tunings);
+                if sets[k].len() > 1 { k = 0; }
+                continue;
+            }
+            (k, quiet) = ((k + 1) % sets.len(), quiet + 1);
         }
-        (k, quiet) = ((k + 1) % sets.len(), quiet + 1);
+        // Stuck: any build that is better by a lot, the boldest goal first. Near what is possible the bound's mix is close
+        // to a build, and out of reach it ends at once.
+        let own = goal.load(AtomicOrdering::Relaxed);
+        let mut jumped = false;
+        for share in LEAPS {
+            goal.store((f64::from_bits(own) * share).to_bits(), AtomicOrdering::Relaxed);
+            c.left = LEAP_NODES;
+            if let Some((found, r)) = c.better(&mut vec![UNDECIDED; none.len()], &none, over)? {
+                (at, out, jumped) = (found, Some(r), true);
+                break;
+            }
+        }
+        if !jumped {
+            goal.store(own, AtomicOrdering::Relaxed);
+            break;
+        }
     }
     eprintln!("climb: goal {:.4}, {} partial builds, {} tunings", f64::from_bits(b.eval.best_so_far.as_ref().unwrap().goal.load(AtomicOrdering::Relaxed)), c.tried, c.tunings);
     Ok(out)
+}
+
+/// A build at or below `b`'s goal, sought from an empty weapon along the bound's mix; none found says nothing.
+pub fn leap(p: &Prepared, b: &Bounder, legality: &Legality, opts: &Options, over: &dyn Fn() -> bool) -> Result<Option<Row>, String> {
+    let mut c = Climb::new(p, b, legality, opts);
+    c.left = LEAP_NODES;
+    let groups = legality.groups.len();
+    Ok(c.better(&mut vec![UNDECIDED; groups], &vec![0; groups], over)?.map(|x| x.1))
 }
 
 /// `climb`, speed only: partial builds per set of slots, the least relative gain a tuning looks for, its bounds, and the
@@ -2265,6 +2301,9 @@ const CLIMB_NODES: u64 = 400;
 const CLIMB_STEP: f64 = 0.001;
 const CLIMB_BUDGET: u64 = 1_000;
 const CLIMB_TUNINGS: u64 = 100;
+/// Its leaps from an empty weapon: the goals as shares of its own, and partial builds per leap.
+const LEAPS: [f64; 8] = [0.8, 0.84, 0.88, 0.91, 0.94, 0.96, 0.98, 0.99];
+const LEAP_NODES: u64 = 300;
 /// `Worker::improve`: partial builds per core.
 const IMPROVE_NODES: u64 = 60;
 

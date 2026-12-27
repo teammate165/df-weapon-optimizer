@@ -875,14 +875,19 @@ fn single_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Optio
     Ok((out, value, below))
 }
 
+/// `trade_search` closes in on the best trade to this factor (then, below it, to `QuickSpec::precision` in one search).
+const TRADE_STEP: f64 = 1.01;
+/// Speed only: the seconds for one goal, doubled once every one of `TRADE_AIMS` stalled (shares of the open range, from its top).
+const TRADE_SECONDS: f64 = 4.0;
+const TRADE_AIMS: [f64; 4] = [0.0, 0.5, 0.25, 0.75];
 /// `trade_search` stops at a build whose felt recoil is proven within this factor of the steadiest's.
 const STEADY_STEP: f64 = 0.99;
 /// It leaves out steadier builds whose trade misses the slack by less than this factor: a proof up to the exact threshold
 /// tunes builds that miss it by a hair for a minute (M16A4 with a sight).
 const STEADY_PRECISION: f64 = 1.002;
-/// Speed only: the seconds for one cap, doubled once every cap in `STEADY_ASIDE` stalled (shares of the open range, from
-/// its middle).
-const STEADY_SECONDS: f64 = 1.0;
+/// Speed only: the least seconds for one cap (else twice the trade's longest proof), doubled once every cap in
+/// `STEADY_ASIDE` stalled (shares of the open range, from its middle).
+const STEADY_SECONDS: f64 = 0.5;
 const STEADY_ASIDE: [f64; 5] = [0.0, -0.15, 0.15, -0.3, 0.3];
 /// `climb` looks for goals lower by at least this factor: speed only.
 const CLIMB_PRECISION: f64 = 1.002;
@@ -903,7 +908,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     let over = || STOP_ASKED.load(AtomicOrdering::SeqCst) || opts.seconds > 0.0 && started.elapsed().as_secs_f64() >= opts.seconds;
     let any = b.eval.limits.stats[i].limit;
     // A first build, and a recoil no build is below: the foot.
-    let mut out = Search::new(p, b, legality, Options { first: true, seconds: left(), ..opts.clone() }).run()?;
+    let mut out = Search::new(p, b, legality, Options { first: true, dive_depth: 0, seconds: left(), ..opts.clone() }).run()?;
     clear_own_stop(&opts);
     let Some(mut best) = out.max.take() else {
         let below = if out.proven[0] { any } else { 0.0 };
@@ -937,42 +942,98 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         let value = limited_value(p, b, i, &r)?;
         Ok((r, value))
     };
-    if let Some(r) = solver::search::climb(p, &one, legality, &opts, &best, &over)? {
-        (best, value) = rescored(b, r)?;
-        goal.store(goal_of(best.loss, value).to_bits(), AtomicOrdering::Relaxed);
+    // Builds at or below a goal: `first` ends at the first one, else the search ends with the best. The outcome is the
+    // search's own, None when a leap found the build.
+    let search = |one: &mut Bounder, cap: f64, from: f64, precision: f64, first: bool, seconds: f64| {
+        clear_own_stop(&opts);
+        one.eval.limits.recoil_max = Some(cap);
+        let shared = one.eval.best_so_far.as_mut().unwrap();
+        (shared.precision, shared.loss_floor) = (precision, Some(foot.min(cap)));
+        goal.store(from.to_bits(), AtomicOrdering::Relaxed);
+        if first {
+            if let Some(r) = solver::search::leap(p, one, legality, &opts, &over)? {
+                return Ok((Some(r), None));
+            }
+        }
+        let mut o = Search::new(p, one, legality, Options { first, seconds, ..opts.clone() }).run()?;
+        Ok::<_, String>((o.max.take(), Some(o)))
+    };
+    let within = |limit: f64| if opts.seconds > 0.0 { limit.min(left()) } else { limit };
+    // Halve the range between the best goal and the greatest one with provably no build below. A proof right below a poor
+    // build takes minutes (M16A4: 99 s, not 2); one far below it ends fast or finds a much better build.
+    let mut nodes = out.total_nodes;
+    let (mut none, mut stalls, mut climbed) = (0.0f64, 0, false);
+    // The longest a proof took: how long the ones after it get.
+    let mut proof = 0.0f64;
+    let wide = q.precision.max(TRADE_STEP);
+    while !over() {
+        if !climbed {
+            one.eval.best_so_far.as_mut().unwrap().precision = CLIMB_PRECISION;
+            goal.store(goal_of(best.loss, value).to_bits(), AtomicOrdering::Relaxed);
+            if let Some(r) = solver::search::climb(p, &one, legality, &opts, &best, &over)? {
+                (best, value) = rescored(b, r)?;
+            }
+            climbed = true;
+            eprintln!("trade: climbed to {:.4} {:.1} s", goal_of(best.loss, value), started.elapsed().as_secs_f64());
+        }
+        let top = goal_of(best.loss, value) / wide;
+        if none >= top * (1.0 - 1e-12) {
+            break;
+        }
+        let low = none.max(top * 0.7);
+        let aim = top * (low / top).powf(TRADE_AIMS[stalls % TRADE_AIMS.len()]);
+        let begun = std::time::Instant::now();
+        let (found, o) = search(&mut one, cap, aim * CLIMB_PRECISION, CLIMB_PRECISION, true, within(TRADE_SECONDS * 2f64.powi((stalls / TRADE_AIMS.len()) as i32)))?;
+        if let Some(o) = o {
+            nodes += o.total_nodes;
+            out = o;
+        }
+        let result = if let Some(r) = found {
+            (best, value) = rescored(b, r)?;
+            climbed = false;
+            "found"
+        } else if out.proven[0] {
+            none = aim;
+            proof = proof.max(begun.elapsed().as_secs_f64());
+            "none"
+        } else {
+            "open"
+        };
+        stalls = if result == "open" { stalls + 1 } else { 0 };
+        eprintln!("trade: at most {aim:.3}: {result} {:.1} s", started.elapsed().as_secs_f64());
     }
-    one.eval.best_so_far.as_mut().unwrap().precision = q.precision;
-    eprintln!("trade: climbed to {:.4} {:.1} s", goal_of(best.loss, value), started.elapsed().as_secs_f64());
-    let first_nodes = out.total_nodes;
-    out = Search::new(p, &one, legality, Options { first: false, seconds: left(), ..opts.clone() }).run()?;
-    let open = if out.proven[0] { f64::INFINITY } else { out.open_bound[0].map_or(0.0, |loss| loss * stock / 100.0 * (1.0 - 1e-12)) };
-    out.total_nodes += first_nodes;
-    out.max_lower = foot;
-    if let Some(r) = out.max.take() {
-        let (own, got) = (goal_of(best.loss, value), r.tail.values()[0]);
-        let (r, pace) = rescored(b, r)?;
-        // Equal goals: recoil, then price, as inside the search; Lowest Recoil's handling does not count.
-        let tied = solver::tune::Row { tail: best.tail, ..r.clone() };
-        if got < own || got == own && solver::tune::compare_rows(&tied, &best) == std::cmp::Ordering::Less {
-            (best, value) = (r, pace);
+    if q.precision < wide && !over() {
+        let own = goal_of(best.loss, value);
+        let (found, o) = search(&mut one, cap, own, q.precision, false, left())?;
+        out = o.expect("only a first build leaps");
+        nodes += out.total_nodes;
+        if let Some(r) = found {
+            let got = r.tail.values()[0];
+            let (r, pace) = rescored(b, r)?;
+            // Equal goals: recoil, then price, as inside the search; Lowest Recoil's handling does not count.
+            let tied = solver::tune::Row { tail: best.tail, ..r.clone() };
+            if got < own || got == own && solver::tune::compare_rows(&tied, &best) == std::cmp::Ordering::Less {
+                (best, value) = (r, pace);
+            }
+        }
+        if out.proven[0] {
+            none = goal_of(best.loss, value) / q.precision;
+        } else if let Some(loss) = out.open_bound[0] {
+            none = none.max(loss * stock / 100.0 * (1.0 - 1e-12));
         }
     }
-    eprintln!("trade: proven {} goal {:.4} {} nodes {:.1} s", out.proven[0], goal_of(best.loss, value), out.total_nodes, started.elapsed().as_secs_f64());
-    let below = goal_of(best.loss, value) / q.precision;
+    clear_own_stop(&opts);
     // `Bounder::alike`: a build may miss the cutoff by the rounding of a float sum.
-    let below = open.min(below) * if q.precision > 1.0 { 1.0 - 1e-12 } else { 1.0 };
+    let below = none.min(goal_of(best.loss, value)) * if q.precision > 1.0 { 1.0 - 1e-12 } else { 1.0 };
+    // The last search may have stopped at a build, so its own claims do not count.
+    out.proven = [below >= goal_of(best.loss, value) / q.precision * (1.0 - 1e-11); 3];
+    out.interrupted = !out.proven[0];
+    (out.total_nodes, out.max_lower) = (nodes, foot);
+    eprintln!("trade: proven {} goal {:.4} {} nodes {:.1} s", out.proven[0], goal_of(best.loss, value), out.total_nodes, started.elapsed().as_secs_f64());
     if let Some(s) = q.steady.as_ref().filter(|_| out.proven[0]) {
         // The least recoil among the builds that trade at least `most` well, to 1% of felt recoil, by halving: each cap has a
         // build that good, or provably none. `none`: the greatest cap without one.
         let most = goal_of(best.loss, value) * s.slack;
-        let search = |one: &mut Bounder, cap: f64, from: f64, precision: f64, first: bool, seconds: f64| {
-            clear_own_stop(&opts);
-            one.eval.limits.recoil_max = Some(cap);
-            let shared = one.eval.best_so_far.as_mut().unwrap();
-            (shared.precision, shared.loss_floor) = (precision, Some(foot.min(cap)));
-            goal.store(from.to_bits(), AtomicOrdering::Relaxed);
-            Search::new(p, one, legality, Options { first, seconds, ..opts.clone() }).run()
-        };
         let mut none = 0.0f64;
         let mut proven = true;
         let mut stalls = 0;
@@ -985,12 +1046,12 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
             let (low, high) = (none.max(s.floor * 0.95).sqrt(), best.loss.sqrt());
             let middle = if none > 0.0 { (low + high) / 2.0 } else { s.floor.sqrt() };
             let cap = (middle + (high - low) * STEADY_ASIDE[stalls % STEADY_ASIDE.len()]).powi(2);
-            let limit = STEADY_SECONDS * 2f64.powi((stalls / STEADY_ASIDE.len()) as i32);
-            let o = search(&mut one, cap, most, STEADY_PRECISION, true, if opts.seconds > 0.0 { limit.min(left()) } else { limit })?;
-            let result = if let Some(r) = o.max {
+            let limit = (2.0 * proof).max(STEADY_SECONDS) * 2f64.powi((stalls / STEADY_ASIDE.len()) as i32);
+            let (found, o) = search(&mut one, cap, most, STEADY_PRECISION, true, within(limit))?;
+            let result = if let Some(r) = found {
                 (best, value) = rescored(b, r)?;
                 "found"
-            } else if o.proven[0] {
+            } else if o.is_some_and(|o| o.proven[0]) {
                 none = cap;
                 "none"
             } else {
@@ -1002,7 +1063,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         // The first build found there is any that trades well enough: the best trade no less steady.
         if !over() {
             let own = goal_of(best.loss, value);
-            if let Some(r) = search(&mut one, best.loss, own, q.precision, false, left())?.max {
+            if let Some(r) = search(&mut one, best.loss, own, q.precision, false, left())?.0 {
                 (best, value) = rescored(b, r)?;
             }
         }
