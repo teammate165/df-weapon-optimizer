@@ -564,4 +564,23 @@ A cheaper trial (under about 30 µs) would reopen this.
 
 Joint kick was measured with its code deleted (about 400 lines), the others with a switch. Its cost falls on searches without limits, where the priced bound does not run. One run each for the ADS cases, the bands and the site search; five weapons were repeated three times natively for joint kick, with the same result (MP7 +20%, M4A1 +0%).
 
-**Lead: coupled pairs slow down Quick.** Without them Quick walks the same nodes in less time (native, one thread, medians of three): QBZ95-1 4.68 to 3.67 s, SG552 3.74 to 3.12 s, K416 5.36 to 4.69 s. Only searches with an ADS limit were seen to need them. Not explained yet, and not measured on all weapons.
+**Lead: coupled pairs slow down Quick.** Without them Quick walks the same nodes in less time (native, one thread, medians of three): QBZ95-1 4.68 to 3.67 s, SG552 3.74 to 3.12 s, K416 5.36 to 4.69 s. Followed up in the next section.
+
+## 2026-12-27, coupled pairs in Quick
+
+**Cause.** Not the pairs themselves but what they switch on (QBZ95-1, 3.9 s of search). They add the limited inputs, such as ADS time, to the shaving list: 0.70 s of searching for cut points by 12 halvings. The shaved box then sets off split trades: 0.49 s of slicing boxes, mostly ones that slicing cannot rule out.
+
+**Fixes** ([proofs](../optimization/pruning_proofs.md#rust-solver-exact-shaving-products-coupled-targets-and-mult_a-lattices-2026-12-22)). The cut point is interpolated in place of halving. Slicing stops when one point on the trade already scores within the target: 251,000 slices became 89,000 on QBZ95-1.
+
+| Site search, WebAssembly, one thread, four weapons at once | Before (`896d65b`, two runs) | After (one run) |
+|---|---|---|
+| All 69 weapons | 264.3 and 265.3 s | 253.0 s |
+| Worst (M249) | 17.3 and 17.4 s | 17.3 s |
+| M700 | 13.0 s | 11.1 s |
+| QBZ95-1 | 5.7 s | 5.2 s |
+
+21 weapons are over 0.2 s faster and none is over 0.1 s slower. One result changed: S12K's second alternate aims in 621 ms, not 622. M4A1 Operations at 320 and 260 ms ADS: medians of three 3.4 to 2.8 s and 10.2 to 9.8 s.
+
+**Tried, dropped: no pairs under a recoil cap.** 8% less in total on the old code (222 to 203 s, native), but it trades weapons. On the new code, medians of three: QBZ95-1 3.9 to 3.6 s, but AUG 2.1 to 3.2 s, S12K 1.6 to 3.0 s and AK-12 3.7 to 4.3 s.
+
+**Checks:** `verify_rust` 27/27. Sampled bounds under an ADS and an aim limit: 69 of 69 weapons each. `diff_rust` against `896d65b`: Quick on 69 weapons and 312 cases with and without ADS limits, 0 lost, 0 different; 442 Custom cases with and without ADS limits, 1 new, 0 lost, 0 different.

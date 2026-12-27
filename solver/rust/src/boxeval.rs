@@ -451,7 +451,7 @@ impl BExpr {
     }
 }
 
-/// Binary-search steps per end of each shaved interval (`Evaluator::shave`).
+/// Each shaved end lies within the interval's width / 2^SHAVE_STEPS of the true edge (`Evaluator::shave`).
 const SHAVE_STEPS: u32 = 12;
 /// Distance from its lattice a build's float Mult_A sum can have (`Evaluator::snap`): at most 1,000 terms, each within
 /// 1e-13 of a lattice multiple (checked in `Bounder::new`) and at most 10 in size, so term error plus the float running
@@ -461,9 +461,14 @@ pub const LATTICE_TOL: f64 = 1e-7;
 /// Can no value in `v` meet the limit? (Every possible number fails `detailedViolation === 0`; NaN, undefined and
 /// infinities always fail.) The violation term `max(0, gap) / max(1, limit)` is monotone in the value.
 fn limit_impossible(v: JIv, limit: f64, minimum: bool) -> bool {
-    let Some(iv) = v.iv else { return true };
+    violation(v, limit, minimum) > 0.0
+}
+
+/// The least violation term over `v`, above 0 when no value meets the limit and negative with room to spare.
+fn violation(v: JIv, limit: f64, minimum: bool) -> f64 {
+    let Some(iv) = v.iv else { return f64::INFINITY };
     let gap = if minimum { limit - iv.hi } else { iv.lo - limit };
-    gap / jsmath::max(1.0, limit) > 0.0
+    gap / jsmath::max(1.0, limit)
 }
 
 /// Lower bounds from a box: `None` when no build in the box can score.
@@ -1114,6 +1119,11 @@ impl Evaluator {
             if loss > target || loss == f64::INFINITY || !(lo < mid && mid < hi) {
                 break;
             }
+            // Some slice always holds `mid`, and its bound is at most the bound there: within the target, no slicing
+            // gets above it.
+            if target < f64::INFINITY && slice(mid, mid) <= target {
+                break;
+            }
             // A slice's bound may round below its parent's; the parent's still holds.
             parts[i] = (slice(lo, mid).max(loss), lo, mid);
             parts[n] = (slice(mid, hi).max(loss), mid, hi);
@@ -1252,7 +1262,7 @@ impl Evaluator {
     /// `docs/optimization/pruning_proofs.md`, "Limit shaving"): an end piece of the interval whose box fails a limit
     /// holds no limit-meeting build, so the loss bound need not cover it. One target can feed a limited stat and the
     /// loss on different axes (M4A1 horizontal kick floor, vertical kick lowered: 2026-12-22); the plain test checks
-    /// each limit alone and the loss bound ignored the floor. The cut point is found by binary search, so it lands
+    /// each limit alone and the loss bound ignored the floor. The cut point is searched for, so it lands
     /// within width / 2^SHAVE_STEPS of the true edge; six dyadic halvings left M4A1's spring kick floor at
     /// Mult_A −0.06 instead of −0.043, a leaf bound of 93.3 under builds at 95.0. False: no build meets the limits.
     fn shave(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn) -> bool {
@@ -1299,11 +1309,11 @@ impl Evaluator {
 
     /// Cut one field of target `t` to the part where the limits that read `t` can hold. False: none can.
     fn shave_field(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn, t: usize, field: fn(&mut TargetBox) -> &mut Iv) -> bool {
-        // Only the limits that read t can change verdict when t narrows.
-        let refuted = |tb: &[TargetBox; SCORED]| {
-            self.stat_bounds.iter().zip(&self.stat_slots).any(|((e, limit, minimum), slots)| {
-                slots.contains(&t) && limit_impossible(e.eval(tb, b.profile, b.refs.as_ref()), *limit, *minimum)
-            })
+        // Only the limits that read t can change verdict when t narrows. Above 0: refuted (NaN refutes nothing).
+        let violated = |tb: &[TargetBox; SCORED]| {
+            self.stat_bounds.iter().zip(&self.stat_slots).filter(|(_, slots)| slots.contains(&t))
+                .map(|((e, limit, minimum), _)| violation(e.eval(tb, b.profile, b.refs.as_ref()), *limit, *minimum))
+                .fold(f64::NEG_INFINITY, f64::max)
         };
         for upper in [false, true] {
             let keep = *field(&mut tb[t]);
@@ -1317,26 +1327,42 @@ impl Evaluator {
             // cut happens (one test).
             let thin = near + (far - near) / (1u64 << SHAVE_STEPS) as f64;
             *field(&mut tb[t]) = piece(thin);
-            if !refuted(tb) {
-                *field(&mut tb[t]) = keep;
+            let mut at_cut = violated(tb);
+            *field(&mut tb[t]) = keep;
+            if !(at_cut > 0.0) {
                 continue;
             }
-            *field(&mut tb[t]) = keep;
-            if refuted(tb) {
+            let mut at_open = violated(tb);
+            if at_open > 0.0 {
                 return false;
             }
-            // Invariant: piece(cut) refuted, piece(open) not.
+            // Invariant: piece(cut) refuted, piece(open) not. The violation is close to linear in the end, so its zero
+            // is interpolated and tested just before it, then just past it; halving steps in between cover the rest.
             let (mut cut, mut open) = (thin, far);
-            for _ in 0..SHAVE_STEPS {
-                let mid = 0.5 * (cut + open);
-                if mid == cut || mid == open {
+            let close = (thin - near).abs();
+            for step in 0..2 * SHAVE_STEPS {
+                if (open - cut).abs() <= close {
+                    break;
+                }
+                let half = 0.5 * (cut + open);
+                let aside = (open - cut).signum() * close / 8.0;
+                let zero = cut + (open - cut) * (at_cut / (at_cut - at_open));
+                let at = match step % 3 {
+                    0 => zero - aside,
+                    1 => zero + aside,
+                    _ => half,
+                };
+                let inside = |c: f64| c > cut.min(open) && c < cut.max(open);
+                let mid = if inside(at) { at } else { half };
+                if !inside(mid) {
                     break;
                 }
                 *field(&mut tb[t]) = piece(mid);
-                if refuted(tb) {
-                    cut = mid;
+                let v = violated(tb);
+                if v > 0.0 {
+                    (cut, at_cut) = (mid, v);
                 } else {
-                    open = mid;
+                    (open, at_open) = (mid, v);
                 }
             }
             *field(&mut tb[t]) = if upper { Iv::new(keep.lo, cut) } else { Iv::new(cut, keep.hi) };

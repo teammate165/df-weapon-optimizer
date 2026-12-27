@@ -1568,6 +1568,7 @@ Stall report and numbers: [stall report](../sweeps/rust_profile_stalls.md#2026-1
 **Binary-search shaving** (`Evaluator::shave_field`).
 - *Claim:* for an end of a slot's field interval `[lo, hi]`, if the piece `[lo, c]` is refuted, so is `[lo, c']` for every `c' ≤ c`; a binary search over `c` therefore finds a refuted piece whose end lies within `(hi − lo)/2^12` of the edge, and cutting it is the cut of the previous section.
 - *Proof:* inclusion monotonicity: `[lo, c'] ⊆ [lo, c]`, and interval evaluation of a sub-box encloses a subset. The search keeps one refuted end (`cut`) and one passing end (`open`). If the whole interval is refuted, the box is (the first test of `shave_field`). Only limits whose expression reads the slot (`stat_slots`) are evaluated: the others read no field that changes, so their verdict equals the full box's, which passed.
+- *Interpolated cut* (2026-12-27): the next end tried comes from interpolating the violation, with a halving step every third try, until `cut` and `open` are within `(hi − lo)/2^12`, or 24 tries. Only a tested, refuted piece is ever cut, so which ends are tried affects speed and tightness, never soundness.
 
 **Product shaving** (`Evaluator::shave_products`).
 - *Claim:* a shaved slot whose Mult_C is not a point may be rewritten as Mult_A `[0, 0]` and Mult_C `P`, the enclosure of `(1 + mult_a)·mult_c` widened by 4 ulp of relative error each way; the box then still encloses every build's float value of the target, and `P` may be shaved like any field.
@@ -1589,6 +1590,10 @@ Stall report and numbers: [stall report](../sweeps/rust_profile_stalls.md#2026-1
 **Split trades** (2026-12-22, `Links::split`, `Evaluator::split_loss`).
 - *Claim:* let `y1`, `y2` be two slots traded against the same `x` by different controls. The box carries `D ∋ c1·y1 + c2·y2 + s·x` (`c1, c2 > 0`, `s = ±1`) as one sum. The least loss bound over slices of `y1`'s range, each with `y2 ≥ (D.lo − max(s·x) − c1·y1.hi)/c2`, bounds the loss of every limit-meeting build in the box.
 - *Proof:* `D` encloses the float values by the weighted-pair argument with three terms. The slices cover `y1`'s range, so a limit-meeting build lies in one of them. There `c2·y2 ≥ D.lo − s·x − c1·y1`, which is at least the stated floor, computed with downward rounding; `couple` and `box_bound` then bound that slice as they bound any box. A slice with no possible value holds no limit-meeting build. A child slice takes the larger of its own bound and its parent's, both valid. The later entries keep the unsliced box's bound. Slicing runs before `shave_products`, which rewrites the Mult_A fields it reads; the slices do not need that rewrite, whose unsliced result is the starting bound.
+
+**Early stop in split trades** (2026-12-27, `Evaluator::split_loss`, finite targets only).
+- *Claim:* before the least slice is halved, the slice `[mid, mid]` is bounded. When that bound is at most the target, slicing stops and returns the least bound so far, which is still valid.
+- *Proof:* every state of the loop holds valid bounds for slices that cover `y1`'s range, so stopping at any time is sound. Nothing is lost against this target: some slice always contains `mid`, and by inclusion its bound is at most the one at `mid`. The returned value may be lower than with full slicing, which can change the order nodes are taken in.
 
 **Cheaper `restrict`** (2026-12-22). `restrict` only narrows hulls, so skipping any of its tests is sound. It now skips controls that write no limit input, does not rerun after such a control (the parent's narrowed hulls still contain every limit-meeting completion of the child), and asks `Evaluator::possible`, which runs the same limit tests as `bound` without computing the loss.
 

@@ -9,8 +9,6 @@ A source-model match and a client measurement establish different things. Code i
 
 - [ ] **Solver: remove special-case rules the priced bound made unnecessary** (user, 2026-12-27). Measured 2026-12-27: coupled pairs, split trades, shared curves and joint kick all still make some search faster, so none was removed ([numbers](docs/sweeps/rust_profile_stalls.md#2026-12-27-last-which-older-rules-the-priced-bound-replaces)).
   - Open, for the user: joint kick is the cheapest to give up (about 400 lines, for 0.6% more time in total and up to 0.6 s on one weapon).
-- [ ] **Solver: stop coupled pairs from slowing Quick.** Quick takes 12 to 21% less time without them on three weapons, with the same nodes, but ADS limits need them. Find where the time goes first.
-  - **Accept when:** `bench_wasm.mjs` over all 69 weapons is faster in total and no slower at worst, the M4A1 ADS 320 and 260 benchmarks are no slower, and `verify_rust` and `diff_rust` show nothing lost or different.
 
 Known gaps left by finished items:
 - Site, 30 s on one core: every weapon certifies, but M249 has little time to spare (30 s with preparation; 9 s less since 2026-12-27), so a slower computer can leave its alternates *Best found*. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
@@ -26,6 +24,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Solver: coupled pairs no longer slow Quick as much** (2026-12-27): site benchmark 264 to 253 s, worst unchanged, no weapon slower. [Cause and numbers](docs/sweeps/rust_profile_stalls.md#2026-12-27-coupled-pairs-in-quick).
 - [x] **Solver: one bound for recoil, limits and price** (2026-12-27): site benchmark over the 69 weapons 420 to 263 s, worst 26.8 to 17.4 s, all certified. [Proof](docs/optimization/pruning_proofs.md#rust-solver-priced-trade-offs-2026-12-27), [numbers and the dropped per-branch order](docs/sweeps/rust_profile_stalls.md#2026-12-27-later-ruled-out-choices-and-the-patch-table).
 - [x] **Quick build released** (2026-12-27): fastest aim within 2% felt recoil ([rule and in-game check](docs/optimization/category_rules.md#quick-build-2026-12-26)), with the faster solver and the sight and magazine reminder.
 - [x] **Site: certify most searches within 30 s** on one core (2026-12-26): all 69 weapons certify every result ([cause and numbers](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-sites-30-seconds)).
