@@ -28,7 +28,7 @@ new MutationObserver(records => {
 export async function prepareImageCache() {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
   try {
-    await navigator.serviceWorker.register(new URL('./image-cache-sw.js?v=ca18e72255f6533f', import.meta.url), {scope: './'});
+    await navigator.serviceWorker.register(new URL('./image-cache-sw.js?v=61a042b1777462b2', import.meta.url), {scope: './'});
     if (!navigator.serviceWorker.controller) {
       await Promise.race([
         new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, {once: true})),

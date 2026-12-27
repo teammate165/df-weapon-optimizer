@@ -1,9 +1,9 @@
 // Custom priority-list objectives (docs/superpowers/specs/2026-12-12-priority-objective-design.md): validation and the
 // engine's keys, exactly as the Rust solver computes them (solver/rust/src/objective.rs), so the front
 // door can replay every row bit for bit. Browser-safe: no Node APIs.
-import {detailedStats, familyConflict} from '../detailed-stats.mjs?v=ca18e72255f6533f';
-import {detailedStatValues, ignoredStatIds} from './detailed_stat_values.mjs?v=ca18e72255f6533f';
-import {presets} from './optimizer_presets.mjs?v=ca18e72255f6533f';
+import {detailedStats, familyConflict} from '../detailed-stats.mjs?v=61a042b1777462b2';
+import {detailedStatValues, ignoredStatIds} from './detailed_stat_values.mjs?v=61a042b1777462b2';
+import {presets} from './optimizer_presets.mjs?v=61a042b1777462b2';
 
 export const MAX_OBJECTIVE_TERMS = 8;
 // optimizer_policy.mjs statIds (not imported: policy imports this module).

@@ -1,8 +1,8 @@
 // Default vs current recoil paths with a draggable, distance-scaled mannequin.
 // Mannequin scale follows DFTTK: clamp(5 / distanceMetres, 0.05, 8) of a 100-unit
 // target (docs/recoil/mannequin_scale.md). Colours: .chart-* classes in style.css.
-import {esc} from './ui/dom.js?v=ca18e72255f6533f';
-import {fmt} from './ui/format.js?v=ca18e72255f6533f';
+import {esc} from './ui/dom.js?v=61a042b1777462b2';
+import {fmt} from './ui/format.js?v=61a042b1777462b2';
 
 const WIDTH = 440, HEIGHT = 270;
 const MANNEQUIN_URL = 'https://dfttk.com/static/mannequin-C_1H_1qE.png';
