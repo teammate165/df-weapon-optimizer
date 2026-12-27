@@ -234,7 +234,7 @@ Written before play: SR-25 both fine; M16A4 steady fine, fast "sometimes" for it
 
 ## Proof of concept (2026-12-27)
 
-The builder's objective menu has **All-Round** (`tools/all_round.mjs`), uncommitted and not deployed. It follows the rule above in one search per limit, starting at 30% (55% of own stock for burst and single fire), and returns the Low Recoil result when no limit can be met. The user accepted a 3% margin on speed, so a finished result reads "Certified: within 3% of the fastest". Speed is `snapPace`: half ADS time plus sprint-to-fire, half ADS movement speed. Breathing sway stays within 0.36° and movement sway within 0.8 ×. Bolt actions and the bow are refused.
+The builder's objective menu has **All-Round** (`tools/all_round.mjs`), on branch `all-round` only, not deployed. It follows the rule above in one search per limit, starting at 30% (55% of own stock for burst and single fire), and returns the Low Recoil result when no limit can be met. The user accepted a 3% margin on speed, so a finished result reads "Certified: within 3% of the fastest". Speed is `snapPace`: half ADS time plus sprint-to-fire, half ADS movement speed. Breathing sway stays within 0.36° and movement sway within 0.8 ×. Bolt actions and the bow are refused.
 
 - **Native solver, all 69 weapons, site settings, 3 threads each, seven at a time:** every weapon certified within 24 s except the four bolt actions and the bow, which are refused. Ten entries fall back to Low Recoil: ASh-12, both FS-12, M14, Lever-Action, QSZ-92G, G18, G17, 93R and M1911.
 - **The budget matters:** within the site's budget the M14 falls back and the MK47 needs the 35% limit. Without one they reach 35% and 30%.
