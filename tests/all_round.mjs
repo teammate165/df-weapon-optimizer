@@ -19,20 +19,21 @@ for (const [name, base, level] of [['MP5', 'AKM', 0.35], ['Desert Eagle', 'own',
   assert.equal(out.exit, 0, name);
   assert.deepEqual([out.all_round.base, out.all_round.level, out.results.length], [base, level, 1], name);
   assert(out.all_round.felt <= level, name);
-  const {pack} = loadWeapon(data, id(name));
-  const got = detailedStatValues(pack, mode, modules.curves.o(pack, row.config, mode), row.tunes ?? {}, modules, undefined, ['snapPace', ...Object.keys(QUICK_SWAY)]);
+  const {pack} = loadWeapon(data, id(name)), {stat, moveGoal} = out.all_round, move = moveGoal ? {adsSpeed: moveGoal} : {};
+  const got = detailedStatValues(pack, mode, modules.curves.o(pack, row.config, mode), row.tunes ?? {}, modules, undefined, [stat, 'adsSpeed', ...Object.keys(QUICK_SWAY)]);
   for (const [stat, limit] of Object.entries(QUICK_SWAY)) assert(got[stat] <= limit, `${name} ${stat}`);
+  if (moveGoal) assert(got.adsSpeed >= moveGoal, `${name} moves ${got.adsSpeed}`);
   assert.equal(row.status, 'certified', name);
   // Ordinary searches agree: the lowest recoil at other speeds is above the limit or no trade over 3% better.
-  const goal = Math.sqrt(row.loss) * got.snapPace, most = row.loss * (level / out.all_round.felt) ** 2;
+  const goal = Math.sqrt(row.loss) * got[stat], most = row.loss * (level / out.all_round.felt) ** 2;
   for (const share of [0.9, 0.97, 1, 1.05, 1.2]) {
-    const pace = got.snapPace * share, other = await solve(name, {}, {...noSilent, max_only: true, stat_limits: {...QUICK_SWAY, snapPace: pace}});
+    const pace = got[stat] * share, other = await solve(name, {}, {...noSilent, max_only: true, stat_limits: {...QUICK_SWAY, ...move, [stat]: pace}});
     if (!other.results.length) continue;
     const [{loss, config, tunes}] = other.results;
-    const {snapPace} = detailedStatValues(pack, mode, modules.curves.o(pack, config, mode), tunes ?? {}, modules, undefined, ['snapPace']);
-    assert(loss > most || Math.sqrt(loss) * snapPace >= goal / ALL_ROUND_PRECISION, `${name}: a better trade at pace ${pace}`);
+    const {[stat]: value} = detailedStatValues(pack, mode, modules.curves.o(pack, config, mode), tunes ?? {}, modules, undefined, [stat]);
+    assert(loss > most || Math.sqrt(loss) * value >= goal / ALL_ROUND_PRECISION, `${name}: a better trade at pace ${pace}`);
   }
-  console.log(`${name}: ${(100 * out.all_round.felt).toFixed(1)}% of ${base}, pace ${got.snapPace.toFixed(1)}`);
+  console.log(`${name}: ${(100 * out.all_round.felt).toFixed(1)}% of ${base}, ${stat} ${got[stat].toFixed(1)}, moves ${got.adsSpeed.toFixed(2)} m/s`);
 }
 // No build reaches the last limit: Low Recoil's own result.
 const [fallback, low] = [await solve('G18', {allRound: true}), await solve('G18', {quick: true})];

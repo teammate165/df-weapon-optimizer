@@ -128,10 +128,29 @@ This weakens the sideways-travel idea: the Vector (2.92) is manageable, which le
 
 **AKM barrel, without a ban** (2026-12-28): a sudden drop in climb now counts in the pattern ([rule and evidence](../optimization/recoil_generator.md#sudden-drops-2026-12-28)). A first version counted every downward shot; the user rejected it, as a gentle dip is no problem.
 
-### What speed is worth (user, 2026-12-28; not built)
+### What speed is worth (user, 2026-12-28)
 
 - Sprint to fire matters much less than ADS time and ADS movement speed.
 - ADS movement above about 3 m/s (the user is not sure of the number) switches to another third-person strafing animation, with a slight head bob, "which is very good". Faster than that is a plain, small gain.
 - None of the three follows Handling in a straight line. Confirmed on the stock M4A1 (Handling 58): from 40 to 60 points ADS movement rises 0.38 m/s, from 60 to 80 0.82, from 90 on nothing. The solver scores the resulting ms and m/s, so the curves are already in; what a gain is worth is not.
 - The client tables searched for the animation switch (movement, animation and character tables) do not hold it; it needs an in-game test.
 - Dropping sprint to fire alone (`aimPace`) speeds up ADS on eight of twelve guns by 5 to 40 ms, but takes the M4A1 from 3.35 to 2.85 m/s and the SKS from 3.09 to 2.95. The movement step has to come with it: with 3 m/s required, ten of the twelve have a build under the ceiling, and the AKM and M1014 have none (proven).
+
+**Built** (`tools/all_round.mjs`, branch `one-search`): All-Round first asks for at least 3 m/s while aiming (`MOVE_GOAL`, a placeholder). Builds that fit are scored by ADS time 80, movement 10, sprint to fire 10 (`strafePace`); when none fits, ADS time 45, movement 45, sprint to fire 10 (`snapPace`). The weights are a first guess, not measured. Checks: brute force on 1,394 questions with `snapPace`; on real guns with `strafePace` 11 random cases agree, 0 wrong, 26 ran out of time.
+
+| Gun (Holographic Sight, Operations) | Felt recoil | ADS | ADS movement |
+|---|---:|---:|---:|
+| AN-94 | 28.9 → 31.7% | 202 → 155 ms | 3.49 → 3.18 |
+| CI-19, Rapid Gas Block | 35.0 → 34.9% | 234 → 249 ms | 2.80 → 3.00 |
+| PTR-32 | 34.7 → 35.0% | 196 → 190 ms | 3.02 → 3.00 |
+| SKS | 47.2 → 47.7% of own | 185 → 182 ms | 3.10 → 3.00 |
+| M4A1 | 26.2 → 26.5% | 189 → 162 ms | 3.32 → 3.00 |
+| M16A4 | 51.7 → 55.0% of own | 199 → 161 ms | 3.73 → 3.00 |
+| SCAR-H | 31.5 → 35.0% | 173 → 140 ms | 3.36 → 3.09 |
+| MP5 | 35.0 → 35.0% | 154 → 153 ms | 3.69 → 3.68 |
+| Vector | 34.7 → 34.6% | 179 → 160 ms | 3.70 → 3.27 |
+| M249 | 27.0 → 30.2% | 192 → 161 ms | 3.16 → 3.02 |
+
+The AKM and M1014 cannot reach 3 m/s and keep their ADS time and movement. Not played.
+
+**Ceiling** (user, 2026-12-28): the AKM's bounce at 35% is "already rather annoying", "borderline", so it does not go up.
