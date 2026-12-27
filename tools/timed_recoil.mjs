@@ -154,6 +154,10 @@ export function randomMultipliers(profile, count, single = false) {
   });
 }
 
+/** How far the first `count` chart shots pull the aim down, at a vertical multiplier of 1. 0 for a pattern that only climbs. */
+export const pullDown = (profile, count, single = false) =>
+  sourceChartCoefficients(profile, count, 'vertical', single).reduce((sum, c) => sum + Math.max(0, -c), 0) / 10;
+
 // Aim recovery between shots (docs/mechanics/game_client_weapon_mechanics.md#recoil): once a shot's push (`easeMs`) and a
 // fitted delay are over, the weapon's recovery spring pulls the aim back from rest until the next shot.
 export const RECOVERY_DELAY_MS = 2;

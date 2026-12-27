@@ -102,6 +102,11 @@ pub fn trajectory(profile: &RecoilProfile, h: f64, v: f64, single: bool, count: 
     accumulate(shot_coefficients(profile, single, count), h, v)
 }
 
+/// `tools/timed_recoil.mjs` `pullDown`: how far the shots pull the aim down, at a vertical multiplier of 1.
+pub fn pull_down(coefficients: &[(f64, f64)]) -> f64 {
+    coefficients.iter().fold(0.0, |sum, &(_, cv)| sum + jsmath::max(0.0, -cv)) / 10.0
+}
+
 /// `tools/timed_recoil.mjs` `recoveryFactor`: the share of the aim offset left when the next shot fires, in [0, 1].
 pub fn recovery_factor(gap_ms: f64, ease_ms: f64, delay_ms: f64, [frequency, damping]: [f64; 2]) -> f64 {
     let rest = gap_ms - ease_ms - delay_ms;

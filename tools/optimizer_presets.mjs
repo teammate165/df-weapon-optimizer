@@ -1,4 +1,4 @@
-import {createTriggerPattern,TRIGGER_SIDEWAYS_WEIGHT,randomMultipliers,recoveredPoints,timedRecoil} from './timed_recoil.mjs';
+import {createTriggerPattern,pullDown,TRIGGER_SIDEWAYS_WEIGHT,randomMultipliers,recoveredPoints,timedRecoil} from './timed_recoil.mjs';
 import {defaultRecoilWeights,validateWeights} from '../builder/optimizer_weights.mjs';
 import {kickCoefficients,kickFadeSeconds,kickScore} from './kick_score.mjs';
 import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs';
@@ -6,7 +6,9 @@ import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.
 // The engine is independent of the particular game metrics being optimized.
 // Sideways recoil counts this many times vertical recoil (user's in-game grip tests, 2026-12-25; docs/optimization/recoil_generator.md#sideways-weight-2026-12-25). `SIDEWAYS_WEIGHT` in chart.rs repeats it.
 export const SIDEWAYS_WEIGHT=8;
-export const horizontalPatternLoss=(vertical,horizontal)=>vertical+SIDEWAYS_WEIGHT*horizontal;
+// Shots that pull the aim down break the player's steady pull, so they count as sideways recoil does (user, 2026-12-28;
+// docs/optimization/recoil_generator.md#shots-that-pull-down-2026-12-28).
+export const horizontalPatternLoss=(vertical,horizontal,down=0)=>vertical+SIDEWAYS_WEIGHT*horizontal+SIDEWAYS_WEIGHT*down;
 const handlingLoss=(components,baseline)=>{
   const ratio=(value,base)=>base>0?value/base:value;
   return 50*(ratio(components.ads_seconds,baseline.ads_seconds)+ratio(components.sprint_to_fire_seconds,baseline.sprint_to_fire_seconds));
@@ -79,9 +81,10 @@ export const presets = {
           const horizontal=Math.max(...xs.map(Math.abs)),vertical=Math.max(...ys)-Math.min(...ys);
           if(!Number.isFinite(horizontal)||!Number.isFinite(vertical))throw Error('Invalid recoil scoring trajectory');
           const [mh,mv]=randomMultiplier(s.references.adsRecoilProfileId);
-          pattern=horizontalPatternLoss(vertical*mv,horizontal*mh);
+          const down=pullDown(pack.handling.recoilProfiles[s.references.adsRecoilProfileId],20,path.single)*Math.max(0,recoil('V'));
+          pattern=horizontalPatternLoss(vertical*mv,horizontal*mh,down*mv);
           diagnostics={pattern_model:patternModel,string_ms:points.at(-1).time_ms,horizontal_distance:horizontal,
-            horizontal_span:Math.max(...xs)-Math.min(...xs),vertical_excursion:vertical,
+            horizontal_span:Math.max(...xs)-Math.min(...xs),vertical_excursion:vertical,pull_down:down,
             horizontal_multiplier:SIDEWAYS_WEIGHT,pattern_shots:20,random_multiplier:[mh,mv]};
         }else pattern=norm(recoil('H'),recoil('V'));
         return {...diagnostics,pattern,...otherComponents(s)};

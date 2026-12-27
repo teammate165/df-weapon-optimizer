@@ -77,7 +77,7 @@ for(const {id} of stockCatalog.weapons){
           const points=recoveredPoints(pack,pack.handling.recoilProfiles[state.references.adsRecoilProfileId],pointsOnly,state.value('GRecoil_H',1),state.value('GRecoil_V',1));
           const x=points.map(p=>p.x),y=points.map(p=>p.y);
           const [mh,mv]=recoil.randomMultiplier(state.references.adsRecoilProfileId);  // random recoil (timed_recoil.mjs)
-          const expected=(Math.max(...y)-Math.min(...y))*mv+SIDEWAYS_WEIGHT*(Math.max(...x.map(Math.abs))*mh);
+          const expected=(Math.max(...y)-Math.min(...y))*mv+SIDEWAYS_WEIGHT*(Math.max(...x.map(Math.abs))*mh)+SIDEWAYS_WEIGHT*(raw.pull_down*mv);
           assert.equal(raw.pattern,expected,context);
           assert.equal(recoil.objectives(raw)[0],recoil.score(raw),context);
         }

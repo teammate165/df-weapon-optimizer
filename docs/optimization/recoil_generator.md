@@ -254,6 +254,15 @@ The user found CI-19 flaky with a fire-rate increaser and a "laser" with a reduc
 
 Scripts: `.scratch/horizontal-kick/` (`run.mjs`, `swap.mjs`, `verdict.mjs`, `pairs.mjs`, `fine.mjs`, `decide.mjs`, `final.mjs`, `confirm.mjs`, local only; all but the last were written for the score before the change).
 
+## Shots that pull down (2026-12-28)
+
+The pattern measure adds `8 × D`, with D the downward chart steps of the first 20 shots times the vertical multiplier ([code](../../tools/timed_recoil.mjs) `pullDown`). A downward step breaks the player's steady pull, so it counts as sideways recoil does. The 8 is that weight reused, not a fit. Experiment branch `one-search` only; saves are stamped `perceived-v7`.
+
+- **Why:** the user disliked the AKM Performance Barrel Combo twice: "pull down then jolts up quickly" at an equal score ([pair](../research/2026-12-27-acceptable-recoil.md), 2026-12-27), and "weird barrel movement makes it off-putting and require attention" (2026-12-28).
+- **Reach:** of the 206 recoil profiles in the weapon packs, D is above 0 only on that barrel's. Every other score keeps its bits.
+- **Result** (Operations, Holographic Sight, certified within 3%): All-Round's AKM leaves the barrel for the Practical Long Barrel Combo, at the 35% ceiling (282 ms ADS) and without one (41.0%, 209 ms). The build the user played rises from 35.0 to 37.3% felt recoil.
+- **Limits:** one barrel, one player; the new AKM build was not played. Burst and single-fire patterns do not count it.
+
 ## Kick score (2026-12-07)
 
 *Its weights (kick only) were superseded on 2026-12-21 by the [perceived recoil score](#perceived-recoil-score-2026-12-21); its kick inputs are that score's K.*
