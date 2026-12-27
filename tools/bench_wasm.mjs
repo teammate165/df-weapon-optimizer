@@ -1,8 +1,11 @@
 // What the site's search returns within its time limit: Low Recoil in Operations on solver.wasm, one thread, per weapon.
 //   node tools/bench_wasm.mjs [--weapons all|<id,...>] [--seconds 30] [--jobs 4] [--data <export>/data] [--wasm <solver.wasm>] [--accept]
+//        [--out <summary.json>] [--baseline <summary.json>]
 // Runs the page's own steps (`solveAndCheck`, tools/rust_core.mjs), --jobs weapons at once.
 // Gate: a weapon that certified its lowest recoil, Quick or alternates in the standing baseline
 // (.scratch/rust/site-baseline.json, this machine only) must still do so; a lost one is run again alone before it counts.
+// --out saves each weapon's time and builds; --baseline compares with such a file (time, builds that changed). Take both
+// with the same --jobs on a quiet machine: control first, then treatment.
 // --accept makes these results the baseline for the weapons run. Exit codes: 0 = nothing lost, 1 = lost or a failed replay.
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
@@ -29,7 +32,8 @@ async function runCase(entry, {module, data, limit}) {
   const seconds = (performance.now() - started) / 1e3, max = out.results.find(row => row.label === 'Max')?.status;
   const rows = out.results.filter(row => row.versus_max).map(row => `${row.label} ${row.status} ${row.versus_max.ads_time[1]} ms ` +
     `+${(100 * (row.versus_max.felt_recoil - 1)).toFixed(1)}%${row.replay === 'identical' ? '' : ' REPLAY FAILED'}`);
-  return {id: entry.id, seconds, replay_ok: out.replay_ok !== false,
+  const builds = out.results.map(({label, status, loss, cost, config, tunes}) => ({label, status, loss, cost, config, tunes}));
+  return {id: entry.id, weapon: entry.weapon, builds, seconds, replay_ok: out.replay_ok !== false,
     certified: {max: max === 'certified', quick: out.quick_proven?.quick === true, alternates: out.quick_proven?.alternates === true},
     text: `${entry.weapon}: lowest recoil ${max} | ` +
       `${[...rows, out.quick_note, out.alternates_note].filter(Boolean).join(' | ')} | ${seconds.toFixed(1)} s`};
@@ -38,9 +42,11 @@ async function runCase(entry, {module, data, limit}) {
 if (!isMainThread) {
   parentPort.on('message', async entry => parentPort.postMessage(await runCase(entry, workerData)));
 } else {
-  const usage = 'node tools/bench_wasm.mjs [--weapons all|<id,...>] [--seconds 30] [--jobs 4] [--data <export>/data] [--wasm <solver.wasm>] [--accept]';
-  const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['accept'], defaults: {weapons: 'all', seconds: '30', jobs: '4',
+  const usage = 'node tools/bench_wasm.mjs [--weapons all|<id,...>] [--seconds 30] [--jobs 4] [--data <export>/data] [--wasm <solver.wasm>] [--accept] [--out <summary.json>] [--baseline <summary.json>]';
+  const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['accept'], defaults: {weapons: 'all', seconds: '30', jobs: '4', out: undefined, baseline: undefined,
     data: DEFAULT_DATA, wasm: join(REPO, 'solver/target/wasm32-wasip1/release/solver.wasm')}});
+  const control = flags.baseline ? readJson(flags.baseline) : null;
+  for (const key of ['seconds', 'jobs']) if (control && control[key] !== Number(flags[key])) fail(`--baseline was taken with --${key} ${control[key]}`);
   // Windows moves a windowless process of normal priority to the efficiency cores after about 3 s (half speed); a page
   // in front runs on the performance cores.
   setPriority(constants.priority.PRIORITY_ABOVE_NORMAL);
@@ -72,6 +78,8 @@ if (!isMainThread) {
   const count = key => rows.filter(row => row.certified[key]).length, times = rows.map(row => row.seconds).sort((a, b) => a - b);
   console.log(`${rows.length} weapons, certified: lowest recoil ${count('max')}, Quick ${count('quick')}, ` +
     `everything ${rows.filter(row => Object.values(row.certified).every(Boolean)).length}; median ${times[times.length >> 1].toFixed(1)} s`);
+  if (flags.out) writeFileSync(flags.out, JSON.stringify({seconds: context.limit, jobs: Number(flags.jobs), weapons: rows}, null, 1));
+  if (control) compare(control.weapons, rows);
   const missing = rows.filter(row => !before[row.id]).length;
   if (missing) console.log(`${missing} not in the baseline (--accept adds them)`);
   const bad = rows.filter(row => !row.replay_ok || lost(row).length);
@@ -80,4 +88,20 @@ if (!isMainThread) {
     writeFileSync(file, JSON.stringify({seconds: context.limit, weapons: {...before, ...Object.fromEntries(rows.map(row => [row.id, row.certified]))}}, null, 1));
     console.log(`baseline ${file}`);
   } else if (bad.length) process.exitCode = 1;
+}
+
+/** Prints how `rows` differ from an earlier run: total and worst time, weapons over 0.2 s apart, and changed builds. */
+function compare(control, rows) {
+  const old = new Map(control.map(row => [row.id, row]));
+  const pairs = rows.filter(row => old.has(row.id)).map(row => [old.get(row.id), row]);
+  if (pairs.length < Math.max(control.length, rows.length)) console.log(`Compared: only the ${pairs.length} weapons in both runs`);
+  if (!pairs.length) return;
+  const show = f => [0, 1].map(i => f(pairs.map(pair => pair[i].seconds)).toFixed(1)).join(' -> ') + ' s';
+  console.log(`against the --baseline run: total ${show(t => t.reduce((a, b) => a + b, 0))}, worst ${show(t => Math.max(...t))}`);
+  const list = (name, found) => console.log(`  ${name}: ${found.length}${found.length ? ` (${found.join(', ')})` : ''}`);
+  const apart = sign => pairs.filter(([a, b]) => sign * (b.seconds - a.seconds) > 0.2).sort(([a, b], [c, d]) => sign * (d.seconds - c.seconds - b.seconds + a.seconds))
+    .map(([a, b]) => `${b.weapon} ${a.seconds.toFixed(1)} -> ${b.seconds.toFixed(1)}`);
+  list('over 0.2 s slower', apart(1));
+  list('over 0.2 s faster', apart(-1));
+  list('builds changed', pairs.filter(([a, b]) => JSON.stringify(a.builds) !== JSON.stringify(b.builds)).map(([, b]) => b.weapon));
 }

@@ -90,6 +90,11 @@ impl JointKick {
         Some(JointKick { alpha, chord, main, lambda, curve, off })
     }
 
+    /// Raise the bound by a factor, for `--check-bound --raise joint:<factor>`: the sampling must then fail.
+    pub fn raise(&mut self, factor: f64) {
+        self.curve.iter_mut().flatten().for_each(|y| *y += factor.ln());
+    }
+
     /// A part's numbers: a lower bound over a hull, exact up to rounding for one item or slider position.
     pub fn of(&self, c: &Contrib) -> [f64; NJ] {
         let mut s = 0.0;

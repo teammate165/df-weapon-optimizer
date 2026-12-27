@@ -12,7 +12,8 @@
 // - tests/rust_session.mjs (hook lines, the deadline, the early Balanced build);
 // - tests/rust_interface.mjs, one process per weapon;
 // - tests/rust_bounds.mjs (sampled bound soundness) on the `bounds` weapons of data/rust_benchmarks.json: full auto, and
-//   single shots or bursts, with and without a stat limit, and under two-sided bands;
+//   single shots or bursts, with and without a stat limit, and under two-sided bands; and with a bound raised
+//   (`raise`), which it must notice;
 // - tests/rust_impossible_limits.mjs (every weapon proves an unreachable recoil limit quickly).
 // Then tools/bench_rust.mjs --runs 1 against the standing baseline (.scratch/rust/bench-baseline.json, or
 // --baseline): every benchmark certificate must equal the baseline's; a case the baseline lacks is reported as missing.
@@ -165,8 +166,8 @@ const group = await Promise.all([
   run('scoring', node, ['tests/rust_scoring.mjs', '--data', data]),
   ...weapons.map(weapon => run(`interface-${weapon}`, node, ['tests/rust_interface.mjs', '--data', data, '--weapons', weapon])),
   run('impossible-limits', node, ['tests/rust_impossible_limits.mjs', '--data', data]),
-  ...benchmarks.bounds.map(({weapon, limit, band}) =>
-    run(`bounds-${weapon}${limit ? '-' + limit.replace('=', '') : ''}${band ? '-' + band.replace(/[:=]/g, '-') : ''}`, node, ['tests/rust_bounds.mjs', '--data', data, '--weapon', weapon, ...(limit ? ['--limit', limit] : []), ...(band ? ['--band', band, '--samples', '200'] : [])])),
+  ...benchmarks.bounds.map(({weapon, limit, band, raise}) =>
+    run(`bounds-${weapon}${limit ? '-' + limit.replace('=', '') : ''}${band ? '-' + band.replace(/[:=]/g, '-') : ''}${raise ? '-raised-' + raise.replace(':', '-') : ''}`, node, ['tests/rust_bounds.mjs', '--data', data, '--weapon', weapon, ...(limit ? ['--limit', limit] : []), ...(band ? ['--band', band, '--samples', '200'] : []), ...(raise ? ['--raise', raise] : [])])),
 ]);
 results.push(...group);
 // The camera check needs one certificate change across all shards (each shard reports its count).

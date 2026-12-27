@@ -10,6 +10,7 @@ Read these when the task needs them:
 ## Rules
 
 - **Every bound is sound.** After changing one, run `tests/rust_bounds.mjs` (`--weapon all` under a limit) and the oracle's fixtures.
+- **One rule, one module.** When you change a bound that still sits in `boxeval.rs` or `bound.rs` (coupled pairs next), move it to its own file, as `kick.rs`, and add it to the map below.
 - **A row is certified** only if the search finished and its JS replay is identical.
 - **JS is the source of truth for data.** Rust ports only the arithmetic, bit-exact with V8: JS `Math.round`, `Math.hypot` as `sqrt(1 + r*r) * max`, no FMA. Run `tests/rust_scoring.mjs` after changing the runtime, the exporter or Rust scoring.
 - **Certificates are the same for any thread count;** node counts are not.

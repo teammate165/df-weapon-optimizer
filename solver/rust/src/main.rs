@@ -450,6 +450,14 @@ fn solve(args: &[String]) -> Result<i32, String> {
     bounder.per_slot_only = args.iter().any(|a| a == "--per-slot-bound");
     if let Some(n) = flag(args, "--check-bound") {
         let samples: usize = n.parse().map_err(|_| "--check-bound needs a count")?;
+        // --raise <rule>:<factor> makes one rule unsound, to show that the sampling notices. Never read by a solve.
+        if let Some(v) = flag(args, "--raise") {
+            let (rule, factor) = v.split_once(':').and_then(|(r, f)| Some((r, f.parse::<f64>().ok()?))).ok_or("--raise needs <rule>:<factor>")?;
+            match rule {
+                "joint" => bounder.eval.joint.as_mut().ok_or("--raise joint: the joint kick bound is off here")?.raise(factor),
+                _ => return Err(format!("--raise: unknown rule {rule}")),
+            }
+        }
         return check_bound(&prepared, &legality, &bounder, samples);
     }
     if let Some(cfg) = flag(args, "--diag-config") {
@@ -578,9 +586,10 @@ fn solve(args: &[String]) -> Result<i32, String> {
         None => None,
         Some(v) => {
             // <max|min|bal>:<nodes> stops between nodes; tune:<bounds> stops inside a tuning, once a worker's tunings
-            // have evaluated that many bounds (phase index 3).
-            let (phase, nodes) = v.split_once(':').ok_or("--stop-after needs <max|min|bal|tune>:<count>")?;
-            let phase = ["max", "min", "bal", "tune"].iter().position(|p| *p == phase).ok_or("--stop-after phase: max, min, bal or tune")?;
+            // have evaluated that many bounds (phase index 3); quick:<steps> stops the quick build after that many
+            // limits tried (phase index 4).
+            let (phase, nodes) = v.split_once(':').ok_or("--stop-after needs <max|min|bal|tune|quick>:<count>")?;
+            let phase = ["max", "min", "bal", "tune", "quick"].iter().position(|p| *p == phase).ok_or("--stop-after phase: max, min, bal, tune or quick")?;
             Some((phase, nodes.parse::<u64>().map_err(|_| "--stop-after nodes: a count")?))
         }
     };
@@ -723,7 +732,7 @@ fn quick_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         Search::new(p, b, legality, Options { first, seconds, resume, ..opts.clone() }).run()
     };
     let mut value = b.eval.limits.stats[i].limit;
-    let (mut below, mut best, mut open) = (0.0f64, None, None);
+    let (mut below, mut best, mut open, mut steps) = (0.0f64, None, None, 0);
     // Relative slack for the division by the precision; far below what it promises.
     let reach = q.precision * (1.0 + 1e-12);
     // Each step proves that nothing fits at value / precision, or finds a build there, which `quicken` takes as far as it
@@ -750,6 +759,10 @@ fn quick_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         }
         out.max = Some(row);
         best = Some(out);
+        steps += 1;
+        if opts.stop_after.is_some_and(|(phase, n)| phase == 4 && steps >= n) {
+            STOP_ASKED.store(true, AtomicOrdering::SeqCst);
+        }
     }
     b.eval.set_limit(i, value);
     let tight = value <= below * reach;
