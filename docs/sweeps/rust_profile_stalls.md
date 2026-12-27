@@ -522,3 +522,31 @@ Three runs before and four after, within about 0.3% in total. Every weapon certi
 **Tried and dropped** (ten weapons, one run each): the best build so far as the cap in place of the recoil cap, about 1%, for more code; the old slider check as a fallback, no effect. Deciding slots that switch others on first: 265 to 278 s over 69 weapons, native (AKS-74 1.8 to 11.1 s), though K416 gains 36% from slot 38 first.
 
 **Checks:** `verify_rust` 24/24. `diff_rust` against `706e781`: limits 312 cases, custom goals 442, Quick 69: 2 new, 0 lost, 0 different. Custom goals under an ADS limit take about 4% longer. Sampled bounds: 69 of 69 weapons.
+
+## 2026-12-27, later: ruled-out choices and the patch table
+
+**Ruled-out choices.** The priced bound already prices every choice of every open slot. Choices it proves impossible are now dropped for the whole branch ([proof](../optimization/pruning_proofs.md#rust-solver-priced-trade-offs-2026-12-27)), so they are not tried again under another sight or patch. This is far cheaper than the conflict memory sized before, and has no constant.
+
+**Patch table.** `Packages::new` compared every pair of patch combinations. On M249 (over 24,000 combinations) that took 2.8 s, twice per search. Twins that fill the same slots drop most combinations, so they are now checked first; the table is the same.
+
+| Site search, WebAssembly, one thread, four weapons at once | Priced bound | With both |
+|---|---|---|
+| All 69 weapons | 307 s | 263 s |
+| Worst (M249) | 22.5 s | 17.4 s |
+| QBZ95-1 | 9.8 s | 5.7 s |
+| Median | 3.0 s | 2.5 s |
+
+One run each. Every weapon certifies everything, and none is slower by more than 0.2 s.
+
+**Decision order per branch: tried, dropped.** Each node chose its next slot by measured progress.
+
+| Rule | Result (native) |
+|---|---|
+| Try every open slot, score by recoil and priced slack | Proofs up to 8 times fewer nodes (M4A1 alternate 1: 62,900 to 7,300), but each trial costs about 150 µs: M4A1 11.5 to 15.8 s |
+| Average progress per slot, or the parent's ranking | No gain in time |
+| The bound's own prices, with trials only for slots that switch others | 69 weapons: 214 to 250 s. M700 10.6 to 7.4 s, but Thompson 3.1 to 24.2 s and M14 3.1 to 18.3 s |
+| The same, leaving the fixed order only for a clear gain | At every margin some weapons lose what others win |
+
+A cheaper trial (under about 30 µs) would reopen this.
+
+**Checks:** `verify_rust` 24/24. Sampled bounds at every prefix: 69 of 69 weapons. `diff_rust` against `706e781`: Quick on 69 weapons, 156 cases with ADS limits and 442 Custom cases, 0 lost, 0 different (two missed their cutoff under load and were identical alone).

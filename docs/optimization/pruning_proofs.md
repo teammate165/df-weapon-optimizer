@@ -1734,6 +1734,15 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - *Checklist:* **Inputs read:** the schedule, profile and mains are the box's, as in the node bound. **Zero weights:** the term is skipped. **Cache:** none across nodes. A core whose tuning is skipped is not recorded, as after a stop. **Representative:** none. **Ties and incumbents:** none are read, so a dropped node is dead in every later phase and under any tighter limit (`Saved::tighter`). **Scope:** only under a limit, a floor or a cap (`Limits::any`), on unpinned nodes. Custom goals use their limits only.
 - *Evidence:* `--check-bound` holds each sampled build, and its layout's best tuning, to its own loss and stats, on a random prefix and whole. 69 of 69 weapons pass at 200 samples; without the rounding allowance 53 fail.
 
+**Ruled-out choices** (`Node::ban`, 2026-12-27). At each price set, `refutes` also holds one choice of an open slot and drops it from the whole branch when the total is above `MARGIN`.
+- *Claim:* no completion of the node that `Bounder::exact` accepts makes a banned choice.
+- *Proof:* the least total is a sum over slots of each slot's cheapest option. A completion with choice `c` pays at least `c`'s total in that slot instead, so the bound rises by the difference. Above `MARGIN` it fails like a dropped node. If `c` sits under a host that is still open, the completion also pays for that host, which costs at least the host slot's cheapest option.
+- *Empty slots:* an empty slot pays 0, or its stock part's total if it has one. While its host is open, the slot may be missing altogether, so it is then taken at its cheapest and never banned (`Slot::sure`). Without this rule M4A1 lost its Quick build.
+- *Several hosts:* a choice offered under more than one host is banned only when every copy is ruled out at the same price set.
+- *Passing down:* a node's completions include its children's, so bans hold below it. Limits only tighten within a search. A saved node is resumed without its bans.
+- *Checklist:* as above. No row or cutoff is read, so a ban holds in every later phase. Symmetry and packages: a ban says that no accepted build has the choice, whichever twin stands for it.
+- *Evidence:* `--check-bound` tests every prefix of each sampled build: no choice of the build itself may be banned. Without the empty-slot rule it fails on M249 and G3 at 200 samples.
+
 ## Rust solver: tight limits and price shaving (2026-12-23)
 
 **Goal floor** (`Bounder::goal_core`, `tune::goal_floor`; Custom lists without a recoil entry, under stat limits).
