@@ -449,7 +449,7 @@ function drawGraph(){
 const presetTemplates={
  recoil:{title:'Low Recoil',summary:'The fastest aiming build within 2% of the lowest felt recoil. For the lowest itself, use Custom with Perceived recoil.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // The Low Recoil score at its default weights, traded for speed under a limit (tools/all_round.mjs).
- allround:{title:'All-Round',summary:'The best trade of recoil for speed: at least 3 m/s while aiming where a build can, then mostly ADS time. It gives up 1% more felt recoil only for over 1% more speed, and never passes 35% of a stock AKM\'s felt recoil. Burst and single fire: at most 55% of the weapon\'s own stock recoil. A weapon that can\'t reach its limit gets the Low Recoil build.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
+ allround:{title:'All-Round',summary:'The best trade of recoil for speed: at least 2.15 m/s while aiming where a build can, then mostly ADS time. It gives up 1% more felt recoil only for over 1% more speed, and never passes 35% of a stock AKM\'s felt recoil. Burst and single fire: at most 55% of the weapon\'s own stock recoil. A weapon that can\'t reach its limit gets the Low Recoil build.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // No weights: the priority list (custom-objective.js) is the objective.
  custom:{title:'Custom',defaults:{},labels:{},field:'objective'}
 };
@@ -719,7 +719,7 @@ function renderResults(){
  const change=row.versus_max;
  const quick=change?`<p class="helper" id="quick-result">Recoil feels ${fmt(100*(change.felt_recoil-1),1)}% stronger than the lowest possible &middot; ADS time ${fmt(change.ads_time[0],0)} &rarr; ${fmt(change.ads_time[1],0)} ms &middot; ADS movement ${fmt(change.ads_speed[0],2)} &rarr; ${fmt(change.ads_speed[1],2)} m/s</p>`:run.quick_note?`<p class="helper" id="quick-note">${esc(run.quick_note)}</p>`:'';
  const round=run.all_round,whose=round?.base==='AKM'?'a stock AKM\'s':'its own stock';
- const allRound=!round?'':`<p class="helper" id="all-round-result">${round.level?`All-Round &middot; felt recoil ${fmt(100*round.felt,1)}% of ${whose} (limit ${fmt(100*round.level,0)}%) &middot; ${round.moveGoal?`moves at least ${fmt(round.moveGoal,1)} m/s while aiming`:`no build that fits moves 3 m/s while aiming`}`:`No build that sways little enough gets down to ${fmt(100*round.tried,0)}% of ${whose} recoil, so this is the Low Recoil result.`}</p>`;
+ const allRound=!round?'':`<p class="helper" id="all-round-result">${round.level?`All-Round &middot; felt recoil ${fmt(100*round.felt,1)}% of ${whose} (limit ${fmt(100*round.level,0)}%) &middot; ${round.moveGoal?`moves at least ${fmt(round.moveGoal,2)} m/s while aiming`:`no build that fits moves 2.15 m/s while aiming`}`:`No build that sways little enough gets down to ${fmt(100*round.tried,0)}% of ${whose} recoil, so this is the Low Recoil result.`}</p>`;
  const note=run.alternates_note?`<p class="helper" id="alternates-note">${esc(run.alternates_note)}</p>`:'';
  const total=run.mode==='sol'&&row.cost!==null&&Number.isFinite(weapon?.price);
  const cost=row.cost===null?'Unpriced':fmt(total?row.cost+weapon.price:row.cost,0);

@@ -160,3 +160,19 @@ The AKM and M1014 cannot reach 3 m/s and keep their ADS time and movement. Not p
 - The floor stripe crosses the screen 18.8% faster in clip 6 than in clip 1; the model says 18.6%. The clips are in order and the speeds are right.
 - The helmet bobs in all six: median swing 35, 28, 29, 26, 33 and 28 px (540-line frame), 1.6 px standing still. No step up between speeds.
 - So the bob starts below 2.80 m/s, if there is a switch at all. `MOVE_GOAL` 3 is too high. A second ladder from 1.85 to 2.75 m/s is with the user.
+
+**Second ladder** (seven more recordings, 2026-12-28, same M4A1 without the laser, and without the stock for the first four). Helmet swing is the median over 0.6 s windows; standing still is 1.6 px.
+
+| Set speed, m/s | Floor stripe, px/s per m/s | Helmet swing, px |
+|---:|---:|---:|
+| 1.85 | 376 | 11 |
+| 2.00 | 371 | 8 |
+| 2.15 | 375 | 26 |
+| 2.30 | 378 | 27 |
+| 2.45 | 390 | 32 |
+| 2.60 | 382 | 32 |
+| 2.75 | 326 | 37 |
+
+- **The switch lies between 2.00 and 2.15 m/s**: a slow, shallow drift below it, the full bob above it. `MOVE_GOAL` is now 2.15, the slowest speed seen to bob. Measured on one weapon and one operator.
+- The last clip moved at about 2.4 m/s, not 2.75 (cause unknown, perhaps a slider). It does not affect the switch.
+- Every test build already passed 2.15, so the goal rarely decides a build. The weights now do. With the goal at 2.15, `strafePace` (80/10/10) gives the M4A1 28.3% felt recoil, 136 ms, 2.69 m/s; `snapPace` (45/45/10) gives 22.8%, 198 ms, 2.85 m/s. `strafePace` slows the AKM to 2.18 m/s, and the user already called about 2.30 low. The weights are open.

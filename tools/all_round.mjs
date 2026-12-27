@@ -10,8 +10,9 @@ import {QUICK_SWAY} from './quick_build.mjs';
 export const ALL_ROUND_LEVELS = Object.freeze({AKM: [0.35], own: [0.55]});
 // Certified: no build that fits trades over 3% better.
 export const ALL_ROUND_PRECISION = 1.03;
-// ADS movement speed, m/s, above which the third-person strafe changes (user, 2026-12-28: "not sure on actual threshold").
-export const MOVE_GOAL = 3;
+// ADS movement speed, m/s, that gives the third-person strafe with the head bob: no bob at 2.00, full bob at 2.15 (13 recordings,
+// M4A1, 2026-12-28; docs/research/2026-12-27-one-search.md).
+export const MOVE_GOAL = 2.15;
 // A pace every build beats (100 is stock).
 const ANY_PACE = 1000;
 
