@@ -25,6 +25,9 @@ for(const mode of ['bd','sol','mp']) {
  assert.deepEqual(gains[1],gains[0],'A second laser must not add another enabled bonus');
  assert.deepEqual(gains[2],gains[0],'A third laser must not add another enabled bonus');
 }
+// The builder's Exclude lasers switch bans exactly the devices with an enabled bonus, not plain flashlights.
+const {laser_parts}=await executeModel({...input,action:'evaluate',request:{mode:'sol',config:[]}},modules);
+assert(laser_parts.includes('13160000005')&&!laser_parts.includes('13160000007'));
 // Mixed laser IDs share the same cap, while ordinary penalties remain additive.
 for(const mode of ['bd','sol','mp']) {
  const config=[{slotPath:'4/19',itemId:'13160000005'},{slotPath:'4/20',itemId:'13160000014'}];

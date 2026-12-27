@@ -260,6 +260,8 @@ function updateActions(){
  $('kept-count').textContent=`${plural(state.locks.size,'slot')} kept`;
  const timing=state.model?.fire_timing_parts??[];
  $('fire-timing-help').textContent=timing.length?`Also covers fire modes and firing schedules. Parts in kept slots stay. On this weapon: ${timing.map(name).join(', ')}.`:'No part changes the fire rate of this weapon.';
+ const lasers=state.model?.laser_parts??[];
+ $('lasers-help').textContent=lasers.length?`Lasers give tactical aiming. Parts in kept slots stay. On this weapon: ${lasers.map(name).join(', ')}.`:'This weapon takes no laser.';
  $('excluded-count').textContent=`${plural(forbiddenParts.size,'part')} excluded`;
  $('excluded-count').title=[...forbiddenParts].map(name).join(', ');
  updateKeepReminder();
@@ -295,7 +297,7 @@ function updateKeepReminder(){
   row('magazine-reminder',{free:'any size',offered:magazines,chosen:equipped,kept:magazines.some(s=>state.locks.has(s.slotPath))})];
  $('keep-reminder').hidden=!shown.some(Boolean);
 }
-$('exclude-fire-timing').onchange=updateOptimizerSummaries;
+$('exclude-fire-timing').onchange=$('exclude-lasers').onchange=updateOptimizerSummaries;
 $('forbid-part').onclick=()=>{
  const itemId=state.preview?.id??equippedId();
  if(!itemId||state.busy||state.previewLoading)return;
@@ -556,7 +558,7 @@ function updateOptimizerSummaries(){
  $('goal-summary').textContent=[optionText($('optimizer-preset')),...list].join(' · ');
  const minimums=['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').length,limits=$('limit-rows').children.length;
  const budget=$('mode').value==='sol'?[`Budget ${fmt(Number($('budget-0').value),0)}`]:[];
- $('requirements-summary').textContent=[...budget,minimums&&plural(minimums,'minimum'),limits&&plural(limits,'limit'),state.locks.size&&`${state.locks.size} kept`,forbiddenParts.size&&`${forbiddenParts.size} excluded`,$('exclude-fire-timing').checked&&'Fire rate kept'].filter(Boolean).join(' · ')||'None';
+ $('requirements-summary').textContent=[...budget,minimums&&plural(minimums,'minimum'),limits&&plural(limits,'limit'),state.locks.size&&`${state.locks.size} kept`,forbiddenParts.size&&`${forbiddenParts.size} excluded`,$('exclude-fire-timing').checked&&'Fire rate kept',$('exclude-lasers').checked&&'No lasers'].filter(Boolean).join(' · ')||'None';
  const effort=coordinatePasses()?`${$('optimizer-passes').value} passes`:optionText($('solver-time-limit')).replace(/ · .*/,'');
  $('search-summary').textContent=`${optionText($('optimizer-search-method'))} · ${effort}`;
 }
@@ -631,7 +633,7 @@ $('generate').onclick=async()=>{
   if(detailedLimits.active())input.stat_limits=detailedLimits.values();
   if(input.mode==='sol')input.budget=attachmentBudget(Number($('budget-0').value),state.catalog.weapons.find(w=>w.id===input.weapon_id));
   const costs=input.mode==='bd'?state.catalog.shop.partCosts:state.catalog.prices;
-  const {result,request:r}=await run.execute(input,{build:state.model.build,locks:state.locks,forbiddenParts,fireTimingParts:$('exclude-fire-timing').checked?state.model.fire_timing_parts:[],costs,name},{
+  const {result,request:r}=await run.execute(input,{build:state.model.build,locks:state.locks,forbiddenParts,switchedOffParts:[...$('exclude-fire-timing').checked?state.model.fire_timing_parts:[],...$('exclude-lasers').checked?state.model.laser_parts:[]],costs,name},{
    onSearch(){
     started=Date.now();
     status(coordinate?'Searching attachment and calibration passes...':'Searching attachment combinations, then calibrating...');

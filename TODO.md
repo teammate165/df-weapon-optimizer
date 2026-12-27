@@ -20,11 +20,13 @@ Known gaps left by finished items:
 
 ## Client validation (Global/Garena)
 
+- [ ] **All-Round** (the fastest build at an acceptable recoil level): a proof of concept on branch `all-round`, kept off `source` because it certifies speed only within 3% (user, 2026-12-27). Its research, design and TODO state are on that branch. Next: the user tests it in game.
 
 ## Done
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Exclude lasers switch** (user, 2026-12-27): under the fire-rate checkbox in the optimizer, off by default because lasers give tactical aiming. It bans the six devices with an enabled laser bonus; kept slots stay. Not deployed.
 - [x] **Sideways kick counts double in Low Recoil** (2026-12-27): two fair AKM tests agree, and the new best AKM and Thompson builds feel better in game; 13 of 69 best builds change. [Tests and limits](docs/optimization/recoil_generator.md#horizontal-kick-test-2026-12-27)
 - [x] **Price history** (2026-12-27): the price Worker fetches at 07:00 and 19:00 UTC+7 and keeps each day's trade prices for a year ([how](docs/mechanics/catalog_sync_and_prices.md)).
 - [x] **Detonation money in game** (user, 2026-12-27): win and first-loss income, armour prices, part points = money, savings and kill pay all match the client files ([values](docs/mechanics/game_client_weapon_mechanics.md)).
