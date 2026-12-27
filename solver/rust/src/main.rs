@@ -445,13 +445,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
     if args.iter().any(|a| a == "--diag") {
         let (split, full) = bounder.root_diagnostics(&prepared);
         eprintln!("root loss bound: budget split within the root table {split}, slot tables at full budget {full}");
-        if let Some(j) = &bounder.eval.joint {
-            let t = bounder.root_table.as_ref().unwrap();
-            let bx = t.cells[bounder.levels.count - 1].to_box(&bounder.weapon, solver::boxeval::Sched::unknown(), bounder.relevant_mains);
-            eprintln!("joint kick: {} parameter sets, mains {:?}, box mains {:?}, root joint kick lower {}", j.n, j.mains, bx.mains, j.lower(&bx));
-        } else {
-            eprintln!("joint kick: off");
-        }
+        eprintln!("joint kick: {:?}", bounder.eval.joint.as_ref().map(|j| j.lambda));
     }
     bounder.per_slot_only = args.iter().any(|a| a == "--per-slot-bound");
     if let Some(n) = flag(args, "--check-bound") {

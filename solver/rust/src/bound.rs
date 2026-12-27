@@ -10,7 +10,8 @@
 //! - A search node's bound walks the mount tree under the current assignment: decided slots contribute their
 //!   possible mounted items (a hull when activation is still open), undecided slots contribute their table at
 //!   the remaining budget. The composed box is evaluated once (`boxeval`).
-use crate::boxeval::{MAIN_SETS, BoxIn, Evaluator, JointKick, Links, Sched, Split, TargetBox, Timing, KICK6, NJ, NPAIRS, NSCALES, SCORED};
+use crate::kick::{self, NJ};
+use crate::boxeval::{MAIN_SETS, BoxIn, Evaluator, Links, Sched, Split, TargetBox, Timing, NPAIRS, NSCALES, SCORED};
 use crate::fold::{self, Tunes};
 use crate::interval::{down, up, Iv, Prod, Sum};
 use crate::legal::{Atom, Legality, Session, UNDECIDED};
@@ -38,8 +39,7 @@ pub struct Contrib {
     /// The laser bonus to each main. Only the strongest laser counts (`fold.rs`), so two parts give the larger, not the
     /// sum: M4A1's four open rail slots promised +64 handling where +16 is the most (ADS limits, 2026-12-26).
     pub lasers: [(i64, i64); MAX_MAINS],
-    /// Joint kick sums (`boxeval::JointKick`): per parameter set, a lower bound of this part's term (plus: sum,
-    /// hull: min; 0 for nothing mounted).
+    /// Joint kick numbers (`kick::JointKick`), one per multiplier (plus: sum, hull: min; 0 for nothing mounted).
     pub joint: [f64; NJ],
     /// Per coupled pair (x, y, k) (`Evaluator::pairs`): Mult_A of y minus k times Mult_A of x, as its own sum (`fill_diffs`);
     /// the last entry is the `Split` sum.
@@ -198,39 +198,6 @@ impl Contrib {
             diffs: std::array::from_fn(|j| self.diff[j].widen()), ratios: std::array::from_fn(|j| self.ratio[j].widen()),
             main_sums: std::array::from_fn(|j| MAIN_SETS[j].iter().fold(self.main_sums[j], |s, &k| (s.0 + self.lasers[k].0, s.1 + self.lasers[k].1))) }
     }
-}
-
-/// The joint kick sums of a part read from its fields: per parameter set, alpha · (ln(Mult_C product low end) +
-/// kappa · Mult_A sum low end) over the kick inputs plus lambda times the main offset end that minimizes it. A lower bound for any part (hulls
-/// included); exact up to rounding for one item's fixed operations or one tuning position.
-fn joint_of(j: &JointKick, c: &Contrib) -> [f64; NJ] {
-    let mut out = [0.0; NJ];
-    for q in 0..j.n {
-        let mut s = 0.0;
-        for (i, &t) in KICK6.iter().enumerate() {
-            let a = j.alpha[q][i];
-            if a == 0.0 {
-                continue;
-            }
-            let p = &c.mult_c[t];
-            if p.n != 0 {
-                s += if p.lo > 0.0 && p.lo.is_finite() { a * p.lo.ln() } else { f64::NEG_INFINITY };
-            }
-            // Mult_A: the chord slope (at least 0) times the sum's low end.
-            let ma = &c.mult_a[t];
-            if ma.n != 0 && j.kappa[i] != 0.0 {
-                s += a * j.kappa[i] * ma.lo;
-            }
-        }
-        for (m, &k) in j.mains.iter().enumerate() {
-            let l = j.lambda[q][m];
-            // `mains`, not `main`: these terms add up over the parts, so an outshone laser must be able to count as nothing.
-            let (lo, hi) = c.mains[k];
-            s += if l >= 0.0 { l * lo as f64 } else { l * hi as f64 };
-        }
-        out[q] = s;
-    }
-    out
 }
 
 /// `TuneControl::blocks`. Rebuild after any change to `points` (the joint kick sums are set last).
@@ -1216,87 +1183,37 @@ impl Bounder {
         }
     }
 
-    /// Joint kick bound (`boxeval::JointKick`): applies when no mount writes a kick input other than by Mult_C (no
-    /// Set, Add, Mult_A or velocity-layer write, tuning included); sets every node's and the weapon's joint sums.
+    /// The hull of every build below group `g`, whatever its price.
+    fn whole(&self, g: usize, depth: usize) -> Contrib {
+        let mut acc = Contrib::zero();
+        if depth <= 16 {
+            for (_, list) in &self.slots[g] {
+                acc = acc.plus(&list.iter().fold(Contrib::zero(), |hull, &n| {
+                    let node = &self.nodes[n];
+                    hull.hull(&node.child.map_or(node.contrib, |c| node.contrib.plus(&self.whole(c, depth + 1))))
+                }));
+            }
+        }
+        acc
+    }
+
+    /// Set the joint kick bound (`kick::JointKick`), where it applies, and every part's numbers.
     fn setup_joint(&mut self, p: &Prepared) {
-        if std::env::var_os("ACCEL_NO_JOINT").is_some() {
-            return;
-        }
-        let ids: Vec<u32> = KICK6.iter().map(|&t| self.eval.target_ids[t]).collect();
-        let velocity = p.model.controls.values().flatten().flat_map(|c| c.functions.iter())
-            .any(|f| f.velocity && f.writes.iter().any(|w| ids.contains(w)));
-        let multiplicative = self.nodes.iter().all(|n| {
-            KICK6.iter().all(|&t| n.contrib.add[t].n == 0 && n.contrib.initial[t].is_none())
-        });
-        if velocity || !multiplicative {
-            return;
-        }
-        // Reachable main offsets and Mult_A sums (budget and legality relaxed): per group, the sum over slots of
-        // empty or any item with its subtree.
-        let mains = self.relevant_mains;
-        fn reach(b: &Bounder, g: usize, f: &dyn Fn(&Contrib) -> (f64, f64), depth: usize, memo: &mut HashMap<usize, (f64, f64)>) -> (f64, f64) {
-            if let Some(&r) = memo.get(&g) {
-                return r;
-            }
-            let mut acc = (0.0, 0.0);
-            if depth <= 16 {
-                for (_, list) in &b.slots[g] {
-                    let (mut lo, mut hi) = (0.0f64, 0.0f64);
-                    for &n in list {
-                        let c = b.nodes[n].child.map_or((0.0, 0.0), |c| reach(b, c, f, depth + 1, memo));
-                        let m = f(&b.nodes[n].contrib);
-                        lo = lo.min(m.0 + c.0);
-                        hi = hi.max(m.1 + c.1);
-                    }
-                    acc = (acc.0 + lo, acc.1 + hi);
-                }
-            }
-            memo.insert(g, acc);
-            acc
-        }
-        let whole = |f: &dyn Fn(&Contrib) -> (f64, f64)| {
-            let r = reach(self, self.root, f, 0, &mut HashMap::new());
-            let w = f(&self.weapon);
-            (w.0 + r.0, w.1 + r.1)
-        };
-        let ranges: Vec<(i64, i64)> = (0..mains)
-            .map(|k| {
-                let r = whole(&|c: &Contrib| (c.mains[k].0 as f64, c.mains[k].1 as f64));
-                (r.0 as i64, r.1 as i64)
-            })
-            .collect();
-        // Mult_A sums, widened by a relative 1e-12 of their magnitude for the float sums (`pruning_proofs.md`).
-        let mut sums = [(0.0, 0.0); 6];
-        for (i, &t) in KICK6.iter().enumerate() {
-            let r = whole(&|c: &Contrib| if c.mult_a[t].n == 0 { (0.0, 0.0) } else { (c.mult_a[t].lo, c.mult_a[t].hi) });
-            let pad = 1e-12 * (1.0 + r.0.abs().max(r.1.abs()));
-            sums[i] = (r.0 - pad, r.1 + pad);
-        }
-        let weapon_box = Contrib::zero().to_box(&self.weapon, Sched::unknown(), mains);
-        self.eval.setup_joint(&p.model.kick_score, &weapon_box, &ranges, &sums);
-        let Some(j) = self.eval.joint.clone() else { return };
-        self.weapon.joint = joint_of(&j, &self.weapon);
+        let all = self.weapon.plus(&self.whole(self.root, 0));
+        let Some(j) = kick::JointKick::new(&self.eval, p, &self.weapon, &all) else { return };
+        self.weapon.joint = j.of(&self.weapon);
         for n in &mut self.nodes {
-            n.fixed.joint = joint_of(&j, &n.fixed);
+            n.fixed.joint = j.of(&n.fixed);
             let mut total = n.fixed.joint;
             for control in &mut n.controls {
-                for point in &mut control.points {
-                    point.joint = joint_of(&j, point);
-                }
-                let mut h = [f64::INFINITY; NJ];
-                for point in &control.points {
-                    for q in 0..NJ {
-                        h[q] = h[q].min(point.joint[q]);
-                    }
-                }
-                control.hull.joint = h;
+                control.points.iter_mut().for_each(|point| point.joint = j.of(point));
+                control.hull.joint = std::array::from_fn(|q| control.points.iter().fold(f64::INFINITY, |x, c| x.min(c.joint[q])));
                 control.blocks = block_hulls(&control.points, &control.distinct);
-                for q in 0..NJ {
-                    total[q] += h[q];
-                }
+                (0..NJ).for_each(|q| total[q] += control.hull.joint[q]);
             }
             n.contrib.joint = total;
         }
+        self.eval.joint = Some(j);
     }
 
     /// Diagnostics: the root bound with the whole root table (budget split within it) and as the sum of its

@@ -8,6 +8,7 @@ pub mod differ;
 pub mod fire;
 pub mod fold;
 pub mod interval;
+pub mod kick;
 pub mod legal;
 pub mod jsmath;
 pub mod model;

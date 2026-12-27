@@ -22,6 +22,7 @@ Read these when the task needs them:
 | Phases, frontier, incumbents, checkpoints, progress | `search.rs` |
 | Budget-indexed tables that bound open slots | `bound.rs` |
 | Contribution box → loss, handling and stat bounds, rounded outward | `boxeval.rs` |
+| Joint kick bound: one number per part for all six kick inputs | `kick.rs` |
 | One bound on recoil cap, stat limits and price together; choices it rules out | `priced.rs` |
 | Best tuning of a layout | `tune.rs` |
 | Exact stats of one build: write order, strongest laser, main-attribute curves | `fold.rs` |

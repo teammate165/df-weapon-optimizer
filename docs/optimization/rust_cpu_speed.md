@@ -131,6 +131,8 @@ Evidence (local): `.scratch/solver-rebuild/build-evidence/gaps/` in the main che
 
 ## Joint kick bound (2026-12-07)
 
+Rewritten more simply on 2026-12-27 with the same node counts ([numbers and what else was tried](../sweeps/rust_profile_stalls.md#2026-12-27-a-simpler-joint-kick)).
+
 The node kick bound now also takes a joint bound in which each option holds its effect on all six kick inputs at once ([proof](pruning_proofs.md#rust-joint-kick-bound-2026-12-07)). Root bound, kick only (loss units): QJB 201 0.08 → 0.61 (optimum 3.35), M4A1 1.12 → 5.18 (11.42), AKM 3.50 → 10.67 (17.02). The decision order still reads the plain bound.
 
 | Case | control | treatment | Max nodes |

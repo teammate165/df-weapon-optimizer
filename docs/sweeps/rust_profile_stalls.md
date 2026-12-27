@@ -584,3 +584,30 @@ Joint kick was measured with its code deleted (about 400 lines), the others with
 **Tried, dropped: no pairs under a recoil cap.** 8% less in total on the old code (222 to 203 s, native), but it trades weapons. On the new code, medians of three: QBZ95-1 3.9 to 3.6 s, but AUG 2.1 to 3.2 s, S12K 1.6 to 3.0 s and AK-12 3.7 to 4.3 s.
 
 **Checks:** `verify_rust` 27/27. Sampled bounds under an ADS and an aim limit: 69 of 69 weapons each. `diff_rust` against `896d65b`: Quick on 69 weapons and 312 cases with and without ADS limits, 0 lost, 0 different; 442 Custom cases with and without ADS limits, 1 new, 0 lost, 0 different.
+
+## 2026-12-27, a simpler joint kick
+
+Removing joint kick slows searches without limits ([above](#2026-12-27-last-which-older-rules-the-priced-bound-replaces)). Can something simpler do its work?
+
+**Kept: the same bound, rewritten** ([proof](../optimization/pruning_proofs.md#rust-joint-kick-bound-2026-12-07), `kick.rs`). Its weights and entropies were the tangent plane of ln(kick) at the stock gun, which takes a few lines. 367 lines became 152, and each part carries 3 numbers in place of 8.
+
+| 69 weapons | Before | After |
+|---|---|---|
+| Nodes in steps without limits (native) | 1,849,268 | 1,849,354 |
+| Site search, WebAssembly | 252.6 s | 251.8 s |
+| Worst (M249) | 17.3 s | 17.3 s |
+
+One run each. No weapon is over 0.1 s slower.
+
+**Tried, dropped** (Quick, native, one thread; nodes in steps without limits):
+
+| Idea | MP5 | G3 | CAR-15 | Verdict |
+|---|---|---|---|---|
+| Joint kick | 7k | 37k | 161k | |
+| None | 58k | 86k | 195k | |
+| The priced bound in its place, with the best build so far as the cap | 58k | 80k | 133k | Best-first search finds a good build last, so the cap comes too late |
+| One number per part for the whole loss, priced once at the root | 58k | 86k | 195k | Nothing conflicts at the root; the trades appear deeper |
+| A curve trade for each input that a main scales (pattern, shake, kick) | 27k | 67k | 184k | Pattern and shake add nothing; kick needs all six inputs linked |
+| Joint kick and the priced bound with that cap | | | 99k | 24% fewer nodes over 69 weapons, but no time saved |
+
+**Checks:** `verify_rust` 27/27. `diff_rust` against `3a13397`: Quick on 69 weapons and 234 cases (default, kick only and pattern + kick, three modes, with and without an ADS limit), 0 lost, 0 different. The site search returns the same builds on all 69 weapons. Sampled bounds: 69 of 69 weapons; a copy with the bound 10% too high fails with 252 violations on M4A1 and 403 on MP5.

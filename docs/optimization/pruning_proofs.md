@@ -1363,19 +1363,18 @@ The Lowest Recoil kick term is `kick = h·h + v·v` with `h = gH·(a_h·R + b_h�
 
 `kick_lower` reads six independent input ranges, so each low end can come from a different item, or from the
 opposite end of a calibration range. The joint bound gives each option one number that holds its effect on every
-input at once. Code: `boxeval.rs` (`JointKick`, `Evaluator::make_joint`), `bound.rs` (`Contrib::joint`, `joint_of`,
-`Bounder::setup_joint`). The node bound is `max(kick_lower, joint)`.
+input at once. Code: `kick.rs` (`JointKick`), `bound.rs` (`Contrib::joint`, `Bounder::setup_joint`). The node bound is
+`max(kick_lower, joint)`. Rewritten 2026-12-27: the same bound, from a tangent plane in place of three AM-GM steps, with
+3 multipliers in place of 5.
 
 **Scope.** The bound is set up only when all of the following hold. Otherwise `joint` is `None` and only `kick_lower` runs.
 - Kick is weighted.
 - `ref > 0` and the four kick coefficients are finite and at least 0.
-- Every mapping onto a kick input is DeltaThenScale.
+- Every mapping onto a kick input is DeltaThenScale, and all come from one main (Control on every weapon that has any).
 - No mount node writes a kick input by Set or Add, including its tuning hull. Mult_A and Mult_C are allowed.
 - No velocity tuning writes a kick input.
 - Each base value (the weapon's start plus addend) has a positive low end.
 - Each reachable Mult_A sum satisfies `1 + s > 0`.
-
-`ACCEL_NO_JOINT=1` turns the bound off for A/B runs.
 
 **Form of a build's inputs.** In scope, each input is `x_t = B_t · (1 + s_t) · Π f · Π c_k(T_k)`:
 - `B_t` is the weapon's start plus addend.
@@ -1384,35 +1383,30 @@ input at once. Code: `boxeval.rs` (`JointKick`, `Evaluator::make_joint`), `bound
 - `c_k(T_k)` is the curve value of mapped main `k` at its integer total `T_k`, which is the weapon's offset plus the items' integer adds.
 
 **Inequalities (real arithmetic).**
-1. **Weighted AM-GM.** For p, q > 0 and w in [0, 1], `ln(p + q) ≥ w ln p + (1−w) ln q + H(w)`, where `H(w) = −w ln w − (1−w) ln(1−w)`. A term with weight 0 is dropped.
-   - Apply it to `kick = h² + v²` with weight `w`.
-   - Apply it to `a_h R + b_h S` with weight `u_h`, and to `a_v R + b_v S` with weight `u_v`.
-   - Result: `ln kick ≥ C + Σ_t α_t ln x_t`, with every `α_t ≥ 0`.
-   - `C` collects the entropies, the coefficient logs and `−ln ref`.
-   - An axis whose coefficients are both 0 gets weight 0, and `u` is 0 or 1 when one coefficient is 0.
+1. **Tangent plane.** With the constant dropped, `kick = h² + v²` is a sum of products of the inputs with coefficients of at least 0, so `ln kick` is convex in `y_t = ln x_t` (a log-sum-exp of linear forms). It lies above its tangent plane at any point `y⁰`: `ln kick ≥ ln kick⁰ + Σ_t α_t (y_t − y⁰_t)`, where `α_t ≥ 0` is its slope there.
+   - `y⁰` is the stock gun. Any point is valid.
+   - For random kick, `α = 2 (h·h_R + v·v_R) / kick`, with `h_R`, `v_R` the parts of `h` and `v` it carries; spring kick likewise. For the gun-kick inputs, `α = 2 h² / kick` and `2 v² / kick`.
 2. **Concave chord.** `ln(1 + s)` is concave, so it lies above its chord on `[s0, s1]`: `ln(1 + s) ≥ ln(1 + s0) + κ (s − s0)`, with `κ ≥ 0`.
-   - `[s0, s1]` encloses every reachable Mult_A sum, widened by a relative 1e-12. It is computed with budget and legality relaxed: per slot, empty or any item with its subtree.
+   - `[s0, s1]` encloses every reachable Mult_A sum, widened for the float sums (`Sum::widen`). It is computed with budget and legality relaxed: per slot, empty or any item with its subtree.
    - The chord is linear in the items' Mult_A terms.
 3. **Lagrangian split of a curve term.** For any λ_k: `φ_k(T) = Σ_i λ_k c_i + (φ_k(T) − λ_k T)` when `T = Σ_i c_i`. Here `φ_k(T) = Σ_t α_t ln c_k,t(T)`.
    - The second part is at least its minimum over the box's range of `T`.
    - `T` lies in that range because the box's main ranges are interval sums of the parts' ranges.
 
 **Result.** For every build in a box, `ln kick` is at least the following sum:
-- `C`, plus `Σ_t α_t (ln B_t + intercepts)`;
+- `ln kick⁰ − Σ_t α_t y⁰_t`, plus `Σ_t α_t (ln B_t + intercepts)`;
 - plus the sum over the build's parts of `joint(part)`;
 - plus, for each mapped main, `min_T ψ_k(T)` over the box's main range.
 
 Here `joint(part) = Σ_t α_t (ln f_lo + κ_t · s_lo) + Σ_k λ_k · c_k` at the minimizing end.
-- `joint_of` reads the low ends, which is valid because each coefficient is at least 0. For λ it reads the end of the main range that minimizes `λ·c`.
+- `JointKick::of` reads the low ends, which is valid because each coefficient is at least 0. For λ it reads the end of the main range that minimizes `λ·c`.
 - For one item or one tuning position, the value is exact up to rounding. For a hull of parts it stays a lower bound.
 
 **Composition.** `Contrib::plus` adds joint sums, because a build's term is the sum over its parts. `Contrib::hull` takes the minimum, because one of the parts is present.
 - `Contrib::zero` is 0, for an empty slot.
 - A node's joint is its fixed part plus, per tuning control, the minimum over grid positions. Controls are independent, so this is exact for separable terms.
 - The summary tables, budget levels, decided hulls and pinned overrides (`with_controls`) use only `plus` and `hull`. So every box's `joint` is at most the term of each completion it encloses, under the same relaxation as the other fields.
-- Any parameter set (w, u, λ) is valid. The bound takes the maximum over at most `NJ = 8` sets (5 in use):
-  - `u` and `w` come from a stock point (the weapon's own values).
-  - λ is 0, or the secant slope of `φ_k` over each quarter of the main's reachable range.
+- Any λ is valid. The bound takes the maximum over `NJ = 3`: the secant slopes of `φ_k` over the first three quarters of the main's reachable range.
 
 **Rounding and edge cases.** The inequalities hold in real arithmetic. The scorer's float kick differs from the real kick of the same factors by a small relative error:
 - The fold's products and sums carry `(1 + u)^n` error with n under about 100 factors.
@@ -1439,6 +1433,7 @@ Other edge cases:
 - `--check-bound 2000` on QJB 201, M4A1 and AKM (Detonation, kick only) found 0 violations.
 - `--check-bound 2000` on QJB 201 at pattern 0.5 / kick 0.5 also found 0 violations.
 - The check fails when the bound is inflated ×1.5.
+- The rewrite of 2026-12-27: [checks](../sweeps/rust_profile_stalls.md#2026-12-27-a-simpler-joint-kick).
 - `verify_rust` passes, and `diff_rust` against the control shows no `different` or `lost` cases.
 - `diff_rust` found 31 identical cases and 1 new (QJB 201 default newly certifies).
 - Measurements: [CPU speed](rust_cpu_speed.md#joint-kick-bound-2026-12-07).
