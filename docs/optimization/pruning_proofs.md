@@ -1,5 +1,7 @@
 # Pruning and certificates
 
+**Reading guide:** 31000 words, so list the sections with `grep -n '^## ' <this file>` and read only the one you need. The table and checklist at the top cover every rule; sections named `Rust solver:` are about today's solver, the earlier ones mostly about the retired Node solver.
+
 For each partial state n let C(n) be its legal complete descendants. Include every legal mount and slider outcome, or use a proven covering overapproximation. For each descendant, require K ≥ L(n) and P ≤ H(n). Bounds may be weak. Use an unrestrictive bound for unsupported operations. The following rules concern the [three-output contract](problem_definition.md).
 
 | Rule | Condition and proof | Disable when | Correctness test |

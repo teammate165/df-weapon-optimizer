@@ -1,5 +1,7 @@
 # Experimental recoil generator
 
+**Reading guide:** 6000 words, so list the sections with `grep -n '^## ' <this file>` and read only the one you need. `Perceived recoil score`, `Horizontal kick test` and `Kick score` hold the current scoring; sections marked superseded or historical are records only.
+
 The Workshop searches with the **Rust solver** (WASM; the default) or **Coordinate passes** (described below; also the engine for requests that name no method): [problem definition](problem_definition.md), [category rules](category_rules.md). Production Generate no longer uses the historical top-5% gate or `generateSCIP` ([SCIP reference](../archive/scip_reference.md)). Legacy `passes` requests map to the configured search behavior.
 
 Run from the repository root with Python 3 and Node.js:

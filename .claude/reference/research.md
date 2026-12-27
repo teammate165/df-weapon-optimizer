@@ -16,6 +16,8 @@ Rules only native code decides are inferred: mark them and list them in TODO.md'
 
 ## Evidence
 
+Facts and build verdicts rest on our own solves, the game client and the user's in-game checks. Community and guide sites (loadout sites, wikis, videos) are not evidence (user, 2026-12-27): leave them out of findings and pages. Patch notes only say what to look up in the client.
+
 Use repository paths, data identifiers, game versions, and reproducible in-game tests to support findings. Mark unverified interpretations as hypotheses.
 
 ## Backlog

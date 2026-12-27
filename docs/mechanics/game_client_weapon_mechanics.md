@@ -1,5 +1,7 @@
 # Weapon mechanics from the game client
 
+**Reading guide:** 9000 words, so list the sections with `grep -n '^## ' <this file>` and read only the one you need. `One trigger pull, bare bones` explains firing and `How attachments change the numbers` explains parts. `TODO checks (2026-12-20)` is the long list of single facts (armory costs, round money, forced mounts, kick): grep it for the table or stat name.
+
 What one trigger pull does, read straight from the game's own data tables, with the M4A1 (`18010000001`) as the worked example. Client build **1.103.37119.20**, read on 2026-12-19. These are source values, not measured in-game behavior.
 
 ## Source and how to reproduce

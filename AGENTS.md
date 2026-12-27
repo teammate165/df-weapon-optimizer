@@ -9,5 +9,5 @@ Attachment optimizer for the Delta Force video game; the first objective minimiz
 
 Read before acting:
 - `.claude/reference/working-agreements.md`: solver speed, regressions, defaults, previews or reports.
-- `.claude/reference/research.md`: upstream data, datasets, findings or TODO.md progress.
+- `.claude/reference/research.md`: game facts, upstream data, datasets, findings or TODO.md progress.
 - `.claude/reference/repo-and-workflow.md`: layout, branches, parallel workers, skills, issues, triage or domain docs.

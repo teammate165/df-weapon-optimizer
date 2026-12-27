@@ -1,5 +1,7 @@
 # Rust sweep stalls: AKM and ASh-12 (2026-12-06)
 
+**Reading guide:** 11000 words, so list the sections with `grep -n '^## ' <this file>` and read only the one you need. Entries run oldest to newest, and each heading says whether the stall was fixed. For a new stall, start with `2026-12-26: the open slowdowns, six causes` and the entries after it.
+
 The first all-mode Rust sweep (`.scratch/arsenal-accel-20261206-170632`, schema 5, default recoil weights 0.4/0.2/0.4) was cancelled after 3 certified and 8 skipped cases.
 
 ## Cause 1: the chart bound ignored which ADS profile a layout uses (fixed)

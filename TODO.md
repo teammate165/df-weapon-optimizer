@@ -14,6 +14,10 @@ Known gaps left by finished items:
 - The Desert Eagle's visible firing animation (gun up and left, 2° camera roll) is a baked clip our exporter cannot read, so its kick score leaves it out ([recordings](docs/recoil/random_recoil.md#desert-eagle-recordings-2026-12-26)).
 - Kick of the M700 and .357 Revolver stays *Not measured* (user, 2026-12-26: not worth scoring). The M700's Whirlwind Frame about halves the gun's movement in game and gets no credit ([recordings](docs/mechanics/game_client_weapon_mechanics.md#kick-without-a-row-2026-12-26)).
 
+## Next
+
+- [ ] **Update the attachment meta analysis** once the solver update in progress ships (user, 2026-12-27). Rerun the builds in `.scratch/meta-20261227/` (local only) with the new solver, plus prices from the saved history. Done when every table, pick rate, price verdict and written claim on the page is rechecked and the artifact is updated.
+
 ## Client validation (Global/Garena)
 
 

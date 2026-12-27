@@ -3,7 +3,7 @@
     python tools/run_tests.py                 # fast suite (~3 min)
     python tools/run_tests.py --data [<export>/data] # also data-dependent solver tests (default export without a path)
     python tools/run_tests.py --changed [<ref>]      # only tests that reach a file changed since <ref> (default HEAD)
-    python tools/run_tests.py rust     # only tests whose name contains a substring
+    python tools/run_tests.py rust kick     # only tests whose name contains one of these
     python tools/run_tests.py --portable      # only tests that need no gitignored input (CI)
     python tools/run_tests.py --browser       # browser tests (*.cjs) on a fresh export (~2 min)
     python tools/run_tests.py --all           # --data and --browser together on one fresh export (~4 min)
@@ -67,12 +67,12 @@ RUST_BINARY = ROOT / 'solver/target/release' / ('solver.exe' if sys.platform == 
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_rust_ctrl_c', 'test_run_sweep',
-          'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_client_firing_kick', 'test_client_packs', 'test_saved_calculator', 'test_doc_edit', 'test_build_github_pages', 'test_shot_times', 'test_checks_lock', 'test_recoil_climb']
+          'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_client_firing_kick', 'test_client_packs', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_build_github_pages', 'test_shot_times', 'test_checks_lock', 'test_recoil_climb']
 # Tests that pass in a bare clone, without the gitignored inputs, on Linux too: CI runs them (.github/workflows/check.yml).
 # Left out for Linux: v8-norm-floor (this machine's Node build) and test_worker_workspace (Windows process lookup).
 PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'optimizer_selection', 'part_comparisons', 'proof_digest',
             'display_stats', 'saved_builds', 'slow_gate', 'stat_card_layout', 'stat_families', 'weapon_damage', 'test_operation_prices', 'test_remove_worktree', 'test_run_sweep',
-            'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_client_table', 'test_client_firing_kick', 'test_saved_calculator', 'test_doc_edit', 'test_checks_lock'}
+            'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_client_table', 'test_client_firing_kick', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_checks_lock'}
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
@@ -86,7 +86,11 @@ BROWSER = [['github_pages', 'builder_ui_browser', 'wasm_solver_browser', 'preset
 BROWSER_EXPORT = 'browser-export'
 
 
-def browser_jobs(filter_text):
+def picked(name, filters):
+    return not filters or any(text in name for text in filters)
+
+
+def browser_jobs(filters):
     """Build and serve a fresh export; return (chains of jobs, env, server) for the browser tests."""
     subprocess.run([sys.executable, 'tools/build_github_pages.py', '--output', f'.scratch/{BROWSER_EXPORT}'],
                    cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
@@ -103,13 +107,13 @@ def browser_jobs(filter_text):
             time.sleep(0.1)
     env = dict(os.environ, STATIC_SITE_URL=f'http://127.0.0.1:{port}/{BROWSER_EXPORT}/',
                RUST_DATA=f'.scratch/{BROWSER_EXPORT}/data')
-    chains = [[(name, ['node', f'tests/{name}.cjs']) for name in chain if filter_text in name] for chain in BROWSER]
+    chains = [[(name, ['node', f'tests/{name}.cjs']) for name in chain if picked(name, filters)] for chain in BROWSER]
     return chains, env, server
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('filter', nargs='?', default='')
+    parser.add_argument('filter', nargs='*', help='only tests whose name contains one of these')
     default_data = str(Path(EXPORT[0]).parent)
     parser.add_argument('--data', nargs='?', const=default_data,
                         help=f'Pages export data dir for data-dependent solver tests (bare --data: {default_data})')
@@ -146,7 +150,7 @@ def run(args, default_data):
         # The default export is never refreshed by anything else and goes stale; rebuilding takes ~15 s.
         subprocess.run([sys.executable, 'tools/build_github_pages.py'], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     if args.browser:
-        stamp = green_stamp(['browser', args.filter], None)
+        stamp = green_stamp(['browser', *args.filter], None)
         if stamp_hit(stamp, args.force):
             return
         chains, env, server = browser_jobs(args.filter)
@@ -157,7 +161,7 @@ def run(args, default_data):
         return
     chains, env, server = [], None, None
     if args.all:
-        stamp = green_stamp(['all', args.filter], None)
+        stamp = green_stamp(['all', *args.filter], None)
         if stamp_hit(stamp, args.force):
             return
         chains, env, server = browser_jobs(args.filter)
@@ -173,7 +177,10 @@ def run(args, default_data):
                  for name in NEEDS_SOLVER]
     jobs += [(name, [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', f'{name}.py'])
              for name in PYTHON]
-    jobs = [job for job in jobs if args.filter in job[0] and (not args.portable or job[0] in PORTABLE)]
+    unknown = [text for text in args.filter if not any(text in name for name, _ in jobs) and not args.all]
+    if unknown:
+        sys.exit(f'No test matches {unknown} (solver tests need --data, browser tests --browser)')
+    jobs = [job for job in jobs if picked(job[0], args.filter) and (not args.portable or job[0] in PORTABLE)]
     gates = []
     if args.changed:
         jobs, gates = changed_jobs(jobs, args.changed)
@@ -181,7 +188,7 @@ def run(args, default_data):
     if not_run:
         stamp = None
     elif not args.all:
-        stamp = green_stamp([args.filter, args.data or '', *[name for name, _ in jobs]], args.data)
+        stamp = green_stamp([*args.filter, args.data or '', *[name for name, _ in jobs]], args.data)
         if stamp_hit(stamp, args.force):
             if gates:
                 print('STILL TO RUN: ' + '; '.join(gates))
