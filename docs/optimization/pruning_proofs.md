@@ -1741,7 +1741,7 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - *Several hosts:* a choice offered under more than one host is banned only when every copy is ruled out at the same price set.
 - *Passing down:* a node's completions include its children's, so bans hold below it. Limits only tighten within a search. A saved node is resumed without its bans.
 - *Checklist:* as above. No row or cutoff is read, so a ban holds in every later phase. Symmetry and packages: a ban says that no accepted build has the choice, whichever twin stands for it.
-- *Evidence:* `--check-bound` tests every prefix of each sampled build: no choice of the build itself may be banned. Without the empty-slot rule it fails on M249 and G3 at 200 samples.
+- *Evidence:* `--check-bound` tests every prefix of each sampled build: no choice of the build itself may be banned. Without the empty-slot rule it fails on M249 and SG552 at 200 samples.
 
 ## Rust solver: tight limits and price shaving (2026-12-23)
 

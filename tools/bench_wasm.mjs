@@ -59,6 +59,7 @@ if (!isMainThread) {
   }))).then(parts => parts.flat());
 
   const file = rustScratch('site-baseline.json'), saved = existsSync(file) ? readJson(file) : null;
+  if (!saved && !flags.accept) fail(`No certificate baseline at ${file}: run python tools/local_inputs.py in a worktree, or --accept to make one`);
   if (saved && saved.seconds !== context.limit) console.log(`Not compared: the baseline was taken at ${saved.seconds} s`);
   const before = saved?.seconds === context.limit ? saved.weapons : {};
   const lost = row => Object.keys(row.certified).filter(key => before[row.id]?.[key] && !row.certified[key]);

@@ -3,7 +3,10 @@
   "bounds_about": "tests/rust_bounds.mjs cases: Operations, ads = an ADS time limit in ms that enough random builds meet (a tighter one takes minutes to sample).",
   "bounds": [{"weapon": "18010000006"}, {"weapon": "18010000006", "limit": "adsTime=350"}, {"weapon": "18010000001"}, {"weapon": "18010000001", "limit": "adsTime=400"},
     {"weapon": "18010000014", "limit": "vertical=6"}, {"weapon": "18070000006", "limit": "vertical=3"},
+    {"weapon": "18040000002", "limit": "aimPace=100%"}, {"weapon": "18010000017", "limit": "aimPace=100%"},
     {"weapon": "18010000001", "band": "adsCameraShakeVertical:adsCameraShakeHorizontal=0.2"}, {"weapon": "18010000006", "band": "springKickVertical:randomKickHorizontal=0.2"}],
+  "quick_about": "tools/bench_rust.mjs --quick: the site's Quick search on these weapons, slow or easily upset ones.",
+  "quick": ["M249", "M4A1", "QBZ95-1", "K416", "SG552", "M700", "SVCH", "Thompson"],
   "cases": [
     {"name": "MP5", "interface": true, "weapon": "18020000001", "mode": "bd", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},
     {"name": "CI-19", "interface": true, "weapon": "18010000038", "mode": "bd", "request": {"weights": {"pattern": 0.5, "camera": 0, "kick": 0.5}}},

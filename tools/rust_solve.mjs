@@ -83,10 +83,10 @@ function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false
 }
 
 /** Solve and replay one weapon. `inline` ({pack, shop, prices, dataVersion, modules}) solves a pack the caller holds
- * instead of one from the export in `data`; aborting `signal` stops the search gracefully (Best found rows, gaps). */
+ * instead of one from the export in `data`; `log` gets the solver's stderr; aborting `signal` stops the search gracefully (Best found rows, gaps). */
 export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, camera: 0, kick: 0.5}, request = {},
   seconds = 0, model: modelFile, data, runtime, binary = DEFAULT_BINARY, progress = false, extraArgs = [], threads,
-  checkpoint, resume, onProgress, progressSeconds = 2, stopOnSigint = false, inline, signal, quick = false}) {
+  checkpoint, resume, onProgress, progressSeconds = 2, stopOnSigint = false, inline, signal, quick = false, log}) {
   if (!existsSync(binary)) throw new Error(`No solver binary at ${binary}; run: cargo build --release --manifest-path solver/Cargo.toml`);
   const started = performance.now();
   let pack, shop, prices, modules, model;
@@ -112,7 +112,7 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
   if (resume) args.push('--resume', resume);
   if (progress || onProgress) args.push('--progress', '--progress-seconds', String(progressSeconds));
   // Diagnostics asked for through ACCEL_* variables always show.
-  const onLog = progress || Object.keys(process.env).some(key => key.startsWith('ACCEL_') && key !== 'ACCEL_SCRATCH') ? chunk => process.stderr.write(chunk) : undefined;
+  const onLog = progress || Object.keys(process.env).some(key => key.startsWith('ACCEL_') && key !== 'ACCEL_SCRATCH') ? chunk => { process.stderr.write(chunk); log?.(chunk); } : log;
   const report = onProgress ?? (progress ? row => console.error(JSON.stringify(row)) : undefined);
   let wallMs;
   const solve = async (request, limit, isQuick) => {

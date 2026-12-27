@@ -20,8 +20,9 @@ INPUTS = [
     ('.scratch/calibration-check', 'python tools/verify_calibration_reference.py'),
     ('data/stat_curves/responses.json', 'python tools/generate_stat_curves.py (needs matplotlib)'),
 ]
-# Copied when the primary checkout has them, never required: Playwright for the browser tests (~19 MB).
-OPTIONAL = ['.scratch/browser-qa/node_modules']
+# Copied when the primary checkout has them, never required: Playwright for the browser tests (~19 MB) and the certificate
+# baselines of tools/verify_rust.mjs and tools/bench_wasm.mjs, which fail without them.
+OPTIONAL = ['.scratch/browser-qa/node_modules', '.scratch/rust/bench-baseline.json', '.scratch/rust/site-baseline.json']
 # Built from this checkout's own code, never copied.
 EXPORT = ('.scratch/github-pages-site/data/catalog.json', 'python tools/build_github_pages.py')
 

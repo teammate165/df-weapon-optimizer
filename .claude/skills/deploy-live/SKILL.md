@@ -33,6 +33,7 @@ Finish the deploy once asked. Unrelated dirty files are not a reason to stop: co
    ```powershell
    python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # background
    $env:STATIC_SITE_URL = "http://127.0.0.1:8770/pages-release-$sha/"
+   $env:RUST_DATA = ".scratch/pages-release-$sha/data"   # wasm_solver_browser.cjs reads it
    node tests/github_pages.cjs
    ```
    Also run the browser test for the feature being shipped (e.g. `tests/wasm_solver_browser.cjs`). Done when the tests pass and the page finishes loading in Chrome with no console errors. HTTP 200 alone is not "loads".

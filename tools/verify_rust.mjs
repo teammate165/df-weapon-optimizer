@@ -40,7 +40,7 @@ import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {holdChecks} from './checks_lock.mjs';
 import {DEFAULT_BINARY} from './rust_solve.mjs';
-import {DEFAULT_DATA, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
+import {DEFAULT_DATA, fail, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
 
 const usage = 'node tools/verify_rust.mjs [--data <export>/data] [--baseline <summary.json>] [--accept] [--shards 8] [--max-minutes 10] [--allow-slow] [--skip-build] [--out <dir>]';
 const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['skip-build', 'accept', 'allow-slow'],
@@ -140,6 +140,9 @@ if (!flags['skip-build']) {
     report();
   }
 }
+const baseline = flags.baseline ? resolve(flags.baseline) : existsSync(standing) ? standing : undefined;
+// Without one the certificates would go uncompared in a run that still says "passed".
+if (!baseline && !flags.accept) fail(`No certificate baseline at ${standing}: run python tools/local_inputs.py in a worktree, or --accept to make one`);
 const key = inputsKey();
 if (flags.accept && !flags.baseline && existsSync(lastRun)) {
   const last = readJson(lastRun);
@@ -179,8 +182,7 @@ const oracleOk = group.filter(r => r.name.startsWith('oracle-')).every(r => r.co
 results.push({name: 'oracle camera check', code: oracleOk && cameraChanges > 0 ? 0 : 1, seconds: 0,
   log: `${cameraChanges} fixture(s) changed certificates when camera was weighted`});
 printCheck(results.at(-1));
-const baseline = flags.baseline ? resolve(flags.baseline) : existsSync(standing) ? standing : undefined;
-if ((baseline || flags.accept) && results.every(r => r.code === 0)) {
+if (results.every(r => r.code === 0)) {
   results.push(await run('bench-certificates', node, ['tools/bench_rust.mjs', '--runs', '1',
     '--data', data, ...(baseline ? ['--baseline', baseline] : []), '--out', join(out, 'bench.json'), '--no-wait']));
   // A failed benchmark may write no summary: its FAIL row and log say why.

@@ -3,7 +3,12 @@
 //
 //   node tools/bench_rust.mjs [--cases data/rust_benchmarks.json] [--only <name,...>] [--data <dir>]
 //        [--runtime <dir>] [--threads N] [--seconds 0] [--out <summary.json>] [--no-wait]
-//        [--runs N] [--binary <exe>] [--baseline <summary.json>] [--solver-args "<flags>"]
+//        [--runs N] [--binary <exe>] [--baseline <summary.json>] [--solver-args "<flags>"] [--quick]
+//
+// --quick runs the site's whole search instead (Max, Quick and alternates; Operations, one thread, 30 s) and splits time
+// and nodes by step. Its weapons are the case file's `quick` names, or --only's (the start of a weapon's name, or its id).
+// Quick builds may differ within its precision, so the certificate is Max plus what is proven. Compare two builds there
+// with tools/diff_rust.mjs --quick.
 //
 // --runs N solves each case N times in turn (case 1 N times, then case 2, ...); wall_s and search_ms are the medians,
 // runs[] keeps every run, spread gives min/max/SD wall time and the node range (flagged above ×1.15 and 0.5 s), and every run must give the same certificate (else the case is an error). --binary times
@@ -22,17 +27,18 @@
 import {execFileSync, spawnSync} from 'node:child_process';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
+import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import {RECOIL_SCORING} from '../builder/saved-builds.js';
 import {solveRust, exactOrdinaryResult} from './rust_solve.mjs';
-import {fail, parseFlags, readJson, REPO, slowdowns, warnIfCpuBusy} from './proof_cli.mjs';
+import {DEFAULT_DATA, fail, parseFlags, readJson, REPO, slowdowns, warnIfCpuBusy} from './proof_cli.mjs';
 import {SHARED_SUPPRESSORS} from './timed_recoil.mjs';
 
 const usage = `node tools/bench_rust.mjs [--cases <json>] [--only <name,...>] [--data <dir>] [--runtime <dir>]
   [--threads N] [--seconds 0] [--out <summary.json>] [--no-wait] [--runs N] [--binary <exe>]
-  [--baseline <summary.json>] [--solver-args "<flags>"]`;
-const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['no-wait'], defaults: {
+  [--baseline <summary.json>] [--solver-args "<flags>"] [--quick]`;
+const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['no-wait', 'quick'], defaults: {
   cases: join(REPO, 'data/rust_benchmarks.json'), only: undefined, data: undefined, runtime: undefined,
-  threads: undefined, seconds: '0', out: undefined, runs: '1', binary: undefined,
+  threads: undefined, seconds: undefined, out: undefined, runs: '1', binary: undefined,
   baseline: undefined, 'solver-args': undefined}});
 const extraArgs = flags['solver-args']?.split(/\s+/).filter(Boolean) ?? [];
 const runs = Number(flags.runs);
@@ -59,11 +65,37 @@ const spreadText = spread => `${spread.wall_min.toFixed(1)}-${spread.wall_max.to
   `nodes ${spread.nodes_min}-${spread.nodes_max}` + (spread.warn ? `; WARNING spread ×${spread.ratio.toFixed(2)}: ` +
   'compare each run\'s nodes and wall_s in runs[] (a solver race or machine load)' : '');
 
+flags.seconds ??= flags.quick ? '30' : '0';
 const only = flags.only?.split(',').map(name => name.trim().toLowerCase());
-const cases = readJson(flags.cases).cases.filter(row => !only || only.includes(row.name.toLowerCase()));
+const benchmarks = readJson(flags.cases);
+const cases = flags.quick ? quickCases(only ?? benchmarks.quick.map(name => name.toLowerCase()))
+  : benchmarks.cases.filter(row => !only || only.includes(row.name.toLowerCase()));
 if (!cases.length) fail(`No benchmark cases${only ? ' named ' + flags.only : ''} in ${flags.cases}`, usage);
 const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '');
 const outFile = resolve(flags.out ?? join(REPO, '.scratch/rust/bench', `bench-${stamp}.json`));
+
+/** The site's search on the named weapons, stock parts free (tools/sweep_cases.mjs). */
+function quickCases(names) {
+  const all = JSON.parse(execFileSync(process.execPath, [join(REPO, 'tools/sweep_cases.mjs'), '--data', flags.data ?? DEFAULT_DATA,
+    '--modes', 'sol'], {encoding: 'utf8', maxBuffer: 1 << 28})).filter(row => row.case === row.id);
+  return names.map(name => {
+    const found = all.find(row => row.id === name || row.weapon.toLowerCase().startsWith(name + ' ')) ?? fail(`No weapon named ${name}`, usage);
+    const {config: _, ...request} = found.request;
+    return {name: found.weapon, weapon: found.id, mode: 'sol', threads: 1, request: {weights: defaultRecoilWeights, ...request}};
+  });
+}
+
+/** Time and nodes per step of a Quick run, from the solver's log. Each step's seconds count from its own start. */
+function quickPhases(text, first) {
+  const steps = new Map();
+  for (const [, label, kind, nodes, seconds] of text.matchAll(/^quick (Max|Alternate \d): (least (?!recoil)|).*? (?:(\d+) nodes )?([\d.]+) s\r?$/gm)) {
+    const phase = `${label} ${kind ? 'least recoil' : 'quick'}`, step = steps.get(phase) ?? {phase, ms: 0, nodes: 0, exhausted: true, gap: null};
+    steps.set(phase, {...step, ms: Math.round(seconds * 1e3), nodes: step.nodes + Number(nodes ?? 0)});
+  }
+  const prepared = [...text.matchAll(/^prepared in (\d+) ms/gm)].reduce((sum, match) => sum + Number(match[1]), 0);
+  return [{phase: 'preparation', ms: prepared, nodes: 0, exhausted: true, gap: null},
+    {phase: 'first search', ms: first.elapsed_ms, nodes: first.nodes, exhausted: true, gap: null}, ...steps.values()];
+}
 
 /** Other proof processes on this machine (command lines), excluding this one. */
 function otherProofs() {
@@ -120,13 +152,13 @@ function certificateDifferences(before, after) {
   return differences.slice(0, 5);
 }
 
-const summary = {bench: 'rust', created: new Date().toISOString(), cases_file: resolve(flags.cases),
+const summary = {bench: 'rust', quick: Boolean(flags.quick), created: new Date().toISOString(), cases_file: resolve(flags.cases),
   git_head: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: REPO, encoding: 'utf8'}).stdout?.trim(),
-  threads: flags.threads ?? 'all', seconds: Number(flags.seconds), recoil_scoring: RECOIL_SCORING, runs,
+  threads: flags.threads ?? (flags.quick ? 1 : 'all'), seconds: Number(flags.seconds), recoil_scoring: RECOIL_SCORING, runs,
   binary: flags.binary ? resolve(flags.binary) : null, solver_args: extraArgs, baseline: flags.baseline ? resolve(flags.baseline) : null, cases: []};
 let worst = 0;
 for (const bench of cases) {
-  const {weights, ...request} = {...bench.request,  forbidden_item_ids: SHARED_SUPPRESSORS};
+  const {weights, ...request} = {...bench.request, ...(!flags.quick && {forbidden_item_ids: SHARED_SUPPRESSORS})};
   const row = {name: bench.name, weapon: bench.weapon, mode: bench.mode, request: {weights, ...request}};
   const timings = [];
   try {
@@ -135,13 +167,26 @@ for (const bench of cases) {
    for (let attempt = 0; attempt < runs || attempt < 3 && before?.results && slowdowns(before, timings).length; attempt++) {
     await waitForQuiet();
     const started = performance.now();
+    let text = '';
     const out = await solveRust({weapon: bench.weapon, mode: bench.mode, weights, request, seconds: Number(flags.seconds),
       data: flags.data, runtime: flags.runtime, threads: bench.threads ?? flags.threads, stopOnSigint: true, extraArgs,
+      ...(flags.quick && {quick: true, log: chunk => text += chunk}),
       ...(flags.binary ? {binary: resolve(flags.binary)} : {})});
     const result = exactOrdinaryResult(out, {weights});
     const wall = (performance.now() - started) / 1000;
     const results = result.results.map(({label, proof, cost, loss, handling, config, tunes, replay}) =>
       ({label, proof, cost, loss, handling, config, tunes, replay}));
+    const phases = flags.quick ? quickPhases(text, out.stats) : result.solver.phases.map(phase => ({phase: phase.phase,
+      ms: phase.elapsed_ms, nodes: phase.nodes, exhausted: phase.exhausted, gap: phase.gap}));
+    if (flags.quick) {
+      const {quick, alternates} = out.quick_proven;
+      results.splice(0, results.length, results.find(item => item.label === 'Max'), {label: 'Quick', proof: quick ? 'Proven optimal' : 'Best found'},
+        {label: 'Alternates', proof: alternates ? 'Proven optimal' : 'Best found'});
+      const searched = phases.slice(1);
+      Object.assign(out.stats, {prepare_ms: phases[0].ms, elapsed_ms: searched.reduce((sum, phase) => sum + phase.ms, 0),
+        nodes: searched.reduce((sum, phase) => sum + phase.nodes, 0)});
+      out.exit ||= quick && alternates ? 0 : 2;
+    }
     timings.push({wall_s: wall, search_ms: out.stats.elapsed_ms, prepare_ms: Math.round(out.stats.prepare_ms), nodes: out.stats.nodes, exit: out.exit,
       frontier_peak: out.frontier.peak, certificate: certificate(results)});
     if (attempt > 0) {
@@ -153,8 +198,7 @@ for (const bench of cases) {
       prepare_ms: Math.round(out.stats.prepare_ms), export_ms: out.export_ms, certified: out.exit === 0, exit: out.exit,
       replay_ok: out.replay_ok, labels: result.solver.labels, nodes: out.stats.nodes, threads: out.stats.threads,
       frontier_peak: out.frontier.peak, stamp: out.stamp,
-      phases: result.solver.phases.map(phase => ({phase: phase.phase, ms: phase.elapsed_ms, nodes: phase.nodes,
-        exhausted: phase.exhausted, gap: phase.gap})),
+      phases,
       results});
     worst = out.exit === 1 ? 1 : worst === 1 ? 1 : Math.max(worst, out.exit);
    }

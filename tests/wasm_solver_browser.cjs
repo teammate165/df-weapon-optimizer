@@ -15,7 +15,8 @@ const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
 const {requireSite} = require('./site_check.cjs');
 
 const url = process.env.STATIC_SITE_URL ?? 'http://127.0.0.1:8798/pages-wasm/';
-const data = process.env.RUST_DATA ?? '.scratch/pages-wasm/data';
+const data = process.env.RUST_DATA;
+assert(data, 'Set RUST_DATA to the data folder of the export at STATIC_SITE_URL: the page is compared with a native solve of it');
 const kick = {pattern: 0, camera: 0, kick: 1};
 const AKM = '18010000006', M4A1 = '18010000001', K416 = '18010000013', SG552 = '18010000017', QJB201 = '18040000004';
 

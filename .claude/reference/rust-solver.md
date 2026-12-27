@@ -22,6 +22,7 @@ Read these when the task needs them:
 | Phases, frontier, incumbents, checkpoints, progress | `search.rs` |
 | Budget-indexed tables that bound open slots | `bound.rs` |
 | Contribution box → loss, handling and stat bounds, rounded outward | `boxeval.rs` |
+| One bound on recoil cap, stat limits and price together; choices it rules out | `priced.rs` |
 | Best tuning of a layout | `tune.rs` |
 | Exact stats of one build: write order, strongest laser, main-attribute curves | `fold.rs` |
 | Which choices are still possible, locked slots | `legal.rs` |
@@ -49,6 +50,7 @@ Low Recoil's score lives in several places; a change is done when each has been 
 - **Score:** `perceivedSum` (`tools/perceived_recoil.mjs`), its scale in `tools/optimizer_presets.mjs`, and `perceived_sum` (`scorer.rs`) in the same operation order.
 - **Model:** the `perceived` fields in `tools/rust_model.mjs` and `model.rs`, with both schema numbers.
 - **Bound:** the term is monotone in each input at its bounded side (`boxeval.rs`). `uses_timing` is true when a term reads the firing schedule, and `core_loss_targets` covers every target it reads. Argue it in the pruning proofs.
+- **Priced bound:** `Ctx::loss` (`priced.rs`) holds its own copy of the formula, rounding allowance included. A copy that is too high certifies wrong builds: run `tests/rust_bounds.mjs --weapon all --limit aimPace=100%`.
 - **Stamp:** `RECOIL_SCORING`, once per released change.
 - **Readers:** both scripts in `docs/research/weapon_*.mjs`, the help text in `builder/app.js`, `recoil_generator.md`, `tests/perceived_recoil.mjs`.
 

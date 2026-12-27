@@ -442,10 +442,6 @@ fn solve(args: &[String]) -> Result<i32, String> {
         bounder.reorder(&order);
         bounder.eval.joint = joint;
     }
-    let prep_ms = started.elapsed().as_secs_f64() * 1e3;
-    let (vars, rows, terms) = legality.size();
-    eprintln!("prepared in {prep_ms:.0} ms: {} decision groups, {} table cells, {} levels; legality {vars} variables, {rows} rows, {terms} terms",
-        legality.groups.len(), bounder.table_cells(), bounder.levels.count);
     if args.iter().any(|a| a == "--diag") {
         let (split, full) = bounder.root_diagnostics(&prepared);
         eprintln!("root loss bound: budget split within the root table {split}, slot tables at full budget {full}");
@@ -538,6 +534,10 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let classes: Vec<Vec<&str>> = symmetry.classes().iter().map(|c| c.iter().map(|&g| legality.groups[g].path.as_str()).collect()).collect();
     eprintln!("symmetry classes {classes:?}, {} equivalent-item choices dropped", symmetry.redundant_count());
     let redundant_count = symmetry.redundant_count();
+    let prep_ms = started.elapsed().as_secs_f64() * 1e3;
+    let (vars, rows, terms) = legality.size();
+    eprintln!("prepared in {prep_ms:.0} ms: {} decision groups, {} table cells, {} levels; legality {vars} variables, {rows} rows, {terms} terms",
+        legality.groups.len(), bounder.table_cells(), bounder.levels.count);
     let classes_json = json!(classes);
     // Spec §7: one worker per logical CPU unless --threads says otherwise, with Windows HighQoS.
     let threads = match flag(args, "--threads") {
@@ -765,7 +765,7 @@ fn quick_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         found => {
             // Less recoil at this pace is a bonus outside the claim: it must not take the alternates' time.
             let last = step(b, false, if best_found { 0.05 } else { 1.0 }, None)?;
-            eprintln!("quick {label}: least recoil {:?} proven {} {:.1} s", last.max.as_ref().map(|r| r.loss), last.proven[0], started.elapsed().as_secs_f64());
+            eprintln!("quick {label}: least recoil {:?} proven {} {} nodes {:.1} s", last.max.as_ref().map(|r| r.loss), last.proven[0], last.total_nodes, started.elapsed().as_secs_f64());
             match found {
                 Some(f) if last.max.as_ref().is_none_or(|r| r.loss > f.max.as_ref().unwrap().loss) => f,
                 _ => last,

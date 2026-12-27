@@ -218,8 +218,8 @@ function benchDigest(json, file) {
       lines.push(`  ${row.name}: ERROR ${row.error.split('\n')[0].slice(0, 100)}`);
       continue;
     }
-    const phases = (row.phases ?? []).map(phase => `${LABELS[phaseName(phase.phase)] ?? phase.phase} ${num(phase.nodes)}` +
-      (phase.exhausted ? '' : ` OPEN gap ${phase.gap ?? '-'}`)).join(' ');
+    const phases = (row.phases ?? []).map(phase => `${LABELS[phaseName(phase.phase)] ?? phase.phase} ${json.quick ? secs(phase.ms / 1000) + ' ' : ''}${num(phase.nodes)}` +
+      (phase.exhausted ? '' : ` OPEN gap ${phase.gap ?? '-'}`)).join(json.quick ? ', ' : ' ');
     lines.push(`  ${row.name.padEnd(17)} ${row.certified ? 'certified ' : 'Best found'} ${secs(row.search_ms / 1000).padStart(6)} search, ` +
       `${secs(row.wall_s).padStart(6)} wall, ${num(row.nodes)} nodes (${phases}), replay ${row.replay_ok ? 'identical' : 'MISMATCH'}`);
   }
