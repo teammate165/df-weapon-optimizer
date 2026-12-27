@@ -78,7 +78,7 @@ Compatibility normalizers are vendored from upstream `AVA-2568/delta-gun-tierlis
 - Run `python tools/update_operation_prices.py` to refresh the local SQLite catalog from Orzice equipment pages (matches exact official object IDs, preserves unavailable/unmatched records, archives pages/backup/log under `data/operation_prices/<UTC timestamp>/`).
 - Supports comma-separated numbers, `NumQfw` templates, and decimal `万` values; unrecognized and zero values remain unavailable (`null`).
 - Validation: `python -m unittest discover -s tests -p test_operation_prices.py`.
-- **Live Garena prices (site only, 2026-12-15):** the Worker (`cloudflare/dfapi-worker.js`, deployed by `cloudflare/deploy.mjs`) fetches DeltaForceAPI `GetItemAuctionPrice` `priceReference` for the map's `priced` items daily at 05:00 UTC+7; `builder/static-worker.js` lays them over these prices. Not auctionable (AWM M-Lok Kit, Warfare ammo, Compound Bow) and `NOT_PRICED` items keep the SQLite price. Local solver runs and sweeps still use SQLite.
+- **Live Garena prices (site only, 2026-12-15):** the Worker (`cloudflare/dfapi-worker.js`, deployed by `cloudflare/deploy.mjs`) fetches DeltaForceAPI `GetItemAuctionPrice` `priceReference` for the map's `priced` items at 07:00 and 19:00 UTC+7, and saves each finished UTC day's low, average, high and reference price for a year (`GET /history/<YYYY-MM-DD>.json`, gzipped in KV, about 10 KB a day); `builder/static-worker.js` lays them over these prices. Not auctionable (AWM M-Lok Kit, Warfare ammo, Compound Bow) and `NOT_PRICED` items keep the SQLite price. Local solver runs and sweeps still use SQLite.
 
 ## Garena / client data-fetching assessment
 

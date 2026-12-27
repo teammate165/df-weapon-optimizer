@@ -23,7 +23,7 @@ function withoutLegacy(pack){
   }
   return currentPacks.get(pack);
 }
-// Operations prices refresh daily (Garena auction priceReference) through the Worker; the export's prices stay as
+// Operations prices refresh twice a day (Garena auction priceReference) through the Worker; the export's prices stay as
 // the fallback for any item it lacks or when it can't be reached.
 async function loadCatalog() {
   const data=await loadJSON('./data/catalog.json');

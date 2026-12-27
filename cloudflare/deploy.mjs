@@ -12,7 +12,9 @@ const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i
 const NAME = arg('--name', 'dfwo-api');
 const ORIGINS = 'https://teammate165.github.io,http://127.0.0.1:8766,http://127.0.0.1:8770';
 const MAP_URL = 'https://teammate165.github.io/df-weapon-optimizer/data/deltaforceapi_map.json';
-const CRON = '* 22 * * *';  // 05:00 UTC+7, every minute: 15 runs of 45 items price ~650 items by 05:15; 60 runs leave slack.
+// 07:00 and 19:00 UTC+7, every minute for an hour: 15 runs of 45 items price ~650 items, then from 07:15 16-18
+// more save the history of the UTC day that just ended; 60 runs leave slack.
+const CRON = '* 0,12 * * *';
 
 function secret(name) {
   if (process.env[name]) return process.env[name];
