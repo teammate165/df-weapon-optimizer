@@ -1483,8 +1483,10 @@ impl<'a> Worker<'a> {
         self.view_version = self.pool.version.load(AtomicOrdering::SeqCst);
         self.view = g.view(self.b);
         // The first tail entry is the goal's raw value; only Max runs (`single_search`).
-        if let (Some((_, best)), Some(max)) = (&self.b.eval.best_so_far, &g.max) {
-            best.store(max.tail.values()[0].to_bits(), AtomicOrdering::Relaxed);
+        if let (Some(best), Some(max)) = (&self.b.eval.best_so_far, &g.max) {
+            if max.tail.values()[0] < f64::from_bits(best.goal.load(AtomicOrdering::Relaxed)) {
+                best.goal.store(max.tail.values()[0].to_bits(), AtomicOrdering::Relaxed);
+            }
         }
         if self.opts.first {
             self.opts.stop.store(true, AtomicOrdering::SeqCst);

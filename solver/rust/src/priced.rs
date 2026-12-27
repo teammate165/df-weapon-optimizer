@@ -77,7 +77,7 @@ type Group = (f64, i32, Vec<(f64, Vec<usize>)>);
 
 const MV: usize = 24;
 const MT: usize = 64;
-const MF: usize = 24;
+const MF: usize = 40;
 
 /// A mix of choices in the variables' own coordinates: each one's Mult_A (`one_plus`: addend) sum and ln Mult_C.
 #[derive(Clone, Copy)]
@@ -301,8 +301,10 @@ impl Ctx<'_> {
     }
 
     /// The loss over the cap, as a sum of products that is at most every build's.
-    fn loss(&mut self, p: &Prepared, cap: f64) -> Option<(Vec<Term>, Vec<Group>, Vec<Term>)> {
+    /// Also the pattern's rounding allowance, √w·e at the cap.
+    fn loss(&mut self, p: &Prepared, cap: f64) -> Option<(Vec<Term>, Vec<Group>, Vec<Term>, f64)> {
         let mut group = Vec::new();
+        let mut slack = 0.0;
         let ev = &self.b.eval;
         let s = &p.model.perceived;
         let trigger = ev.pattern_kind == "trigger" && p.model.pattern.chart == Some(true);
@@ -320,7 +322,8 @@ impl Ctx<'_> {
             let ids = match self.bx.profile { Some(i) => i..i + 1, None => 0..ev.profiles.len() };
             let side = if trigger { chart::TRIGGER_SIDEWAYS_WEIGHT } else { chart::SIDEWAYS_WEIGHT };
             let e = 0.5001e-5 * ids.filter_map(|i| p.model.recoil_profiles.get(&ev.profiles[i])).map(|q| side * q.random[0] + 2.0 * q.random[1]).fold(0.0, f64::max);
-            k /= (1.0 + (ev.weight("pattern") * k).sqrt() * e * r).powi(2);
+            slack = (ev.weight("pattern") * k).sqrt() * e * r;
+            k /= (1.0 + slack).powi(2);
             let wp = ev.weight("pattern") * k;
             let pattern = |h: Iv, v: Iv| if trigger { ev.trigger_lower(p, h, v, self.bx.profile) } else { ev.chart_lower(p, h, v, &self.bx.timing, self.bx.profile) };
             let at = |h: f64, v: f64| (pattern(Iv::point(h), Iv::point(v)) - e).max(0.0) / 1e3 * r;
@@ -356,7 +359,7 @@ impl Ctx<'_> {
                 out.extend(parts.iter().flat_map(|a| parts.iter().map(move |b| times(a, b))).map(|t| scaled(t, c)));
             }
         }
-        (!out.is_empty()).then(|| { let rest = out[pattern..].to_vec(); (out, group, rest) })
+        (!out.is_empty()).then(|| { let rest = out[pattern..].to_vec(); (out, group, rest, slack) })
     }
 }
 
@@ -446,8 +449,13 @@ impl Priced {
         let mut c = Ctx { b, raw: &bx.targets, tb: &tb, bx: &bx, vars: Vec::new() };
         // Families: one inequality each, as the terms of its log form; `rest`: the terms its flat forms share with it.
         let mut fams: Vec<(Vec<Term>, usize, Option<Group>)> = Vec::new();
+        let mut slack = 0.0;
+        // The traded stat's family and the range its share of the limit lies in.
+        let trade = ev.best_so_far.as_ref().filter(|b| b.loss_floor.is_some() && tight.is_none());
+        let mut traded: Option<(usize, f64, f64)> = None;
         if let Some(cap) = cap {
-            let (all, mut groups, rest) = c.loss(p, cap)?;
+            let (all, mut groups, rest, allowance) = c.loss(p, cap)?;
+            slack = allowance;
             let from = all.len() - rest.len();
             fams.push((all, from, groups.pop()));
         }
@@ -463,12 +471,36 @@ impl Priced {
                 let (plain, rest): (Vec<Term>, Vec<Term>) = x.into_iter().map(|t| Term { c: t.c / limit, ..t }).partition(|t| !t.e.is_empty() && t.e.iter().all(|e| e.1 == 1.0));
                 let group = (!plain.is_empty()).then(|| (1.0, 1, plain.iter().map(|t| (t.c, t.e.iter().map(|e| e.0).collect())).collect()));
                 let from = plain.len();
+                if trade.is_some_and(|t| t.stat == i) {
+                    let least = e.eval(&tb, bx.profile, bx.refs.as_ref()).iv.map_or(0.0, |x| x.lo);
+                    if least > 0.0 { traded = Some((fams.len(), limit, (least / limit).min(1.0))); }
+                }
                 fams.push((plain.into_iter().chain(rest).collect(), from, group));
             }
         }
         let vars = c.vars;
         let nv = vars.len();
-        let nf = fams.iter().map(|f| if f.2.is_some() { 3 } else { 1 }).sum::<usize>() + 1;
+        let forms = |f: usize| { let at = fams[..f].iter().map(|f| if f.2.is_some() { 3 } else { 1 }).sum::<usize>(); at..at + if fams[f].2.is_some() { 3 } else { 1 } };
+        let own = fams.iter().map(|f| if f.2.is_some() { 3 } else { 1 }).sum::<usize>() + 1;
+        // Percent for percent: ½·ln(loss) + ln(stat) ≤ ln(goal), as sums of one form of each (`c0 + a·first + b·second`).
+        let mut sums: Vec<(usize, f64, usize, f64, f64)> = Vec::new();
+        if let (Some(t), Some(cap), Some((f, limit, least))) = (trade, cap, traded) {
+            // ln(x) on [low, 1] is at least its chord, slope · (x − 1).
+            let chord = |low: f64| if low < 1.0 - 1e-9 { -low.ln() / (1.0 - low) } else { 1.0 };
+            let low = (t.loss_floor.unwrap() / cap).min(1.0);
+            // The recoil family over-counts the pattern's rounding by at most this factor for losses from the floor up.
+            let over = ((1.0 + slack / low.sqrt()) / (1.0 + slack)).powi(2);
+            let c0 = 0.5 * cap.ln() + limit.ln() - t.goal().ln();
+            for (i, q) in forms(0).enumerate() { for (j, r) in forms(f).enumerate() {
+                let (a, ca) = if i == 0 { (0.5, -0.5 * over.ln()) } else { let k = 0.5 * chord(low); (k / over, k * (1.0 / over - 1.0)) };
+                let b = if j == 0 { 1.0 } else { chord(least) };
+                sums.push((q, a, r, b, c0 + ca));
+            } }
+        }
+        let nf = own + sums.len();
+        let full = |mut e: Eval| { for (n, &(q, a, r, b, c0)) in sums.iter().enumerate() { e.value[own + n] = c0 + a * e.value[q] + b * e.value[r]; } e };
+        // The sums' weights as weights of their parts.
+        let spread = |mut w: [f64; MF]| { for (n, &(q, a, r, b, _)) in sums.iter().enumerate() { let x = w[own + n]; w[q] += a * x; w[r] += b * x; } w };
         if nv > MV || nf > MF || fams.iter().map(|f| f.0.len()).sum::<usize>() > MT || bx.mains.len() > MAX_MAINS { return None; }
         // One sign per variable and inequality, or the chord or tangent would be on the wrong side.
         for f in &fams { for v in 0..nv {
@@ -527,14 +559,15 @@ impl Priced {
             let mut cur = curved(&at.total, &hulls);
             // The best mix of the choices so far: move share from the worst to the best one.
             if columns.len() > 1 {
-                let mut e = mix.eval(&at, &cur);
+                let mut e = full(mix.eval(&at, &cur));
                 for _ in 0..STEPS {
                     let (w, now) = weigh(&e.value[..nf], beta);
+                    let w = spread(w);
                     let (gx, gy) = mix.prices(&e, &w);
                     let mut gt = [0.0; MAX_MAINS];
                     for c in &curves { let (i, j, _) = segment(&hulls[c.1], c.1, at.total[c.1]); if j > i { gt[c.1] += gy[c.0] * (c.2[j] - c.2[i]) / (j - i) as f64; } }
                     let worth = |q: &Point| (0..nv).map(|v| gx[v] * q.x[v] + if vars[v].one_plus.is_none() { gy[v] * q.y[v] } else { 0.0 }).sum::<f64>()
-                        + (0..mains).map(|k| gt[k] * q.total[k]).sum::<f64>() + w[nf - 1] / remaining * q.cost;
+                        + (0..mains).map(|k| gt[k] * q.total[k]).sum::<f64>() + w[own - 1] / remaining * q.cost;
                     let (mut to, mut from) = ((f64::INFINITY, 0), (f64::NEG_INFINITY, 0));
                     for (i, (q, share)) in columns.iter().enumerate() {
                         let x = worth(q);
@@ -547,7 +580,7 @@ impl Priced {
                     for _ in 0..12 {
                         let q = at.moved(&columns[to.1].0, &columns[from.1].0, step, nv);
                         let cv = curved(&q.total, &hulls);
-                        let f = mix.eval(&q, &cv);
+                        let f = full(mix.eval(&q, &cv));
                         if weigh(&f.value[..nf], beta).1 < now - 0.1 * step * (from.0 - to.0) {
                             (at, cur, e) = (q, cv, f);
                             columns[from.1].1 -= step;
@@ -560,18 +593,19 @@ impl Priced {
                     if !moved { break; }
                 }
             }
-            let e = mix.eval(&at, &cur);
+            let e = full(mix.eval(&at, &cur));
             let (w, _) = weigh(&e.value[..nf], beta);
             let top = e.value[..nf].iter().copied().fold(f64::NEG_INFINITY, f64::max);
             // The weighted tangents: a constant, and one price per coordinate.
+            let mut bound: f64 = w[..nf].iter().zip(&e.value).map(|(w, v)| w * v).sum();
+            let w = spread(w);
             let (gx, gy) = mix.prices(&e, &w);
             let mut a = [0.0; NF];
-            let mut bound: f64 = w[..nf].iter().zip(&e.value).map(|(w, v)| w * v).sum();
             for (v, x) in vars.iter().enumerate() {
                 bound -= gx[v] * at.x[v] + gy[v] * cur[v];
                 if x.one_plus.is_some() { a[ADD + x.slot] += gx[v]; } else { a[x.slot] += gx[v]; a[SCORED + x.slot] += gy[v]; bound -= gy[v] * at.y[v]; }
             }
-            a[COST] = w[nf - 1] / remaining;
+            a[COST] = w[own - 1] / remaining;
             bound -= a[COST] * at.cost;
             // Each main's priced curves, against the line through its lower hull at the mix.
             for k in 0..mains {

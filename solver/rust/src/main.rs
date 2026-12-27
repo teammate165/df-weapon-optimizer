@@ -84,6 +84,9 @@ struct QuickSpec {
     /// Experiment: the stat is the goal and the recoil cap a budget, in one search to an exact proof (`single_search`).
     #[serde(default)]
     single: bool,
+    /// Percent for percent: the least felt recoil times the stat, the recoil cap a ceiling (`trade_search`).
+    #[serde(default)]
+    trade: bool,
     /// Also find up to two alternates (`quick_alternates`).
     #[serde(default)]
     alternates: Option<QuickAlternates>,
@@ -624,7 +627,9 @@ fn solve(args: &[String]) -> Result<i32, String> {
             // Max goes first; alternates get at least a quarter of the time.
             let own = Options { seconds: opts.seconds * if quick_alternates.is_some() { 0.75 } else { 1.0 }, ..opts.clone() };
             let begun = std::time::Instant::now();
-            let (out, limit, below) = if q.single {
+            let (out, limit, below) = if q.trade {
+                trade_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget)?
+            } else if q.single {
                 single_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget)?
             } else {
                 quick_search(&prepared, &mut bounder, &legality, own, q)?
@@ -834,7 +839,7 @@ fn single_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Optio
     let goal = solver::objective::Objective::parse(p, &[list[1].clone(), list[0].clone()])?;
     let stock = goal.stock_primary;
     let mut eval = evaluator(b.eval.limits.clone(), goal)?;
-    eval.best_so_far = Some((i, Arc::new(std::sync::atomic::AtomicU64::new(value.to_bits()))));
+    eval.best_so_far = Some(solver::boxeval::BestSoFar { stat: i, goal: Arc::new(std::sync::atomic::AtomicU64::new(value.to_bits())), loss_floor: None, precision: 1.0 });
     let one = Bounder::new(p, legality, eval, budget)?;
     let mut out = Search::new(p, &one, legality, Options { first: false, seconds: left(), ..opts.clone() }).run()?;
     // The least goal value of any node still open; rounded down past the scaling to a loss.
@@ -854,6 +859,101 @@ fn single_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Optio
     let below = if out.proven[0] { value } else { open.unwrap_or(0.0).min(value) };
     eprintln!("single: {value:.4} proven {} none below {below:.4} {} nodes {:.1} s", out.proven[0], out.total_nodes, started.elapsed().as_secs_f64());
     out.max = Some(row);
+    Ok((out, value, below))
+}
+
+/// Felt recoil grows by this factor over one band of `trade_search`. Any value is exact.
+const TRADE_BAND: f64 = 1.08;
+
+/// The build with the least felt recoil times `q.stat` within the limits, then the least recoil (exact at `q.precision` 1). The recoil range, from the
+/// proven least loss to the cap, is searched in bands that share the best build: a band answers only for its own builds, so
+/// the stat may be at most best / (felt recoil at the band's foot). Returns the outcome, that build's stat and the greatest
+/// goal value proven to have no build below it. The row carries Lowest Recoil's loss and handling.
+fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options, q: &QuickSpec,
+    evaluator: &dyn Fn(Limits, solver::objective::Objective) -> Result<Evaluator, String>, budget: f64) -> Result<(solver::search::Outcome, f64, f64), String> {
+    let i = b.eval.limits.stats.iter().position(|s| s.id == q.stat && !s.minimum).ok_or("quick needs a stat limit on its stat, lower is better")?;
+    let cap = b.eval.limits.recoil_max.ok_or("a trade needs a recoil cap")?;
+    if !(q.precision >= 1.0) || !opts.max_only || opts.resume.is_some() || q.alternates.is_some() || b.eval.weights != solver::scorer::default_weights(&p.model.perceived) {
+        return Err("a trade needs a precision of at least 1, max_only and the default weights, and has no alternates or resume".into());
+    }
+    let started = std::time::Instant::now();
+    let left = || if opts.seconds > 0.0 { (opts.seconds - started.elapsed().as_secs_f64()).max(0.01) } else { 0.0 };
+    let over = || STOP_ASKED.load(AtomicOrdering::SeqCst) || opts.seconds > 0.0 && started.elapsed().as_secs_f64() >= opts.seconds;
+    let any = b.eval.limits.stats[i].limit;
+    // The least recoil: the bands' foot, and a first build.
+    let mut out = Search::new(p, b, legality, Options { seconds: left(), ..opts.clone() }).run()?;
+    clear_own_stop(&opts);
+    let least = if out.proven[0] { out.max.as_ref().map(|r| r.loss) } else { out.open_bound[0] };
+    let Some(steady) = out.max.take() else {
+        let below = if out.proven[0] { any } else { 0.0 };
+        out.proven[0] = false;
+        return Ok((out, any, below));
+    };
+    let pace = limited_value(p, b, i, &steady)?;
+    let goal_of = |loss: f64, pace: f64| loss.sqrt() * pace;
+    let (mut best, mut value);
+    // A local search from the least recoil to the fastest build near the cap: the best goal it passes.
+    let seen = std::cell::RefCell::new((steady.clone(), pace));
+    solver::search::quicken(p, b, legality, &opts, i, steady, pace, &|b, r| {
+        let pace = limited_value(p, b, i, r)?;
+        let mut seen = seen.borrow_mut();
+        if goal_of(r.loss, pace) < goal_of(seen.0.loss, seen.1) {
+            *seen = (r.clone(), pace);
+        }
+        Ok(pace)
+    }, &over, q.pairs)?;
+    (best, value) = seen.into_inner();
+    b.eval.set_limit(i, any);
+    let specs = [format!("trade:{}", q.stat), "perceivedRecoil".into()].map(|stat| solver::objective::TermSpec { stat, direction: "lower".into() });
+    let goal = Arc::new(std::sync::atomic::AtomicU64::new(goal_of(best.loss, value).to_bits()));
+    let mut eval = evaluator(b.eval.limits.clone(), solver::objective::Objective::parse(p, &specs)?)?;
+    let stock = eval.objective.stock_primary;
+    eval.best_so_far = Some(solver::boxeval::BestSoFar { stat: i, goal: goal.clone(), loss_floor: Some(cap), precision: q.precision });
+    let mut one = Bounder::new(p, legality, eval, budget)?;
+    let foot = least.filter(|x| *x > 0.0).ok_or("a trade needs a least recoil above 0")?.min(cap);
+    eprintln!("trade: least recoil {foot:.4} proven {}, first goal {:.4} {:.1} s", out.proven[0], goal_of(best.loss, value), started.elapsed().as_secs_f64());
+    // Band edges as losses, the highest first.
+    let count = ((cap / foot).ln() / (2.0 * TRADE_BAND.ln())).ceil().max(1.0) as usize;
+    let edge = |k: usize| if k == 0 { cap } else if k == count { foot } else { cap * (foot / cap).powf(k as f64 / count as f64) };
+    let (mut proven, mut nodes, mut open) = (true, out.total_nodes, f64::INFINITY);
+    let mut order: Vec<usize> = (0..count).collect();
+    // The band of the best build first: a better one there helps every other band.
+    let home = (0..count).position(|k| best.loss >= edge(k + 1)).unwrap_or(count - 1);
+    order.sort_by_key(|k| k.abs_diff(home));
+    for k in order {
+        if over() {
+            (proven, open) = (false, 0.0);
+            break;
+        }
+        one.eval.limits.recoil_max = Some(edge(k));
+        one.eval.best_so_far.as_mut().unwrap().loss_floor = Some(edge(k + 1));
+        let mut band = Search::new(p, &one, legality, Options { first: false, seconds: left(), ..opts.clone() }).run()?;
+        nodes += band.total_nodes;
+        if !band.proven[0] {
+            proven = false;
+            open = open.min(band.open_bound[0].map_or(0.0, |loss| loss * stock / 100.0 * (1.0 - 1e-12)));
+        }
+        if let Some(r) = band.max.take() {
+            let own = goal_of(best.loss, value);
+            let got = r.tail.values()[0];
+            let (mounted, _) = p.graph.mount(&p.model.mounts, &r.config)?;
+            let (loss, tail) = b.exact_unlimited(p, &mounted, &r.tunes)?.ok_or("the found build cannot be scored")?;
+            let r = solver::tune::Row { loss, tail, ..r };
+            // Equal goals: recoil, then price, as inside a band; Lowest Recoil's handling does not count.
+            let tied = solver::tune::Row { tail: best.tail, ..r.clone() };
+            if got < own || got == own && solver::tune::compare_rows(&tied, &best) == std::cmp::Ordering::Less {
+                value = limited_value(p, b, i, &r)?;
+                best = r;
+            }
+        }
+        eprintln!("trade: band {k} felt {:.2} to {:.2} proven {} goal {:.4} {} nodes {:.1} s", edge(k + 1).sqrt(), edge(k).sqrt(), band.proven[0], goal_of(best.loss, value), band.total_nodes, started.elapsed().as_secs_f64());
+    }
+    out.proven[0] = proven;
+    out.total_nodes = nodes;
+    let below = goal_of(best.loss, value) / q.precision;
+    let below = if proven { below } else { open.min(below) };
+    b.eval.set_limit(i, value);
+    out.max = Some(best);
     Ok((out, value, below))
 }
 

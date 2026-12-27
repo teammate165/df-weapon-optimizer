@@ -95,7 +95,7 @@ export const detailedStats = {
       ['ratioToBase', ['div', num(1), ['mul', value('GMovement_WalkSpeed', read('movement', 'walkSpeedCmPerSecond')),
         ['add', num(1), value('GMovement_ADSSpeed', read('movement', 'adsMovementModifier'))]]]]]],
     feeds: {handling: 'higher'}, hidden: true},
-  // aimPace with sprint-to-fire added to ADS time: All-Round minimizes it (tools/all_round.mjs).
+  // aimPace with sprint-to-fire added to ADS time: All-Round trades recoil for it (tools/all_round.mjs).
   snapPace: {label: 'ADS time, sprint to fire and movement', unit: '%', direction: 'max', path: ['handling', 'snapPace'],
     value: ['mul', num(50), ['add', ['ratioToBase', ['add', value('GAiming_ADSTime', read('aiming', 'adsOnTimeSeconds')),
       value('GSprintToFireTime', read('weapon', 'timings', 'sprintToFireSeconds'))]],

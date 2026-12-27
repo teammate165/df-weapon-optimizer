@@ -1,12 +1,13 @@
-// All-Round (user, 2026-12-27; docs/research/2026-12-27-acceptable-recoil.md): the fastest build (`snapPace`: ADS time, sprint
-// to fire and ADS movement speed) whose recoil still lets the eyes stay on the enemy. Proof of concept, not deployed.
+// All-Round (user, 2026-12-27; docs/research/2026-12-27-one-search.md): the best trade of felt recoil for speed (`snapPace`:
+// ADS time, sprint to fire and ADS movement speed), percent for percent, so the least felt recoil times pace, under a recoil
+// limit that still lets the eyes stay on the enemy. Proof of concept, not deployed.
 // Host-neutral: no Node APIs.
 import {QUICK_SWAY} from './quick_build.mjs';
 
 // Felt recoil limits, tried in order. Full auto: shares of a stock AKM's; burst and single fire, whose patterns only
 // compare with the weapon's own: a share of its stock recoil.
-export const ALL_ROUND_LEVELS = Object.freeze({AKM: [0.30, 0.35], own: [0.55]});
-// Certified: nothing that fits is over 3% faster.
+export const ALL_ROUND_LEVELS = Object.freeze({AKM: [0.35], own: [0.55]});
+// Certified: no build that fits trades over 3% better.
 export const ALL_ROUND_PRECISION = 1.03;
 // A pace every build beats (100 is stock).
 const ANY_PACE = 1000;
@@ -23,7 +24,7 @@ export function allRoundTries({pack, scorer, solverRequest, limits = {}}) {
   return ALL_ROUND_LEVELS[base].map(level => {
     const recoilMax = 100 * level ** 2 / (base === 'AKM' ? scorer.solverPlan.normalizer : 1);
     return {base, level, recoilMax, limits: own, request: {...request, stat_limits: own, recoil_max: recoilMax, max_only: true,
-      quick: {stat: 'snapPace', precision: ALL_ROUND_PRECISION, pairs: true}}};
+      quick: {stat: 'snapPace', precision: ALL_ROUND_PRECISION, pairs: true, trade: true}}};
   });
 }
 

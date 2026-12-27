@@ -113,6 +113,8 @@ pub struct TermSpec {
 pub enum Term {
     /// Lowest Recoil's weighted loss (`scorer::objectives`); in a Custom list, at the default weights.
     RecoilLoss,
+    /// Percent for percent (`trade:<stat>`): felt recoil, the square root of that loss, times a detailed stat; lower is better.
+    Trade { stat: usize },
     /// Lowest Recoil's handling tiebreak.
     Handling,
     /// A main attribute (`mainAttr[k]`, the bucket over its raw base, as floors read it).
@@ -170,7 +172,7 @@ impl Objective {
 
     /// Does a Custom list hold the perceived recoil entry (Lowest Recoil's loss at the default weights)?
     pub fn has_recoil(&self) -> bool {
-        self.custom && std::iter::once(&self.primary).chain(&self.tail).any(|t| matches!(t, Term::RecoilLoss))
+        self.custom && std::iter::once(&self.primary).chain(&self.tail).any(|t| matches!(t, Term::RecoilLoss | Term::Trade { .. }))
     }
 
     /// Validate a Custom priority list (`objective` on the request line) against the model.
@@ -189,7 +191,13 @@ impl Objective {
                 "higher" => true,
                 other => return Err(format!("objective direction must be lower or higher, not {other}")),
             };
-            if s.stat == "perceivedRecoil" {
+            if let Some(id) = s.stat.strip_prefix("trade:") {
+                let stat = m.detailed_stats.iter().position(|d| d.id == id && d.available && d.direction == "max").ok_or_else(|| format!("{id} cannot be traded for recoil"))?;
+                if higher || i > 0 {
+                    return Err("a trade goes first and can only be lowered".into());
+                }
+                terms.push(Term::Trade { stat });
+            } else if s.stat == "perceivedRecoil" {
                 if higher {
                     return Err("perceivedRecoil can only be lowered".into());
                 }
@@ -306,6 +314,7 @@ impl Objective {
     fn raw(&self, p: &Prepared, state: &State, t: &Term, recoil: (f64, f64)) -> Result<f64, String> {
         Ok(match t {
             Term::RecoilLoss => recoil.0,
+            Term::Trade { stat } => recoil.0.sqrt() * stats::value(p, state, &p.model.detailed_stats[*stat].value)?.num(),
             Term::Handling => recoil.1,
             Term::Main { target, base, .. } => state.numeric.value(*target, *base),
             Term::Detailed { stat, .. } => stats::value(p, state, &p.model.detailed_stats[*stat].value)?.num(),

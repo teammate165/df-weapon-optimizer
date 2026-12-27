@@ -48,6 +48,37 @@ Site settings (Operations), All-Round's first recoil limit, native, one run each
 
 **Verdict:** sound on every check, and it works on all five guns. Speed is mixed; optimizing comes next.
 
-**Next goal, proposed (user, 2026-12-27, "rather good actually"):** percent for percent, the least felt recoil × pace, with the recoil limit as a ceiling. Not built.
+**Next goal** (user, 2026-12-27): percent for percent, [below](#percent-for-percent).
 
 - Not run: `verify_rust`, `diff_rust`, the browser build, Detonation and Warfare on whole guns.
+
+## Percent for percent
+
+**Goal** (user, 2026-12-27): the least felt recoil × `snapPace` under one ceiling: 35% of a stock AKM's felt recoil, or 55% of own stock for burst and single fire. Giving up 1% more recoil must buy over 1% more speed. `quick.trade` (`trade_search`, `solver/rust/src/main.rs`); All-Round sends it on branch `one-search` only.
+
+**How:** the recoil range, from the proven least to the ceiling, is cut into bands of 8% felt recoil. Each band is one search, and all share the best score so far.
+
+**Why it is sound**
+- In a band whose least recoil is R, a build that scores as well as the best has `snapPace` ≤ best / √R. That is the live speed limit, with 1e-12 of slack. A build with less recoil than R may be cut there, but another band covers it.
+- Node bound: √(least recoil) × least pace. Both steps only grow with their inputs.
+- Priced bound: ½·ln(recoil) + ln(pace) is a sum of the forms it already has. A flat form becomes a log through its chord, which lies below the log over the band.
+- The ordering is score, recoil, price, then the smallest key, inside a band and between bands.
+
+**Checks**
+- Brute force (`tests/native_oracle.mjs --trade`): 89 fixtures, 1,346 questions, all equal.
+- Real guns with random banned parts, attachment budgets and ceilings, against the unchanged solver's least recoil at eight speeds: 76 agree, 0 wrong, 41 ran out of time.
+- Two solvers broken on purpose: a priced sum 2% too high was caught by the random cases (8 times), a speed limit 2% too low by brute force only.
+- `tests/all_round.mjs` and `cargo test` pass; Low Recoil still certifies its five guns.
+- Not run: `verify_rust`, `diff_rust`, the browser and its WebAssembly build, Detonation and Warfare on whole guns, the other weapons.
+
+**Results** (3% margin on the score; native, one run each)
+
+| Gun | Felt recoil | ADS | 30 s, 1 thread: score above the best known | Proven |
+|---|---:|---:|---:|---|
+| MP5 | 31.3% | 184 ms | 0.9% | 3.8 s, 1 thread |
+| K416 | 32.9% | 166 ms | 1.0% | 48.2 s, 1 thread |
+| SR-25 | 44.6% of own | 188 ms | 0.8% | 55.9 s, 7 threads |
+| SCAR-H | 32.7% | 160 ms | 0.1% | 76.4 s, 7 threads |
+| M4A1 | 26.2% | 183 ms | 3.3% | 61.2 s, 20 threads |
+
+**Verdict:** sound on every check, and it stops where the earlier table put it. Too slow: on one thread only the MP5 is proven in 30 s. Most of the time goes to the bands below the best build, where the limit on speed is loose.

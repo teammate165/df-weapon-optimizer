@@ -193,6 +193,33 @@ pub(crate) struct Mapping {
     pub(crate) lo: i64,
 }
 
+/// The best goal value found so far (f64 bits). It only falls, and every row it cuts ranks after a row already offered.
+#[derive(Clone)]
+pub struct BestSoFar {
+    /// The upper stat limit the goal reads (index into `limits.stats`).
+    pub stat: usize,
+    pub goal: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// None: the goal is the stat. Some: it is felt recoil times the stat, and this search answers only for builds whose
+    /// recoil loss is at least this (above 0).
+    pub loss_floor: Option<f64>,
+    /// Builds below the best goal by less than this factor may be cut; 1 is exact.
+    pub precision: f64,
+}
+
+impl BestSoFar {
+    /// Nothing cut here is below this.
+    pub fn goal(&self) -> f64 {
+        f64::from_bits(self.goal.load(std::sync::atomic::Ordering::Relaxed)) / self.precision
+    }
+    /// The stat's greatest value in a build that ranks at or before the best one.
+    fn stat_limit(&self) -> f64 {
+        match self.loss_floor {
+            None => self.goal(),
+            Some(floor) => self.goal() / floor.sqrt() * (1.0 + 1e-12),
+        }
+    }
+}
+
 /// Per-request bound evaluator: scored target ids, relevant mappings and their curve tables.
 pub struct Evaluator {
     pub target_ids: [u32; SCORED],
@@ -213,9 +240,8 @@ pub struct Evaluator {
     pub velocity_layers: Vec<(u32, usize)>,
     /// Each limited detailed stat as an interval expression over a box, with its limit.
     pub(crate) stat_bounds: Vec<(BExpr, f64, bool)>,
-    /// One search (`QuickSpec::single`): the upper limit that is also the goal, by index, and the best value found so far
-    /// (f64 bits). It only falls, and every row it cuts ranks after a row already offered.
-    pub best_so_far: Option<(usize, std::sync::Arc<std::sync::atomic::AtomicU64>)>,
+    /// One search (`QuickSpec::single`, `trade`): what the best build found so far rules out.
+    pub best_so_far: Option<BestSoFar>,
     /// Box slots each limited stat reads, in `stat_bounds` order.
     stat_slots: Vec<Vec<usize>>,
     /// Floors: (index into `mains`, base, minimum), in request order.
@@ -262,6 +288,7 @@ enum ObjBound {
     Expr(BExpr),
     Main(usize, f64),
     Recoil,
+    Trade(BExpr),
 }
 
 /// A value set of a JavaScript expression over a box: finite or infinite numbers inside `iv` (None: no number),
@@ -534,7 +561,7 @@ impl Evaluator {
         let mut tail_reads = Vec::new();
         let mut tail_span = false;
         for (i, term) in obj_list.iter().enumerate() {
-            let crate::objective::Term::Detailed { stat, .. } = term else { continue };
+            let (crate::objective::Term::Detailed { stat, .. } | crate::objective::Term::Trade { stat }) = term else { continue };
             let e = &m.detailed_stats[*stat].value;
             obj_recoil |= crate::objective::reads_recoil(e);
             if i == 0 {
@@ -733,6 +760,8 @@ impl Evaluator {
                 (ObjBound::Expr(compile(&m.detailed_stats[*stat].value, p, reachable, &slot_of, &velocity_layers, &default_of, &profiles)), *higher),
             crate::objective::Term::Main { base, higher, .. } => (ObjBound::Main(mains_left.next().unwrap(), *base), *higher),
             crate::objective::Term::RecoilLoss => (ObjBound::Recoil, false),
+            crate::objective::Term::Trade { stat } =>
+                (ObjBound::Trade(compile(&m.detailed_stats[*stat].value, p, reachable, &slot_of, &velocity_layers, &default_of, &profiles)), false),
             _ => unreachable!("Custom lists hold main and detailed stats and perceived recoil only"),
         }).collect();
         let ads = aiming
@@ -773,7 +802,7 @@ impl Evaluator {
             limits,
             velocity_layers,
             reads_refs: stat_bounds.iter().any(|(e, _, _)| e.reads_refs())
-                || obj_terms.iter().any(|(t, _)| matches!(t, ObjBound::Expr(e) if e.reads_refs())),
+                || obj_terms.iter().any(|(t, _)| matches!(t, ObjBound::Expr(e) | ObjBound::Trade(e) if e.reads_refs())),
             stat_bounds,
             best_so_far: None,
             stat_slots,
@@ -816,7 +845,7 @@ impl Evaluator {
         let mut v = Vec::new();
         // Custom: perceived recoil below the first entry is a tiebreak (`tail_targets`). As loss inputs, every recoil
         // slider of M4A1 [ADS time, perceived recoil] became a loss control: no certificate in 150 s (2026-12-21).
-        if !self.objective.custom || matches!(self.objective.primary, crate::objective::Term::RecoilLoss) {
+        if !self.objective.custom || matches!(self.objective.primary, crate::objective::Term::RecoilLoss | crate::objective::Term::Trade { .. }) {
             self.recoil_targets(&mut v);
         }
         if self.limits.pattern_max.is_some() && !v.contains(&H) {
@@ -947,7 +976,7 @@ impl Evaluator {
     pub(crate) fn limit_at(&self, i: usize) -> f64 {
         let own = self.stat_bounds[i].1;
         match &self.best_so_far {
-            Some((k, best)) if *k == i => own.min(f64::from_bits(best.load(std::sync::atomic::Ordering::Relaxed))),
+            Some(best) if best.stat == i => own.min(best.stat_limit()),
             _ => own,
         }
     }
@@ -1255,6 +1284,16 @@ impl Evaluator {
                 ObjBound::Main(k, base) => {
                     let start = jsmath::or_zero(*base);
                     (start + b.mains[*k].0 as f64, start + b.mains[*k].1 as f64)
+                }
+                // Each factor at its least; square root and product are monotone, rounding included.
+                ObjBound::Trade(e) => {
+                    let pace = e.eval(tb, b.profile, b.refs.as_ref()).iv?;
+                    let (lower, _) = self.recoil_lower(p, value, b);
+                    let loss = objectives(&lower, &p.baseline, &self.weights, &p.model.perceived).map_or(f64::NEG_INFINITY, |r| r.0);
+                    if check_limits && self.limits.recoil_max.is_some_and(|cap| loss > cap) {
+                        return None;
+                    }
+                    (if loss > 0.0 && pace.lo > 0.0 { loss.sqrt() * pace.lo } else { 0.0 }, f64::INFINITY)
                 }
                 // Perceived recoil (lower only): the Lowest Recoil loss bound at the default weights.
                 ObjBound::Recoil => {

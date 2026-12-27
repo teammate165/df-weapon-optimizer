@@ -448,8 +448,8 @@ function drawGraph(){
 // Presets share controls, constraints and solution rendering; add display metadata here.
 const presetTemplates={
  recoil:{title:'Low Recoil',summary:'The fastest aiming build within 2% of the lowest felt recoil. For the lowest itself, use Custom with Perceived recoil.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
- // The Low Recoil score at its default weights, as a limit on the fastest build (tools/all_round.mjs).
- allround:{title:'All-Round',summary:'The fastest build (ADS time, sprint to fire and ADS movement speed) with recoil you need not watch: at most 30% of a stock AKM\'s felt recoil, or 35% if the weapon can\'t reach that. Burst and single fire: at most 55% of the weapon\'s own stock recoil. A weapon that can\'t reach its limit gets the Low Recoil build.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
+ // The Low Recoil score at its default weights, traded for speed under a limit (tools/all_round.mjs).
+ allround:{title:'All-Round',summary:'The best trade of recoil for speed (ADS time, sprint to fire and ADS movement speed): it gives up 1% more felt recoil only for over 1% more speed, and never passes 35% of a stock AKM\'s felt recoil. Burst and single fire: at most 55% of the weapon\'s own stock recoil. A weapon that can\'t reach its limit gets the Low Recoil build.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // No weights: the priority list (custom-objective.js) is the objective.
  custom:{title:'Custom',defaults:{},labels:{},field:'objective'}
 };

@@ -451,8 +451,9 @@ const report = [];
 // same three-position tune grid, at the default weights (camera weighted), at camera 0, at kick only and at camera only. Every phase must be
 // certified, match the exhaustive optimum's price and scores, take the canonical (smallest key) tied build, and
 // replay natively.
-// --one-search: only the one-search question (`QuickSpec::single`), on every fixture; --binary=<exe> to test another build.
-const oneSearch = options.includes('--one-search');
+// --one-search: only the one-search question (`QuickSpec::single`), on every fixture; --trade: the same for percent for
+// percent (`QuickSpec::trade`); --binary=<exe> to test another build.
+const trade = options.includes('--trade'), oneSearch = trade || options.includes('--one-search');
 let oneSearchCases = 0;
 const rustBinary = optionValue('binary') ?? fileURLToPath(new URL('../solver/target/release/solver' +
   (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
@@ -663,6 +664,7 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
       });
       if (!limitsMet) continue;
       const values = objective.map(term => b.stats[term.stat]);
+      if (trade) values[0] *= Math.sqrt(values[1]);
       if (!values.every(Number.isFinite)) continue;
       const keys = objective.map((term, i) => key(term, values[i]));
       const loss = !valid ? keys[0] : objective[0].direction === 'higher' ? 200 - 100 * values[0] / stock : 100 * values[0] / stock;
@@ -684,7 +686,7 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
         const allowed = rows.filter(row => row.tail[1] <= cap && (breath === null || row.breath <= breath)), best = allowed.sort(lex)[0];
         const run = spawnSync(rustBinary, ['solve', '--model', file, '--threads', threads, '--seconds', '0', '--request', JSON.stringify({ weights: mixedWeights, max_only: true,
           stat_limits: { ...stat_limits, ...(breath !== null && { breath }), snapPace: stat_limits.snapPace ?? 1e6 }, minimum_stats: minimums, recoil_max: cap,
-          ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}), quick: { stat: 'snapPace', precision: 1.03, pairs: true, single: true } })], { encoding: 'utf8', maxBuffer: 1 << 28 });
+          ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}), quick: { stat: 'snapPace', precision: 1, pairs: true, [trade ? 'trade' : 'single']: true } })], { encoding: 'utf8', maxBuffer: 1 << 28 });
         const context = JSON.stringify({ id, mode, cap, breath, threads, best });
         assert.equal(run.status === 0 || !best, true, `one search: exit ${run.status} ${run.stderr.slice(-400)} ${context}`);
         const out = JSON.parse(run.stdout), [got] = out.results;
@@ -693,7 +695,7 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
           assert(!got && out.quick.none_below === (stat_limits.snapPace ?? 1e6), 'one search found or missed a proof of nothing ' + context);
           continue;
         }
-        assert.deepEqual([got?.status, got?.detailedValues.snapPace, got?.loss, got?.cost], ['certified', best.tail[0], best.tail[1], best.cost], 'one search ' + context);
+        assert.deepEqual([got?.status, got?.detailedValues.snapPace * (trade ? Math.sqrt(got.loss) : 1), got?.loss, got?.cost], ['certified', best.tail[0], best.tail[1], best.cost], 'one search ' + context);
         const tied = allowed.filter(other => lex(other, best) === 0).map(other => other.configKey).sort();
         assert.equal(ordinaryConfigKey(got.config), tied[0], 'one search did not take the canonical tied build ' + context);
       }

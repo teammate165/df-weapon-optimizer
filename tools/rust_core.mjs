@@ -201,7 +201,7 @@ async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, pr
   return out;
 }
 
-/** All-Round: the fastest build at the first recoil limit a build can meet, or Low Recoil's result when none can.
+/** All-Round: the best trade at the first recoil limit a build can meet, or Low Recoil's result when none can.
  * `out.all_round`: {base, level, felt}, `level` null for that fallback. */
 async function solveAllRound({solve, seconds, signal, ...context}) {
   const {pack, mode, weights, modules} = context, started = performance.now();
@@ -212,7 +212,7 @@ async function solveAllRound({solve, seconds, signal, ...context}) {
     const out = await solve(request, left(), true), [row] = out.results;
     if (provenEmpty(out)) continue;
     if (out.stopped) out.ignored_stat_limits = ignoredStatLimits(pack, limits);
-    // The claim is the speed; the solver's flag also covers its last step, less recoil at that speed, which may be cut short.
+    // The claim is the trade.
     out.search_complete = row?.status === 'certified' && !out.stopped;
     checkResult(out, {...context, limits});
     if (!row) return out;
@@ -320,7 +320,7 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
       components, config: build.config, tunes, mounted: build.mounted,
       ...(details && {detailedValues: details.detailedValues}), label: row.label, ...(row.differences && {differences: row.differences}), ...(row.versus_max && {versus_max: row.versus_max}), budget: budget ?? null,
       status: 'best_found', certified: row.certified, gap,
-      proof: out.all_round?.level && row.certified ? `Certified: within ${Math.round(100 * (ALL_ROUND_PRECISION - 1))}% of the fastest` : row.proof,
+      proof: out.all_round?.level && row.certified ? `Certified: within ${Math.round(100 * (ALL_ROUND_PRECISION - 1))}% of the best trade` : row.proof,
       recoil_path: timedRecoil(pack, build, tunes, request, modules)};
   });
   const searchComplete = out.search_complete !== false && !out.interrupted;
