@@ -112,3 +112,10 @@ The other seven stop below it either way; their small changes are inside the 3% 
 | none | 41.0% | 209 ms | 3.17 m/s |
 
 With it and no ceiling, the trade still picks that barrel (43.1%, 204 ms). To test in game: the 41.0% build.
+
+**Second look** (user, 2026-12-28): the Vector's main issue is side to side wobble and "a big jolt at the end" with a 40-round magazine; the 41% AKM is "too bouncy"; the CI-19 "was actually fine". This rejects climb per second as the cause: the CI-19 is second there.
+
+- **Wobble:** the score takes the farthest sideways offset, not the distance travelled. Sideways travel over 20 shots, model units: AKM with the Performance Barrel 3.06, Vector 2.92; the other seven chart guns 1.25 to 1.74 (CI-19 1.74), the AKM without that barrel 1.26 to 1.46. The two patterns the user disliked are the two far above the rest. By farthest offset they are 0.92 and 0.80, no more than the PTR-32 (0.90), which was fine.
+- **Jolt:** the score stops at shot 20. In the model the Vector's pattern starts over at shot 30: climb per shot goes from about 0.2 to 0.56, with the opening's sideways flips.
+- **Ceiling:** the AKM without the barrel was acceptable at 35% (2026-12-27) and too bouncy at 41%, so the ceiling stays. The 41% build has the highest pattern term of the set; its kick term is not (MP5), so the cause of the bounce is open.
+- **Proposed, not built:** count sideways travel, and more than 20 shots. Both change Low Recoil too and need the sideways weight checked against the earlier in-game pairs.
