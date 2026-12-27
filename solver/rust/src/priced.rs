@@ -15,12 +15,21 @@ const P: usize = 2 * SCORED;
 const COST: usize = P + MAX_MAINS;
 /// Addend sum per slot (read by `one_plus` variables).
 const ADD: usize = COST + 1;
-const NF: usize = ADD + SCORED;
+/// Laser points per main over the one sure to be mounted (`Priced::lasers`).
+const LASER: usize = ADD + SCORED;
+const NF: usize = LASER + MAX_MAINS;
 /// Above every float rounding here (`Fround` is the coarsest, 6e-8 a step); the chart's own rounding is in `Ctx::loss`.
 const MARGIN: f64 = 1e-6;
 /// Tangent points tried per node, and moves of the mix between two: speed only (fewer leave nodes open).
 const ROUNDS: usize = 8;
 const STEPS: usize = 5;
+/// How far from a corner of a main's curve its slope is rounded off, in main points: speed only.
+const CORNER: f64 = 1.0;
+/// Pieces a node's slider ranges are cut into at most, and the violation of a mix worth another cut: speed only.
+const PIECES: usize = 24;
+const GAP: f64 = 1e-3;
+/// The same before a tuning, which costs far more than many cuts.
+const DEEP: (usize, f64) = (400, 2e-5);
 
 type Part = Vec<(usize, f64, f64)>;
 
@@ -28,6 +37,9 @@ pub struct Priced {
     fixed: Vec<Part>,
     controls: Vec<Vec<Vec<Part>>>,
     cost: Vec<f64>,
+    /// The laser bonus each node brings to each main: only the strongest mounted one counts, at most the strongest that is
+    /// sure to be mounted plus what each other laser has over it.
+    lasers: Vec<[i64; MAX_MAINS]>,
     /// Per node: its choice in its decision group (0: none), and whether it can be mounted without being bought.
     choice: Vec<usize>,
     stock: Vec<bool>,
@@ -81,17 +93,25 @@ const MF: usize = 40;
 
 /// A mix of choices in the variables' own coordinates: each one's Mult_A (`one_plus`: addend) sum and ln Mult_C.
 #[derive(Clone, Copy)]
-struct Point { x: [f64; MV], y: [f64; MV], total: [f64; MAX_MAINS], cost: f64 }
-impl Default for Point { fn default() -> Self { Point { x: [0.0; MV], y: [0.0; MV], total: [0.0; MAX_MAINS], cost: 0.0 } } }
+struct Point { x: [f64; MV], y: [f64; MV], total: [f64; MAX_MAINS], laser: [f64; MAX_MAINS], cost: f64 }
+impl Default for Point { fn default() -> Self { Point { x: [0.0; MV], y: [0.0; MV], total: [0.0; MAX_MAINS], laser: [0.0; MAX_MAINS], cost: 0.0 } } }
 impl Point {
     fn moved(&self, to: &Point, from: &Point, step: f64, nv: usize) -> Point {
         let mut q = *self;
         for v in 0..nv { q.x[v] += step * (to.x[v] - from.x[v]); q.y[v] += step * (to.y[v] - from.y[v]); }
-        for k in 0..MAX_MAINS { q.total[k] += step * (to.total[k] - from.total[k]); }
+        for k in 0..MAX_MAINS { q.total[k] += step * (to.total[k] - from.total[k]); q.laser[k] += step * (to.laser[k] - from.laser[k]); }
         q.cost += step * (to.cost - from.cost);
         q
     }
 }
+
+/// Corners of the lower hull of a main's priced curves, and whether they go on flat below and above it. Laser points push a
+/// mix past the end of the range; charged at the last slope there, the prices stopped 4% short (PTR-32, 2026-12-28).
+#[derive(Clone)]
+struct Hull { at: Vec<usize>, flat: [bool; 2] }
+
+/// One part of a node's completions: those whose Mult_A sums lie in `tb`, and where its search for prices starts.
+struct Piece { tb: [TargetBox; SCORED], ban: Vec<u64>, at: Point, columns: Vec<(Point, f64)>, hulls: Vec<Hull> }
 
 /// Weights lean on the most violated limits; also the smooth maximum they are the slope of.
 fn weigh(value: &[f64], beta: f64) -> ([f64; MF], f64) {
@@ -190,6 +210,44 @@ impl Mix {
         }
         e.value[i] = (z.cost - self.remaining) / self.remaining;
         e
+    }
+
+    /// The mix's own values, without chords: per family its log form.
+    fn truth(&self, z: &Point, cur: &[f64; MV]) -> [f64; MF] {
+        let mut ln = [0.0; MV];
+        for (v, x) in self.vars.iter().enumerate() {
+            ln[v] = if let Some((k0, f)) = x.one_plus { (k0 + f * z.x[v] + cur[v]).ln() } else { (1.0 + z.x[v]).ln() + z.y[v] + cur[v] };
+        }
+        let mut out = [f64::NEG_INFINITY; MF];
+        for (o, f) in out.iter_mut().zip(&self.fams) {
+            *o = self.terms[f.from..f.to].iter().map(|&(c, a, z)| self.powers[a as usize..z as usize].iter().fold(c, |s, &(v, p)| s + p * ln[v]).exp()).sum::<f64>().ln();
+        }
+        out
+    }
+
+    /// The variable whose chord hides the most of the weighted values at `z`, and where to cut its range.
+    fn widest(&self, e: &Eval, w: &[f64; MF], z: &Point) -> Option<(usize, f64)> {
+        let mut raise = [0.0; MV];
+        let mut i = 0;
+        for (n, f) in self.fams.iter().enumerate() {
+            let log = w[i] / e.sums[n];
+            let flat = if f.planes.is_some() { w[i + 1] + w[i + 2] } else { 0.0 };
+            i += if f.planes.is_some() { 3 } else { 1 };
+            for t in f.from..f.to {
+                let g = e.terms[t] * (log + flat);
+                let (_, a, z) = self.terms[t];
+                for &(v, p) in &self.powers[a as usize..z as usize] { if p > 0.0 { raise[v] += g * p; } }
+            }
+        }
+        let hidden = |v: usize| {
+            let x = &self.vars[v];
+            if x.one_plus.is_some() || x.hi - x.lo < 1e-6 { return 0.0; }
+            let m = z.x[v].clamp(x.lo, x.hi);
+            raise[v] * ((1.0 + m).ln() - x.ln_lo - x.chord * (m - x.lo))
+        };
+        let v = (0..self.vars.len()).max_by(|&a, &b| hidden(a).total_cmp(&hidden(b)))?;
+        let x = &self.vars[v];
+        (hidden(v) > 1e-5).then(|| (v, z.x[v].clamp(x.lo + 0.2 * (x.hi - x.lo), x.hi - 0.2 * (x.hi - x.lo))))
     }
 
     /// The weighted tangents' slopes: per variable's `x`, and per its `y` and curve.
@@ -369,7 +427,7 @@ struct Slot { decision: usize, sure: bool, optional: bool, open: bool, items: Ve
 /// Is choice `c` (below 64) of group `g` ruled out?
 pub fn banned(ban: &[u64], g: usize, c: usize) -> bool { c < 64 && ban[g] >> c & 1 == 1 }
 
-fn tree(q: &Priced, ban: &[u64], b: &Bounder, s: &mut Session, g: usize, depth: usize, sure: bool, out: &mut Vec<Vec<Slot>>) -> usize {
+fn tree(q: &Priced, ban: &[u64], must: &[bool], b: &Bounder, s: &mut Session, g: usize, depth: usize, sure: bool, out: &mut Vec<Vec<Slot>>) -> usize {
     let me = out.len();
     out.push(Vec::new());
     if depth > 16 { return me; }
@@ -380,10 +438,10 @@ fn tree(q: &Priced, ban: &[u64], b: &Bounder, s: &mut Session, g: usize, depth: 
             let (lo, hi) = s.atom_bounds(b.nodes[n].active);
             if hi != 1 || open && !q.stock[n] && banned(ban, decision.unwrap(), q.choice[n]) { continue; }
             definite |= lo == 1;
-            let child = b.nodes[n].child.map(|c| tree(q, ban, b, s, c, depth + 1, sure && lo == 1, out));
+            let child = b.nodes[n].child.map(|c| tree(q, ban, must, b, s, c, depth + 1, sure && lo == 1, out));
             items.push((n, child));
         }
-        if !items.is_empty() { out[me].push(Slot { decision: decision.unwrap_or(usize::MAX), sure, optional: open || !definite, open, items }); }
+        if !items.is_empty() { out[me].push(Slot { decision: decision.unwrap_or(usize::MAX), sure, optional: if open { !must[decision.unwrap()] } else { !definite }, open, items }); }
     }
     me
 }
@@ -402,35 +460,43 @@ impl Priced {
             choice: p.model.mounts.nodes.iter().map(|n| legality.groups.iter().find(|g| g.path == n.path).and_then(|g| g.choices.iter().position(|c| c.item == n.item)).map_or(0, |c| c + 1)).collect(),
             stock: p.model.mounts.nodes.iter().map(|n| !matches!(n.default_mounted, crate::model::Ref::Const(v) if v == 0.0)).collect(),
             weapon: part(&b.weapon),
+            lasers: b.nodes.iter().map(|n| n.fixed.lasers.map(|l| l.1)).collect(),
             logs: b.eval.mappings.iter().map(|m| m.table.iter().map(|x| x.ln()).collect()).collect(),
         }
     }
 
-    fn item(&self, n: usize, child: Option<usize>, open: bool, a: &[f64; NF], t: &[Vec<Slot>], memo: &mut [f64]) -> f64 {
+    /// What a node's laser adds to main `k` over the sure one, when more of the main is wanted (`a`: the prices).
+    fn laser(&self, n: usize, k: usize, a: &[f64; NF], sure: &[(i64, i64); MAX_MAINS]) -> f64 {
+        if a[LASER + k] < 0.0 { (self.lasers[n][k] - sure[k].0).max(0) as f64 } else { 0.0 }
+    }
+
+    fn item(&self, n: usize, child: Option<usize>, open: bool, a: &[f64; NF], t: &[Vec<Slot>], memo: &mut [f64], sure: &[(i64, i64); MAX_MAINS]) -> f64 {
         if memo[n].is_nan() {
             memo[n] = score(&self.fixed[n], a) + if open { a[COST] * self.cost[n] } else { 0.0 }
                 + self.controls[n].iter().map(|c| c.iter().map(|x| score(x, a)).fold(f64::INFINITY, f64::min)).sum::<f64>()
-                + child.map_or(0.0, |c| self.least(c, a, t, memo, None));
+                + (0..MAX_MAINS).map(|k| a[LASER + k] * self.laser(n, k, a, sure)).sum::<f64>()
+                + child.map_or(0.0, |c| self.least(c, a, t, memo, None, sure));
         }
         memo[n]
     }
 
-    fn least(&self, g: usize, a: &[f64; NF], t: &[Vec<Slot>], memo: &mut [f64], mut z: Option<&mut [f64; NF]>) -> f64 {
+    fn least(&self, g: usize, a: &[f64; NF], t: &[Vec<Slot>], memo: &mut [f64], mut z: Option<&mut [f64; NF]>, sure: &[(i64, i64); MAX_MAINS]) -> f64 {
         let mut sum = 0.0;
         for s in &t[g] {
             let mut best = if s.optional { (0.0, None) } else { (f64::INFINITY, None) };
             for &(n, child) in &s.items {
-                let x = self.item(n, child, s.open, a, t, memo);
+                let x = self.item(n, child, s.open, a, t, memo, sure);
                 if x < best.0 { best = (x, Some((n, child))); }
             }
             sum += best.0;
             if let (Some(z), Some((n, child))) = (z.as_deref_mut(), best.1) {
                 take(&self.fixed[n], a, z);
+                for k in 0..MAX_MAINS { z[LASER + k] += self.laser(n, k, a, sure); }
                 if s.open { z[COST] += self.cost[n]; }
                 for c in &self.controls[n] {
                     if let Some(x) = c.iter().min_by(|x, y| score(x, a).total_cmp(&score(y, a))) { take(x, a, z); }
                 }
-                if let Some(c) = child { self.least(c, a, t, memo, Some(z)); }
+                if let Some(c) = child { self.least(c, a, t, memo, Some(z), sure); }
             }
         }
         sum
@@ -438,7 +504,8 @@ impl Priced {
 
     /// Is no build left below this node? None: the test does not apply. `cap`: the recoil cap to use.
     /// `ban`: per group, the choices already ruled out as bits; those ruled out here are added.
-    pub fn refutes(&self, p: &Prepared, b: &Bounder, s: &mut Session, selected: f64, cap: Option<f64>, tight: Option<&[f64]>, ban: &mut [u64]) -> Option<bool> {
+    pub fn refutes(&self, p: &Prepared, b: &Bounder, s: &mut Session, selected: f64, cap: Option<f64>, tight: Option<&[f64]>, ban: &mut [u64], deep: bool) -> Option<bool> {
+        let (most, gap) = if deep { DEEP } else { (PIECES, GAP) };
         let (mut acc, timing, items) = b.open_part(p, s, selected)?;
         for &n in &items { for c in &b.nodes[n].controls { acc = acc.plus(&c.hull); } }
         let bx = acc.to_box(&b.weapon, timing, b.relevant_mains);
@@ -507,7 +574,6 @@ impl Priced {
             let e = || f.0.iter().flat_map(|t| t.e.iter().filter(|x| x.0 == v).map(|x| x.1));
             if e().any(|x| x > 0.0) && (vars[v].one_plus.is_some() || e().any(|x| x < 0.0)) { return None; }
         } }
-        let ma: Vec<Iv> = vars.iter().map(|v| tb[v.slot].mult_a).collect();
         // Curves: (variable, main, value per main total from the box's least; its ln, but for `one_plus`).
         let mut curves: Vec<(usize, usize, Vec<f64>)> = Vec::new();
         for (j, m) in ev.mappings.iter().enumerate() {
@@ -525,9 +591,6 @@ impl Priced {
             let m = bx.targets[x.slot].mult_c;
             curves.iter().filter(|c| c.0 == v).fold((m.lo.max(1e-300), m.hi), |(l, h), c| (l * c.2.iter().copied().fold(f64::INFINITY, f64::min).exp(), h * c.2.iter().copied().fold(f64::NEG_INFINITY, f64::max).exp()))
         }).collect();
-        let mix = Mix::new(&vars, &ma, &other, &fams, remaining);
-        let mut t = Vec::new();
-        let root = tree(self, ban, b, s, b.root, 0, true, &mut t);
         // The mix of the choices so far, starting at the middle of the box.
         let mains = bx.mains.len();
         let mut at = Point::default();
@@ -538,125 +601,210 @@ impl Priced {
         }
         for k in 0..mains { at.total[k] = 0.5 * (bx.mains[k].0 + bx.mains[k].1) as f64; }
         let mut memo = vec![f64::NAN; b.nodes.len()];
-        let mut best = f64::NEG_INFINITY;
-        let mut columns: Vec<(Point, f64)> = Vec::with_capacity(ROUNDS);
         // Corners of each main's lower hull of its priced curves, and the segment a total lies in.
-        let mut hulls: Vec<Vec<usize>> = bx.mains.iter().map(|m| (0..=(m.1 - m.0) as usize).collect()).collect();
-        let segment = |h: &[usize], k: usize, total: f64| {
-            let x = (total - bx.mains[k].0 as f64).clamp(0.0, (bx.mains[k].1 - bx.mains[k].0) as f64);
-            let j = h.partition_point(|&c| (c as f64) < x).clamp(1, h.len().max(2) - 1);
-            if h.len() < 2 { (h[0], h[0], 0.0) } else { (h[j - 1], h[j], (x - h[j - 1] as f64) / (h[j] - h[j - 1]) as f64) }
+        let hulls: Vec<Hull> = bx.mains.iter().map(|m| Hull { at: (0..=(m.1 - m.0) as usize).collect(), flat: [true; 2] }).collect();
+        // As three corners' shares of the value and of the slope. Rounded off around a corner: a mix that is best right at
+        // one needs a slope between those of its two sides, and with either side's alone the prices stop improving.
+        let segment = |hull: &Hull, k: usize, total: f64| -> [(usize, f64, f64); 3] {
+            let h = &hull.at[..];
+            if h.len() < 2 { return [(h[0], 1.0, 0.0), (h[0], 0.0, 0.0), (h[0], 0.0, 0.0)]; }
+            let x = total - bx.mains[k].0 as f64;
+            // At an end that goes on flat: past it the value stays, and around it the slope fades out.
+            for (high, _) in hull.flat.iter().enumerate().filter(|f| *f.1) {
+                let (c, l) = if high == 1 { (h[h.len() - 1], h[h.len() - 2]) } else { (h[0], h[1]) };
+                let n = c.abs_diff(l) as f64;
+                // `u`: how far past the end.
+                let (sign, d) = (if high == 1 { 1.0 } else { -1.0 }, (0.5 * n).min(CORNER));
+                let u = sign * (x - c as f64);
+                if u >= d { return [(c, 1.0, 0.0), (c, 0.0, 0.0), (c, 0.0, 0.0)]; }
+                if u > -d {
+                    let (a, p) = ((u - (u + d).powi(2) / (4.0 * d)) / n, (1.0 - (u + d) / (2.0 * d)) / n);
+                    return [(l, -a, -sign * p), (c, 1.0 + a, sign * p), (c, 0.0, 0.0)];
+                }
+            }
+            let x = x.clamp(0.0, (bx.mains[k].1 - bx.mains[k].0) as f64);
+            let j = h.partition_point(|&c| (c as f64) < x).clamp(1, h.len() - 1);
+            let near = if x - h[j - 1] as f64 <= h[j] as f64 - x { j - 1 } else { j };
+            if near > 0 && near + 1 < h.len() {
+                let (l, c, r) = (h[near - 1], h[near], h[near + 1]);
+                let (left, right) = ((c - l) as f64, (r - c) as f64);
+                let (d, u) = ((0.5 * left.min(right)).min(CORNER), x - c as f64);
+                if u.abs() < d {
+                    let (q, p) = ((u + d).powi(2) / (4.0 * d), (u + d) / (2.0 * d));
+                    let (a, b) = ((u - q) / left, q / right);
+                    return [(l, -a, (p - 1.0) / left), (c, 1.0 + a - b, (1.0 - p) / left - p / right), (r, b, p / right)];
+                }
+            }
+            let (i, j) = (h[j - 1], h[j]);
+            let n = (j - i) as f64;
+            let t = (x - i as f64) / n;
+            [(i, 1.0 - t, -1.0 / n), (j, t, 1.0 / n), (j, 0.0, 0.0)]
         };
-        let curved = |total: &[f64; MAX_MAINS], hulls: &[Vec<usize>]| {
+        // Laser points of a mix that count: the parts' own, up to the strongest one still possible; rounded off around it,
+        // like a corner. Also the share of their price that the parts pay.
+        let count = |k: usize, points: f64| -> (f64, f64) {
+            let cap = (lasers[k].1 - lasers[k].0) as f64;
+            let (d, u) = (0.25 * cap, points - cap);
+            if u >= d { (cap, 0.0) } else if u > -d { (cap + u - (u + d).powi(2) / (4.0 * d), 1.0 - (u + d) / (2.0 * d)) } else { (points, 1.0) }
+        };
+        let totals = |z: &Point| { let mut t = z.total; for k in 0..mains { t[k] += count(k, z.laser[k]).0; } t };
+        let curved = |total: &[f64; MAX_MAINS], hulls: &[Hull]| {
             let mut out = [0.0; MV];
-            let mut seg = [(0, 0, 0.0); MAX_MAINS];
+            let mut seg = [[(0, 0.0, 0.0); 3]; MAX_MAINS];
             for k in 0..mains { seg[k] = segment(&hulls[k], k, total[k]); }
-            for c in &curves { let (i, j, t) = seg[c.1]; out[c.0] += c.2[i] * (1.0 - t) + c.2[j] * t; }
+            for c in &curves { out[c.0] += seg[c.1].iter().map(|&(i, w, _)| c.2[i] * w).sum::<f64>(); }
             out
         };
-        for round in 0..ROUNDS {
-            let beta = [100.0, 300.0, 1000.0, 3000.0][(round / 6).min(3)];
-            let mut cur = curved(&at.total, &hulls);
-            // The best mix of the choices so far: move share from the worst to the best one.
-            if columns.len() > 1 {
-                let mut e = full(mix.eval(&at, &cur));
-                for _ in 0..STEPS {
-                    let (w, now) = weigh(&e.value[..nf], beta);
-                    let w = spread(w);
-                    let (gx, gy) = mix.prices(&e, &w);
-                    let mut gt = [0.0; MAX_MAINS];
-                    for c in &curves { let (i, j, _) = segment(&hulls[c.1], c.1, at.total[c.1]); if j > i { gt[c.1] += gy[c.0] * (c.2[j] - c.2[i]) / (j - i) as f64; } }
-                    let worth = |q: &Point| (0..nv).map(|v| gx[v] * q.x[v] + if vars[v].one_plus.is_none() { gy[v] * q.y[v] } else { 0.0 }).sum::<f64>()
-                        + (0..mains).map(|k| gt[k] * q.total[k]).sum::<f64>() + w[own - 1] / remaining * q.cost;
-                    let (mut to, mut from) = ((f64::INFINITY, 0), (f64::NEG_INFINITY, 0));
-                    for (i, (q, share)) in columns.iter().enumerate() {
-                        let x = worth(q);
-                        if x < to.0 { to = (x, i); }
-                        if *share > 0.0 && x > from.0 { from = (x, i); }
-                    }
-                    if !(from.0 - to.0 >= 1e-5) { break; }
-                    let mut step = columns[from.1].1;
-                    let mut moved = false;
-                    for _ in 0..12 {
-                        let q = at.moved(&columns[to.1].0, &columns[from.1].0, step, nv);
-                        let cv = curved(&q.total, &hulls);
-                        let f = full(mix.eval(&q, &cv));
-                        if weigh(&f.value[..nf], beta).1 < now - 0.1 * step * (from.0 - to.0) {
-                            (at, cur, e) = (q, cv, f);
-                            columns[from.1].1 -= step;
-                            columns[to.1].1 += step;
-                            moved = true;
-                            break;
-                        }
-                        step *= 0.4;
-                    }
-                    if !moved { break; }
-                }
-            }
-            let e = full(mix.eval(&at, &cur));
-            let (w, _) = weigh(&e.value[..nf], beta);
-            let top = e.value[..nf].iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            // The weighted tangents: a constant, and one price per coordinate.
-            let mut bound: f64 = w[..nf].iter().zip(&e.value).map(|(w, v)| w * v).sum();
-            let w = spread(w);
-            let (gx, gy) = mix.prices(&e, &w);
-            let mut a = [0.0; NF];
-            for (v, x) in vars.iter().enumerate() {
-                bound -= gx[v] * at.x[v] + gy[v] * cur[v];
-                if x.one_plus.is_some() { a[ADD + x.slot] += gx[v]; } else { a[x.slot] += gx[v]; a[SCORED + x.slot] += gy[v]; bound -= gy[v] * at.y[v]; }
-            }
-            a[COST] = w[own - 1] / remaining;
-            bound -= a[COST] * at.cost;
-            // Each main's priced curves, against the line through its lower hull at the mix.
-            for k in 0..mains {
-                let (lo, hi) = bx.mains[k];
-                let n = (hi - lo + 1) as usize;
-                let mut phi = vec![0.0; n];
-                for c in curves.iter().filter(|c| c.1 == k) { for (x, y) in phi.iter_mut().zip(&c.2) { *x += gy[c.0] * y; } }
-                let hull = &mut hulls[k];
-                hull.clear();
-                for i in 0..n {
-                    while hull.len() >= 2 {
-                        let (p, q) = (hull[hull.len() - 2], hull[hull.len() - 1]);
-                        if (phi[q] - phi[p]) * (i - p) as f64 >= (phi[i] - phi[p]) * (q - p) as f64 { hull.pop(); } else { break; }
-                    }
-                    hull.push(i);
-                }
-                let (i, j, _) = segment(hull, k, at.total[k]);
-                let slope = if j > i { (phi[j] - phi[i]) / (j - i) as f64 } else { 0.0 };
-                a[P + k] = slope;
-                bound += phi.iter().enumerate().map(|(i, y)| y - slope * (lo + i as i64) as f64).fold(f64::INFINITY, f64::min)
-                    + (slope * lasers[k].0 as f64).min(slope * lasers[k].1 as f64);
-            }
-            memo.iter_mut().for_each(|x| *x = f64::NAN);
-            let mut y = [0.0; NF];
-            bound += score(&self.weapon, &a) + self.least(root, &a, &t, &mut memo, Some(&mut y));
-            take(&self.weapon, &a, &mut y);
-            best = best.max(bound);
-            if bound > MARGIN { return Some(true); }
-            // The same total with one choice held: above 0, no completion has it. `kept`: another host's copy may stay.
-            let (mut out, mut kept) = (vec![0u64; ban.len()], vec![0u64; ban.len()]);
-            for s in t.iter().flatten().filter(|s| s.open) {
-                let low = s.items.iter().map(|i| memo[i.0]).fold(0.0, f64::min);
-                let mut put = |c: usize, x: f64| if c < 64 { if bound + (x - low) > MARGIN { out[s.decision] |= 1 << c } else { kept[s.decision] |= 1 << c } };
-                // Without its host, an empty slot costs nothing.
-                put(0, if s.sure { 0.0 } else { low });
-                for &(n, _) in &s.items {
-                    put(self.choice[n], memo[n]);
-                    if self.stock[n] { put(0, memo[n]); }
-                }
-            }
-            for (b, (o, k)) in ban.iter_mut().zip(out.iter().zip(&kept)) { *b |= o & !k; }
-            // A mix that breaks no limit, or nothing left to gain: this bound cannot refute the node.
-            if round > 0 && (top <= 0.0 || top - best < 1e-4) { break; }
-            let mut q = Point { cost: y[COST], ..Point::default() };
-            for (v, x) in vars.iter().enumerate() {
-                if x.one_plus.is_some() { q.x[v] = y[ADD + x.slot]; } else { q.x[v] = y[x.slot]; q.y[v] = y[SCORED + x.slot]; }
-            }
-            for k in 0..mains { q.total[k] = y[P + k] + if a[P + k] >= 0.0 { lasers[k].0 } else { lasers[k].1 } as f64; }
-            if columns.is_empty() { at = q; }
-            columns.push((q, if columns.is_empty() { 1.0 } else { 0.0 }));
+        // The open slots that no legal completion leaves empty.
+        let mut must = vec![false; ban.len()];
+        let undecided: Vec<bool> = s.assignment.iter().map(|&c| c == UNDECIDED).collect();
+        for g in 0..ban.len() {
+            if s.assignment[g] != UNDECIDED { continue; }
+            s.assignment[g] = 0;
+            s.touch();
+            must[g] = !s.possible_after(s.legality.group_bit(g));
+            s.assignment[g] = UNDECIDED;
         }
-        Some(false)
+        s.touch();
+        let groups = &s.legality.groups;
+        let stuck = |held: &[u64]| (0..must.len()).any(|g| undecided[g] && (must[g] as usize..=groups[g].choices.len()).all(|c| banned(held, g, c)));
+        // Every kept build's sums lie in some piece, so the node is refuted once each piece is.
+        let mut open = vec![Piece { tb, ban: ban.to_vec(), at, columns: Vec::with_capacity(ROUNDS), hulls }];
+        let mut pieces = 0;
+        'piece: while let Some(Piece { mut tb, ban: mut held, mut at, mut columns, mut hulls }) = open.pop() {
+            if pieces > 0 && !ev.narrow(&mut tb, &bx) { continue; }
+            pieces += 1;
+            if stuck(&held) { continue; }
+            let ma: Vec<Iv> = vars.iter().map(|v| tb[v.slot].mult_a).collect();
+            let mix = Mix::new(&vars, &ma, &other, &fams, remaining);
+            let mut t = Vec::new();
+            let root = tree(self, &held, &must, b, s, b.root, 0, true, &mut t);
+            let mut best = f64::NEG_INFINITY;
+            let mut last = None;
+            for round in 0..ROUNDS {
+                let beta = [100.0, 300.0, 1000.0, 3000.0][(round / 6).min(3)];
+                let mut cur = curved(&totals(&at), &hulls);
+                // The best mix of the choices so far: move share from the worst to the best one.
+                if columns.len() > 1 {
+                    let mut e = full(mix.eval(&at, &cur));
+                    for _ in 0..STEPS {
+                        let (w, now) = weigh(&e.value[..nf], beta);
+                        let w = spread(w);
+                        let (gx, gy) = mix.prices(&e, &w);
+                        let mut gt = [0.0; MAX_MAINS];
+                        let total = totals(&at);
+                        for c in &curves { gt[c.1] += gy[c.0] * segment(&hulls[c.1], c.1, total[c.1]).iter().map(|&(i, _, d)| c.2[i] * d).sum::<f64>(); }
+                        let worth = |q: &Point| (0..nv).map(|v| gx[v] * q.x[v] + if vars[v].one_plus.is_none() { gy[v] * q.y[v] } else { 0.0 }).sum::<f64>()
+                            + (0..mains).map(|k| gt[k] * (q.total[k] + count(k, at.laser[k]).1 * q.laser[k])).sum::<f64>() + w[own - 1] / remaining * q.cost;
+                        let (mut to, mut from) = ((f64::INFINITY, 0), (f64::NEG_INFINITY, 0));
+                        for (i, (q, share)) in columns.iter().enumerate() {
+                            let x = worth(q);
+                            if x < to.0 { to = (x, i); }
+                            if *share > 0.0 && x > from.0 { from = (x, i); }
+                        }
+                        if !(from.0 - to.0 >= 1e-5) { break; }
+                        let mut step = columns[from.1].1;
+                        let mut moved = false;
+                        for _ in 0..12 {
+                            let q = at.moved(&columns[to.1].0, &columns[from.1].0, step, nv);
+                            let cv = curved(&totals(&q), &hulls);
+                            let f = full(mix.eval(&q, &cv));
+                            if weigh(&f.value[..nf], beta).1 < now - 0.1 * step * (from.0 - to.0) {
+                                (at, cur, e) = (q, cv, f);
+                                columns[from.1].1 -= step;
+                                columns[to.1].1 += step;
+                                moved = true;
+                                break;
+                            }
+                            step *= 0.4;
+                        }
+                        if !moved { break; }
+                    }
+                }
+                let e = full(mix.eval(&at, &cur));
+                let (w, _) = weigh(&e.value[..nf], beta);
+                let top = e.value[..nf].iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                // The weighted tangents: a constant, and one price per coordinate.
+                let mut bound: f64 = w[..nf].iter().zip(&e.value).map(|(w, v)| w * v).sum();
+                let w = spread(w);
+                let (gx, gy) = mix.prices(&e, &w);
+                let mut a = [0.0; NF];
+                for (v, x) in vars.iter().enumerate() {
+                    bound -= gx[v] * at.x[v] + gy[v] * cur[v];
+                    if x.one_plus.is_some() { a[ADD + x.slot] += gx[v]; } else { a[x.slot] += gx[v]; a[SCORED + x.slot] += gy[v]; bound -= gy[v] * at.y[v]; }
+                }
+                a[COST] = w[own - 1] / remaining;
+                bound -= a[COST] * at.cost;
+                // Each main's priced curves, against the line through its lower hull at the mix.
+                let total = totals(&at);
+                for k in 0..mains {
+                    let (lo, hi) = bx.mains[k];
+                    let n = (hi - lo + 1) as usize;
+                    let mut phi = vec![0.0; n];
+                    for c in curves.iter().filter(|c| c.1 == k) { for (x, y) in phi.iter_mut().zip(&c.2) { *x += gy[c.0] * y; } }
+                    let hull = &mut hulls[k].at;
+                    hull.clear();
+                    for i in 0..n {
+                        while hull.len() >= 2 {
+                            let (p, q) = (hull[hull.len() - 2], hull[hull.len() - 1]);
+                            if (phi[q] - phi[p]) * (i - p) as f64 >= (phi[i] - phi[p]) * (q - p) as f64 { hull.pop(); } else { break; }
+                        }
+                        hull.push(i);
+                    }
+                    hulls[k].flat = [phi[hulls[k].at[0]] <= phi[hulls[k].at[1.min(hulls[k].at.len() - 1)]], phi[n - 1] <= phi[hulls[k].at[hulls[k].at.len().max(2) - 2]]];
+                    let slope: f64 = segment(&hulls[k], k, total[k]).iter().map(|&(i, _, d)| phi[i] * d).sum();
+                    a[P + k] = slope;
+                    let share = count(k, at.laser[k]).1;
+                    if slope < 0.0 { a[LASER + k] = share * slope; }
+                    bound += phi.iter().enumerate().map(|(i, y)| y - slope * (lo + i as i64) as f64).fold(f64::INFINITY, f64::min)
+                        + slope * lasers[k].0 as f64 + (slope.min(0.0) * (1.0 - share)) * (lasers[k].1 - lasers[k].0) as f64;
+                }
+                memo.iter_mut().for_each(|x| *x = f64::NAN);
+                let mut y = [0.0; NF];
+                bound += score(&self.weapon, &a) + self.least(root, &a, &t, &mut memo, Some(&mut y), &lasers);
+                take(&self.weapon, &a, &mut y);
+                best = best.max(bound);
+                if bound > MARGIN { continue 'piece; }
+                // The same total with one choice held: above 0, no completion has it. `kept`: another host's copy may stay.
+                let (mut out, mut kept) = (vec![0u64; ban.len()], vec![0u64; ban.len()]);
+                for s in t.iter().flatten().filter(|s| s.open) {
+                    let low = s.items.iter().map(|i| memo[i.0]).fold(if s.optional { 0.0 } else { f64::INFINITY }, f64::min);
+                    let mut put = |c: usize, x: f64| if c < 64 { if bound + (x - low) > MARGIN { out[s.decision] |= 1 << c } else { kept[s.decision] |= 1 << c } };
+                    // Without its host, an empty slot costs nothing.
+                    put(0, if s.sure { 0.0 } else { low });
+                    for &(n, _) in &s.items {
+                        put(self.choice[n], memo[n]);
+                        if self.stock[n] { put(0, memo[n]); }
+                    }
+                }
+                for (b, (o, k)) in held.iter_mut().zip(out.iter().zip(&kept)) { *b |= o & !k; }
+                if stuck(&held) { continue 'piece; }
+                let cut = mix.widest(&e, &w, &at);
+                last = Some((mix.truth(&at, &cur), e.value[own - 1], cut));
+                // A mix that breaks no limit, or nothing left to gain: this bound cannot refute the node.
+                if round > 0 && (top <= 0.0 || top - best < 1e-4) { break; }
+                let mut q = Point { cost: y[COST], ..Point::default() };
+                for (v, x) in vars.iter().enumerate() {
+                    if x.one_plus.is_some() { q.x[v] = y[ADD + x.slot]; } else { q.x[v] = y[x.slot]; q.y[v] = y[SCORED + x.slot]; }
+                }
+                for k in 0..mains { q.total[k] = y[P + k] + lasers[k].0 as f64; q.laser[k] = y[LASER + k]; }
+                if columns.is_empty() { at = q; }
+                columns.push((q, if columns.is_empty() { 1.0 } else { 0.0 }));
+            }
+            // What holds for the first piece, all completions, holds for the node.
+            if pieces == 1 { ban.copy_from_slice(&held); }
+            let (own_values, price, cut) = last?;
+            let goal = match (sums.first(), traded) { (Some(s), Some((f, _, _))) => s.4 + 0.5 * own_values[0] + own_values[f], _ => f64::NEG_INFINITY };
+            let worst = own_values[..fams.len()].iter().copied().fold(goal.max(price), f64::max);
+            // The mix itself breaks nothing: no cut refutes this piece.
+            let Some((v, x)) = cut.filter(|_| worst > gap && pieces + open.len() < most) else { return Some(false) };
+            for upper in [false, true] {
+                let mut part = tb;
+                let r = &mut part[vars[v].slot].mult_a;
+                *r = if upper { Iv::new(x, r.hi) } else { Iv::new(r.lo, x) };
+                open.push(Piece { tb: part, ban: held.clone(), at, columns: columns.clone(), hulls: hulls.clone() });
+            }
+        }
+        Some(true)
     }
 }

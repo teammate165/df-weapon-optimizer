@@ -623,6 +623,8 @@ pub struct Bounder {
     tables: Vec<Vec<Table>>,
     /// Native mount order rank of each node.
     pub rank: Vec<usize>,
+    /// Per node: the first one that adds exactly the same to every fold and has no slider (`Bounder::alike`), else itself.
+    twin: Vec<usize>,
     timing_nodes: Vec<usize>,
     timing_cache: Sharded<Vec<usize>, Sched>,
     /// Nodes whose operations write the ADS recoil profile reference; None when a laser operation writes it (its
@@ -1018,6 +1020,8 @@ impl Bounder {
         // With one reachable profile every box already uses it: no tracking (it costs a lookup per node).
         let profile_nodes = profile_nodes.filter(|_| eval.profile_count() > 1);
         let ref_nodes = ref_nodes.filter(|_| eval.reads_refs);
+        let mut seen: HashMap<Vec<u64>, usize> = HashMap::new();
+        let twin = nodes.iter().enumerate().map(|(n, x)| if x.plain() { *seen.entry(x.fixed.bits()).or_insert(n) } else { n }).collect();
         let mut b = Bounder {
             eval,
             levels,
@@ -1027,6 +1031,7 @@ impl Bounder {
             slots,
             tables: Vec::new(),
             rank,
+            twin,
             timing_nodes,
             timing_cache: Sharded::new(usize::MAX),
             profile_nodes,
@@ -1564,6 +1569,13 @@ impl Bounder {
         decided.then_some(core)
     }
 
+    /// The class of a core (without plateau values): equal for cores whose tunings differ only by the order of float sums.
+    pub fn alike(&self, core: &[usize]) -> Vec<usize> {
+        let mut class: Vec<usize> = core.iter().map(|&n| self.twin[n]).collect();
+        class.sort_unstable();
+        class
+    }
+
     /// `core` collects the definitely mounted items that touch a loss input; `uncertain` is set when a decided
     /// slot whose mounted item is still open could change a loss input.
     fn visit(&self, s: &mut Session, g: usize, open: &mut Vec<(usize, usize)>, depth: usize, core: &mut Vec<usize>, uncertain: &mut u8, ov: &HashMap<usize, Contrib>) -> Contrib {
@@ -1949,6 +1961,13 @@ pub struct NodeBound {
     /// The pin holds only when the representative lies on the plateau (`Bounder::on_plateau`) and that bound is
     /// above the core's exact loss (those completions are then strictly worse).
     pub plateau: Option<(Vec<(i64, i64)>, f64)>,
+}
+
+impl NodeInfo {
+    /// Its effect is `fixed`, whatever else is mounted and in whatever order, but for float rounding.
+    fn plain(&self) -> bool {
+        self.controls.is_empty() && !self.timing_writer && !self.writes_reference && !self.fixed.forced.contains(&true) && self.fixed.initial.iter().all(|x| x.is_none())
+    }
 }
 
 impl NodeBound {

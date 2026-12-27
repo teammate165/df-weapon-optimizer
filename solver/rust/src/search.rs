@@ -78,6 +78,8 @@ enum Pin {
 /// item 6, "pinned tunings"). A busy entry keeps the value it replaced, restored if the tuning is cut short.
 struct PinCache {
     shards: Vec<(Mutex<HashMap<Vec<usize>, PinSlot>>, Condvar)>,
+    /// Per class of cores (`Bounder::alike`): what no build is below, and the largest budget a tuning ran out of.
+    classes: Mutex<HashMap<Vec<usize>, (f64, u64)>>,
 }
 
 enum PinSlot {
@@ -98,7 +100,7 @@ const DEFERRED: usize = usize::MAX;
 
 impl PinCache {
     fn new() -> PinCache {
-        PinCache { shards: (0..PIN_SHARDS).map(|_| (Mutex::new(HashMap::new()), Condvar::new())).collect() }
+        PinCache { shards: (0..PIN_SHARDS).map(|_| (Mutex::new(HashMap::new()), Condvar::new())).collect(), classes: Mutex::default() }
     }
 
     fn shard(&self, core: &[usize]) -> &(Mutex<HashMap<Vec<usize>, PinSlot>>, Condvar) {
@@ -464,6 +466,7 @@ struct View {
     horizon: f64,
     apart: Option<Arc<Apart>>,
     /// The recoil cap (`Limits::recoil_max`): no build above it is offered, so it is a cutoff before any row exists.
+    /// With `Evaluator::best_so_far`: the loss at the goal nothing below which is cut.
     recoil_max: Option<f64>,
 }
 
@@ -881,7 +884,10 @@ impl Shared {
             differ: self.differ.clone(),
             horizon: self.horizon,
             apart: self.apart.clone(),
-            recoil_max: if b.eval.objective.custom { None } else { b.eval.limits.recoil_max },
+            recoil_max: match &b.eval.best_so_far {
+                Some(best) => Some(b.eval.objective.primary_loss(best.goal())),
+                None => if b.eval.objective.custom { None } else { b.eval.limits.recoil_max },
+            },
         }
     }
 
@@ -965,6 +971,7 @@ impl Shared {
 struct Worker<'a> {
     goal_floors: HashMap<Vec<usize>, Option<(f64, f64)>>,
     priced: Option<crate::priced::Priced>,
+    climb: Option<Climb<'a>>,
     /// `Node::ban` of the node being expanded; none banned otherwise.
     ban: Arc<Vec<u64>>,
     no_ban: Arc<Vec<u64>>,
@@ -1045,7 +1052,10 @@ impl<'a> Worker<'a> {
             return None;
         }
         let t_node = std::time::Instant::now();
-        let target = if self.b.eval.splits() { self.view.loss_cutoff(assign, selected_cost).filter(|k| k.is_finite()) } else { None };
+        let target = if self.b.eval.best_so_far.is_some() {
+            // The priced bound finds the same out for less than finer boxes.
+            Some(f64::NEG_INFINITY)
+        } else if self.b.eval.splits() { self.view.loss_cutoff(assign, selected_cost).filter(|k| k.is_finite()) } else { None };
         let view = &self.view;
         let dearest = |loss: f64, open: &Bits| view.dearest(selected_cost, loss, open);
         let nb: NodeBound = self.b.node_with(self.p, &mut self.s, selected_cost, &HashMap::new(), target,
@@ -1089,9 +1099,34 @@ impl<'a> Worker<'a> {
                 _ => true,
             };
             let t_pin = std::time::Instant::now();
+            // A trade proven only to a precision: cores whose parts add the same share what their tunings show, up to the
+            // order of float sums (`trade_search` allows for it). PTR-32 tuned one such core 20 times over.
+            let class = (nb.plateau.is_none() && self.b.eval.best_so_far.as_ref().is_some_and(|b| b.loss_floor.is_some() && b.precision > 1.0)).then(|| self.b.alike(&core));
+            if let (Some(k), Some(class)) = (cutoff, &class) {
+                if locked(&self.pinned.classes).get(class).is_some_and(|c| c.0 >= k) {
+                    return None;
+                }
+            }
+            let shown = |above: f64, budget: u64| {
+                if let Some(class) = &class {
+                    let mut map = locked(&self.pinned.classes);
+                    let c = map.entry(class.clone()).or_insert((f64::NEG_INFINITY, 0));
+                    *c = (c.0.max(above), c.1.max(budget));
+                }
+            };
             let claim = self.pinned.claim(&core, reuse);
             // Most tunings of a Quick proof only showed that nothing fits; the priced bound often shows it for far less.
-            if matches!(claim, Claim::Mine(_)) && self.limits_refute(selected_cost, &mut self.ban.to_vec()) {
+            let mine = matches!(claim, Claim::Mine(_));
+            let mut dead = mine && self.limits_refute(selected_cost, &mut self.ban.to_vec(), true);
+            if mine && !dead && self.improve(assign) {
+                self.s.assignment.copy_from_slice(assign);
+                self.s.touch();
+                dead = self.limits_refute(selected_cost, &mut self.ban.to_vec(), true);
+            }
+            if dead {
+                if let Some(k) = self.view.loss_cutoff(assign, selected_cost) {
+                    shown(k, 0);
+                }
                 self.pinned.finish(&core, None);
                 return None;
             }
@@ -1109,6 +1144,7 @@ impl<'a> Worker<'a> {
                 Claim::Mine(prior) => {
                     // The claim may have waited on another worker's tuning: tune against today's incumbents.
                     self.refresh_view();
+                    let prior = prior.max(class.as_ref().and_then(|c| locked(&self.pinned.classes).get(c).map(|c| c.1)).filter(|&b| b > 0));
                     let budget = (self.opts.tune_budget > 0).then(|| prior.map_or(self.opts.tune_budget, |b| b.saturating_mul(4)));
                     self.tune.budget = budget.map(|b| self.tune.bounds + b);
                     self.tune.over_budget = false;
@@ -1117,6 +1153,7 @@ impl<'a> Worker<'a> {
                     if self.tune.over_budget {
                         // Gave up: nothing is known about this core yet. Plain bound, deferred.
                         self.tune.over_budget = false;
+                        shown(f64::NEG_INFINITY, budget.unwrap());
                         self.pinned.finish(&core, Some(Pin::Deferred(budget.unwrap())));
                         deferred = true;
                         self.deferrals += 1;
@@ -1137,6 +1174,9 @@ impl<'a> Worker<'a> {
                         self.pinned.finish(&core, None);
                         Pin::Failed
                     } else {
+                        if let Pin::Above(x) | Pin::Exact(x, ..) = v {
+                            shown(x, 0);
+                        }
                         self.pinned.finish(&core, Some(v.clone()));
                         tuned_here = true;
                         v
@@ -1408,6 +1448,22 @@ impl<'a> Worker<'a> {
         floor
     }
 
+    /// A trade's core that may hold a better build: offer one now. Its tuning otherwise spends its whole budget on builds
+    /// that miss the cutoff by a hair (PTR-32: 0.06%), and a better goal moves the cutoff away from them.
+    fn improve(&mut self, assign: &[u16]) -> bool {
+        if self.b.eval.best_so_far.as_ref().is_none_or(|b| b.loss_floor.is_none()) {
+            return false;
+        }
+        let over = || false;
+        let mut climb = self.climb.take().unwrap_or_else(|| Climb::new(self.p, self.b, self.legality, &self.opts));
+        climb.left = IMPROVE_NODES;
+        let found = climb.better(&mut assign.to_vec(), &self.ban.to_vec(), &over).ok().flatten();
+        self.climb = Some(climb);
+        let Some((_, row)) = found else { return false };
+        self.offer(row);
+        true
+    }
+
     fn pinned_loss(&mut self, assign: &[u16]) -> Pin {
         let config = self.config_of(assign);
         let Ok((mounted, cost)) = self.p.graph.mount(&self.p.model.mounts, &config) else { return Pin::Failed };
@@ -1481,13 +1537,13 @@ impl<'a> Worker<'a> {
         g.offer(row);
         self.pool.version.fetch_add(1, AtomicOrdering::SeqCst);
         self.view_version = self.pool.version.load(AtomicOrdering::SeqCst);
-        self.view = g.view(self.b);
         // The first tail entry is the goal's raw value; only Max runs (`single_search`).
         if let (Some(best), Some(max)) = (&self.b.eval.best_so_far, &g.max) {
             if max.tail.values()[0] < f64::from_bits(best.goal.load(AtomicOrdering::Relaxed)) {
                 best.goal.store(max.tail.values()[0].to_bits(), AtomicOrdering::Relaxed);
             }
         }
+        self.view = g.view(self.b);
         if self.opts.first {
             self.opts.stop.store(true, AtomicOrdering::SeqCst);
         }
@@ -1549,7 +1605,15 @@ impl<'a> Worker<'a> {
             return Vec::new();
         }
         self.ban = if ban == *n.ban { n.ban.clone() } else { Arc::new(ban) };
-        let out = self.expand(n);
+        let mut out = self.expand(n);
+        // An only child says nothing new: on to its children without the priced bound, which refuted none of these.
+        while let [k] = &out[..] {
+            if k.pinned || k.deferred || k.depth == self.legality.groups.len() || !self.view.alive(k) {
+                break;
+            }
+            let k = out.pop().unwrap();
+            out = self.expand(&k);
+        }
         self.ban = self.no_ban.clone();
         out
     }
@@ -1594,13 +1658,13 @@ impl<'a> Worker<'a> {
     /// Do the stat limits and the recoil cap together leave no completion of the session's assignment
     /// (`Priced::refutes`)? The node bound takes each stat's best on its own, so QBZ95-1 walked 170,000 nodes of sights
     /// and patches under main parts whose sliders already ruled each other out.
-    fn limits_refute(&mut self, selected_cost: f64, ban: &mut [u64]) -> bool {
+    fn limits_refute(&mut self, selected_cost: f64, ban: &mut [u64], deep: bool) -> bool {
         if !self.b.eval.limits.any() {
             return false;
         }
         let t = Instant::now();
         let out = self.priced.get_or_insert_with(|| crate::priced::Priced::new(self.p, self.b, self.legality))
-            .refutes(self.p, self.b, &mut self.s, selected_cost, self.b.eval.limits.recoil_max, None, ban);
+            .refutes(self.p, self.b, &mut self.s, selected_cost, self.b.eval.limits.recoil_max, None, ban, deep);
         self.prof[8] += t.elapsed().as_secs_f64();
         out == Some(true)
     }
@@ -1612,7 +1676,7 @@ impl<'a> Worker<'a> {
         }
         self.s.assignment.copy_from_slice(&n.assign);
         self.s.touch();
-        self.limits_refute(n.selected_cost, ban)
+        self.limits_refute(n.selected_cost, ban, false)
     }
 
     /// Every legal completion of groups d..end within the budget, each bounded once as one composite choice.
@@ -2098,6 +2162,112 @@ pub fn quicken(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: &Option
     Ok((row, value))
 }
 
+/// Local search on a trade (`b`'s goal: `BestSoFar` over the whole recoil range).
+struct Climb<'a> {
+    p: &'a Prepared,
+    b: &'a Bounder,
+    legality: &'a Legality,
+    priced: crate::priced::Priced,
+    s: Session<'a>,
+    tuning: TuneStats,
+    /// Partial builds one round may still look at.
+    left: u64,
+    tried: u64,
+    tunings: u64,
+}
+
+impl<'a> Climb<'a> {
+    fn new(p: &'a Prepared, b: &'a Bounder, legality: &'a Legality, opts: &Options) -> Climb<'a> {
+        let tuning = TuneStats { stop: Some(opts.stop.clone()), loss_only: true, ..TuneStats::default() };
+        Climb { p, b, legality, priced: crate::priced::Priced::new(p, b, legality), s: legality.session(), tuning, left: 0, tried: 0, tunings: 0 }
+    }
+
+    /// The first better build found among the completions of `at` (undecided slots free). `Priced::refutes` skips what
+    /// cannot help.
+    fn better(&mut self, at: &mut [u16], ban: &[u64], over: &dyn Fn() -> bool) -> Result<Option<(Vec<u16>, Row)>, String> {
+        let (b, legality) = (self.b, self.legality);
+        let cost = at.iter().zip(&legality.groups).map(|(&c, g)| if c == 0 || c == UNDECIDED { 0.0 } else { g.choices[c as usize - 1].cost }).sum::<f64>();
+        if self.left == 0 || !(cost <= b.budget) || over() {
+            return Ok(None);
+        }
+        self.s.assignment.copy_from_slice(at);
+        self.s.touch();
+        if !self.s.possible() {
+            return Ok(None);
+        }
+        (self.left, self.tried) = (self.left - 1, self.tried + 1);
+        let mut ban = ban.to_vec();
+        if self.priced.refutes(self.p, b, &mut self.s, cost, b.eval.limits.recoil_max, None, &mut ban, !at.contains(&UNDECIDED)) == Some(true) {
+            return Ok(None);
+        }
+        if let Some(g) = at.iter().position(|&c| c == UNDECIDED) {
+            for c in (0..=legality.groups[g].choices.len()).filter(|&c| !crate::priced::banned(&ban, g, c)) {
+                at[g] = c as u16;
+                let found = self.better(at, &ban, over)?;
+                at[g] = UNDECIDED;
+                if found.is_some() {
+                    return Ok(found);
+                }
+            }
+            return Ok(None);
+        }
+        let config = config_from(legality, at);
+        let Ok((mounted, _)) = self.p.graph.mount(&self.p.model.mounts, &config) else { return Ok(None) };
+        self.tunings += 1;
+        let best = &b.eval.best_so_far.as_ref().unwrap().goal;
+        let goal = f64::from_bits(best.load(AtomicOrdering::Relaxed));
+        self.tuning.cutoff = Some(b.eval.objective.primary_loss(goal * (1.0 - CLIMB_STEP)));
+        self.tuning.budget = Some(self.tuning.bounds + CLIMB_BUDGET);
+        self.tuning.over_budget = false;
+        let found = best_tuning(self.p, b, &config, &mounted, cost, &mut self.tuning, None)?.filter(|r| r.tail.values()[0] < goal);
+        if let Some(r) = &found {
+            best.store(r.tail.values()[0].to_bits(), AtomicOrdering::Relaxed);
+        }
+        Ok(found.map(|r| (at.to_vec(), r)))
+    }
+}
+
+/// From `row`: one slot at a time, then up to two families of slots (a host and all it carries), then two slots, as long as
+/// the goal falls. Only finds builds: every row is scored exactly.
+pub fn climb(p: &Prepared, b: &Bounder, legality: &Legality, opts: &Options, row: &Row, over: &dyn Fn() -> bool) -> Result<Option<Row>, String> {
+    let mut c = Climb::new(p, b, legality, opts);
+    let none = vec![0u64; legality.groups.len()];
+    let mut at = assignment_of(legality, &row.config);
+    let mut out = None;
+    let family = |g: usize| legality.groups[g].path.split('/').next().unwrap();
+    let mut families: Vec<&str> = (0..none.len()).map(family).collect();
+    families.sort_unstable();
+    families.dedup();
+    let mut sets: Vec<Vec<usize>> = (0..none.len()).map(|g| vec![g]).collect();
+    sets.extend((0..families.len()).flat_map(|i| (i..families.len()).map(move |j| (i, j)))
+        .map(|(i, j)| (0..none.len()).filter(|&g| [families[i], families[j]].contains(&family(g))).collect::<Vec<_>>()));
+    sets.extend((0..none.len()).flat_map(|g| (g + 1..none.len()).map(move |h| vec![g, h])));
+    // Since the last better build: `quiet`, sets tried; `since`, the tunings before it.
+    let (mut k, mut quiet, mut since) = (0, 0, 0);
+    while quiet < sets.len() && c.tunings - since < CLIMB_TUNINGS && !over() {
+        c.left = CLIMB_NODES;
+        let mut next = at.clone();
+        sets[k].iter().for_each(|&g| next[g] = UNDECIDED);
+        if let Some((found, r)) = c.better(&mut next, &none, over)? {
+            (at, out, quiet, since) = (found, Some(r), 0, c.tunings);
+            if sets[k].len() > 1 { k = 0; }
+            continue;
+        }
+        (k, quiet) = ((k + 1) % sets.len(), quiet + 1);
+    }
+    eprintln!("climb: goal {:.4}, {} partial builds, {} tunings", f64::from_bits(b.eval.best_so_far.as_ref().unwrap().goal.load(AtomicOrdering::Relaxed)), c.tried, c.tunings);
+    Ok(out)
+}
+
+/// `climb`, speed only: partial builds per set of slots, the least relative gain a tuning looks for, its bounds, and the
+/// tunings in a row without a better build that end the search (CI-19 spent 7 s on 800).
+const CLIMB_NODES: u64 = 400;
+const CLIMB_STEP: f64 = 0.001;
+const CLIMB_BUDGET: u64 = 1_000;
+const CLIMB_TUNINGS: u64 = 100;
+/// `Worker::improve`: partial builds per core.
+const IMPROVE_NODES: u64 = 60;
+
 /// `quicken`'s last resort: the first build two swaps away that fits the tightened limit. A swapped host keeps its
 /// attachments; pairs that differ only in how a slot's leftovers fall are left to the proof.
 #[allow(clippy::too_many_arguments)]
@@ -2307,6 +2477,7 @@ impl<'a> Search<'a> {
                 pool: &pool,
                 goal_floors: HashMap::new(),
                 priced: None,
+                climb: None,
                 ban: no_ban.clone(),
                 no_ban: no_ban.clone(),
                 pinned: &pinned,
