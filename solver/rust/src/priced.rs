@@ -564,7 +564,7 @@ impl Priced {
                 let from = plain.len();
                 if trade.is_some_and(|t| t.stat == i) {
                     let mut least = e.eval(&tb, bx.profile, bx.refs.as_ref()).iv.map_or(0.0, |x| x.lo) / limit;
-                    // No range from the stat itself (R14M's conversion: one over a speed that may be 0): the terms' own.
+                    // No range from the stat itself (barrel 13020000512, G3 and PTR-32: one over a speed that may be 0): the terms' own.
                     if !(least > 0.0) { least = plain.iter().chain(&rest).map(|t| self.least_term(t, &c.vars, &tb, &bx)).sum(); }
                     if least > 0.0 { traded = Some((fams.len(), limit, least.min(1.0))); }
                 }

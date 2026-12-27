@@ -231,3 +231,45 @@ The best trade was not proven to 0.3% in 45 s for the M4A1, M249, CI-19 and Vect
 **Built: steadiest build, down to 28%** (user, 2026-12-28: the SCAR-H "feels good", sight housing wobbles while moving, "nothing too serious"; "lets go with 28%"). `steadiest` in `tools/all_round.mjs`: the best trade is proven to 1%; then the recoil limit drops to 28% of a stock AKM and rises by halves until the lowest limit that still holds a build within 3% of the best trade is known to 1%. A gun whose best trade is already under 28% keeps it. Burst and single fire stop at 44% of own stock recoil, the same share of their 55% limit (assumed, not played). `all_round.steadiest` says whether the second part is proven.
 
 Thirteen guns on 5 threads: nine finish in under 26 s, the PTR-32 in 50 s; the M16A4, CI-19 and M1014 run out of 170 s with the trade certified and the steadiest part open.
+
+## Fast enough for the site (2026-12-28)
+
+**Verdict: target met.** All 12 test guns prove the trade and the tie-break in WebAssembly, one thread, 30 s, Operations, with and without the Holographic Sight locked. One run each, one at a time:
+
+| | No sight locked | Holographic Sight locked |
+|---|---:|---:|
+| AKM | 5.7 s | 4.3 s |
+| AN-94 | 3.7 s | 2.1 s |
+| CI-19, Rapid Gas Block | 14.1 s | 10.6 s |
+| M1014 | 6.7 s | 5.9 s |
+| M16A4 | 16.5 s | 20.1 s |
+| M249 | 6.1 s | 5.8 s |
+| M4A1 | 18.4 s | 11.8 s |
+| MP5 | 2.1 s | 1.7 s |
+| PTR-32 | 5.7 s | 4.2 s |
+| SCAR-H | 20.2 s | 3.7 s |
+| SKS | 4.3 s | 2.1 s |
+| Vector | 3.7 s | 5.1 s |
+
+Before, on the faster native binary, 1 of 8 guns did so without a sight and 6 of 12 with one.
+
+**What did it**
+- *A tighter bound* on trades ([proofs](../optimization/pruning_proofs.md#rust-solver-all-round-trades-2026-12-28)): slider ranges cut into pieces, lasers counted as the strongest one, required slots.
+- *The tie-break inside the solver.* It reuses the best trade as its cutoff; before, every step solved from nothing.
+- *Finding good builds.* Proofs had become fast, and the time went into poor builds. The bound computes a near-best blend of parts at every step; trying the parts of that blend first took the M16A4 from 52 s to 6 s (native).
+
+**Every weapon** (native, one thread, 30 to 60 s, up to 6 at once; bolt actions and the bow are left out by design). Weapons where no build gets under the recoil limit give the Low Recoil result.
+
+| Mode | Not proven in full |
+|---|---|
+| Operations | AS Val, and AS Val with part 13020000561 |
+| Detonation | the same two, M4A1, M16A4, SMG-45 |
+| Warfare | M4A1: trade certified, tie-break open |
+
+They are labelled Best found, or keep the trade's certificate with the tie-break reported as open.
+
+**Tried and dropped:** climbing from the first build a dive reaches, without the leaps (native: M16A4 52 s, M4A1 open at 60 s).
+
+**Mistakes the checks caught or missed**
+- The first required-slot rule certified a wrong M1014 (see the proofs). The bound sampler and the random check both catch it.
+- The only-child shortcut also ran in plain searches. It kept every answer but made the M4A1's Detonation search take 7.8 s instead of 0.9, with no build in the first 5 s. The all-weapon comparison ran Operations only and missed it; a browser test caught it. It is now limited to trades, and 207 of 207 cases (every weapon, three modes) are identical to the solver before this work, at the same speed.

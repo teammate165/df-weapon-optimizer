@@ -893,9 +893,10 @@ const STEADY_ASIDE: [f64; 5] = [0.0, -0.15, 0.15, -0.3, 0.3];
 const CLIMB_PRECISION: f64 = 1.002;
 
 /// The build with the least felt recoil times `q.stat` within the limits, then the least recoil (exact at `q.precision` 1):
-/// a first build, a local search from it (`climb`), then one search of all recoils from a proven foot to the cap. Returns the
-/// outcome, that build's stat and the greatest goal value proven to have no build below it. The row carries Lowest
-/// Recoil's loss and handling.
+/// a first build, a local search from it (`climb`), then searches over all recoils from a proven foot to the cap, each for a
+/// build at one goal, until the best build and the proof are within the precision. With `q.steady`, the tie-break after it.
+/// Returns the outcome, that build's stat and the greatest goal value proven to have no build below it. The row carries
+/// Lowest Recoil's loss and handling.
 fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options, q: &QuickSpec,
     evaluator: &dyn Fn(Limits, solver::objective::Objective) -> Result<Evaluator, String>, budget: f64, steady: &mut Option<bool>) -> Result<(solver::search::Outcome, f64, f64), String> {
     let i = b.eval.limits.stats.iter().position(|s| s.id == q.stat && !s.minimum).ok_or("quick needs a stat limit on its stat, lower is better")?;

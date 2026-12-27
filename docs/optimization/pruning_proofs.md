@@ -1745,6 +1745,36 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - *Checklist:* as above. No row or cutoff is read, so a ban holds in every later phase. Symmetry and packages: a ban says that no accepted build has the choice, whichever twin stands for it.
 - *Evidence:* `--check-bound` tests every prefix of each sampled build: no choice of the build itself may be banned. Without the empty-slot rule it fails on M249 and SG552 at 200 samples.
 
+## Rust solver: All-Round trades (2026-12-28)
+
+`trade_search` (`main.rs`) finds the least goal `g = √loss · pace`. Its searches share the best goal so far through `Evaluator::best_so_far`. Everything here runs only in a trade; plain and Quick searches do not use it unless named.
+
+**Goal cutoff.** A search drops what cannot reach `goal() = stored / precision`.
+- *Claim:* a search that ends without a build proves that no build within the limits has `g` below `goal()`.
+- *Proof:* every build's loss is at least `loss_floor` (the foot, from a search of recoil alone), so a build under the goal has `pace < goal / √foot`. In `Priced::refutes` the goal is one more limit, `½·ln loss + ln pace − ln goal ≤ 0`, a sum of two convex forms. Its flat forms use the chord of `ln` on `[least, 1]`, which is below `ln` there. `least` is a lower end of the pace's share of its limit.
+- *Pace floor (`least_term`):* some stats give no range as a whole (barrel 13020000512 on the G3 and PTR-32: one over a speed whose range reaches 0). Then the floor is the sum over the compiled terms, each factor at its least, or its greatest under a negative power. The terms are already a lower bound of the pace. Without a floor the forms were left out and two kits stayed open at 60 s; with it they close in 2 s.
+
+**Laser points.** Lasers do not add up: the strongest counts (`Priced::lasers`).
+- With a price that wants more of a main, each open laser is credited with its points over the one sure to be mounted. The sum is at least the strongest's, so the total is only lower.
+- With a price that wants less, only the sure laser counts, which every completion has at least.
+
+**Curve ends.** `Hull::flat` and `CORNER` change only which slope is tried. The charge is still the least gap between the priced curves and that line, so any slope is valid.
+
+**Slider pieces.** When the mix breaks a limit by more than `GAP`, the node is cut in two at one Mult_A sum. Every completion's sum lies in one of the halves, so the node is refuted once every piece is. Bans found in the first piece, which is the whole node, hold for the node; those found in a later piece hold for that piece only.
+
+**Required slots.** A slot is required when legality has no completion with it empty (`possible_after` with choice 0). It then pays its cheapest choice, not 0. A node is refuted when every choice of a required slot is banned.
+- *Ban rule:* a choice is compared with the slot's cheapest option, and "empty at 0" counts as an option only if the slot may be empty. A version that kept the 0 for required slots banned valid parts and certified an M1014 at 442.5 where 432.8 exists. `rust_bounds.mjs --weapon 18030000001 --limit aimPace=100% --samples 400` fails on that version.
+
+**Classes of cores (`Bounder::alike`).** Cores whose parts write the same numbers tune to the same losses up to the order of float sums. They share verdicts, only when the precision is above 1. The reported bound is multiplied by `1 − 1e-12`, which covers the rounding.
+
+**No claim from finding builds.** `climb`, `leap`, `improve` and `lean` only offer builds, and each is scored exactly. A round that finds nothing proves nothing.
+
+**Tie-break.** With best trade `T` (proven to 1%) and slack `s = 1.03 / 1.01`, it halves the recoil range. Each cap either holds a build with `g ≤ s·T`, or a search with precision 1.002 proves there is none below `s·T / 1.002`.
+- *Claim when `steadiest` is true:* no build whose felt recoil is over 1% lower trades within the slack less 0.2%, unless the build is already at the floor (28% of a stock AKM, 44% of own stock).
+- A cap that runs out of its time share is moved aside; that changes which caps are tried, never what is claimed.
+
+**Evidence** (from just before the last change, which only took a shortcut out of plain searches): `native_oracle.mjs --trade` against brute force on every fixture; random parts, budgets and caps on real guns against the solver of 3c9ab84: 121 agree, none wrong, 47 of them on conversion kits; `rust_bounds` 69 of 69 weapons with a pace limit; five weapons with a raised target.
+
 ## Rust solver: tight limits and price shaving (2026-12-23)
 
 **Goal floor** (`Bounder::goal_core`, `tune::goal_floor`; Custom lists without a recoil entry, under stat limits).

@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
-const {requireSite} = require('./site_check.cjs');
+const {requireSite, selectWeapon, runSearch} = require('./site_check.cjs');
 
 const url = process.env.STATIC_SITE_URL ?? 'http://127.0.0.1:8798/pages-wasm/';
 const data = process.env.RUST_DATA;
@@ -140,6 +140,17 @@ async function run() {
       assert(qjb.latency < 1000, `stop took ${qjb.latency} ms`);
       assert.deepEqual(errors, []);
       console.log(`stop returns best found: M4A1 ${m4.rows.length} rows in ${m4.latency.toFixed(0)} ms; QJB 201 ${qjb.rows.map(r => r.status).join(',')} in ${qjb.latency.toFixed(0)} ms`);
+      await page.close();
+    }
+    // All-Round through the page: the certificate says what it covers.
+    {
+      const {page, errors} = await open();
+      await selectWeapon(page, '18020000001', 'sol'); // MP5
+      const out = await runSearch(page, {preset: 'allround', seconds: 30});
+      assert.match(out.context, /Certified: within 3% of the best trade/);
+      assert.match(await page.textContent('#all-round-result'), /felt recoil [\d.]+% of a stock AKM's \(limit 35%\)/);
+      assert.deepEqual(errors, []);
+      console.log('All-Round: MP5 Operations certified through the page');
       await page.close();
     }
     // stop keeps proven phases: a stop in Balanced leaves the proven Max and Min rows Proven optimal
