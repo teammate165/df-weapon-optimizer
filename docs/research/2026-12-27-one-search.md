@@ -82,3 +82,22 @@ Site settings (Operations), All-Round's first recoil limit, native, one run each
 | M4A1 | 26.2% | 183 ms | 3.3% | 61.2 s, 20 threads |
 
 **Verdict:** sound on every check, and it stops where the earlier table put it. Too slow: on one thread only the MP5 is proven in 30 s. Most of the time goes to the bands below the best build, where the limit on speed is loose.
+
+### In-game verdict and the ceiling (2026-12-28)
+
+Thirteen guns with the Holographic Sight, all certified in under 10 s. User: "every gun looks very good", except the Vector, which "climbs a bit too fast".
+
+**Vector:** the pattern score counts 20 shots, not time. Upward pattern per second: Vector 5.85, CI-19 with the Rapid Gas Block 5.34, the other seven guns compared with the AKM 2.7 to 3.8. One complaint cannot place a limit; at a 30% ceiling the Vector climbs 5.28 per second with 223 ms ADS instead of 179.
+
+**Without the ceiling** (200% of a stock AKM or own stock, never reached) the trade stops by itself:
+
+| Gun | Felt recoil, with → without | ADS, with → without |
+|---|---:|---:|
+| AKM | 35.0 → 43.1% | 289 → 204 ms |
+| CI-19, Rapid Gas Block | 35.0 → 41.6% | 234 → 192 ms |
+| Vector | 34.7 → 37.4% | 179 → 148 ms |
+| MP5 | 35.0 → 36.0% | 154 → 151 ms |
+| M1014 | 54.9 → 65.5% of own | 300 → 236 ms |
+| Desert Eagle | Low Recoil build → 58.7% of own | 207 → 212 ms |
+
+The other seven stop below it either way; their small changes are inside the 3% margin.
