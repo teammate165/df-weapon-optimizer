@@ -848,16 +848,22 @@ window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('sc
 function weaponPriceLabel(weapon,mode){
  if(mode==='mp')return '';
  const price=mode==='bd'?weapon.tier?.price:weapon.price;
- const priceText=Number.isFinite(price)?t('Price {price}',{price:fmt(price,0)}):t('Price unavailable');
- if(mode!=='bd')return priceText;
- const cap=weapon.tier?.gunsmithLimit;
- return Number.isFinite(cap)?`${priceText}, ${t('mod budget {price}',{price:fmt(cap,0)})}`:priceText;
+ return Number.isFinite(price)?t('Price {price}',{price:fmt(price,0)}):t('Price unavailable');
 }
+// The game's gun classes, by the start of the gun's id.
+const gunClasses=()=>({1801:t('Assault rifles'),1802:t('Submachine guns'),1803:t('Shotguns'),1804:t('Machine guns'),1805:t('Marksman rifles'),1806:t('Sniper rifles'),1807:t('Pistols')});
 function renderWeapons(){
- const mode=$('mode').value,query=$('weapon-search').value;
- $('weapon-list').innerHTML=state.catalog.weapons.filter(w=>matches(query,name(w.id),w.name,w.id)).map(w=>{
+ const mode=$('mode').value,query=$('weapon-search').value,classes=gunClasses(),classOf=w=>classes[w.id.slice(0,4)]??t('Special weapons');
+ // Tiers are the Detonation shop's.
+ const tier=w=>mode==='bd'&&w.tier?.tier||0;
+ const card=w=>{
   const price=weaponPriceLabel(w,mode);
-  return `<button type="button" class="part-card ${w.id===$('weapon').value?'selected':''}" data-weapon="${esc(w.id)}">${portrait(w.baseId??w.id,'GUN',undefined,false)}<span><span class="part-name">${esc(name(w.id))}</span>${price?`<small>${esc(price)}</small>`:''}</span></button>`;
+  return `<button type="button" class="part-card ${tier(w)?'tier-'+tier(w):''} ${w.id===$('weapon').value?'selected':''}" data-weapon="${esc(w.id)}">${portrait(w.baseId??w.id,'GUN',undefined,false)}<span><span class="part-name">${esc(name(w.id))}</span>${tier(w)?`<small class="tier">${esc(t('Tier {tier}, mod budget {price}',{tier:tier(w),price:fmt(w.tier.gunsmithLimit,0)}))}</small>`:''}${price?`<small>${esc(price)}</small>`:''}</span></button>`;
+ };
+ const found=state.catalog.weapons.filter(w=>matches(query,name(w.id),w.name,w.id,classOf(w))).sort((a,b)=>tier(a)-tier(b));
+ $('weapon-list').innerHTML=[...Object.values(classes),t('Special weapons')].map(label=>{
+  const guns=found.filter(w=>classOf(w)===label);
+  return guns.length?`<h3>${esc(label)}</h3>`+guns.map(card).join(''):'';
  }).join('')||`<p class="helper">${esc(t('No matching weapons.'))}</p>`;
  document.querySelectorAll('[data-weapon]').forEach(button=>button.onclick=()=>{$('weapon').value=button.dataset.weapon;$('weapon-dialog').close();evaluate({reset:true});});
 }

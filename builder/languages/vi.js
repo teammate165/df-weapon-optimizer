@@ -1,6 +1,7 @@
 // Vietnamese: each English text of the page and its translation. Guns, parts and the game's own words come from
 // data/client_names_vi.json instead. Keep the {gaps}; tests/languages.mjs lists missing and unused texts.
 export default {
+  'Tier {tier}, mod budget {price}': 'Bậc {tier}, điểm cải tạo {price}',
   'Largest': 'Tối đa',
   'per shot': 'mỗi phát',
   'This build no longer matches the catalog. The saved copy was kept.': 'Cấu hình này không còn khớp với dữ liệu hiện tại. Bản đã lưu vẫn được giữ.',
@@ -151,7 +152,6 @@ export default {
   'Custom': 'Tùy Chỉnh',
   'Builds rank on the first stat; each next stat breaks exact ties.': 'Xếp hạng theo chỉ số đầu tiên; chỉ số sau chỉ dùng khi bằng điểm.',
   'Cutting a large part of the recoil earns more than cutting a small one. Slower fire lowers recoil, because the aim recovers between shots.': 'Giảm phần lớn độ giật được nhiều điểm hơn giảm phần nhỏ. Bắn chậm hơn thì ít giật hơn vì tâm ngắm kịp hồi giữa các phát.',
-  'mod budget {price}': 'điểm cải tạo {price}',
   'No matching weapons.': 'Không có súng phù hợp.',
   '{n} attachment': '{n} phụ kiện',
   '{n} attachments': '{n} phụ kiện',

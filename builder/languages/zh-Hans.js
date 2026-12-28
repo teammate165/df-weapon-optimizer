@@ -1,6 +1,7 @@
 // Simplified Chinese: each English text of the page and its translation. Guns, parts and the game's own words come from
 // data/client_names_zh-Hans.json instead. Keep the {gaps}; tests/languages.mjs lists missing and unused texts.
 export default {
+  'Tier {tier}, mod budget {price}': '{tier}级，改装点数 {price}',
   'Largest': '最大',
   'per shot': '每发',
   'This build no longer matches the catalog. The saved copy was kept.': '此配装与当前数据不再匹配。保存的副本已保留。',
@@ -149,7 +150,6 @@ export default {
   'Custom': '自定义',
   'Builds rank on the first stat; each next stat breaks exact ties.': '按第一项属性排名；后面的属性仅在完全相同时比较。',
   'Cutting a large part of the recoil earns more than cutting a small one. Slower fire lowers recoil, because the aim recovers between shots.': '大幅降低后坐力比小幅降低得分更高。射速较慢时后坐力更低，因为准星能在两发之间恢复。',
-  'mod budget {price}': '改装点数 {price}',
   'No matching weapons.': '没有匹配的枪械。',
   '{n} attachment': '{n} 个配件',
   '{n} attachments': '{n} 个配件',

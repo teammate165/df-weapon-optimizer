@@ -41,6 +41,10 @@ TERMS = {
     **{term: (_SLOT, f'Lua_ItemConfig_{key}_Text') for term, key in {
         'Muzzle': 'Muzzle', 'Barrel': 'GunBarral', 'Stock': 'Stock', 'Magazine': 'Magazine', 'Handguard': 'Handguard', 'Foregrip': 'Foregrip',
         'Pistol grip': 'PistolGrip', 'Optic': 'Sight', 'Stock pad': 'Connector', 'Bolt': 'Bolt'}.items()},
+    **{term: ('UIST_HUD', f'H_SupplyWeapon_WBP_CommonMainTab{key}_ClassName') for term, key in {
+        'Assault rifles': '', 'Submachine guns': '_1', 'Shotguns': '_3', 'Machine guns': '_4', 'Marksman rifles': '_5', 'Pistols': '_6'}.items()},
+    'Sniper rifles': ('LUALOC_StoreModule', 'Lua_Store_Weapon_Sort_Sniper_Text'),
+    'Special weapons': ('LUALOC_GunsmithModule', 'Lua_Gunsmith_GunsmithInspectorWeaponItemTypeUniversal_Text'),
     'Fire rate': ('UIST_UMGCommon', 'WBP_ItemDetailContent_Effect_Detail'),
     'Velocity': ('UIST_UMGCommon', 'WBP_ContentEquippedWeapon_WBP_ItemDetailContent_Effect_3_Detail'),
     'Range': ('UIST_UMGCommon', 'WBP_ContentEquippedWeapon_WBP_ItemDetailContent_LimitGroup_1_Text'),

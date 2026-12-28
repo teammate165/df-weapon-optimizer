@@ -345,6 +345,41 @@ const checks = {
     assert.deepEqual(frames.filter(([, opacity, status]) => opacity !== '1' || status), []);
   },
 
+  async 'guns are grouped by class and coloured by Detonation tier'({open}) {
+    const page = await open();
+    await settled(page);
+    const groups = () => page.$$eval('#weapon-list > *', all => all.reduce((groups, e) => {
+      if (e.matches('h3')) groups.push({name: e.textContent, guns: []});
+      else groups.at(-1).guns.push({id: e.dataset.weapon, tier: Number(e.querySelector('.tier')?.textContent.match(/\d/)[0] ?? 0), edge: getComputedStyle(e).borderLeftColor});
+      return groups;
+    }, []));
+    await page.click('#choose-weapon');
+    const shop = await groups();
+    assert.deepEqual(shop.map(group => group.name), ['Assault rifles', 'Submachine guns', 'Shotguns', 'Machine guns', 'Marksman rifles', 'Sniper rifles', 'Pistols', 'Special weapons']);
+    const guns = shop.flatMap(group => group.guns);
+    assert.equal(guns.length, await page.evaluate(async () => (await (await fetch('data/catalog.json')).json()).weapons.length));
+    for (const group of shop) {
+      assert.equal(new Set(group.guns.map(gun => gun.id.slice(0, 4))).size, 1, group.name);
+      const tiers = group.guns.map(gun => gun.tier);
+      assert(tiers.every(Boolean));
+      assert.deepEqual(tiers, [...tiers].sort());
+    }
+    // One colour a tier.
+    assert.equal(new Set(guns.map(gun => gun.edge)).size, new Set(guns.map(gun => gun.tier)).size);
+    assert.equal(new Set(guns.map(gun => gun.tier + gun.edge)).size, new Set(guns.map(gun => gun.tier)).size);
+    // A class can be searched, and classes without a match leave no heading.
+    await page.fill('#weapon-search', 'pistols');
+    assert.deepEqual((await groups()).map(group => group.name), ['Pistols']);
+    await page.click('#weapon-dialog button:has-text("Close")');
+    // Tiers belong to the Detonation shop.
+    await page.click('[data-mode=sol]');
+    await settled(page);
+    await page.click('#choose-weapon');
+    const market = await groups();
+    assert.equal(market.length, 8);
+    assert(market.every(group => group.guns.every(gun => !gun.tier)));
+  },
+
   async 'fields a gun has no use for are hidden'({open}) {
     const page = await open();
     await gun(page, 'Compound Bow');

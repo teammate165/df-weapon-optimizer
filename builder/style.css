@@ -2042,6 +2042,35 @@ dialog::backdrop {
 #weapon-list .part-card {
   grid-template-columns: 85px 1fr;
 }
+#weapon-list h3 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  grid-column: 1/-1;
+  margin: 0;
+  padding: 8px 0 4px;
+  background: var(--panel);
+}
+/* The Detonation shop's tiers, in the order of the part rarities. */
+.tier-1 {
+  --tier: var(--rarity-green);
+}
+.tier-2 {
+  --tier: var(--rarity-blue);
+}
+.tier-3 {
+  --tier: var(--rarity-purple);
+}
+.tier-4 {
+  --tier: var(--rarity-red);
+}
+#weapon-list [class*=tier-] {
+  border-left: 3px solid var(--tier);
+}
+#weapon-list .tier {
+  color: color-mix(in srgb,var(--tier) 65%,var(--ink));
+  font-weight: 600;
+}
 #weapon-list .portrait {
   width: 85px;
   height: 60px;
