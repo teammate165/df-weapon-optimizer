@@ -29,7 +29,7 @@ From top to bottom:
 5. **Your must-haves**
    - **Fire rate**: only on guns with parts that change firing. One row per part: name without the gun's name, slot, "full auto" or "burst" if the firing mode changes, and the fire rate with that part alone. The heading shows the rate with all picks. Parts for different slots combine, parts for the same slot swap, and a part that needs another brings it along. "Stock parts" clears the picks.
    - **Magazine size**: Any, or a size. Hidden when the gun has one size.
-   - **Sight**: "Any, or none", or a chosen sight, picked in a dialog without leaving the panel.
+   - **Sight**: "Any, or none", or a chosen sight, picked in a dialog without leaving the panel. On guns that take a riser, the dialog starts with "Mounted on": the gun, or one of its risers. The list then shows only the sights that fit there. The two are picked and kept together, because a riser alone is not a sight (user).
    - **Suppressor** (Any / Required) and **Laser** (Any / None): today's two switches. Each is hidden when the gun cannot take one.
 6. **More options**, folded: Low Recoil weights, minimum stats, stat limits, kept and excluded parts, search method and time.
 7. One line saying what the search will do ("Keeps 654 rpm. Any magazine. Any sight."), then **Find best build**.
