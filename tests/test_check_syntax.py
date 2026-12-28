@@ -33,6 +33,22 @@ class RetiredTermsTest(unittest.TestCase):
         self.assertEqual(self.errors('+Exact ordinary', 'docs/archive/a.md'), [])
 
 
+class ShadowedTranslationTest(unittest.TestCase):
+    IMPORT = "import {fmt, t} from './ui/i18n.js';\n"
+
+    def test_rejects_every_way_to_redeclare_t(self):
+        for line in ('const f=t=>t.value;', 'rows.map((t, i) => i);', 'rows.map((row, t) => t);', 'rows.map(({id, t}) => id);',
+                     'rows.map(([key, t]) => key);', 'function draw(t) {}', 'function draw(a, t) {}', 'for (const t of rows) x();',
+                     'let t = 1;', 'const a = 1, t = 2;', 'const {id, t} = row;'):
+            self.assertEqual(len(check_syntax.shadowed_t_errors('builder/a.js', self.IMPORT + line)), 1, line)
+
+    def test_accepts_calls_and_other_modules(self):
+        for line in ("const label = t('Price {price}', {price});", 'const label = slider => t(slider.name);', "button(t('Close'), t);",
+                     "rows.map(row => t(row));", "const text = open ? t('A') : t('B');", 'x.t = 1;', "f((a, b) => t(a, b));"):
+            self.assertEqual(check_syntax.shadowed_t_errors('builder/a.js', self.IMPORT + line), [], line)
+        self.assertEqual(check_syntax.shadowed_t_errors('builder/a.js', 'const f = t => t;'), [])
+
+
 class DocPathTest(unittest.TestCase):
     def test_names_only_the_missing_path(self):
         lines = ['tools/a.py:3:docs/here.md', 'tools/a.py:9:docs/gone.md']

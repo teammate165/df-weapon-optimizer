@@ -1,15 +1,26 @@
+import {fmt} from './ui/format.js';
+import {t} from './ui/i18n.js';
+
 export function slotState(build,slotPath){
  const part=build.mounted.find(m=>m.slotPath===slotPath);
  return {slotPath,itemId:part?.itemId??'',...(part?.source==='equipped'?{}:{keepDefault:true})};
 }
 
-/** Operations: what is left of a total budget for attachments once the weapon is paid for. */
+/** How far over the budget an Operations build may go: prices moved too much this season (user, 2026-12-29). 1 takes it out. */
+const BUDGET_BUFFER = 1.05;
+
+/** Operations: what is left of a total budget, buffer included, for attachments once the weapon is paid for. */
 export function attachmentBudget(total, weapon) {
-  if (!Number.isFinite(weapon.price)) throw Error(`${weapon.name} has no Operations price, so a total budget can't be checked.`);
-  const show = value => value.toLocaleString('en-US');
-  if (weapon.price > total) throw Error(`The weapon alone costs ${show(weapon.price)}, which is over your budget of ${show(total)}.`);
-  return total - weapon.price;
+  const most = Math.floor(total * BUDGET_BUFFER);
+  if (!Number.isFinite(weapon.price)) throw Error(t("{gun} has no Operations price, so a total budget can't be checked.", {gun: weapon.name}));
+  if (weapon.price > most) throw Error(t('The gun alone costs {price}, which is over your budget of {budget}.', {price: fmt(weapon.price, 0), budget: fmt(total, 0)}));
+  return most - weapon.price;
 }
+
+/** How full a budget is: `free`, `near` (over 80%) or `over`. Over is allowed up to the buffer, so it is no error. */
+export const budgetLevel = (paid, limit) => paid > limit ? 'over' : paid > 0.8 * limit ? 'near' : 'free';
+export const budgetBar = (paid, limit) => `<i class="${budgetLevel(paid, limit)}" style="--used:${Math.min(100, 100 * paid / limit)}%"></i>`;
+export const overBudget = (paid, limit) => paid > limit ? t('{percent}% over budget', {percent: fmt(100 * (paid / limit - 1), 1)}) : '';
 
 function prepareRequest(input, {build, locks, forbiddenParts, switchedOffParts = [], costs, name}) {
   const locked_slots = [...locks];
@@ -20,17 +31,16 @@ function prepareRequest(input, {build, locks, forbiddenParts, switchedOffParts =
   }
   const forbiddenLock = fixed.find(row => !row.keepDefault && forbiddenParts.has(row.itemId));
   if (forbiddenLock) {
-    throw Error(`${name(forbiddenLock.itemId)} is both locked and excluded. Unlock it or remove the exclusion.`);
+    throw Error(t('{part} is both kept and excluded. Change one of them.', {part: name(forbiddenLock.itemId)}));
   }
-  // The fire-rate and laser checkboxes limit what the optimizer may pick, so a part the user locked stays.
+  // The fire-rate, magazine and laser rules limit what the optimizer may pick, so a part the user keeps stays.
   const lockedParts = new Set(fixed.filter(row => !row.keepDefault).map(row => row.itemId));
   const forbidden = new Set([...forbiddenParts, ...switchedOffParts.filter(id => !lockedParts.has(id))]);
   if (input.mode === 'bd' || input.mode === 'sol') {
     const unpriced = fixed.find(({itemId, keepDefault}) =>
       itemId && !keepDefault && (!Number.isFinite(costs[itemId]) || costs[itemId] < 0));
     if (unpriced) {
-      const costLabel = input.mode === 'bd' ? 'Detonation mod cost' : 'Operations price';
-      throw Error(`${name(unpriced.itemId)} is locked and has no ${costLabel} in the catalog. Unlock it to search within the budget.`);
+      throw Error(t('{part} is kept but has no known price. Release its slot to search within the budget.', {part: name(unpriced.itemId)}));
     }
   }
   return structuredClone({...input, fixed, locked_slots,
@@ -52,7 +62,7 @@ export function createGenerateRun(optimize) {
       const result = await optimize(request, {signal, onProgress});
       signal.throwIfAborted();
       if (!Array.isArray(result.results) || !result.results.length) {
-        throw Error('Search returned no builds. Try different constraints or another weapon.');
+        throw Error('The search returned no builds. Try other settings or another gun.');
       }
       return {result, request};
     },

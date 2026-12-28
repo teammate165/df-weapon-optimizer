@@ -532,3 +532,30 @@ impl<'a> Session<'a> {
         true
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn legality(either: [&str; 2]) -> Legality {
+        let player = |path: &str, var: &str| serde_json::json!({"path": path, "item": var, "var": var, "cost": 0.0, "family": null, "label": null});
+        let mounts = serde_json::json!({"budget": null, "nodes": [], "groups": [],
+            "players": [player("1", "a"), player("1", "b"), player("2", "c")],
+            "booleans": {"any": {"kind": "or", "args": either}},
+            "constraints": [{"name": "one_of", "terms": [["any", 1.0]], "sense": "==", "bound": 1.0}]});
+        Legality::new(&serde_json::from_value(mounts).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn any_of_one_slot_fills_it() {
+        for (either, filled) in [(["a", "b"], true), (["a", "c"], false)] {
+            let mut l = legality(either);
+            l.settle();
+            assert_eq!(l.groups.iter().map(|g| g.filled).collect::<Vec<_>>(), [filled, false]);
+            let mut s = l.session();
+            s.assignment[0] = 0;
+            s.touch();
+            assert_eq!(s.may_be_empty(0), !filled);
+        }
+    }
+}

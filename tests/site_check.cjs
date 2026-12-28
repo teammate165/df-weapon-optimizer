@@ -3,6 +3,7 @@ exports.requireSite = async url => {
   let problem;
   try {
     const response = await fetch(url, {signal: AbortSignal.timeout(5000)});
+    await response.body?.cancel();  // An unread body can crash Node when the server closes the connection.
     if (response.ok) return;
     problem = `HTTP ${response.status}`;
   } catch (error) { problem = error.cause?.code ?? error.message; }
@@ -41,12 +42,35 @@ exports.selectWeapon = async (page, weaponId, mode) => {
     document.getElementById('stats').innerHTML !== old, before.stats, {timeout: 120000});
 };
 
-// One search through the page: opens the optimizer and its folded settings, sets what is given, waits for the end.
+/** Press `trigger`, which draws a list whose comparisons arrive later; count its buttons that the late numbers replaced.
+ * It must be 0: a button redrawn while it is pressed loses the click. */
+exports.replacedButtons = async (page, {trigger, list, buttons = `${list} [data-part]`}) => {
+  const waiting = await page.evaluate(([press, inside, all]) => {
+    document.querySelector(press).click();
+    for (const button of document.querySelectorAll(all)) button.dataset.seen = 1;
+    return /Comparing/.test(document.querySelector(inside).textContent);
+  }, [trigger, list, buttons]);
+  if (!waiting) throw Error(`${list} was drawn with its numbers, so nothing arrives late to test`);
+  await page.waitForFunction(inside => !/Comparing/.test(document.querySelector(inside).textContent), list);
+  return page.$$eval(buttons, all => all.filter(button => !button.dataset.seen).length);
+};
+
+// Show every setting of Find a build: the tab, the settings a result folds away, and More options.
+exports.openSettings = async page => {
+  await page.click('#optimizer-tab');
+  if (await page.isVisible('#change-settings')) await page.click('#change-settings');
+  if (!await page.$eval('#more-options', details => details.open)) await page.click('#more-options > summary');
+};
+/** Pick the goal ('allround', 'recoil', 'custom') or the game mode ('bd', 'sol', 'mp') with its button. */
+exports.pickGoal = async (page, goal) => { await page.click(`[data-goal="${goal}"]`); };
+exports.pickMode = async (page, mode) => { await page.click(`[data-mode="${mode}"]`); await workshopReady(page); };
+
+// One search through the page: opens the search and its folded settings, sets what is given, waits for the end.
 // Returns the text of the whole result, its context line (build and proof status) and the solver details.
 exports.runSearch = async (page, {preset, method, seconds, timeout = 180000} = {}) => {
-  await page.click('#optimizer-tab');
-  for (const summary of await page.$$('.opt-group:not([open])>summary')) await summary.click();
-  for (const [id, value] of [['optimizer-preset', preset], ['optimizer-search-method', method], ['solver-time-limit', seconds]]) {
+  await exports.openSettings(page);
+  if (preset !== undefined) await exports.pickGoal(page, preset);
+  for (const [id, value] of [['optimizer-search-method', method], ['solver-time-limit', seconds]]) {
     if (value !== undefined) await page.selectOption('#' + id, String(value));
   }
   await page.click('#generate');

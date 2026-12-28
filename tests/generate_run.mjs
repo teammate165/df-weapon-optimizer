@@ -1,5 +1,5 @@
 ﻿import assert from 'node:assert/strict';
-import {attachmentBudget, createGenerateRun} from '../builder/generate-run.mjs';
+import {attachmentBudget, budgetBar, budgetLevel, createGenerateRun, overBudget} from '../builder/generate-run.mjs';
 
 const input = {mode:'bd', config:[{slotPath:'2/6',itemId:'part'}], stat_limits:{adsTime:1}};
 const context = {build:{mounted:[]}, locks:new Set(['2']), forbiddenParts:new Set(), costs:{part:0}, name:id=>id};
@@ -25,18 +25,23 @@ const cancelled = createGenerateRun(async () => {
 await assert.rejects(cancelled.execute(input,context),{name:'AbortError'});
 
 const invalid = createGenerateRun(() => assert.fail('Invalid requests must not reach the adapter'));
-await assert.rejects(invalid.execute(input,{...context,costs:{}}),/locked and has no Detonation mod cost/);
-await assert.rejects(invalid.execute(input,{...context,forbiddenParts:new Set(['part'])}),/both locked and excluded/);
-// The fire-rate and laser checkboxes skip locked parts; they still exclude the rest, and a hand-picked exclusion still conflicts.
+await assert.rejects(invalid.execute(input,{...context,costs:{}}),/kept but has no known price/);
+await assert.rejects(invalid.execute(input,{...context,forbiddenParts:new Set(['part'])}),/both kept and excluded/);
+// The fire-rate, magazine and laser rules skip locked parts; they still exclude the rest, and a hand-picked exclusion still conflicts.
 const timing = await createGenerateRun(async () => ({results:[seed]}))
   .execute(input,{...context,forbiddenParts:new Set(['other']),switchedOffParts:['part','rate']});
 assert.deepEqual(timing.request.forbidden_item_ids,['other','rate']);
-await assert.rejects(invalid.execute(input,{...context,forbiddenParts:new Set(['part']),switchedOffParts:['part']}),/both locked and excluded/);
-// Operations: the budget includes the weapon.
-assert.equal(attachmentBudget(500000, {name:'M4A1', price:129953}), 370047);
-assert.equal(attachmentBudget(129953, {name:'M4A1', price:129953}), 0);
+await assert.rejects(invalid.execute(input,{...context,forbiddenParts:new Set(['part']),switchedOffParts:['part']}),/both kept and excluded/);
+// The budget bar: its level, never wider than the bar, and how far a build is over.
+assert.deepEqual([0, 80, 81, 100, 101].map(paid => budgetLevel(paid, 100)), ['free', 'free', 'near', 'near', 'over']);
+assert.match(budgetBar(521336, 500000), /class="over".*--used:100%/);
+assert.equal(overBudget(521336, 500000), '4.3% over budget');
+assert.equal(overBudget(500000, 500000), '');
+// Operations: the budget includes the weapon, and a build may go 5% over.
+assert.equal(attachmentBudget(500000, {name:'M4A1', price:129953}), 395047);
+assert.equal(attachmentBudget(100000, {name:'M4A1', price:105000}), 0);
 assert.throws(() => attachmentBudget(500000, {name:'AWM', price:838419}),
-  {message:'The weapon alone costs 838,419, which is over your budget of 500,000.'});
+  {message:'The gun alone costs 838,419, which is over your budget of 500,000.'});
 assert.throws(() => attachmentBudget(500000, {name:'AWM', price:null}),
   {message:"AWM has no Operations price, so a total budget can't be checked."});
 console.log('Generate snapshot, validation and cancellation checks passed');

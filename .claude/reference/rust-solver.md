@@ -81,7 +81,7 @@ A rule that forbids or allows builds lives in several places; a change is done w
 
 ## Requests
 
-- **Constraints:** `stat_limits` on any registered detailed stat, `minimum_stats` floors, `suppressed` (a build must mount a suppressor; one row in the mount model), and the pattern cap, which the front door computes with `createPatternConstraint`.
+- **Constraints:** `stat_limits` on any registered detailed stat, `minimum_stats` floors, `suppressed` (a build must mount a suppressor; one row in the mount model), `one_of` (a list of part ids: a build must mount at least one, equipped or default; ids the gun cannot mount are ignored), and the pattern cap, which the front door computes with `createPatternConstraint`.
 - **Budget** is the attachment budget. Operations defaults to 300,000 here (`OPERATIONS_BUDGET`); the page sends its total budget minus the weapon's price.
 - **Operations alternates** ([design](../../docs/superpowers/specs/2026-12-22-operations-max-alternates-design.md), [proof](../../docs/optimization/pruning_proofs.md#operations-alternates-2026-12-22)): `alternates: true`, set by `prepareSolve` for `sol` unless `max_only`. `tools/build_difference.mjs` decides what counts as different, for Coordinate passes too; `checkResult` counts it again.
 - **Quick build** ([rule](../../docs/optimization/category_rules.md#quick-build-2026-12-26)): `quick: {stat, precision}` with `recoil_max` bisects one stat limit in `quick_search` (`main.rs`). `tools/quick_build.mjs` builds the request from Max. With `quick.alternates`, `quick_alternates_search` then finds each alternate as the quick build among those that differ enough (`Options::apart`); the first solve runs as `firstRequest` (Max only).

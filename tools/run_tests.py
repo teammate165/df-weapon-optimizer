@@ -44,7 +44,7 @@ RUNTIME = '.scratch/calibration-check'
 
 NODE = [
     'build_code', 'dfapi_worker', 'choice_groups',
-    'deterministic-recoil-norm', 'generate_run',
+    'deterministic-recoil-norm', 'generate_run', 'languages',
     'display_stats', 'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'saved_builds', 'slow_gate', 'stat_card_layout', 'stat_families',
     'weapon_damage',
 ]
@@ -52,7 +52,7 @@ NODE_WITH_ARGS = {'calibration_reference': [RUNTIME]}
 NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
 NODE_DATA = ['scoring_fast_paths',
              'detailed_stat_limit_order', 'detailed_stat_registry', 'stat_response_curves',
-             'horizontal_speed', 'kick_preset', 'kick_score', 'perceived_recoil', 'laser_stacking', 'weapon_layers', 'coordinate_cross_check', 'stat_directions',
+             'horizontal_speed', 'kick_preset', 'kick_score', 'perceived_recoil', 'laser_stacking', 'fire_options', 'weapon_layers', 'coordinate_cross_check', 'stat_directions',
              'rust_core', 'build_difference', 'sweep_cases', 'find_test_pair', 'show_build']
 # Rust solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
 RUST = 'rust_scoring'
@@ -63,15 +63,15 @@ RUST_SESSION = 'rust_session'
 WASM_SOLVER = 'wasm_solver'
 WASM_SOLVER_FILE = ROOT / 'solver/target/wasm32-wasip1/release/solver.wasm'
 # These run the built solver: without it they are listed in the final line, and the tree is not stamped green.
-NEEDS_SOLVER = [RUST, RUST_INTERFACE, RUST_SESSION, 'operations_alternates', 'quick_build', 'all_round', 'suppressed_only', 'rust_custom_objective', WASM_SOLVER]
+NEEDS_SOLVER = [RUST, RUST_INTERFACE, RUST_SESSION, 'operations_alternates', 'quick_build', 'all_round', 'suppressed_only', 'one_of', 'rust_custom_objective', WASM_SOLVER]
 RUST_BINARY = ROOT / 'solver/target/release' / ('solver.exe' if sys.platform == 'win32' else 'solver')
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_rust_ctrl_c', 'test_run_sweep',
-          'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_client_firing_kick', 'test_client_packs', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_build_github_pages', 'test_shot_times', 'test_checks_lock', 'test_recoil_climb', 'test_edit_hook']
+          'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_client_names', 'test_client_firing_kick', 'test_client_packs', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_build_github_pages', 'test_shot_times', 'test_checks_lock', 'test_recoil_climb', 'test_edit_hook']
 # Tests that pass in a bare clone, without the gitignored inputs, on Linux too: CI runs them (.github/workflows/check.yml).
 # Left out for Linux: v8-norm-floor (this machine's Node build) and test_worker_workspace (Windows process lookup).
-PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'optimizer_selection', 'part_comparisons', 'proof_digest',
+PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'languages', 'optimizer_selection', 'part_comparisons', 'proof_digest',
             'display_stats', 'saved_builds', 'slow_gate', 'stat_card_layout', 'stat_families', 'weapon_damage', 'test_operation_prices', 'test_remove_worktree', 'test_run_sweep',
             'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_client_table', 'test_client_firing_kick', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_checks_lock'}
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
@@ -83,7 +83,7 @@ SLOW_FLOOR, STOP_FLOOR = 30, 120
 # Browser tests against the served export; rust_workshop_browser starts its own local Workshop.
 # Each chain runs one test at a time, both chains at once: the Workshop tests rebuild the same .scratch/local-site.
 BROWSER = [['github_pages', 'builder_ui_browser', 'wasm_solver_browser', 'preset_weights_browser'],
-           ['rust_workshop_browser', 'rust_custom_workshop_browser']]
+           ['find_build_browser', 'rust_workshop_browser', 'rust_custom_workshop_browser']]
 BROWSER_EXPORT = 'browser-export'
 
 
@@ -284,6 +284,17 @@ def gates_for(changed):
     return gates
 
 
+def behind(base='source'):
+    """What `base` has that this branch lacks, as one line, or '': git merges files both sides changed without testing them together."""
+    if subprocess.run(['git', 'rev-parse', '-q', '--verify', base], cwd=ROOT, capture_output=True).returncode:
+        return ''
+    fork = git('merge-base', 'HEAD', base).strip()
+    count = int(git('rev-list', '--count', f'{fork}..{base}'))
+    both = sorted(set(git('diff', '--name-only', fork, base).split()) & set(changed_files(fork)))
+    return count and (f'{base} has {count} commit(s) this branch lacks' + (f'; changed on both sides: {", ".join(both)}. '
+                      'Test the two together before merging' if both else '')) or ''
+
+
 def changed_jobs(jobs, ref):
     """(the jobs that reach a file changed since ref, the gates they leave open)."""
     changed = changed_files(ref)
@@ -295,6 +306,8 @@ def changed_jobs(jobs, ref):
         if hits:
             picked.append((name, command))
             covered |= hits
+    if note := behind():
+        print(note)
     print(f'--changed {ref}: {len(changed)} file(s) changed; {len(picked)} of {len(jobs)} tests reach them')
     uncovered = [p for p in changed if p not in covered and p.endswith(('.mjs', '.js', '.py', '.rs'))]
     if uncovered:

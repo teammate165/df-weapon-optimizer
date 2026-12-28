@@ -7,6 +7,7 @@
 // unless LOCAL_SITE_URL names a running server. Checks: the option exists locally; MP5 Detonation solved by
 // Rust (local) at the page's default weights certifies every row; a stopped CI-19 solve shows Best found rows with their gaps; Highest Agility is not offered.
 const assert = require('node:assert/strict');
+const {openSettings, pickGoal, pickMode} = require('./site_check.cjs');
 const {spawn} = require('node:child_process');
 const path = require('node:path');
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
@@ -35,8 +36,9 @@ async function run() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const idle = () => page.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false', null, {timeout: 600000});
-    const openSettings = async () => { for (const summary of await page.$$('.opt-group:not([open])>summary')) await summary.click(); };
+
     const chooseWeapon = async id => {
+      await openSettings(page);
       await page.locator('#choose-weapon').click();
       await page.locator('#weapon-search').fill(id);
       await page.locator(`[data-weapon="${id}"]`).click();
@@ -44,7 +46,7 @@ async function run() {
     };
     // One search through the page; returns the streamed result the page received.
     const generate = async ({method, onSearching}) => {
-      await openSettings();
+      await openSettings(page);
       await page.locator('#optimizer-search-method').selectOption(method);
       await page.locator('#solver-time-limit').selectOption('0');
       const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/optimize', {timeout: 600000});
@@ -63,10 +65,10 @@ async function run() {
 
     // MP5: Rust (local) at the page's default weights.
     await chooseWeapon(MP5);
-    await page.locator('#mode').selectOption('bd');
+    await pickMode(page, 'bd');
     await idle();
-    await page.locator('#optimizer-tab').click();
-    await page.locator('#optimizer-preset').selectOption('recoil');
+    await openSettings(page);
+    await pickGoal(page, 'recoil');
     await page.locator('#optimizer-search-method').selectOption('rust');
     assert.match(await page.locator('#optimizer-search-note').innerText(), /Rust \(local\)/);
     const rust = await generate({method: 'rust'});
@@ -93,9 +95,9 @@ async function run() {
 
     // CI-19: stop mid-search; every phase's best build so far comes back as Best found with its gap.
     await chooseWeapon(CI19);
-    await page.locator('#optimizer-tab').click();
+    await openSettings(page);
     const stopped = await generate({method: 'rust', onSearching: async () => {
-      await page.waitForFunction(() => / Best /.test(document.querySelector('.search-progress')?.innerText ?? ''), null, {timeout: 120000});
+      await page.waitForFunction(() => /Best so far/.test(document.querySelector('.search-progress')?.innerText ?? ''), null, {timeout: 120000});
       assert.equal(await page.locator('#cancel-generate').innerText(), 'Stop search');
       await page.locator('#cancel-generate').click();
       assert.match(await page.locator('#cancel-generate').innerText(), /Stopping/);
@@ -118,8 +120,8 @@ async function run() {
 
     // Highest Agility was removed (2026-12-21): the page no longer offers it (the server refusal is in
     // tests/test_builder_server.py).
-    await openSettings();
-    assert.equal(await page.locator('#optimizer-preset option[value="agility"]').count(), 0);
+    await openSettings(page);
+    assert.equal(await page.locator('[data-goal="agility"]').count(), 0);
 
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({passed: true, url: server.url,

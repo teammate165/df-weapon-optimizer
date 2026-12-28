@@ -7,7 +7,7 @@
 const {mkdirSync} = require('node:fs');
 const {join} = require('node:path');
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
-const {openWorkshop} = require('../tests/site_check.cjs');
+const {openWorkshop, openSettings, pickGoal, pickMode} = require('../tests/site_check.cjs');
 
 const url = process.env.STATIC_SITE_URL || 'http://127.0.0.1:8770/github-pages-site/';
 const out = join(__dirname, '../.scratch/ui-shots');
@@ -18,26 +18,33 @@ const settle = async page => {
   await page.waitForTimeout(1200);  // portraits and the weapon image load after the model
 };
 const generate = async page => {
-  await page.click('#optimizer-tab');
+  await openSettings(page);
   await page.selectOption('#solver-time-limit', '5');
   await page.click('#generate');
   await page.waitForSelector('[data-apply]', {timeout: 45000});
   await settle(page);
 };
 const STATES = {
-  build: async () => {},
-  operations: page => page.selectOption('#mode', 'sol'),
-  recoil: page => page.click('#pattern-view'),
-  stats: page => page.click('.mobile-nav [data-pane=stats]'),
-  optimizer: page => page.click('#optimizer-tab'),
+  find: async () => {},
+  operations: page => pickMode(page, 'sol'),
+  recoil: async page => {
+    if (await page.isVisible('[data-pane=weapon]')) await page.click('[data-pane=weapon]');
+    await page.click('#pattern-view');
+  },
+  stats: page => page.click('[data-pane=stats]'),
+  options: openSettings,
+  sight: page => page.click('#choose-sight'),
   custom: async page => {
-    await page.click('#optimizer-tab');
-    await page.selectOption('#optimizer-preset', 'custom');
+    await openSettings(page);
+    await pickGoal(page, 'custom');
     await page.selectOption('#custom-objective-add', 'adsTime');
     await page.click('#add-limit');
   },
+  hand: page => page.click('#builder-tab'),
   preview: async page => {
-    await page.click('#parts-list [data-part]:nth-child(3)');
+    await page.click('#builder-tab');
+    await page.click('[data-slot="2"]');
+    await page.click('#parts-list :nth-child(3 of [data-part])');
     await page.mouse.move(5, 5);  // away from the comparison card
   },
   results: generate,
@@ -50,7 +57,7 @@ const STATES = {
   },
 };
 const SIZES = {1920: 1080, 1440: 900, 1366: 768, 1280: 720, 1024: 768, 390: 844};
-const WIDTHS = {stats: [390], recoil: [1440, 390], preview: [1440], custom: [1440, 1024], optimizer: [390], results: [1440, 1024]};
+const WIDTHS = {stats: [390], recoil: [1440, 390], preview: [1440], custom: [1440, 1024], options: [1440, 390], results: [1440, 1024]};
 const cases = Object.keys(STATES).flatMap(state => (WIDTHS[state] ?? Object.keys(SIZES).map(Number))
   .map(width => ({name: `${state}-${width}`, act: STATES[state], width}))).filter(c => c.name.includes(filter));
 

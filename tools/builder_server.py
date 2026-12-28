@@ -201,6 +201,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if urlsplit(self.path).path == '/api/catalog':
             self.reply(200, catalog())
+        elif (names := re.fullmatch(r'/data/(client_names_[a-zA-Z-]+\.json)', urlsplit(self.path).path)) and (ROOT / 'data' / names[1]).is_file():
+            self.reply(200, json.loads((ROOT / 'data' / names[1]).read_text('utf-8')))
         else:
             super().do_GET()
 

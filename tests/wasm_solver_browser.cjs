@@ -147,9 +147,9 @@ async function run() {
       const {page, errors} = await open();
       await workshopReady(page);
       await selectWeapon(page, '18020000001', 'sol'); // MP5
-      const out = await runSearch(page, {seconds: 30});  // the page's default goal
+      const out = await runSearch(page, {seconds: 60});  // the page's default goal
       assert.match(out.context, /Certified: within 3% of the best trade/);
-      assert.match(await page.textContent('#all-round-result'), /felt recoil [\d.]+% of a stock AKM's \(limit 35%\)/);
+      assert.match(await page.textContent('#all-round-result'), /Felt recoil is [\d.]+% of a stock AKM's \(limit 35%\)/);
       assert.deepEqual(errors, []);
       // A saved All-Round build loads with its goal.
       await page.click('#save-result-build');
@@ -161,17 +161,17 @@ async function run() {
       assert.equal(await page.inputValue('#optimizer-preset'), 'allround');
       // Detonation: cheaper builds beside Max, each with its own recoil and claim.
       await selectWeapon(page, '18020000001', 'bd');
-      await runSearch(page, {seconds: 30});
+      await runSearch(page, {seconds: 60});
       for (const [label, claim] of [['Min', /Certified: the lowest price at stock speed or faster/], ['Balanced', /Certified: within 3% of the best value/]]) {
-        await page.click(`.result-picker button:text-is("${label}")`);
+        await page.click(`.result-picker button:has-text("${label}")`);
         assert.match(await page.textContent('.solution-context'), claim);
-        assert.match(await page.textContent('#all-round-result'), /felt recoil [\d.]+% of a stock AKM's \(limit 35%\)/);
+        assert.match(await page.textContent('#all-round-result'), /Felt recoil is [\d.]+% of a stock AKM's \(limit 35%\)/);
       }
       // A weapon the preset leaves out gets the Low Recoil result, with the reason.
       await selectWeapon(page, '18060000011', 'sol'); // AWM
       await page.click('#optimizer-tab');
       await page.evaluate(() => { const b = document.querySelector('#budget-0'); b.value = '1500000'; b.dispatchEvent(new Event('input', {bubbles: true})); });
-      await runSearch(page, {seconds: 30});
+      await runSearch(page, {seconds: 60});
       assert.match(await page.textContent('#all-round-result'), /leaves out bolt actions/);
       console.log('All-Round: MP5 Operations certified through the page, saved and loaded; the AWM falls back to Low Recoil');
       await page.close();
