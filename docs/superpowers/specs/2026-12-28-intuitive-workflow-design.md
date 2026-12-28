@@ -22,7 +22,7 @@ People using the site said: too much information, no clear place to start, butto
 
 From top to bottom:
 
-1. **Gun**: name and "Change gun", which opens a wide picture grid with search.
+1. **Gun**: name and "Change gun", which opens a wide picture grid with search. The name stays on one line at every width. Changing the gun keeps the open tab (user).
 2. **Game mode**: Detonation, Operations, Warfare. Moves here from the header.
 3. **What matters most**: All-Round, Low Recoil, Custom. Custom shows its priority list below.
 4. **Budget**: Operations only.
@@ -101,7 +101,7 @@ The page needs each fire-rate part's slot, required parent, fire rate and firing
 
 ## Checks
 
-- Browser tests, written first: a press on a card's stat text selects the part; fire-rate picks combine, swap and bring a required part (CI-19, QCQ171, M700, SVCH); a picked part is in the result; hidden rows on the Compound Bow; card changes for barrels and magazines; the checklist matches the result; one primary button at a time.
+- Browser tests, written first: a press on a card's stat text selects the part; changing the gun on either tab stays there, and every gun's name fits on one line; fire-rate picks combine, swap and bring a required part (CI-19, QCQ171, M700, SVCH); a picked part is in the result; hidden rows on the Compound Bow; card changes for barrels and magazines; the checklist matches the result; one primary button at a time.
 - Layout at 1920, 1440, 1366, 1024 and 390 px wide: nothing clipped, no sideways scroll.
 - `python tools/run_tests.py --changed` and `--browser`.
 - The user tries it in a local preview.
