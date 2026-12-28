@@ -1,6 +1,6 @@
 # A site that opens on "Find a build"
 
-Status: waiting for the user's approval (2026-12-28). Nothing in `builder/` has changed yet.
+Status: approved by the user (2026-12-28).
 
 ## Why
 
