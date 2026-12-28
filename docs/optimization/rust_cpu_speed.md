@@ -257,7 +257,7 @@ WebAssembly times are side by side, nine at once. Peak memory of the native case
 
 No gun is over 0.2 s slower. On all 1,158 recorded questions the node count of both builds is the same, and 8 more certify in 20 s.
 
-**Tried without gain:** joining two halves of the gun (each half keeps millions of layouts, and the shared recoil line drops almost none of the pairs), starting a bound from its neighbours' mixes, stopping it once a mix breaks no limit, approximate exp and ln.
+**Tried without gain:** joining two halves of the gun (each half keeps millions of layouts, and the shared recoil line drops almost none of the pairs), starting a bound from its neighbours' mixes, stopping it once a mix breaks no limit, approximate exp and ln. Learning from dead ends was measured, not built: the repeats are cheap nodes, at most 28% of the bound's time, and finding each cause costs about six more bounds.
 
 ## Commands
 

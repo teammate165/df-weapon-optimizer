@@ -8,8 +8,8 @@ A source-model match and a client measurement establish different things. Code i
 ## Now
 
 Known gaps left by finished items:
-- Site, 30 s on one core: every weapon certifies, but M249 has little time to spare (30 s with preparation; 9 s less since 2026-12-27), so a slower computer can leave its alternates *Best found*. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
-- **Price Worker, CPU time:** the free plan allows 10 ms a run. Live refreshes took 20 and 11 ms with all items, and 14 ms with half (one run each, 2026-12-29), so halving did not fix it; the cause is not found. All ended `ok`, as did 6 older runs of 11 to 13 ms. Check `node cloudflare/logs.mjs --minutes 1440 --limit 2000` for `exceededCpu`: a stopped run leaves the last prices standing. Done when a day of refreshes shows none.
+- Site, 30 s on one core: every weapon certifies. With the solver of 2026-12-29 (not deployed) the slowest is the M4A1 in Detonation, 16 s on this PC, so a computer half as fast can still leave it *Best found*. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
+- **Price Worker, CPU time:** since 2026-12-29 each run asks a sixth of the items and takes 2 to 6 ms of the free plan's 10 (25 minutes of runs; was 10 to 20) ([numbers](docs/mechanics/catalog_sync_and_prices.md#price-worker-cpu-time-2026-12-29)). Done when a day of `node cloudflare/logs.mjs --runs --minutes 1440 --limit 2000` shows refreshes under 10 ms and no `exceededCpu`. History batches (up to 13 ms, once a day) are unchanged.
 - Restricted Zone and Resonant 2 Integral Stocks are held untunable for now (user, 2026-12-28): the game stopped calibrating them though its tables still allow it. After a game update, check in game. If it works again, undoing is one edit: drop them from `untunable` in `data/pack_extras.json`, then rebuild the export and `verify_rust --accept` (4 benchmark certificates move back). [Evidence](docs/mechanics/game_client_weapon_mechanics.md#integral-stocks-and-bow-sights-cannot-be-calibrated-2026-12-28)
 - Two-sided ±5% limits (only the recoil research script asks for them): 7 of the 18 M4A1 cases stay *Best found* at 10 s. Kick lower, kick higher, pattern V higher and pattern lower ([causes](docs/sweeps/rust_profile_stalls.md#2026-12-26-later-exact-shake-values-and-tied-tails)); closed by the user 2026-12-26.
 - Rust: gun kick then perceived recoil under an ADS limit is still slow (MP5 at 230 ms: *Best found* after 12 s; [cause](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-open-slowdowns-six-causes)).
@@ -19,8 +19,7 @@ Known gaps left by finished items:
 ## Next
 
 - [ ] **Update the attachment meta analysis** once the solver update in progress ships (user, 2026-12-27). Rerun the builds in `.scratch/meta-20261227/` (local only) with the new solver, plus prices from the saved history. Done when every table, pick rate, price verdict and written claim on the page is rechecked and the artifact is updated.
-- [ ] **Make the site workflow more intuitive** (user, 2026-12-28; live since 2026-12-29). Left: a speaker's review of the Vietnamese and Chinese page texts (59 items have no client name in them); the stock part's row reads "No attachment" once replaced (`slot.defaultItemId` missing); check in game that tier colours match; move results and saved builds out of `builder/app.js`.
-- [ ] **Faster solver, later session:** test joining two halves of the gun, then the other ideas in the [handoff](docs/handoff.md). Done when each has a measured verdict.
+- [ ] **Make the site workflow more intuitive** (user, 2026-12-28; live since 2026-12-29). Left: a speaker's review of the Vietnamese and Chinese page texts (59 items have no client name in them); check in game that tier colours match.
 
 ## Client validation (Global/Garena)
 
@@ -30,6 +29,8 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Faster solver: every idea of the handoff has a verdict** (2026-12-29, not deployed): cheaper memory takes All-Round in Detonation on the site engine from 533 to 259 s, worst gun 25.7 to 16.2 s, same proofs. Two halves and dead ends do not pay. [Numbers](docs/optimization/rust_cpu_speed.md#cheap-memory-2026-12-29)
+- [x] **Stock part named on its row, `app.js` split** (2026-12-29, not deployed): results and saved builds are in `builder/results.js` and `builder/saved-builds-window.js`.
 - [x] **Site in Vietnamese and Chinese** (2026-12-29): the choice is remembered; names come from the game client.
 - [x] **All-Round at different prices in Detonation** (user, 2026-12-28): Min and Balanced beside Max; Min is never slower than the stock weapon. [Rules](docs/optimization/category_rules.md#all-round-in-detonation-2026-12-28), [numbers](docs/research/2026-12-27-one-search.md#cheaper-builds-in-detonation-2026-12-28)
 - [x] **Effective range as a sub stat** (user, 2026-12-28): a limit and a Custom goal, `effectiveRange` in `builder/detailed-stats.mjs`.
@@ -37,7 +38,7 @@ One line each; details and older items are in the [history](docs/archive/project
 - [x] Full-auto first shot reads the full-auto pattern, not the single-shot value (M14, 2026-12-28). [Evidence](docs/mechanics/game_client_weapon_mechanics.md#m14-first-shot-check-2026-12-28)
 - [x] **No lasers switch** (user, 2026-12-27): off by default because lasers give tactical aiming. It bans the six devices with an enabled laser bonus; kept slots stay.
 - [x] **Sideways kick counts double in Low Recoil** (2026-12-27): two fair AKM tests agree, and the new best AKM and Thompson builds feel better in game; 13 of 69 best builds change. [Tests and limits](docs/optimization/recoil_generator.md#horizontal-kick-test-2026-12-27)
-- [x] **Price history** (2026-12-27): the price Worker keeps each day's trade prices for a year; since 2026-12-29 prices are the last hour's average trade, each item every 10 minutes ([how](docs/mechanics/catalog_sync_and_prices.md)).
+- [x] **Price history** (2026-12-27): the price Worker keeps each day's trade prices for a year; since 2026-12-29 prices are the last hour's average trade, each item every 12 minutes ([how](docs/mechanics/catalog_sync_and_prices.md)).
 - [x] **Detonation money in game** (user, 2026-12-27): win and first-loss income, armour prices, part points = money, savings and kill pay all match the client files ([values](docs/mechanics/game_client_weapon_mechanics.md)).
 - [x] **Solver: special-case rules reviewed** (2026-12-27): coupled pairs, split trades, shared curves and joint kick all still make some search faster, so none was removed ([numbers](docs/sweeps/rust_profile_stalls.md#2026-12-27-last-which-older-rules-the-priced-bound-replaces)). Joint kick was rewritten with 215 fewer lines at the same speed ([what else was tried](docs/sweeps/rust_profile_stalls.md#2026-12-27-a-simpler-joint-kick)).
 - [x] **Solver: coupled pairs no longer slow Quick as much** (2026-12-27): site benchmark 264 to 253 s, worst unchanged, no weapon slower. [Cause and numbers](docs/sweeps/rust_profile_stalls.md#2026-12-27-coupled-pairs-in-quick).

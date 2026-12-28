@@ -1,37 +1,31 @@
-# Handoff: solver ideas still to test (2026-12-29)
+# Handoff: faster solver and site cleanup, waiting for a release (2026-12-29)
 
 ## State
 
-- **Live** since 2026-12-29: source `c7772f5`, Pages commit `162a373`: bold goals and the cheaper priced bound, the new site workflow, prices from the last hour's trades. The deployed solver is `.scratch/rust/rel-1.exe` and `.wasm` (local only).
-- **Website engine, one thread, 30 s, 4 at once:** Low Recoil 69 of 69, All-Round Operations 121 of 121 and Detonation 120 of 120 fully certified. The page allows 60 s. The slowest guns are Detonation: CAR-15, M4A1, AK-12, M16A4, K416, PTR-32.
-- Nothing about the ideas below is written yet. The [All-Round design](superpowers/specs/2026-12-28-all-round-design.md) is approved; do not reopen it.
+- **Live site:** still source `c7772f5` (Pages `162a373`), solver `rel-1`.
+- **Live price Worker:** deployed 2026-12-28 21:32 UTC from `8ff2c9c`. Refreshes took 2 to 6 ms of CPU in the first 25 minutes (limit 10).
+- **On `source`, pushed (`27479ed`), not deployed:** the solver with cheaper memory. Same search node for node; on the site engine All-Round in Detonation took 259 instead of 533 s over 120 cases, worst gun 25.7 to 16.2 s, everything certified.
+- **On `source`, local only, not pushed:** the site cleanup (stock part named on its row, `builder/app.js` split), the price Worker's code, these docs. The user's push approval covered solver wins only.
+- Local copies: `.scratch/rust/fast2.exe` and `.wasm` are the new control; the standing benchmark baseline is theirs.
 
 ## Next action
 
-Test **joining two halves of the gun**: enumerate each half's useful sums, then join them under the shared recoil line, instead of one tree over all slots. Work through the [solver-experiment skill](../.claude/skills/solver-experiment/SKILL.md) and its "Fast check"; the control is `rel-1.exe`.
+Ask the user to approve the push of `source` and the release, then follow the [deploy-live skill](../.claude/skills/deploy-live/SKILL.md). Stop if a gate fails.
 
-1. On paper first: which slots couple the halves (budget, stat limits, parts that open other slots, joint kick)? Count each half's undominated sums on the CAR-15 and M4A1 in Detonation.
-2. **Stop** if a half keeps too many sums to join faster than today's tree, about 10 s native on those guns. Otherwise build it and race: `node tools/replay_questions.mjs --control .scratch/rust/rel-1.exe --binary <exe> --hard 16`.
+## Then
 
-## Then, in this order
+- **Meta page:** see its item in [TODO.md](../TODO.md); the new build is in `.scratch/meta-20261229/` (local only).
+- **Price Worker:** close its TODO item once a full day of `node cloudflare/logs.mjs --runs --minutes 1440 --limit 2000` shows refreshes under 10 ms and no `exceededCpu`.
+- **Solver:** every idea of the last handoff has a verdict. Do not retry: joining two halves of the gun, learning from dead ends by testing which choices matter, starting a bound from its neighbours' mixes, stopping it once a mix breaks no limit, approximate exp and ln, the next slot chosen by prices, more or fewer cuts per node.
 
-| Idea | Expectation (unverified) |
-|---|---|
-| Cheaper `whole` and table join in `priced.rs` | Safest: most of the time is there, and the last such change took the hardest cases from 171 to 147 s |
-| The four cases that bold goals slowed by over 0.7 s, worst 5.5 to 9.1 s (`18050000033` Operations) | A growing stride instead of halving fixed two but cost as much in Detonation; nothing else tried |
-| Learning from dead ends (nogoods) | Low: repeated dead ends are not where the time goes |
-| 2 to 4 cores on the site | Large for visitors, but the user allows it only if one core cannot do it |
+## Open, unverified
 
-Do not retry, all measured without gain: the next slot chosen from the bound's prices, more or fewer cuts and rounds per node, a faster table join alone, a local search before the first goal, WebAssembly SIMD with whole-program optimization (3%).
-
-## Known gaps
-
-- After any change to `trade_search`, run All-Round with `ACCEL_CHECK_TREE=1`: no line may say `TREE VIOLATION`.
-- Warfare with a Holographic Sight locked, native, 30 s: the SCAR-H's tie-break stayed open on 2026-12-28; not rerun since.
-- WebAssembly: the M700 with a Whirlwind kit locked ended *Best found* at 30 s on 2026-12-28; not rerun since.
+- The priced bound is still most of a hard solve. A dead end's cause read from the bound's own prices would be nearly free, for at most 28% of its time, but needs its own proof.
+- Warfare with a Holographic Sight locked: the SCAR-H's tie-break stayed open at 30 s on 2026-12-28; not rerun with the new solver. The same for the M700 with a Whirlwind kit locked in WebAssembly.
 - Burst and single fire stop at 44% of own stock recoil: assumed, not played.
+- After any change to `trade_search`, run All-Round with `ACCEL_CHECK_TREE=1`: no line may say `TREE VIOLATION`.
 
 ## Evidence
 
-- [CPU speed notes](optimization/rust_cpu_speed.md), [soundness arguments](optimization/pruning_proofs.md), [All-Round log](research/2026-12-27-one-search.md).
-- Local only: `.scratch/solver-rebuild/research/22-bold-goals-and-replay.md` (every idea with its numbers), `.scratch/rust/questions` (1,158 recorded questions) and `answers`, `.scratch/bench-20261229/` (site times per gun).
+- [CPU speed notes](optimization/rust_cpu_speed.md#cheap-memory-2026-12-29), [soundness arguments](optimization/pruning_proofs.md), [prices](mechanics/catalog_sync_and_prices.md#price-worker-cpu-time-2026-12-29).
+- Local only: `.scratch/solver-rebuild/research/24-two-halves.md`, `25-memory-and-warm-mixes.md`, `26-dead-ends.md`; site times per gun in `.scratch/bench-20261229/` (`fast/` is the new solver).
