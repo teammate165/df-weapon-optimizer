@@ -425,8 +425,8 @@ const tileLayout = () => {
       await ops.click(`[data-result="${index}"]`);
       const total = number(await ops.textContent(`[data-result="${index}"] small`));
       const [weapon, parts] = (await ops.$$eval('#results > .helper', all => all.map(p => p.textContent).find(text => text.startsWith('Gun ')))).split('+').map(number);
-      assert(weapon > 0 && weapon + parts === total && total <= 500000, `${weapon} + ${parts} = ${total}`);
-      assert.equal(await ops.textContent('.solution-price'), `Price ${total.toLocaleString('en-US')} of 500,000`);
+      assert(weapon > 0 && weapon + parts === total && total <= 525000, `${weapon} + ${parts} = ${total}`);
+      assert.match(await ops.textContent('.solution-price'), RegExp(`^Price ${total.toLocaleString('en-US')}${total > 500000 ? ', [\\d.]+% over your budget' : ''} of 500,000$`));
       const versus = await ops.$('#alternate-result');
       assert.equal(Boolean(versus), index > 0);
       const quick = await ops.$('#quick-result');

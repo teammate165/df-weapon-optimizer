@@ -629,7 +629,8 @@ function updateOptimizerSummaries(){
  const mode=$('mode').value,budget=mode==='sol'?[t('Budget {price}',{price:fmt(Number($('budget-0').value),0)})]:[];
  $('find-picks').textContent=[modeName(mode),goalName(),...budget,...short].join(', ');
 }
-function foldSettings(open){$('find-settings').hidden=!open;$('find-done').hidden=open;$('search-says').hidden=!open;if(open)findBuild.render();$('optimizer-panel').scrollTop=0;}
+// The line above the button stays during a search, so Stop takes the place of the button that was pressed.
+function foldSettings(open){$('find-settings').hidden=!open;$('find-done').hidden=open;$('search-says').hidden=!open&&Boolean(state.results);if(open)findBuild.render();$('optimizer-panel').scrollTop=0;}
 $('change-settings').onclick=()=>{foldSettings(true);$('choose-weapon').focus();};
 function conflictText(list){
  const second=list.find((_,i)=>familyConflict(list.slice(0,i+1)));if(!second)return '';
