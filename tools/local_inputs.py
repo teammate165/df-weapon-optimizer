@@ -22,7 +22,8 @@ INPUTS = [
 ]
 # Copied when the primary checkout has them, never required: Playwright for the browser tests (~19 MB) and the certificate
 # baselines of tools/verify_rust.mjs and tools/bench_wasm.mjs, which fail without them.
-OPTIONAL = ['.scratch/browser-qa/node_modules', '.scratch/rust/bench-baseline.json', '.scratch/rust/site-baseline.json']
+OPTIONAL = ['.scratch/browser-qa/node_modules', '.scratch/rust/bench-baseline.json', '.scratch/rust/site-baseline.json',
+            '.scratch/rust/all-round-baseline.json']
 # Built from this checkout's own code, never copied.
 EXPORT = ('.scratch/github-pages-site/data/catalog.json', 'python tools/build_github_pages.py')
 

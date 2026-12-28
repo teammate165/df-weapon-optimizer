@@ -50,6 +50,7 @@ node tools/replay_build.mjs --result <json> --weapon <id> [--label Max] [--code 
 node tools/compare_sweeps.mjs <new sweep dir> <old sweep dir>
 
 cargo build --release --manifest-path solver/Cargo.toml   # Rust solver (Rust); old shells need $HOME/.cargo/bin on PATH
+node tools/build_solver.mjs <name> [--wasm]   # build and keep a named copy in .scratch/rust/ for comparisons; a failed build leaves none
 node tools/export_rust_model.mjs --weapon <id> [--mode bd] [--data <dir>]   # model JSON into .scratch/rust/models/
 node tests/rust_scoring.mjs [--weapons a,b] [--count 3000]   # JS vs Rust scores, bit for bit
 node tools/rust_solve.mjs --weapon <id> [--weights <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--out <json>] [--progress]   # solve + native JS replay; Ctrl+C stops with Best found; exit 0 = all certified
@@ -60,7 +61,7 @@ node tools/verify_rust.mjs [--data <dir>] [--accept]   # build + every Rust chec
 node tools/diff_rust.mjs --control <old exe> [--weapons bench|all|ids] [--modes bd,sol,mp] [--weights default,pattern,camera,kick | --objectives grid] [--limits adsTime:-4%,adsTime:-10%] [--quick]   # two builds over a request grid (Custom lists with --objectives; the site's Quick and alternates with --quick): identical/tie/different/new/lost
 ACCEL_WHY=1 ACCEL_PROFILE=1   # any ACCEL_ variable also shows the solver's log, quick-search steps included; solver env: why nodes are kept and fail to pin; time split (stderr)
 python tools/file_users.py <file>   # which program holds a file open, when a build fails with "os error 32" (the game holds solver.exe while it runs)
-node tools/bench_wasm.mjs [--weapons all|<id,...>] [--accept] [--out <json>] [--baseline <json>]   # what the site returns in 30 s (Quick and alternates, one thread per weapon, four at once); fails when a weapon loses a certificate the baseline has; run after a solver or legality change; --out then --baseline compares two builds' times and results
+node tools/bench_wasm.mjs [--weapons all|<id,...>] [--accept] [--out <json>] [--baseline <json>]   # what the site returns in 30 s (Quick and alternates, one thread per weapon, four at once); fails when a weapon loses a certificate the baseline has; run after a solver or legality change; --out then --baseline compares two builds' times and results; --all-round does the same for that preset, against its own baseline
 ACCEL_TEST_NODE_DELAY_US=1000   # solver env for tests: sleep per node, so a stop lands mid-search on any weapon
 python tools/run_sweep.py new <name> [--threads N] ...           # sweep on the Rust solver (binary frozen into the snapshot)
 node tests/rust_workshop_browser.cjs          # local Workshop: Rust (local) MP5 certified, stopped CI-19 (starts its own server)
@@ -69,6 +70,7 @@ node tests/native_oracle.mjs <export>/data [--claims=<empty folder>]   # Rust vs
 solver/target/release/solver solve --model <json> --check-bound 3000   # bound soundness: random layouts, prefixes, pinned loss and tie sets; slow; verify_rust runs 400 on each `bounds` entry of data/rust_benchmarks.json (tests/rust_bounds.mjs)
 node tests/rust_bounds.mjs --weapon all --limit adsTime=100% --samples 100   # the same sampling on every weapon under a limit; after a bound change
 node tests/rust_bounds.mjs --weapon <id> --raise joint:1.1   # the joint kick bound made 10% too high; passes when the sampling notices
+node tests/random_trades.mjs --control <old exe> [--cases <id,...>] [--seed 1] [--seconds 60]   # All-Round's trade and tie-break against an older solver's plain searches, on random bans, caps and budgets
 node tests/rust_impossible_limits.mjs [--weapons a,b]   # every weapon proves an unreachable recoil limit within 10 s (~25 s; verify_rust runs it)
 node tools/custom_objective_sweep.mjs --objective '[{"stat":"<id>","direction":"lower"}]' --out .scratch/<dir> [--modes bd,sol]   # lowest/highest of any stat per weapon (Max only; resumable)
 ```

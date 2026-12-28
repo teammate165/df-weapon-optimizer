@@ -8,6 +8,7 @@
 // - cargo test --release (solver/);
 // - the native oracle's brute-force fixtures against the Rust solver (--rust --rust-only),
 //   taken from one queue by --shards processes (--claims); the camera check is summed over the shards here;
+// - the same fixtures asked for All-Round's trade (--trade), by TRADE_SHARDS processes;
 // - tests/rust_scoring.mjs (JavaScript and Rust scores bit-identical);
 // - tests/rust_session.mjs (hook lines, the deadline, the early Balanced build);
 // - tests/rust_interface.mjs, one process per weapon;
@@ -58,6 +59,7 @@ const env = {...process.env, PATH: [join(homedir(), '.cargo', 'bin'), process.en
 
 // The slowest healthy check takes about 2 min with everything running side by side (2026-12-23).
 const BUDGET_SECONDS = 180;
+const TRADE_SHARDS = 4;
 const maxSeconds = Number(flags['max-minutes']) * 60;
 if (!(maxSeconds > 0)) throw Error('--max-minutes must be positive');
 
@@ -156,12 +158,15 @@ if (flags.accept && !flags.baseline && existsSync(lastRun)) {
 // The interface test's weapons: the benchmark cases marked `interface`.
 const benchmarks = readJson(join(REPO, 'data/rust_benchmarks.json'));
 const weapons = benchmarks.cases.filter(c => c.interface).map(c => c.weapon);
-const claims = join(out, 'claims');
+const claims = join(out, 'claims'), tradeClaims = join(out, 'trade-claims');
 mkdirSync(claims);
+mkdirSync(tradeClaims);
 const group = await Promise.all([
   run('cargo-test', 'cargo', ['test', '--release'], join(REPO, 'solver')),
   ...Array.from({length: shards}, (_, i) => run(`oracle-${i + 1}of${shards}`, node,
     ['tests/native_oracle.mjs', data, `--claims=${claims}`])),
+  ...Array.from({length: TRADE_SHARDS}, (_, i) => run(`trade-${i + 1}of${TRADE_SHARDS}`, node,
+    ['tests/native_oracle.mjs', data, '--trade', `--claims=${tradeClaims}`])),
   run('session', node, ['tests/rust_session.mjs', '--data', data, '--skip-overhead']),
   run('scoring', node, ['tests/rust_scoring.mjs', '--data', data]),
   ...weapons.map(weapon => run(`interface-${weapon}`, node, ['tests/rust_interface.mjs', '--data', data, '--weapons', weapon])),

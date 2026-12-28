@@ -266,6 +266,8 @@ Before, on the faster native binary, 1 of 8 guns did so without a sight and 6 of
 | Detonation | the same two, M4A1, M16A4, SMG-45 |
 | Warfare | M4A1: trade certified, tie-break open |
 
+That table is native. In WebAssembly on one thread (`bench_wasm.mjs --all-round`, 2026-12-28: 104 Operations cases, conversion kits included, median 2.4 s) 99 prove both parts. Open: both AS Vals, the K416 and the S12K (trade), and the SVCH with the Carbon Fiber Long Barrel and Chrome-Plated Burst Bolt (tie-break only). The last three are open run alone too.
+
 They are labelled Best found, or keep the trade's certificate with the tie-break reported as open.
 
 **Tried and dropped:** climbing from the first build a dive reaches, without the leaps (native: M16A4 52 s, M4A1 open at 60 s).

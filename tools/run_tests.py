@@ -272,8 +272,11 @@ def gates_for(changed):
     gates = []
     solver = any(path.startswith('solver/') for path in changed)
     if solver or any(path.startswith('tools/rust') for path in changed):
-        gates.append('node tools/verify_rust.mjs, then node tools/diff_rust.mjs --control <old binary>, again with --quick --weapons all')
+        gates.append('node tools/verify_rust.mjs, then node tools/diff_rust.mjs --control <old binary> --weapons all --modes bd,sol,mp --weights default, again with --quick --weapons all')
         gates.append('node tools/bench_wasm.mjs')
+    if solver or any(path == 'tools/all_round.mjs' or path.startswith('tools/rust') for path in changed):
+        gates.append('node tools/bench_wasm.mjs --all-round')
+        gates.append('node tests/random_trades.mjs --control <old binary>')
     browser_tests = {f'tests/{name}.cjs' for chain in BROWSER for name in chain}
     if solver or any(path.startswith('builder/') for path in changed) \
             or {'tools/build_github_pages.py', *page_modules(), *browser_tests} & set(changed):

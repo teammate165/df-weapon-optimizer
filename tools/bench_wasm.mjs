@@ -1,9 +1,11 @@
 // What the site's search returns within its time limit: Low Recoil in Operations on solver.wasm, one thread, per weapon.
 //   node tools/bench_wasm.mjs [--weapons all|<id,...>] [--seconds 30] [--jobs 4] [--data <export>/data] [--wasm <solver.wasm>] [--accept]
-//        [--out <summary.json>] [--baseline <summary.json>]
+//        [--out <summary.json>] [--baseline <summary.json>] [--all-round]
 // Runs the page's own steps (`solveAndCheck`, tools/rust_core.mjs), --jobs weapons at once.
 // Gate: a weapon that certified its lowest recoil, Quick or alternates in the standing baseline
 // (.scratch/rust/site-baseline.json, this machine only) must still do so; a lost one is run again alone before it counts.
+// --all-round runs that preset instead, conversion kits included, against its own standing baseline (all-round-baseline.json):
+// a proven trade or tie-break must stay proven. Guns the preset leaves out are skipped.
 // --out saves each weapon's time and builds; --baseline compares with such a file (time, builds that changed). Take both
 // with the same --jobs on a quiet machine: control first, then treatment.
 // With the game running, times and certificates lost to the clock mean nothing: it warns, marks --out and refuses --accept.
@@ -23,13 +25,15 @@ import {prepareSolve, solveAndCheck} from './rust_core.mjs';
 
 const mode = 'sol';
 
-async function runCase(entry, {module, data, limit}) {
-  const {config: _, ...request} = entry.request;
+async function runCase(entry, {module, data, limit, allRound}) {
+  const {config: _, ...base} = entry.request, request = allRound ? {...base, max_only: true} : base;
   const {model: exported, pack, shop, prices, modules} = await exportModel({weapon: entry.id, mode, data, request});
   const model = JSON.stringify(exported), prepared = prepareSolve({pack, mode, weights, request, modules});
   const started = performance.now();
-  const out = await solveAndCheck({pack, mode, weights, modules, shop, prices, ...prepared, quick: true, seconds: limit,
+  const search = () => solveAndCheck({pack, mode, weights, modules, shop, prices, ...prepared, quick: true, allRound, seconds: limit,
     solve: async (solverRequest, seconds) => runWasm(module, {model, solverRequest, seconds})});
+  if (allRound) return allRoundRow(entry, search, started);
+  const out = await search();
   const seconds = (performance.now() - started) / 1e3, max = out.results.find(row => row.label === 'Max')?.status;
   const rows = out.results.filter(row => row.versus_max).map(row => `${row.label} ${row.status} ${row.versus_max.ads_time[1]} ms ` +
     `+${(100 * (row.versus_max.felt_recoil - 1)).toFixed(1)}%${row.replay === 'identical' ? '' : ' REPLAY FAILED'}`);
@@ -40,13 +44,29 @@ async function runCase(entry, {module, data, limit}) {
       `${[...rows, out.quick_note, out.alternates_note].filter(Boolean).join(' | ')} | ${seconds.toFixed(1)} s`};
 }
 
+async function allRoundRow(entry, search, started) {
+  let out;
+  try { out = await search(); } catch (error) {
+    if (!/^All-Round leaves out/.test(error.message)) throw error;
+    return {id: entry.case, left_out: true, text: `${entry.weapon}: left out`};
+  }
+  const seconds = (performance.now() - started) / 1e3, [row] = out.results, round = out.all_round;
+  const trade = row?.status === 'certified', low = round?.level === null;
+  const claim = !row ? 'no build found' : low ? `Low Recoil ${row.status}` : `${(100 * round.felt).toFixed(1)}% of ${round.base}, trade ${row.status}, tie-break ${round.steadiest ? 'proven' : 'open'}`;
+  return {id: entry.case, weapon: entry.weapon, seconds, replay_ok: out.replay_ok !== false,
+    builds: out.results.map(({label, status, loss, cost, config, tunes}) => ({label, status, loss, cost, config, tunes})),
+    // The Low Recoil fallback has no tie-break to prove.
+    certified: {trade, steadiest: trade && (low || round.steadiest)}, text: `${entry.weapon}: ${claim} | ${seconds.toFixed(1)} s`};
+}
+
 if (!isMainThread) {
   parentPort.on('message', async entry => parentPort.postMessage(await runCase(entry, workerData)));
 } else {
-  const usage = 'node tools/bench_wasm.mjs [--weapons all|<id,...>] [--seconds 30] [--jobs 4] [--data <export>/data] [--wasm <solver.wasm>] [--accept] [--out <summary.json>] [--baseline <summary.json>]';
-  const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['accept'], defaults: {weapons: 'all', seconds: '30', jobs: '4', out: undefined, baseline: undefined,
+  const usage = 'node tools/bench_wasm.mjs [--weapons all|<id,...>] [--seconds 30] [--jobs 4] [--data <export>/data] [--wasm <solver.wasm>] [--accept] [--out <summary.json>] [--baseline <summary.json>] [--all-round]';
+  const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['accept', 'all-round'], defaults: {weapons: 'all', seconds: '30', jobs: '4', out: undefined, baseline: undefined,
     data: DEFAULT_DATA, wasm: join(REPO, 'solver/target/wasm32-wasip1/release/solver.wasm')}});
-  const control = flags.baseline ? readJson(flags.baseline) : null;
+  const control = flags.baseline ? readJson(flags.baseline) : null, allRound = flags['all-round'];
+  if (control && Boolean(control.all_round) !== allRound) fail('--baseline was taken with the other preset');
   for (const key of ['seconds', 'jobs']) if (control && control[key] !== Number(flags[key])) fail(`--baseline was taken with --${key} ${control[key]}`);
   // Windows moves a windowless process of normal priority to the efficiency cores after about 3 s (half speed); a page
   // in front runs on the performance cores.
@@ -54,14 +74,14 @@ if (!isMainThread) {
   const all = JSON.parse(spawnSync(process.execPath, [join(REPO, 'tools/sweep_cases.mjs'), '--data', flags.data, '--modes', mode],
     {encoding: 'utf8', maxBuffer: 1 << 28}).stdout);
   // The Compound Bow has no recoil to optimize; tools/diff_rust.mjs excludes it the same way.
-  const cases = flags.weapons === 'all' ? all.filter(x => x.case === x.id && !/\bbow\b/i.test(x.weapon))
+  const cases = flags.weapons === 'all' ? all.filter(x => (allRound || x.case === x.id) && !/\bbow\b/i.test(x.weapon))
     : flags.weapons.split(',').map(id => all.find(x => x.case === id) ?? fail(`No sweep case ${id}`, usage));
   if (flags.weapons === 'all') await holdChecks('bench_wasm');
   const busy = 'Delta Force is running: these times are not comparable. Close it and run again.';
   let game = gameRunning();
   if (game && flags.accept) fail(`${busy} No baseline is taken.`);
   if (game) console.log(busy);
-  const context = {module: await WebAssembly.compile(readFileSync(flags.wasm)), data: flags.data, limit: Number(flags.seconds)};
+  const context = {module: await WebAssembly.compile(readFileSync(flags.wasm)), data: flags.data, limit: Number(flags.seconds), allRound};
   const run = (entries, jobs) => Promise.all(Array.from({length: Math.min(jobs, entries.length)}, () => new Promise((resolve, reject) => {
     const worker = new Worker(fileURLToPath(import.meta.url), {workerData: context}), done = [];
     const next = () => entries.length ? worker.postMessage(entries.shift()) : worker.terminate().then(() => resolve(done));
@@ -69,24 +89,25 @@ if (!isMainThread) {
     next();
   }))).then(parts => parts.flat());
 
-  const file = rustScratch('site-baseline.json'), saved = existsSync(file) ? readJson(file) : null;
+  const file = rustScratch(allRound ? 'all-round-baseline.json' : 'site-baseline.json'), saved = existsSync(file) ? readJson(file) : null;
   if (!saved && !flags.accept) fail(`No certificate baseline at ${file}: run python tools/local_inputs.py in a worktree, or --accept to make one`);
   if (saved && saved.seconds !== context.limit) console.log(`Not compared: the baseline was taken at ${saved.seconds} s`);
   const before = saved?.seconds === context.limit ? saved.weapons : {};
   const lost = row => Object.keys(row.certified).filter(key => before[row.id]?.[key] && !row.certified[key]);
-  let rows = await run([...cases], Number(flags.jobs));
+  let rows = (await run([...cases], Number(flags.jobs))).filter(row => !row.left_out);
+  if (!rows.length) fail('Every weapon asked for is left out');
   const again = new Set(rows.filter(row => lost(row).length).map(row => row.id));
   if (again.size) {
     console.log('Lost against the baseline; again, one at a time:');
-    rows = [...rows.filter(row => !again.has(row.id)), ...await run(cases.filter(x => again.has(x.id)), 1)];
+    rows = [...rows.filter(row => !again.has(row.id)), ...await run(cases.filter(x => again.has(allRound ? x.case : x.id)), 1)];
   }
   const count = key => rows.filter(row => row.certified[key]).length, times = rows.map(row => row.seconds).sort((a, b) => a - b);
-  console.log(`${rows.length} weapons, certified: lowest recoil ${count('max')}, Quick ${count('quick')}, ` +
+  console.log(`${rows.length} weapons, certified: ${allRound ? `trade ${count('trade')}, tie-break ${count('steadiest')}` : `lowest recoil ${count('max')}, Quick ${count('quick')}`}, ` +
     `everything ${rows.filter(row => Object.values(row.certified).every(Boolean)).length}; median ${times[times.length >> 1].toFixed(1)} s`);
   // It may have started meanwhile.
   if (!game && (game = gameRunning())) console.log(busy);
   if (control?.game_running) console.log('The --baseline run was taken with Delta Force running: its times are not comparable.');
-  if (flags.out) writeFileSync(flags.out, JSON.stringify({...(game && {game_running: true}), seconds: context.limit, jobs: Number(flags.jobs), weapons: rows}, null, 1));
+  if (flags.out) writeFileSync(flags.out, JSON.stringify({...(game && {game_running: true}), ...(allRound && {all_round: true}), seconds: context.limit, jobs: Number(flags.jobs), weapons: rows}, null, 1));
   if (control) compare(control.weapons, rows);
   const missing = rows.filter(row => !before[row.id]).length;
   if (missing) console.log(`${missing} not in the baseline (--accept adds them)`);

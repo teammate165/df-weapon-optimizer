@@ -24,7 +24,7 @@ If no build gets under the recoil limit, the page says so and shows the Low Reco
 
 ## Speed
 
-One WebAssembly thread, the site's 30 s limit. All 12 test guns prove both parts, slowest 20 s. Over every weapon, the AS Val stays Best found in Operations; Detonation leaves four guns open and Warfare one ([table](../../research/2026-12-27-one-search.md#fast-enough-for-the-site-2026-12-28)).
+One WebAssembly thread, the site's 30 s limit. All 12 test guns prove both parts, slowest 20 s. Over every weapon in Operations, the AS Val, K416 and S12K stay Best found and one SVCH kit leaves the tie-break open; Detonation leaves four guns open and Warfare one ([table](../../research/2026-12-27-one-search.md#fast-enough-for-the-site-2026-12-28)).
 
 ## Decided (user, 2026-12-28)
 

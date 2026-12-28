@@ -38,7 +38,11 @@ class GatesTest(unittest.TestCase):
         self.assertEqual(run_tests.gates_for(['TODO.md', 'tools/sweep_cases.mjs']), [])
 
     def test_solver_needs_the_site_benchmark(self):
-        self.assertIn('node tools/bench_wasm.mjs', run_tests.gates_for(['solver/rust/src/chart.rs']))
+        gates = run_tests.gates_for(['solver/rust/src/chart.rs'])
+        self.assertIn('node tools/bench_wasm.mjs', gates)
+        self.assertIn('--weapons all --modes bd,sol,mp', gates[0])
+        self.assertIn('node tools/bench_wasm.mjs --all-round', gates)
+        self.assertIn('node tools/bench_wasm.mjs --all-round', run_tests.gates_for(['tools/all_round.mjs']))
 
     def test_last_line_names_open_gates(self):
         out = io.StringIO()
