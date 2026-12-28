@@ -189,19 +189,19 @@ async function run() {
       console.log(`stop keeps proven phases: ${out.rows.map(row => `${row.label} ${row.proof}`).join(', ')}`);
       await page.close();
     }
-    // time limit mid-search: QJB 201 limited runs over 20 s; a 3 s limit ends it on WebAssembly
+    // time limit mid-search: QJB 201 limited needs about 3 s; a 1 s limit ends it on WebAssembly
     {
       const {page, errors} = await open();
       // Load the module and data first: the limit covers the search, and on the live site a first download takes seconds.
       await solve(page, {...stuck(), time_limit_seconds: 1});
       const t = Date.now();
-      const out = await solve(page, {...stuck(), time_limit_seconds: 3});
+      const out = await solve(page, {...stuck(), time_limit_seconds: 1});
       const wall = (Date.now() - t) / 1e3;
       assert.equal(out.solver.engine, 'wasm');
-      assert(wall < 3 + 3, `ran ${wall} s against a 3 s limit`);
+      assert(wall < 1 + 3, `ran ${wall} s against a 1 s limit`);
       assert(out.rows.length && out.rows.some(row => row.proof !== 'Proven optimal'), JSON.stringify(out.rows));
       assert.deepEqual(errors, []);
-      console.log(`time limit mid-search: QJB 201 ended after ${wall.toFixed(1)} s of 3 s; ${out.rows.map(row => row.status).join(',')}`);
+      console.log(`time limit mid-search: QJB 201 ended after ${wall.toFixed(1)} s of 1 s; ${out.rows.map(row => row.status).join(',')}`);
       await page.close();
     }
     // stop while the module still loads: the stop is kept and ends the run once it starts (QJB 201 limited would run over 20 s).

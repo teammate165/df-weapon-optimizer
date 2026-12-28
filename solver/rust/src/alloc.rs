@@ -3,6 +3,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
+/// Never inlined: copies at every use made the site download 80 KB larger and nothing faster.
 pub struct Lists;
 const CLASSES: usize = 14;
 thread_local! { static FREE: [Cell<*mut u8>; CLASSES] = const { [const { Cell::new(std::ptr::null_mut()) }; CLASSES] }; }
@@ -45,21 +46,21 @@ pub fn give_back() {
 }
 
 unsafe impl GlobalAlloc for Lists {
-    #[inline]
+    #[inline(never)]
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         let Some(n) = class(l) else { return unsafe { system(l) } };
         let kept = FREE.try_with(|f| { let p = f[n].get(); if !p.is_null() { f[n].set(unsafe { *(p as *mut *mut u8) }); } p }).unwrap_or(std::ptr::null_mut());
         if !kept.is_null() { return kept; }
         unsafe { system(Layout::from_size_align_unchecked(1 << n, 16)) }
     }
-    #[inline]
+    #[inline(never)]
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         let Some(n) = class(l) else { return unsafe { System.dealloc(p, l) } };
         if FREE.try_with(|f| { unsafe { *(p as *mut *mut u8) = f[n].get(); } f[n].set(p); }).is_err() {
             unsafe { System.dealloc(p, Layout::from_size_align_unchecked(1 << n, 16)) }
         }
     }
-    #[inline]
+    #[inline(never)]
     unsafe fn realloc(&self, p: *mut u8, l: Layout, size: usize) -> *mut u8 {
         let to = unsafe { Layout::from_size_align_unchecked(size, l.align()) };
         match (class(l), class(to)) {

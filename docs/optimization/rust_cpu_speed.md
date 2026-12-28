@@ -230,6 +230,35 @@ The website engine (one thread, 30 s limit), on a busy machine: Detonation 833 t
 - **Slower:** the SMG-45 and the SVCH in Operations, by up to 4 s: after a bold question without an answer it goes down in single steps. Doubling the stride after each find fixes those and costs as much in Detonation.
 - **Rejected:** choosing the next slot at each node by the bound's prices (10-30% slower than the fixed order), more or fewer cuts per node (no effect).
 
+## Cheap memory (2026-12-29)
+
+The search is the same node for node; only its memory is cheaper. A CPU profile of the WebAssembly build (`node --cpu-prof`) showed what the native one hides: 15% of the time went to growing the heap 64 KB at a time.
+
+- **Freed blocks are kept and handed out again** (`alloc.rs`): a bound makes hundreds of short lists. Blocks up to 8 KB go in one list per size and thread. A search thread gives its blocks back when it ends; without that the peak memory at 24 threads doubled.
+- **WebAssembly grows its memory 32 MB at a time**, and only once it is full.
+- **Slider corners are made once per `Bounder`**, not for every search. Equal slider positions are found by order instead of hashing.
+- **`whole` finds what each held choice costs only when the bound did not already refute the node.**
+
+| Case | Before | After |
+|---|---:|---:|
+| WebAssembly, 18010000013 Detonation | 32.3 s | 22.5 s |
+| WebAssembly, 18010000018 Detonation | 31.9 s | 22.2 s |
+| WebAssembly, 18020000006 Detonation | 25.4 s | 18.3 s |
+| Native, 24 threads, 18010000001 Detonation | 5.3 s | 2.9 s |
+| Native, 24 threads, 18020000006 Detonation | 3.6 s | 2.1 s |
+
+WebAssembly times are side by side, nine at once. Peak memory of the native cases: 490 to 498 MB and 385 to 394 MB.
+
+| Site engine, one thread, 4 guns at once, all certified before and after | Total before | Total after | Slowest gun |
+|---|---:|---:|---:|
+| Low Recoil, Operations (69) | 156.1 s | 118.6 s | 8.8 to 6.9 s |
+| All-Round, Operations (121) | 196.3 s | 118.9 s | 8.8 to 7.0 s |
+| All-Round, Detonation (120) | 532.7 s | 259.2 s | 25.7 to 16.2 s |
+
+No gun is over 0.2 s slower. On all 1,158 recorded questions the node count of both builds is the same, and 8 more certify in 20 s.
+
+**Tried without gain:** joining two halves of the gun (each half keeps millions of layouts, and the shared recoil line drops almost none of the pairs), starting a bound from its neighbours' mixes, stopping it once a mix breaks no limit, approximate exp and ln.
+
 ## Commands
 
 ```sh
