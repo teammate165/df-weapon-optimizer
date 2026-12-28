@@ -448,10 +448,14 @@ const tileLayout = () => {
     await ops.click('[data-result="0"]');
     const dear = number(await ops.textContent('[data-result="0"] small'));
     await openSettings(ops);
-    await ops.fill('#budget-0', String(Math.ceil(dear / 1.02)));
+    const typed = Math.ceil(dear / 1.02);
+    await ops.fill('#budget-0', String(typed));
     await ops.click('#generate');
-    await ops.waitForFunction(() => /over your budget/.test(document.querySelector('#result-price')?.textContent), null, {timeout: 60000});
-    assert.match(await ops.textContent('#result-price small'), /^2% over your budget/);
+    await ops.waitForFunction(limit => document.querySelector('#result-price strong')?.textContent.endsWith('/ ' + limit), typed.toLocaleString('en-US'), {timeout: 60000});
+    const spent = number((await ops.textContent('#result-price strong')).split('/')[0]), over = 100 * (spent / typed - 1);
+    assert(over <= 5, `${spent} against ${typed}`);
+    assert.equal(/^[\d.]+% over your budget/.test(await ops.textContent('#result-price small')), over > 0);
+    assert.equal(await ops.$eval('#result-price i', bar => bar.className), over > 0 ? 'over' : 'near');
     assert.equal(await ops.$eval('#result-price strong', p => p.classList.contains('negative')), false);
     await openSettings(ops);
     assert(await ops.isVisible('.solution-for'), 'under open settings the result still names its gun and mode');

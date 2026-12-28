@@ -1,5 +1,5 @@
 ﻿import assert from 'node:assert/strict';
-import {attachmentBudget, createGenerateRun} from '../builder/generate-run.mjs';
+import {attachmentBudget, budgetBar, budgetLevel, createGenerateRun, overBudget} from '../builder/generate-run.mjs';
 
 const input = {mode:'bd', config:[{slotPath:'2/6',itemId:'part'}], stat_limits:{adsTime:1}};
 const context = {build:{mounted:[]}, locks:new Set(['2']), forbiddenParts:new Set(), costs:{part:0}, name:id=>id};

@@ -6,7 +6,8 @@
 /* ---------- Tokens and base ---------- */
 :root {
   color-scheme: dark;
-  /* The site's blue-black and lime. --accent marks what is selected or next; --good and --red mark better and worse. */
+  /* The site's blue-black and lime. --accent marks what is selected or next; --good and --red mark better and worse;
+     --near and --over a budget that is nearly used up and one that is passed. */
   --bg: #0b0f12;
   --panel: #12181c;
   --line: #232c32;
@@ -21,6 +22,8 @@
   --accent-tint: #202b1d;
   --good: #74b8a0;
   --red: #d08c7b;
+  --near: #cdb26a;
+  --over: #d9935a;
   --danger: #b92f38;
   --danger-hover: #a2252e;
   --keep: #74a3c3;
@@ -898,7 +901,13 @@ main {
   height: 4px;
   margin: 2px 0;
   border-radius: 2px;
-  background: linear-gradient(90deg,var(--ink) var(--used),var(--control-line) 0);
+  background: linear-gradient(90deg,var(--level,var(--good)) var(--used),var(--control-line) 0);
+}
+.budget i.near {
+  --level: var(--near);
+}
+.budget i.over {
+  --level: var(--over);
 }
 .budget strong.negative+i {
   background: var(--red);
@@ -1896,6 +1905,11 @@ main {
   padding: 0;
   border: 0;
   white-space: normal;
+}
+#results .result-price i {
+  height: 6px;
+  margin: 5px 0;
+  border-radius: 3px;
 }
 #results .result-price strong {
   text-align: right;
