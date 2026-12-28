@@ -1,7 +1,8 @@
 // Print the dfapi Worker's recent Workers Logs events (the JSON lines dfapi-worker.js logs, plus request lines).
 //
-//   node cloudflare/logs.mjs [--minutes 60] [--name dfwo-api] [--account <id>] [--limit 100]
+//   node cloudflare/logs.mjs [--minutes 60] [--name dfwo-api] [--account <id>] [--limit 100] [--runs]
 //
+// --runs: only the scheduled runs, for their CPU time; page requests fill most of a day's events.
 // Needs CLOUDFLARE_API_TOKEN with Account: Workers Observability Read, from the environment or (Windows) the user
 // environment. The last price run is also public at https://<worker>/status.json.
 import {execFileSync} from 'node:child_process';
@@ -34,7 +35,8 @@ if (!account) throw Error(`Choose an account with --account: ${accounts.map(a =>
 const now = Date.now();
 const result = await cf('POST', `/accounts/${account.id}/workers/observability/telemetry/query`, {
   queryId: 'dfapi-logs', view: 'events', limit: LIMIT, timeframe: {from: now - MINUTES * 60e3, to: now},
-  parameters: {filters: [{key: '$metadata.service', operation: 'eq', type: 'string', value: NAME}]}});
+  parameters: {filters: [{key: '$metadata.service', operation: 'eq', type: 'string', value: NAME},
+    ...(process.argv.includes('--runs') ? [{key: '$workers.eventType', operation: 'eq', type: 'string', value: 'scheduled'}] : [])]}});
 const events = (result.events?.events ?? []).sort((a, b) => a.timestamp - b.timestamp);
 for (const e of events) console.log(new Date(e.timestamp).toISOString(), e.$metadata?.message ?? JSON.stringify(e.source),
   ...(e.$workers?.eventType === 'scheduled' ? [`${e.$workers.outcome}, CPU ${e.$workers.cpuTimeMs} ms (free plan: 10)`] : []));
