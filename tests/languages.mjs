@@ -37,8 +37,8 @@ function pageTexts() {
       }
     }
   }
-  const app = read('builder/app.js');
-  // Texts app.js picks from a table before it translates them.
+  const app = read('builder/app.js') + read('builder/results.js');
+  // Texts these two pick from a table before they translate them.
   add(strings(app, new RegExp(`(?:title|summary):(?:${literal})`, 'g')));
   for (const table of ['labels=', 'labels:', 'proving=', 'meaning=', 'modeNames=']) {
     for (const start of app.split(table).slice(1)) add(strings(start.split(/[\n}]/)[0], new RegExp(`[:?]\\s*(?:${literal})`, 'g')));
