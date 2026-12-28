@@ -1860,9 +1860,6 @@ main {
 #results>.helper {
   margin: 7px 0;
 }
-.solution-price {
-  margin-top: 8px;
-}
 /* Under open settings a result still says which gun and mode it is for; folded, the line above says it. */
 .solution-for {
   display: block;
@@ -1891,6 +1888,17 @@ main {
 }
 .build-list>summary {
   cursor: pointer;
+}
+/* The gun bar's budget, across the panel. */
+#results .result-price {
+  grid-template-columns: 1fr auto;
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  white-space: normal;
+}
+#results .result-price strong {
+  text-align: right;
 }
 /* The build as a list to follow in the game. */
 .build-parts {

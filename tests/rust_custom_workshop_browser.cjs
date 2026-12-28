@@ -116,7 +116,7 @@ async function run() {
 
     // The same list on WASM: the same certified values and cost.
     const shown = () => page.locator('#results').evaluate(el => [el.querySelector('#custom-objective-result').textContent,
-      el.querySelector('.result-picker, .solution-price').textContent, el.querySelector('#build-parts').textContent]);
+      el.querySelector('.result-picker, #result-price').textContent, el.querySelector('#build-parts').textContent]);
     const generateWasm = async p => {
       const {context, details} = await runSearch(p, {method: 'exact_ordinary_staged', seconds: 120});
       assert.match(details, /^WASM/);

@@ -71,7 +71,12 @@ if(api.capabilities.rustSolver){
  $('optimizer-search-method').insertAdjacentHTML('afterbegin','<option value="rust">Rust (local)</option>');
 }
 const customObjective=createCustomObjective($('custom-objective'),()=>{updateWeightControls();updateOptimizerSummaries();});
-function setBusy(value){state.busy=value;document.querySelectorAll('button,input,select').forEach(el=>el.disabled=value);$('generate').hidden=Boolean(state.searchController);$('cancel-generate').hidden=!state.searchController;$('cancel-generate').disabled=!state.searchController||state.searchController.signal.aborted;document.body.setAttribute('aria-busy',String(value));if(!value){detailedLimits.refreshPicker();updateActions();}}
+function setBusy(value){state.busy=value;document.querySelectorAll('button,input,select').forEach(el=>el.disabled=value);updateSearchButton();$('cancel-generate').disabled=!state.searchController||state.searchController.signal.aborted;document.body.setAttribute('aria-busy',String(value));if(!value){detailedLimits.refreshPicker();updateActions();}}
+// One button at the foot of the panel: search, stop, or, over a result, back to the settings.
+function updateSearchButton(){
+ const searching=Boolean(state.searchController),done=!searching&&Boolean(state.results)&&!$('find-done').hidden;
+ $('cancel-generate').hidden=!searching;$('change-settings').hidden=!done;$('generate').hidden=searching||done;
+}
 function updateLimitFeedback(message){
  $('detailed-limit-status').textContent=message??(detailedLimits.valid()
   ?t('Limits are checked when you search.'):t('Enter 0 or more for each stat limit.'));
@@ -630,7 +635,7 @@ function updateOptimizerSummaries(){
  $('find-picks').textContent=[modeName(mode),goalName(),...budget,...short].join(', ');
 }
 // The line above the button stays during a search, so Stop takes the place of the button that was pressed.
-function foldSettings(open){$('find-settings').hidden=!open;$('find-done').hidden=open;$('search-says').hidden=!open&&Boolean(state.results);if(open)findBuild.render();$('optimizer-panel').scrollTop=0;}
+function foldSettings(open){$('find-settings').hidden=!open;$('find-done').hidden=open;$('search-says').hidden=!open&&Boolean(state.results);updateSearchButton();if(open)findBuild.render();$('optimizer-panel').scrollTop=0;}
 $('change-settings').onclick=()=>{foldSettings(true);$('choose-weapon').focus();};
 function conflictText(list){
  const second=list.find((_,i)=>familyConflict(list.slice(0,i+1)));if(!second)return '';
@@ -729,7 +734,7 @@ $('generate').onclick=async()=>{
   const incomplete=result.solver?.exhausted===false;
   status(r.stat_limits&&!match?noMatch:t(result.solver?.interrupted?'Search stopped. These are the best builds found so far.':incomplete?'Time ran out. These are the best builds found so far.':'Search complete.'));
  }catch(error){clearInterval(progress);const cancelled=error.name==='AbortError';foldSettings(true);feedback(cancelled?t('Search cancelled. Your build is unchanged.'):t(error.message),!cancelled);status(cancelled?t('Search cancelled.'):t(error.message),!cancelled);$('results').scrollIntoView({block:'nearest'});}
- finally{clearInterval(progress);const restoreFocus=document.activeElement===$('cancel-generate');state.searchController=null;$('cancel-generate').textContent=t('Cancel search');$('cancel-generate').removeAttribute('data-stopping');$('cancel-generate').removeAttribute('aria-disabled');setBusy(false);if(restoreFocus)$('generate').focus();}
+ finally{clearInterval(progress);const restoreFocus=document.activeElement===$('cancel-generate');state.searchController=null;$('cancel-generate').textContent=t('Cancel search');$('cancel-generate').removeAttribute('data-stopping');$('cancel-generate').removeAttribute('aria-disabled');setBusy(false);if(restoreFocus)$($('generate').hidden?'change-settings':'generate').focus();}
 };
 $('cancel-generate').onclick=()=>{const cancel=$('cancel-generate'),run=state.searchController;if(!run||run.signal.aborted)return;
  // First click on a Rust run: graceful stop (Best found rows). A second click cancels outright.
@@ -795,15 +800,16 @@ function renderResults(){
  const found=row.status==='best_found';
  const score=found?`<p class="helper relative-score">${esc(t('Relative score'))} <strong>${fmt(solutionScore(run,row))}</strong> <button type="button" class="optimizer-score-info result-score-info" aria-label="${esc(t('What relative score means'))}" aria-expanded="false">i</button></p>`:'';
  const details=`<details class="search-details"><summary>${esc(t('Search details, {time} s',{time:fmt(run.elapsed_ms/1000,1)}))}</summary>${score}${round?.level?allRound:''}${versus}${quick}${pattern}${solver}</details>`;
- const split=total&&found?`<p class="helper">${esc(t('Gun {gun} + attachments {parts}',{gun:fmt(weapon.price,0),parts:fmt(row.cost,0)}))}</p>`:'';
  const reason=t(row.reason??'');
  // Operations: the typed budget, which a build may pass a little (attachmentBudget). Detonation: the gun's mod budget.
  const limit=total?run.total_budget:weapon?.tier?.gunsmithLimit,paid=total?row.cost+weapon.price:row.cost,over=100*(paid/limit-1);
- const priceText=!price(row)?'':!Number.isFinite(row.cost)||!Number.isFinite(limit)?t('Price {price}',{price:price(row)}):over>0?t('Price {price}, {percent}% over your budget of {limit}',{price:price(row),percent:fmt(over,1),limit:fmt(limit,0)}):t('Price {price} of {limit}',{price:price(row),limit:fmt(limit,0)});
+ const known=Number.isFinite(row.cost)&&Number.isFinite(limit),share=known&&over>0?t('{percent}% over your budget',{percent:fmt(over,1)}):'';
+ const split=total&&found?t('Gun {gun} + attachments {parts}',{gun:fmt(weapon.price,0),parts:fmt(row.cost,0)}):'',under=[share,split].filter(Boolean).join('. ');
+ const paidMarkup=!price(row)?'':`<div id="result-price" class="budget result-price"><span>${esc(t('Price'))}</span><strong>${price(row)}${known?` / ${fmt(limit,0)}`:''}</strong>${known?`<i style="--used:${Math.min(100,100*paid/limit)}%"></i>`:''}${under?`<small>${esc(under)}</small>`:''}</div>`;
  const gains=`<h3>${esc(t('Compared with the stock gun'))}</h3><ul id="result-gains" class="result-gains"></ul>`;
  // The tiles already show the parts, except on a phone, where they are on another screen.
  const parts=`<details id="build-list" class="build-list" ${state.partsOpen??matchMedia('(max-width:760px)').matches?'open':''}><summary>${esc(t('Parts list ({n}), to follow in the game',{n:row.config?.length??0}))}</summary><ol id="build-parts" class="build-parts"></ol></details>`;
- $('results').innerHTML=picker+context+(round&&!round.level?allRound:'')+note+(found?`${gains}${rows.length>1&&!total?'':`<p class="solution-price">${esc(priceText)}</p>`}${split}${custom}${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button type="button" class="primary" data-apply="${state.resultIndex}">${esc(t('Apply build'))}</button><button type="button" class="solution-save" id="save-result-build">${esc(t('Save build'))}</button></div>${parts}`:`<h3>${esc(t(row.status==='unavailable'?'No other build':row.status==='unresolved'?'The search did not finish':'No matching build'))}</h3><p class="helper">${esc(reason)}</p>`)+details;
+ $('results').innerHTML=picker+context+(round&&!round.level?allRound:'')+note+(found?`${gains}${paidMarkup}${custom}${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button type="button" class="primary" data-apply="${state.resultIndex}">${esc(t('Apply build'))}</button><button type="button" class="solution-save" id="save-result-build">${esc(t('Save build'))}</button></div>${parts}`:`<h3>${esc(t(row.status==='unavailable'?'No other build':row.status==='unresolved'?'The search did not finish':'No matching build'))}</h3><p class="helper">${esc(reason)}</p>`)+details;
  if(found){$('build-list').ontoggle=event=>{state.partsOpen=event.target.open;};}
  document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);renderResults();});
  const apply=$('results').querySelector('[data-apply]');setGenerateAction(Boolean(apply));

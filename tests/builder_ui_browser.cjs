@@ -313,13 +313,14 @@ const tileLayout = () => {
     await page.click('#generate');
     await page.waitForSelector('#results .search-progress progress[max="5"]');
     assert(await page.$eval('.opt-footer #cancel-generate', b => !b.hidden && b.getBoundingClientRect().bottom <= innerHeight));
-    await page.waitForFunction(() => !document.querySelector('#generate').hidden && !document.querySelector('#generate').disabled, null, {timeout: 180000});
+    await page.waitForSelector('[data-apply]:enabled', {timeout: 180000});
     assert.deepEqual([await page.isVisible('#find-settings'), await page.isVisible('#find-done')], [false, true], 'settings fold when results arrive');
     assert.match(await page.textContent('#find-picks'), /^Detonation, Low Recoil/);
     const applyBox = await page.$eval('[data-apply]', b => { const r = b.getBoundingClientRect(), p = document.getElementById('optimizer-panel').getBoundingClientRect(); return {bottom: r.bottom, panel: p.bottom}; });
     assert(applyBox.bottom <= applyBox.panel, 'Apply build visible without scrolling');
     assert.deepEqual(await primaries(), ['Apply build'], 'one next action once a build can be applied');
-    assert.equal(await page.textContent('#generate'), 'Search again');
+    // The same search again would find the same build: the button in its place opens the settings.
+    assert.deepEqual(await page.$$eval('.opt-footer button', all => all.filter(b => b.offsetParent).map(b => b.textContent)), ['Change search']);
     assert.equal(await page.$eval('.search-details', d => d.open), false);
     assert.match(await page.textContent('.search-details summary'), /^Search details, [\d.]+ s$/);
     assert.match(await page.textContent('.solution-context'), /Proven optimal|Best found/);
@@ -357,6 +358,8 @@ const tileLayout = () => {
     assert(!await page.$eval('#cap', cap => cap.classList.contains('preview')));
     await page.click('#optimizer-tab');
     await page.click('#change-settings');
+    assert(await page.isVisible('#find-settings') && await page.isVisible('#mode-options'), 'every setting is back');
+    assert.deepEqual(await page.$$eval('.opt-footer button', all => all.filter(b => b.offsetParent).map(b => b.textContent)), ['Search again']);
     assert(await page.isVisible('#fire-rows'), 'Change reopens the settings');
     assert(await page.isVisible('[data-apply]'), 'and keeps the result');
     checks.push('progress bar, settings fold, solution preview on workbench, relative score info');
@@ -424,9 +427,10 @@ const tileLayout = () => {
     for (const index of [0, 1, 2]) {
       await ops.click(`[data-result="${index}"]`);
       const total = number(await ops.textContent(`[data-result="${index}"] small`));
-      const [weapon, parts] = (await ops.$$eval('#results > .helper', all => all.map(p => p.textContent).find(text => text.startsWith('Gun ')))).split('+').map(number);
+      const [weapon, parts] = (await ops.textContent('#result-price small')).match(/Gun .*/)[0].split('+').map(number);
       assert(weapon > 0 && weapon + parts === total && total <= 525000, `${weapon} + ${parts} = ${total}`);
-      assert.match(await ops.textContent('.solution-price'), RegExp(`^Price ${total.toLocaleString('en-US')}${total > 500000 ? ', [\\d.]+% over your budget' : ''} of 500,000$`));
+      assert.equal(await ops.textContent('#result-price strong'), `${total.toLocaleString('en-US')} / 500,000`);
+      assert.equal(/% over your budget/.test(await ops.textContent('#result-price')), total > 500000);
       const versus = await ops.$('#alternate-result');
       assert.equal(Boolean(versus), index > 0);
       const quick = await ops.$('#quick-result');
@@ -446,9 +450,9 @@ const tileLayout = () => {
     await openSettings(ops);
     await ops.fill('#budget-0', String(Math.ceil(dear / 1.02)));
     await ops.click('#generate');
-    await ops.waitForFunction(() => /over your budget/.test(document.querySelector('.solution-price')?.textContent), null, {timeout: 60000});
-    assert.match(await ops.textContent('.solution-price'), /^Price [\d,]+, 2% over your budget of [\d,]+$/);
-    assert.equal(await ops.$eval('.solution-price', p => getComputedStyle(p).color === getComputedStyle(document.body).color), true);
+    await ops.waitForFunction(() => /over your budget/.test(document.querySelector('#result-price')?.textContent), null, {timeout: 60000});
+    assert.match(await ops.textContent('#result-price small'), /^2% over your budget/);
+    assert.equal(await ops.$eval('#result-price strong', p => p.classList.contains('negative')), false);
     await openSettings(ops);
     assert(await ops.isVisible('.solution-for'), 'under open settings the result still names its gun and mode');
     await ops.fill('#budget-0', '500000');

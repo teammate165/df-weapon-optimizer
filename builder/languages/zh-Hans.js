@@ -2,8 +2,8 @@
 // data/client_names_zh-Hans.json instead. Keep the {gaps}; tests/languages.mjs lists missing and unused texts.
 export default {
   'Compared with the stock gun': '与原枪相比',
-  'Price {price} of {limit}': '价格 {price} / {limit}',
-  'Price {price}, {percent}% over your budget of {limit}': '价格 {price}，超出预算 {limit} 的 {percent}%',
+  'Price': '价格',
+  '{percent}% over your budget': '超出预算 {percent}%',
   'Parts list ({n}), to follow in the game': '配件清单（{n}），供游戏内照装',
   'Tier {tier}, mod budget {price}': '{tier}级，改装点数 {price}',
   'Largest': '最大',
@@ -336,7 +336,7 @@ export default {
   'Build': '配装',
   'Weapon': '枪械',
   'Stats': '属性',
-  'Change': '更改',
+  'Change search': '更改搜索条件',
   'Change gun': '换枪',
   'Game mode': '游戏模式',
   'What matters most': '最看重什么',

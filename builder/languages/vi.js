@@ -2,8 +2,8 @@
 // data/client_names_vi.json instead. Keep the {gaps}; tests/languages.mjs lists missing and unused texts.
 export default {
   'Compared with the stock gun': 'So với súng gốc',
-  'Price {price} of {limit}': 'Giá {price} trên {limit}',
-  'Price {price}, {percent}% over your budget of {limit}': 'Giá {price}, vượt {percent}% ngân sách {limit}',
+  'Price': 'Giá',
+  '{percent}% over your budget': 'Vượt ngân sách {percent}%',
   'Parts list ({n}), to follow in the game': 'Danh sách phụ kiện ({n}), để lắp trong game',
   'Tier {tier}, mod budget {price}': 'Bậc {tier}, điểm cải tạo {price}',
   'Largest': 'Tối đa',
@@ -338,7 +338,7 @@ export default {
   'Build': 'Cấu hình',
   'Weapon': 'Súng',
   'Stats': 'Chỉ số',
-  'Change': 'Thay đổi',
+  'Change search': 'Đổi yêu cầu tìm',
   'Change gun': 'Đổi súng',
   'Game mode': 'Chế độ chơi',
   'What matters most': 'Điều quan trọng nhất',
