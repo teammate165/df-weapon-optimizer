@@ -56,6 +56,8 @@ const modeNames={bd:'Detonation',sol:'Operations',mp:'Warfare'};
 const modeName=mode=>t(modeNames[mode]);
 const selectedSlot=()=>state.model?.build.slots.find(s=>s.slotPath===state.slot);
 const mounted=path=>state.model?.build.mounted.find(m=>m.slotPath===path);
+// The resolver names a slot's stock part only while it is mounted; the comparisons find it under another part.
+const emptyName=()=>t(selectedSlot()?.defaultItemId??currentComparison()?.stockPart?'Stock part':'No attachment');
 const equippedId=()=>mounted(state.slot)?.source==='equipped'?mounted(state.slot).itemId:'';
 const request=()=>({weapon_id:$('weapon').value,mode:$('mode').value,config:state.config,tunes:state.tunes,shot_count:Number($('shots').value),...legacyFlag()});
 const legacyFlag=()=>$('allow-legacy').checked?{allow_legacy:true}:{};
@@ -202,11 +204,10 @@ function renderParts(){
  const tier=id=>tiers[state.model.display?.[id]?.rarityId]??0;
  // The equipped part first, then the default (bundled or none), then the rest.
  const rank=id=>id===equippedId()?2:id===''?1:0;
- const emptyName=slot.defaultItemId?t('Stock part'):t('No attachment');
- const filtered=ids.filter(id=>!query||(id?matches(query,name(id),englishName(id),id):matches(query,emptyName,'default none'))).sort((a,b)=>rank(b)-rank(a)||tier(b)-tier(a)||(costs[a]??Infinity)-(costs[b]??Infinity)||name(a).localeCompare(name(b)));
+ const filtered=ids.filter(id=>!query||(id?matches(query,name(id),englishName(id),id):matches(query,emptyName(),'default none'))).sort((a,b)=>rank(b)-rank(a)||tier(b)-tier(a)||(costs[a]??Infinity)-(costs[b]??Infinity)||name(a).localeCompare(name(b)));
  $('part-count').textContent=`${filtered.length} / ${ids.length}`;
  const previousScroll=$('parts-list').scrollTop,selected=state.preview?.id??equippedId();
- $('parts-list').innerHTML=filtered.map(id=>partCard(id,slot,{label:id?name(id):emptyName,selected:id===selected,equipped:id===equippedId()})).join('')||`<p class="helper">${esc(t('No matching attachments.'))}</p>`;
+ $('parts-list').innerHTML=filtered.map(id=>partCard(id,slot,{label:id?name(id):emptyName(),selected:id===selected,equipped:id===equippedId()})).join('')||`<p class="helper">${esc(t('No matching attachments.'))}</p>`;
  // Keep and Exclude sit under the part they act on.
  const under=[...$('parts-list').children].find(card=>card.dataset.part===selected);
  if(under)under.after(partActions);else $('selection-actions').prepend(partActions);
@@ -238,8 +239,11 @@ async function refreshPartComparisons(){
  if(!state.model||!state.slot)return;
  const key=comparisonKey();let entry=comparisonCache.get(key);
  if(!entry){entry={loading:true};comparisonCache.set(key,entry);if(comparisonCache.size>6)comparisonCache.delete(comparisonCache.keys().next().value);
-  try{const result=await api('evaluate',{...request(),compare_slot:state.slot});entry.loading=false;entry.before=result.stats.current;entry.items=new Map(result.comparisons.map(row=>[row.itemId,row]));}
-  catch(error){entry.loading=false;entry.error=error.message;}
+  try{
+   const slotPath=state.slot,config=without(state.config,slotPath);
+   const [emptied,result]=await Promise.all([api('evaluate',{...request(),config,tunes:{}}),api('evaluate',{...request(),compare_slot:slotPath})]);
+   entry.stockPart=emptied.build.slots.find(slot=>slot.slotPath===slotPath)?.defaultItemId;entry.loading=false;entry.before=result.stats.current;entry.items=new Map(result.comparisons.map(row=>[row.itemId,row]));
+  }catch(error){entry.loading=false;entry.error=error.message;}
  }
  if(key!==comparisonKey())return;paintPartSummaries(entry);if(partTooltip.open&&partTooltip.anchor?.isConnected)partTooltip.update(partTooltipHtml(partTooltip.anchor,entry));
 }
@@ -262,6 +266,7 @@ function summaryMarkup(entry,id){
  return (own.length?`<span class="gun-changes">${own.join(' ')}</span>`:'')+(major.join(' ')||(own.length?'':none))+tacticalMarkup(row);
 }
 function paintPartSummaries(entry){
+ const empty=$('parts-list').querySelector('[data-part=""] .part-name');if(empty)empty.textContent=emptyName();
  $('parts-list').querySelectorAll('[data-part-changes]').forEach(element=>{element.innerHTML=summaryMarkup(entry,element.dataset.partChanges);});
 }
 const hidePartTooltip=()=>partTooltip.hide();
@@ -271,21 +276,22 @@ function showPartTooltip(card){
  partTooltip.show(card,partTooltipHtml(card,currentComparison()));refreshPartComparisons();
 }
 function partTooltipHtml(card,entry){
- const id=card.dataset.part,row=entry?.items?.get(id),changes=changesFor(entry,id),title=id?name(id):t(selectedSlot()?.defaultItemId?'Stock part':'No attachment');
+ const id=card.dataset.part,row=entry?.items?.get(id),changes=changesFor(entry,id),title=id?name(id):emptyName();
  const body=entry?.error?`<p class="helper">${esc(t(entry.error))}</p>`:!entry||entry.loading?`<p class="helper">${esc(t('Comparing stats…'))}</p>`:!row?.available?`<p class="helper">${esc(t('Does not fit this build'))}</p>`:!changes.length?`<p class="helper">${esc(t('No stat change'))}</p>`:`<table><thead><tr><th>${esc(t('Stat'))}</th><th>${esc(t('Equipped'))}</th><th>${esc(t('This part'))}</th></tr></thead><tbody>${groupStatChanges(changes).map(group=>`<tr class="comparison-group"><th scope="rowgroup">${esc(t(group.title))}</th>${group.summary?`<td>${partNumber(group.summary.before)}</td><td class="${group.summary.tone}">${partNumber(group.summary.after)} <span class="inline-change">(${signedPartNumber(group.summary.delta)})</span></td>`:'<td></td><td></td>'}</tr>${group.details.map(change=>`<tr class="comparison-detail"><th>${esc(t(change.label))} <small>${esc(t(change.unit))}</small></th><td>${partNumber(change.before)}</td><td class="${change.tone}">${partNumber(change.after)} <span class="inline-change">(${signedPartNumber(change.delta)})</span></td></tr>`).join('')}`).join('')}</tbody></table>`;
  return `<div class="tooltip-heading"><strong>${esc(title)}</strong><span>${esc(costText(id))}</span></div><p class="tooltip-context">${esc(t('Compared with the equipped build. The new part is at its default tuning.'))}</p>${tacticalMarkup(row)}${body}`;
 }
 $('parts-list').addEventListener('scroll',hidePartTooltip,{passive:true});
 window.addEventListener('resize',hidePartTooltip);document.addEventListener('keydown',event=>{if(event.key==='Escape')hidePartTooltip();});
+const without=(config,path)=>config.filter(x=>x.slotPath!==path&&!x.slotPath.startsWith(path+'/'));
 async function previewPart(id,equipAfter=false){
  cancelLiveCalibration();
  if(state.busy)return;if(id===equippedId()){cancelPreview();return;}
  const serial=++state.previewSerial;state.preview=null;state.previewLoading=true;updateActions();status(t('Comparing stats…'));
- const r=structuredClone(equippedRequest()),path=state.slot;r.config=r.config.filter(x=>x.slotPath!==path&&!x.slotPath.startsWith(path+'/'));if(id)r.config.push({slotPath:path,itemId:id});
+ const r=structuredClone(equippedRequest()),path=state.slot;r.config=without(r.config,path);if(id)r.config.push({slotPath:path,itemId:id});
  for(const key of Object.keys(r.tunes))if(key===path||key.startsWith(path+'/'))delete r.tunes[key];
  try{const model=await api('evaluate',r);if(serial!==state.previewSerial)return;
   if(id&&!model.build.mounted.some(m=>m.slotPath===path&&m.itemId===id))throw Error('This attachment does not fit the current build.');
-  state.preview={id,model};state.previewLoading=false;renderParts();renderTuning();renderStats();drawGraph();status(t('Trying {part}. Press Equip attachment to keep it.',{part:id?name(id):t('Stock part')}));
+  state.preview={id,model};state.previewLoading=false;renderParts();renderTuning();renderStats();drawGraph();status(t('Trying {part}. Press Equip attachment to keep it.',{part:id?name(id):emptyName()}));
   if(equipAfter)equipPreview();
  }catch(error){if(serial!==state.previewSerial)return;state.previewLoading=false;updateActions();status(t(error.message),true);}
 }
@@ -313,7 +319,7 @@ function updateActions(){
  const part=mounted(state.slot),allLocked=state.config.length>0&&state.config.every(x=>state.locks.has(x.slotPath));$('lock').disabled=state.busy||!state.config.length;$('lock').setAttribute('aria-pressed',String(allLocked));$('lock').textContent=t(allLocked?'Release all kept':'Keep all equipped');
  $('generate').disabled=state.busy||!validWeightSelection()||!detailedLimits.valid();
  $('equip').hidden=!state.preview&&!state.previewLoading;$('equip').disabled=state.busy||state.previewLoading||!state.preview;$('equip').textContent=t(state.previewLoading?'Comparing stats…':'Equip attachment');$('cancel-preview').hidden=!state.preview&&!state.previewLoading;
- const shown=itemId?name(itemId):t(selectedSlot()?.defaultItemId?'Stock part':'No attachment');
+ const shown=itemId?name(itemId):emptyName();
  $('selection-info').textContent=[shown,costText(itemId)].filter(Boolean).join(' / ');
  $('kept-count').textContent=plural(state.locks.size,'{n} slot kept','{n} slots kept');
  const lasers=state.model?.laser_parts??[],suppressors=state.model?.suppressor_parts??[];

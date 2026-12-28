@@ -130,6 +130,19 @@ const tileLayout = () => {
     await page.click('#cancel-preview');
     checks.push('slot search focus, Enter preview, exclusion marker');
 
+    // The empty row names what emptying the slot gives back, also while another part is equipped.
+    for (const [slot, label] of [['1', 'Stock part'], ['11', 'No attachment']]) {
+      await page.click(`[data-slot="${slot}"]`);
+      const part = await page.getAttribute('#parts-list [data-part]:not([data-part=""])', 'data-part');
+      await page.dblclick(`[data-part="${part}"]`);
+      await page.waitForSelector(`[data-part="${part}"].equipped`);
+      await page.waitForFunction(() => !/Comparing/.test(document.querySelector('#parts-list').textContent));
+      assert.equal(await page.textContent('[data-part=""] .part-name'), label, `slot ${slot}`);
+      await page.dblclick('[data-part=""]');
+      await page.waitForSelector('[data-part=""].equipped');
+    }
+    checks.push('empty row of a replaced stock part');
+
     // Every sight riser's sight is a Raised sight in the raised row, including the
     // MEO Micro Sight Riser, whose sight socket reuses the Optic id (11/11).
     for (const [riser, raised] of [['13210000012', '11/41'], ['13210000013', '11/50'], ['13210000014', '11/11']]) {
