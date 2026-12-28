@@ -242,6 +242,18 @@ impl Limits {
         self.floors.iter().fold(0.0, |sum, f| sum + jsmath::max(0.0, f.minimum - stats(f)))
     }
 
+    /// How far a build is past the stat limit it misses most, as a log ratio; None when it meets them all. Speed only (`tune::polish`).
+    pub fn past(&self, p: &Prepared, state: &State) -> Result<Option<f64>, String> {
+        let mut worst = None;
+        for s in &self.stats {
+            let v = value(p, state, &p.model.detailed_stats[s.stat].value)?;
+            if !limit_met(v, s.limit, s.minimum) {
+                worst = Some((v.num() / s.limit).ln().abs().max(worst.unwrap_or(1e-12)));
+            }
+        }
+        Ok(worst)
+    }
+
     /// Exact ordinary's eligibility (`candidateConstraints.eligible`): no detailed violation, shortfall at most 1e-8,
     /// pattern at most the cap.
     pub fn meets(&self, p: &Prepared, state: &State, c: &Components) -> Result<bool, String> {

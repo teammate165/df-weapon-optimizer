@@ -1770,15 +1770,19 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 
 **No claim from finding builds.** `climb`, `leap`, `improve`, `lean` and `polish` only offer builds, and each is scored exactly. A round that finds nothing proves nothing.
 
-**Tie-break.** With best trade `T` (proven to 1%) and slack `s = 1.03 / 1.01`, it halves the recoil range. Each cap either holds a build with `g ≤ s·T`, or a search with precision 1.002 proves there is none below `s·T / 1.002`.
+**Tie-break.** With best trade `T` (proven to 1%) and slack `s = 1.03 / 1.01`, it asks for a build with 1% less felt recoil than the last one found, until there is none. Each cap either holds a build with `g ≤ s·T`, or a search with precision 1.002 proves there is none below `s·T / 1.002`.
 - *Claim when `steadiest` is true:* no build whose felt recoil is over 1% lower trades within the slack less 0.2%, unless the build is already at the floor (28% of a stock AKM, 44% of own stock).
 - Each question runs until it is answered or the time is up; which caps are tried never changes what is claimed.
 
-**Carried nodes** (`search::Open`, `covers` in `trade_search`, 2026-12-28). A trade step that stops with open nodes keeps them with its cap `c` and cutoff `k`. A later step with cap `c' ≤ c` and cutoff `k' ≤ k` starts from them instead of the root.
-- *Claim:* every build with recoil within `c'` and goal below `k'` lies under a carried node.
-- *Proof:* it is also within `c` and below `k`, so no node holding it was closed for its limits, its goal, a ban or a tuning. A step that ends at its first build closes nothing because of that build (`Saved::tighter` above) and does not lower its goal for it: `offer` leaves the goal alone under `Options::first`, and `Climb::better` no longer writes it. Lowering it while the step winds down would close nodes between the found goal and `k`, which the tie-break still needs.
-- *What is kept:* bounds and bans hold for fewer builds too. An exact loss is kept only as a bound, its tied tunings are dropped (they may miss the new limits) and the node is tuned again; pin results are not kept, as `Unscorable` can mean "nothing fits these limits".
-- *Not carried:* nodes of a search for the best build, whose goal falls as it goes; nothing into a search at precision 1, as the others may close a tie by the rounding of a float sum (`Bounder::alike`).
+**One tree** (`search::Tree`, `trade_search`, 2026-12-28). A trade asks many questions "is there a build with recoil within cap `c` and goal below cutoff `k`?". All of them share one list of branches. A branch is a decided prefix, less the choices of its next slot that other branches hold (`Node::elsewhere`). It is open, or closed under the question `(c, k)` that closed it.
+- *Invariant:* (1) every build that legality, budget and symmetry leave lies below some branch; (2) a branch closed under `(c, k)` holds no build with recoil within `c` and goal below `k`.
+- *Claim:* when a question `(c', k')` ends with no open branch, no such build exists.
+- *Proof:* a branch closed under `c ≥ c'` and `k ≥ k'` is skipped, by (2). Every other branch is worked on until it is split into children or closed. A split keeps (1): each child is kept, or is ruled out for every question (illegal, over budget, a twin that symmetry drops), or is recorded as closed under `(c', k')`. A question that ends at its first build closes nothing because of it: `offer` leaves the goal alone under `Options::first`, and unfinished branches stay open.
+- *What closes a branch for one question only:* the priced bound, a ban, an infeasible node bound, a loss above the cap, a tuning without a result, a verdict shared by a class of cores. Each is recorded: in `Worker::expand` and `composite` (a child that `bound_after` drops for anything but legality), `children`, `process`, `evaluate_leaf` and `park`.
+- *What an open branch may keep:* its bounds and bans, when the new question is tighter in both. An exact loss is then only a bound, as the best tuning may no longer fit. Otherwise it keeps its prefix alone. Tuning results (`PinCache`) are never passed on.
+- *Not recorded:* a search for the best build, whose goal falls as it goes. A search at precision 1 starts from the root, as the others may close a tie by the rounding of a float sum (`Bounder::alike`).
+- *Order:* the branch with the most room first (`Priced::room`), reopened ones last. A core like one that ran out of tuning budget waits with it. Speed only.
+- *Check:* `ACCEL_CHECK_TREE=1` asks every question the tree proves empty again from the root. It catches a copy that skips closed branches under any question, and one that does not record the choices a question closes.
 
 **Evidence** (from just before the last change, which only took a shortcut out of plain searches): `native_oracle.mjs --trade` against brute force on every fixture; random parts, budgets and caps on real guns against the solver of 3c9ab84: 121 agree, none wrong, 47 of them on conversion kits; `rust_bounds` 69 of 69 weapons with a pace limit; five weapons with a raised target.
 

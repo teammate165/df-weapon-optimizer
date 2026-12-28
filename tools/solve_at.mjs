@@ -13,6 +13,7 @@
 // quick build. *certified*: no fitting build has the stat more than --precision lower. Every build is replayed in JavaScript.
 import {spawnSync} from 'node:child_process';
 import {readFileSync, writeFileSync} from 'node:fs';
+import {constants, setPriority} from 'node:os';
 import {join} from 'node:path';
 import {detailedStats} from '../builder/detailed-stats.mjs';
 import {defaultRecoilWeights as weights} from '../builder/optimizer_weights.mjs';
@@ -39,6 +40,8 @@ const {mode, data} = flags, catalog = readJson(join(data, 'catalog.json')), limi
 const {modules} = await loadRuntime();
 const cases = JSON.parse(spawnSync(process.execPath, [join(REPO, 'tools/sweep_cases.mjs'), '--data', data, '--modes', mode],
   {encoding: 'utf8', maxBuffer: 1 << 28}).stdout);
+// WebAssembly runs in this process: without it Windows halves its speed (see bench_wasm.mjs).
+if (flags.engine === 'wasm') setPriority(constants.priority.PRIORITY_ABOVE_NORMAL);
 const module = flags.engine === 'wasm' ? await compileWasm(readFileSync(flags.wasm)) : null;
 // A limit any build meets: the solver tightens it from there.
 const ANY = 1e6;

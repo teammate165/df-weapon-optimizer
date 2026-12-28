@@ -601,11 +601,15 @@ pub fn polish(p: &Prepared, b: &Bounder, config: &[(String, String)], mounted: &
         for ((s, line), &i) in slots.iter().zip(&lines).zip(at) { t.entry(s.path.to_string()).or_default().insert(s.tune_id.to_string(), s.grid[line[i]]); }
         t
     };
-    // How far the worse of the two is over what is asked; below 0 it is a build that was sought.
-    let miss = |at: &[usize]| -> Result<f64, String> {
-        Ok(b.exact_unlimited(p, mounted, &tunes_at(at))?.map_or(f64::INFINITY, |(_, t)| (t.values()[0] / goal).ln().max(0.5 * (t.values()[1] / cap).ln())))
+    // How far the worst of goal, recoil and stat limits is over what is asked; below 0 it is a build that was sought. The
+    // limits are read only where the rest is below `least`.
+    let miss = |at: &[usize], least: f64| -> Result<f64, String> {
+        let tunes = tunes_at(at);
+        let x = b.exact_unlimited(p, mounted, &tunes)?.map_or(f64::INFINITY, |(_, t)| (t.values()[0] / goal).ln().max(0.5 * (t.values()[1] / cap).ln()));
+        if x >= least { return Ok(x); }
+        Ok(x.max(b.eval.limits.past(p, &crate::fold::evaluate(p, mounted, &tunes)?)?.unwrap_or(x)))
     };
-    let mut best = miss(&at)?;
+    let mut best = miss(&at, f64::INFINITY)?;
     let moving: Vec<usize> = (0..slots.len()).filter(|&i| (slots[i].loss || slots[i].limited) && lines[i].len() > 1).collect();
     let single = moving.iter().flat_map(|&i| [-1i64, 1].map(|d| vec![(i, d)]));
     let double = moving.iter().enumerate().flat_map(|(n, &i)| moving[n + 1..].iter().flat_map(move |&j| [(-1i64, 1i64), (1, -1), (1, 1), (-1, -1)].map(|(d, e)| vec![(i, d), (j, e)])));
@@ -619,7 +623,7 @@ pub fn polish(p: &Prepared, b: &Bounder, config: &[(String, String)], mounted: &
             for &(i, d) in &moves[k] { next[i] = (next[i] as i64 + d * step).clamp(0, lines[i].len() as i64 - 1) as usize; }
             if next != at {
                 tries -= 1;
-                let x = miss(&next)?;
+                let x = miss(&next, best)?;
                 // The same move again while it helps.
                 if x < best - 1e-9 { (at, best, quiet) = (next, x, 0); continue; }
             }

@@ -335,3 +335,24 @@ WebAssembly, All-Round: 104 of 104, total 367 to 348 s, worst 24.4 to 22.1 s. Sl
 **Seen, not kept:** taking the node with the most room first (the priced bound's own value) cut the SMG-45 from 28.9 to 17.3 s and the S12K from 10.7 to 7.3 s, but the M16A4 took 37 s: every cap proven empty throws its work away, as it says nothing about a higher cap. About 12% of all time goes there. Next: one tree whose closed branches remember what they were closed for.
 
 **Checks:** `verify_rust` 34 of 34; `diff_rust` against `72b871a`: plain 207 of 207 identical, limits and other weights 150 identical and 6 open in both, Custom 34 of 34, Quick 69 of 69; `random_trades` 0 wrong; bounds 69 of 69 under `aimPace` and `adsTime`; `ACCEL_CHECK_CARRIED` 24 questions, 0 violations; neither solver's builds break the other's claims (247 guns, three modes).
+
+## One tree (2026-12-28, night)
+
+**Verdict:** natively (one thread, 30 s, 20 guns at once) every case proves both parts in all three modes: 306 of 306, conversion kits included. Alone, the M16A4 in Detonation takes 28.7 s (30.8 before) and the SMG-45 16.2 s (27.8).
+
+**The cause.** Every question threw away what the last "none" had shown, unless the next one was stricter. Now all questions share one list of branches, and a closed branch remembers the cap and goal it was closed for ([proof](../optimization/pruning_proofs.md#rust-solver-all-round-trades-2026-12-28), "One tree"). That made three simpler rules possible:
+- *The branch with the most room first* (the priced bound's own value).
+- *The tie-break only asks stricter questions:* 1% less felt recoil than the last build, until there is none. It no longer halves the range.
+- *No leap after the first question.* That uncovered two faults the leap had hidden:
+  - A tuning that ran out of budget waited, but the next layout like it got four times the budget at once: 32,000, 128,000, 512,000, then 2 million bounds in a row, with builds a few branches away. Such a layout now waits too.
+  - `tune::polish` ignored the stat limits: it stopped at tunings that broke the sway limit and reported no build. The CI-19 with a locked Holographic Sight went from open at 30 s to 9.6 s.
+
+**Eight hard guns, native, sum:** 125 s before, 109 s with the tree, 96 s with only stricter questions.
+
+**Holographic Sight locked**, 59 guns in three modes, a new grid: two cases stay open at 30 s, both in Warfare and both open before: the SCAR-H (tie-break: one layout at the edge of the cap takes over 3 million tuning bounds) and the .357 Revolver (no build in time). The M16A4 in Detonation takes 26 s alone; before, it was open at 40 s.
+
+**WebAssembly, All-Round, one run:** 104 of 104, total 348 to 318 s, worst 22.1 to 15.6 s (K416). M4A1 17.1 to 10.1 s; slower: AK-12 6.6 to 11.1 s, SVD 6.3 to 9.1 s. The locked CI-19 proves both in 12.0 s. The plain site search: 69 of 69 certified, 256 s.
+
+**A measuring fault:** `solve_at --engine wasm` showed the K416 at 25 s where `bench_wasm` had 15. Windows moves a windowless process to the efficiency cores; only `bench_wasm` raised its priority. `solve_at` now does too.
+
+**Checks:** `verify_rust` 34 of 34; `diff_rust` against `70e2a11`: 0 different, 0 lost (plain 207, limits and weights 156, Custom 221, Quick 69); `random_trades` 0 wrong in 6 seeds; `ACCEL_CHECK_TREE` 54 questions, 0 violations, against 18 and 1 in two broken copies; neither solver's builds break the other's claims.

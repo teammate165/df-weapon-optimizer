@@ -882,8 +882,6 @@ const STEADY_STEP: f64 = 0.99;
 /// It leaves out steadier builds whose trade misses the slack by less than this factor: a proof up to the exact threshold
 /// tunes builds that miss it by a hair for a minute (M16A4 with a sight).
 const STEADY_PRECISION: f64 = 1.002;
-/// Stopped searches whose open nodes are kept (some 10,000 each): speed only.
-const COVERS: usize = 16;
 /// `climb` looks for goals lower by at least this factor: speed only.
 const CLIMB_PRECISION: f64 = 1.002;
 
@@ -938,8 +936,8 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         let value = limited_value(p, b, i, &r)?;
         Ok((r, value))
     };
-    // Each stopped search's cap, cutoff and open nodes: a search within both goes on from there, not from the root.
-    let mut covers: Vec<(f64, f64, solver::search::Open)> = Vec::new();
+    // What every question so far has shown, so none is asked twice.
+    let mut tree = solver::search::Tree::default();
     // Builds at or below a goal: `first` ends at the first one, else the search ends with the best. The outcome is the
     // search's own, None when a leap found the build.
     let mut search = |one: &mut Bounder, cap: f64, from: f64, precision: f64, first: bool, seconds: f64| {
@@ -949,28 +947,27 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         (shared.precision, shared.loss_floor) = (precision, Some(foot.min(cap)));
         goal.store(from.to_bits(), AtomicOrdering::Relaxed);
         let cutoff = one.eval.best_so_far.as_ref().unwrap().goal();
-        // An exact search starts from the root: the others may close a build that ties to the last bit (`Bounder::alike`).
-        let near = (0..covers.len()).filter(|&k| precision > 1.0 && covers[k].0 >= cap && covers[k].1 >= cutoff)
-            .min_by(|&a, &b| covers[a].0.total_cmp(&covers[b].0).then(covers[a].1.total_cmp(&covers[b].1)));
-        // Carried nodes lie close to what is left; a leap starts from an empty weapon.
-        if first && near.is_none() {
-            if let Some(r) = solver::search::leap(p, one, legality, &opts, &over)? {
-                return Ok((Some(r), None));
+        if tree.is_empty() {
+            // Once the tree has branches, the one with the most room finds a build sooner than a leap from an empty weapon.
+            if first {
+                if let Some(r) = solver::search::leap(p, one, legality, &opts, &over)? {
+                    return Ok((Some(r), None));
+                }
             }
+            tree.tell(0.0, 0.0, (vec![Search::root(legality)], Vec::new()));
         }
-        let open = near.map(|k| covers[k].2.clone().tighter());
-        let carried = open.is_some();
+        // A search for the best lowers its goal as it goes, so it leaves the tree as it was. An exact one starts from the root:
+        // the others may close a build that ties to the last bit (`Bounder::alike`).
+        let open = if first { Some(tree.ask(cap, cutoff)) } else if precision > 1.0 { Some(tree.clone().ask(cap, cutoff)) } else { None };
         let mut o = Search::new(p, one, legality, Options { first, seconds, open, ..opts.clone() }).run()?;
-        // Diagnostic (`ACCEL_CHECK_CARRIED`): what carried nodes prove empty, a search from the root must find empty too.
-        if carried && first && o.proven[0] && o.max.is_none() && std::env::var_os("ACCEL_CHECK_CARRIED").is_some() {
+        // Diagnostic (`ACCEL_CHECK_TREE`): what the tree proves empty, a search from the root must find empty too.
+        if first && o.proven[0] && o.max.is_none() && std::env::var_os("ACCEL_CHECK_TREE").is_some() {
             let again = Search::new(p, one, legality, Options { first, seconds: 0.0, ..opts.clone() }).run()?;
             clear_own_stop(&opts);
-            eprintln!("carried check: {}", again.max.as_ref().map_or("empty".into(), |r| format!("CARRIED VIOLATION cap {cap} goal {cutoff}: a build with loss {}", r.loss)));
+            eprintln!("tree check: {}", again.max.as_ref().map_or("empty".into(), |r| format!("TREE VIOLATION cap {cap} goal {cutoff}: a build with loss {}", r.loss)));
         }
-        // A search for the best lowers its goal as it goes, so its nodes cover less than it was asked for.
-        if let (Some(open), true) = (o.open.take(), first) {
-            covers.push((cap, cutoff, open));
-            if covers.len() > COVERS { covers.remove(0); }
+        if first {
+            tree.tell(cap, cutoff, std::mem::take(&mut o.branches));
         }
         Ok::<_, String>((o.max.take(), Some(o)))
     };
@@ -978,7 +975,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     let mut nodes = out.total_nodes;
     let mut none = 0.0f64;
     let wide = q.precision.max(TRADE_STEP);
-    // Once: after it a search finds the next build from its carried nodes for less than another climb (K416: 0.3 s, not 2).
+    // Once: after it a search finds the next build from the tree for less than another climb (K416: 0.3 s, not 2).
     one.eval.best_so_far.as_mut().unwrap().precision = CLIMB_PRECISION;
     goal.store(goal_of(best.loss, value).to_bits(), AtomicOrdering::Relaxed);
     if let Some(r) = solver::search::climb(p, &one, legality, &opts, &best, &over)? {
@@ -1038,27 +1035,27 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         // The least recoil among the builds that trade at least `most` well, to 1% of felt recoil, by halving: each cap has a
         // build that good, or provably none. `none`: the greatest cap without one.
         let most = goal_of(best.loss, value) * s.slack;
-        let mut none = 0.0f64;
         let mut proven = true;
-        while best.loss > s.floor && none < best.loss * STEADY_STEP * STEADY_STEP {
+        while best.loss > s.floor {
             if over() {
                 proven = false;
                 break;
             }
-            let (low, high) = (none.max(s.floor * 0.95).sqrt(), best.loss.sqrt());
-            let middle = if none > 0.0 { (low + high) / 2.0 } else { s.floor.sqrt() };
-            let cap = middle.powi(2);
+            // Each cap is tighter than the last, so what one closes stays closed.
+            let cap = best.loss * STEADY_STEP * STEADY_STEP;
             let (found, o) = search(&mut one, cap, most, STEADY_PRECISION, true, left())?;
             let result = if let Some(r) = found {
                 (best, value) = rescored(b, r)?;
                 "found"
             } else if o.is_some_and(|o| o.proven[0]) {
-                none = cap;
                 "none"
             } else {
                 "open"
             };
             eprintln!("steady: at most {:.3} felt: {result} {:.1} s", cap.sqrt(), started.elapsed().as_secs_f64());
+            if result == "none" {
+                break;
+            }
         }
         // The first build found there is any that trades well enough: the best trade no less steady.
         if !over() {

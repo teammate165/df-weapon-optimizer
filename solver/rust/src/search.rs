@@ -209,7 +209,7 @@ pub enum Stage {
 }
 
 #[derive(Clone, Debug)]
-struct Node {
+pub struct Node {
     assign: Box<[u16]>,
     depth: usize,
     selected_cost: f64,
@@ -226,9 +226,19 @@ struct Node {
     deferred: bool,
     /// Per group: the choices that the limits leave no completion with (`Priced::refutes`), as bits.
     ban: Arc<Vec<u64>>,
+    /// The choices of group `depth` that other branches of a `Tree` hold, as bits.
+    elsewhere: u64,
+    /// A trade's branches: the room its parent had (`Priced::room`). Speed only: the most room comes first.
+    room: f64,
 }
 
 impl Node {
+    /// Its prefix alone: what holds for every question.
+    fn bare(self, ban: &Arc<Vec<u64>>) -> Node {
+        let whole = self.depth == self.assign.len();
+        Node { loss: 0.0, tail: Tail::from_slice(&[0.0; 2]), pinned: false, ties: None, deferred: whole, ban: ban.clone(), room: 0.0, ..self }
+    }
+
     fn score_ub(&self) -> f64 {
         100.0 - self.loss
     }
@@ -298,8 +308,8 @@ pub struct Outcome {
     pub parked_nodes: usize,
     /// The resumable state, when the search was interrupted.
     pub saved: Option<Saved>,
-    /// The same open nodes for `Options::open`.
-    pub open: Option<Open>,
+    /// The open and the closed branches of a search started from `Options::open`.
+    pub branches: (Vec<Node>, Vec<Node>),
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -357,21 +367,50 @@ fn stage_name(stage: Stage) -> &'static str {
     }
 }
 
-/// A stopped search's open nodes, in memory: every build it was asked for lies below one. A search asked for a part of
-/// those builds may start from them (proof in `pruning_proofs.md`, "Carried nodes").
-#[derive(Clone)]
-pub struct Open {
-    nodes: Vec<Node>,
+/// All that a trade's questions know (proof in `pruning_proofs.md`, "One tree"): every legal build lies below a branch, and
+/// a closed branch holds none within its recoil cap whose goal is below its cutoff.
+#[derive(Default, Clone)]
+pub struct Tree {
+    branches: Vec<Branch>,
 }
 
-impl Open {
-    /// For a tighter goal or cap. The best tuning may no longer fit, so what was exact is only a bound until it is tuned
-    /// again. The tunings' results are left behind.
-    pub fn tighter(mut self) -> Open {
-        for n in &mut self.nodes {
-            (n.deferred, n.pinned, n.ties) = (n.deferred || n.pinned, false, None);
-        }
-        self
+#[derive(Clone)]
+struct Branch {
+    node: Node,
+    closed: bool,
+    /// The question it was bounded or closed under.
+    cap: f64,
+    cutoff: f64,
+}
+
+impl Tree {
+    pub fn is_empty(&self) -> bool {
+        self.branches.is_empty()
+    }
+
+    /// Take the branches that may hold a build within `cap` with a goal below `cutoff`.
+    pub fn ask(&mut self, cap: f64, cutoff: f64) -> Vec<Node> {
+        let holds = |b: &Branch| b.cap >= cap && b.cutoff >= cutoff;
+        let (done, open): (Vec<Branch>, Vec<Branch>) = std::mem::take(&mut self.branches).into_iter().partition(|b| b.closed && holds(b));
+        self.branches = done;
+        let ban = Arc::new(vec![0; open.first().map_or(0, |b| b.node.assign.len())]);
+        open.into_iter().map(|b| {
+            let tighter = holds(&b);
+            let n = b.node;
+            if tighter {
+                // The best tuning may no longer fit, so what was exact is only a bound until it is tuned again.
+                Node { deferred: n.deferred || n.pinned, pinned: false, ties: None, ..n }
+            } else {
+                n.bare(&ban)
+            }
+        }).collect()
+    }
+
+    /// The branches a question left: `open` ones it did not finish, and those it closed.
+    pub fn tell(&mut self, cap: f64, cutoff: f64, (open, closed): (Vec<Node>, Vec<Node>)) {
+        let of = |closed: bool| move |node: Node| Branch { node, closed, cap, cutoff };
+        self.branches.extend(open.into_iter().map(of(false)));
+        self.branches.extend(closed.into_iter().map(of(true)));
     }
 }
 
@@ -414,8 +453,8 @@ pub struct Options {
     pub stop: Arc<AtomicBool>,
     /// Continue a saved search instead of starting at the root (`--resume`).
     pub resume: Option<Saved>,
-    /// Start from these nodes instead of the root (`trade_search`).
-    pub open: Option<Open>,
+    /// Start from these branches instead of the root, and record every branch closed (`Tree`).
+    pub open: Option<Vec<Node>>,
     /// Seconds between hook lines (`--hook-ms`; 0: none): worker 0 prints `{"hook":<progress line>,"results":[rows]}`
     /// with the current Max, Min and Balanced picks, so a host that cannot interrupt the search (WebAssembly in a
     /// browser worker) can stop it and still return the best rows found. Read-only: the search is unchanged.
@@ -759,6 +798,8 @@ fn spread(rows: &HashMap<Signature, Row>, apart: usize) -> [Option<(&Signature, 
 /// for the rest of the phase (`park_overflow`) and the next phase restarts from the root instead of from the
 /// parked nodes: the root covers every completion, so nothing a later phase needs is lost.
 struct Pool {
+    /// Order by `Node::room`: a question of a `Tree`.
+    by_room: bool,
     queues: Vec<Mutex<BinaryHeap<Entry>>>,
     /// Nodes with a deferred pinned tuning, taken only when every queue is empty.
     deferred: Mutex<BinaryHeap<Entry>>,
@@ -780,14 +821,17 @@ struct Pool {
     stopped: AtomicBool,
     parked: Mutex<Vec<Node>>,
     park_overflow: AtomicBool,
+    /// What a `Tree`'s question closed.
+    closed: Mutex<Vec<Node>>,
     /// Bumped whenever an incumbent or the phase changes, so workers refresh their `View` only then.
     version: AtomicU64,
 }
 
 impl Pool {
-    fn new(threads: usize) -> Pool {
+    fn new(threads: usize, by_room: bool) -> Pool {
         let queues = if threads == 1 { 1 } else { 2 * threads };
         Pool {
+            by_room,
             queues: (0..queues).map(|_| Mutex::new(BinaryHeap::new())).collect(),
             deferred: Mutex::new(BinaryHeap::new()),
             pending: AtomicUsize::new(0),
@@ -802,6 +846,7 @@ impl Pool {
             phase_nodes: AtomicU64::new(0),
             stopped: AtomicBool::new(false),
             parked: Mutex::new(Vec::new()),
+            closed: Mutex::default(),
             park_overflow: AtomicBool::new(false),
             version: AtomicU64::new(0),
         }
@@ -816,7 +861,7 @@ impl Pool {
         self.pending.fetch_add(count, AtomicOrdering::SeqCst);
         let base = self.seq.fetch_add(count as u64, AtomicOrdering::Relaxed);
         let entries: Vec<Entry> = nodes.enumerate().map(|(i, node)| {
-            let (k1, k2) = view.keys(&node);
+            let (k1, k2) = if self.by_room { (node.room, node.loss) } else { view.keys(&node) };
             Entry { k1, k2, seq: base + i as u64 + 1, node }
         }).collect();
         {
@@ -1031,6 +1076,9 @@ struct Worker<'a> {
     to_push: Vec<Node>,
     to_park: Vec<Node>,
     to_defer: Vec<Node>,
+    to_close: Vec<Node>,
+    /// The last `bound_after` failed legality, which rules a branch out for every question.
+    illegal: bool,
     /// Pinned tunings that ran over budget.
     deferrals: u64,
     /// Hook lines (`Options::hook_every`): the search start, prior elapsed time, the last line's time and state.
@@ -1071,6 +1119,7 @@ impl<'a> Worker<'a> {
         if check_legality() && possible != self.s.possible() {
             eprintln!("LEGALITY MISMATCH at depth {depth}: incremental {possible}, full {}", !possible);
         }
+        self.illegal = !possible;
         if !possible {
             return None;
         }
@@ -1107,7 +1156,7 @@ impl<'a> Worker<'a> {
             tail = tail.lift_first(first);
             self.refresh_view();
             let node = Node { assign: assign.into(), depth, selected_cost, pinned, ties: None, loss, tail,
-                open_costs: nb.costs.0.clone().into_boxed_slice(), deferred, ban: self.ban.clone() };
+                open_costs: nb.costs.0.clone().into_boxed_slice(), deferred, ban: self.ban.clone(), elsewhere: 0, room: 0.0 };
             dead |= !self.view.alive(&node);
         }
         if dead && crate::why::on() {
@@ -1137,6 +1186,8 @@ impl<'a> Worker<'a> {
                     *c = (c.0.max(above), c.1.max(budget));
                 }
             };
+            let classes = &self.pinned.classes;
+            let spent = |class: &Option<Vec<usize>>| class.as_ref().and_then(|c| locked(classes).get(c).map(|c| c.1)).filter(|&b| b > 0);
             let claim = self.pinned.claim(&core, reuse);
             // Most tunings of a Quick proof only showed that nothing fits; the priced bound often shows it for far less.
             let mine = matches!(claim, Claim::Mine(_));
@@ -1164,10 +1215,18 @@ impl<'a> Worker<'a> {
                     self.pinned.finish(&core, None);
                     Pin::Failed
                 }
+                // A core like it ran out of budget: it waits with that one, or each of its kind would get four times the last's
+                // before anything else is tried (AK-12: 2 million bounds in one tuning, with builds a few nodes away).
+                Claim::Mine(None) if spent(&class).is_some() => {
+                    self.pinned.finish(&core, spent(&class).map(Pin::Deferred));
+                    deferred = true;
+                    self.deferrals += 1;
+                    Pin::Failed
+                }
                 Claim::Mine(prior) => {
                     // The claim may have waited on another worker's tuning: tune against today's incumbents.
                     self.refresh_view();
-                    let prior = prior.max(class.as_ref().and_then(|c| locked(&self.pinned.classes).get(c).map(|c| c.1)).filter(|&b| b > 0));
+                    let prior = prior.max(spent(&class));
                     let budget = (self.opts.tune_budget > 0).then(|| prior.map_or(self.opts.tune_budget, |b| b.saturating_mul(4)));
                     self.tune.budget = budget.map(|b| self.tune.bounds + b);
                     self.tune.over_budget = false;
@@ -1186,7 +1245,7 @@ impl<'a> Worker<'a> {
                         loss = loss.max(self.tune.root_loss.min(nb.plateau.as_ref().map_or(f64::INFINITY, |x| x.1)));
                         if let Pin::Exact(found, Some(ties), _) = v {
                             let node = Node { assign: assign.into(), depth, selected_cost, pinned: false, ties: Some(std::sync::Arc::new(vec![ties[0].clone()])),
-                                loss: found, tail, open_costs: nb.costs.0.clone().into_boxed_slice(), deferred, ban: self.ban.clone() };
+                                loss: found, tail, open_costs: nb.costs.0.clone().into_boxed_slice(), deferred, ban: self.ban.clone(), elsewhere: 0, room: 0.0 };
                             if self.opts.propose && self.view.alive(&node) {
                                 self.propose(&node);
                             }
@@ -1288,6 +1347,8 @@ impl<'a> Worker<'a> {
             open_costs: nb.costs.0.into_boxed_slice(),
             deferred,
             ban: self.ban.clone(),
+            elsewhere: 0,
+            room: 0.0,
         };
         if let Some(target) = target_build() {
             let config = self.config_of(&node.assign);
@@ -1573,9 +1634,25 @@ impl<'a> Worker<'a> {
         }
     }
 
+    /// Record a branch that this question closes (`Tree`).
+    fn close(&mut self, n: Node) {
+        if self.opts.open.is_some() {
+            self.to_close.push(Node { ban: self.no_ban.clone(), open_costs: Box::default(), ties: None, ..n });
+        }
+    }
+
+    /// A prefix as a node, without bounds.
+    fn prefix(&self, assign: &[u16], depth: usize, selected_cost: f64, elsewhere: u64) -> Node {
+        Node { assign: assign.into(), depth, selected_cost, loss: 0.0, pinned: false, ties: None, tail: Tail::from_slice(&[0.0; 2]),
+            open_costs: Box::default(), deferred: false, ban: self.no_ban.clone(), elsewhere, room: 0.0 }
+    }
+
     /// Park a node a later phase may need, unless parking overflowed in this phase (then the next phase
     /// restarts from the root and the node is dropped).
     fn park(&mut self, n: Node) {
+        if self.opts.open.is_some() {
+            return self.close(n);
+        }
         if self.pool.park_overflow.load(AtomicOrdering::Relaxed) {
             return;
         }
@@ -1619,6 +1696,8 @@ impl<'a> Worker<'a> {
                 eprintln!("leaf lb {} pinned {} exact {} {:?} {} {}", n.loss, n.pinned, row.loss, row.tail, row.cost, row.config_key);
             }
             self.offer(row);
+        } else if !self.tune.stopped {
+            self.close(n.clone());
         }
         Ok(())
     }
@@ -1627,9 +1706,14 @@ impl<'a> Worker<'a> {
 
     fn children(&mut self, n: &Node) -> Vec<Node> {
         let mut ban = n.ban.to_vec();
+        if n.elsewhere != 0 {
+            ban[n.depth] |= n.elsewhere;
+        }
         if self.sliders_refute(n, &mut ban) {
+            self.close(n.clone());
             return Vec::new();
         }
+        let room = self.priced.as_ref().map_or(0.0, |p| p.room);
         self.ban = if ban == *n.ban { n.ban.clone() } else { Arc::new(ban) };
         let mut out = self.expand(n);
         // An only child says nothing new: on to its children without the priced bound, which refuted none of these. Only in
@@ -1643,6 +1727,7 @@ impl<'a> Worker<'a> {
             out = self.expand(&k);
         }
         self.ban = self.no_ban.clone();
+        out.iter_mut().for_each(|k| k.room = room);
         out
     }
 
@@ -1658,7 +1743,16 @@ impl<'a> Worker<'a> {
         }
         let choices = self.legality.groups[d].choices.len();
         let ban = self.ban.clone();
-        for c in (0..=choices).filter(|&c| !crate::priced::banned(&ban, d, c)) {
+        // The choices this question closes, as bits; those past the mask are recorded one by one.
+        let mut lost = 0u64;
+        for c in 0..=choices {
+            if c < 64 && n.elsewhere >> c & 1 == 1 {
+                continue;
+            }
+            if crate::priced::banned(&ban, d, c) {
+                lost |= 1 << c;
+                continue;
+            }
             assign[d] = c as u16;
             if self.opts.symmetry.violates(&assign, d) {
                 self.symmetry_cuts += 1;
@@ -1678,7 +1772,14 @@ impl<'a> Worker<'a> {
             }
             if let Some(child) = self.bound_after(&assign, d + 1, selected, self.legality.group_bit(d)) {
                 out.push(child);
+            } else if !self.illegal && c < 64 {
+                lost |= 1 << c;
+            } else if !self.illegal {
+                self.close(self.prefix(&assign, d + 1, selected, 0));
             }
+        }
+        if lost != 0 {
+            self.close(self.prefix(&n.assign, d, n.selected_cost, !lost));
         }
         out
     }
@@ -1712,6 +1813,8 @@ impl<'a> Worker<'a> {
         if d == end {
             if let Some(child) = self.bound_after(assign, end, selected, self.legality.group_bit(end - 1)) {
                 out.push(child);
+            } else if !self.illegal {
+                self.close(self.prefix(assign, end, selected, 0));
             }
             return;
         }
@@ -1825,7 +1928,11 @@ impl<'a> Worker<'a> {
         }
         let node = if node.deferred {
             // Bound it again: its pinned tuning gets a larger budget and today's (tighter) incumbents.
-            let Some(again) = self.bound(&node.assign, node.depth, node.selected_cost) else { return Ok(()) };
+            let Some(again) = self.bound(&node.assign, node.depth, node.selected_cost) else {
+                self.close(node);
+                return Ok(());
+            };
+            let again = Node { elsewhere: node.elsewhere, room: node.room, ..again };
             if self.tune.stopped {
                 self.to_push.push(node);
                 return Ok(());
@@ -1868,6 +1975,9 @@ impl<'a> Worker<'a> {
         }
         if !self.to_defer.is_empty() {
             pool.push(self.to_defer.drain(..), &self.view, DEFERRED);
+        }
+        if !self.to_close.is_empty() {
+            locked(&pool.closed).append(&mut self.to_close);
         }
         if !self.to_park.is_empty() {
             let mut parked = locked(&pool.parked);
@@ -2395,6 +2505,13 @@ pub struct Search<'a> {
 }
 
 impl<'a> Search<'a> {
+    /// The branch that holds every build.
+    pub fn root(legality: &Legality) -> Node {
+        let groups = legality.groups.len();
+        Node { assign: vec![UNDECIDED; groups].into(), depth: 0, selected_cost: 0.0, loss: 0.0, pinned: false, ties: None, tail: Tail::from_slice(&[0.0; 2]),
+            open_costs: Box::default(), deferred: true, ban: Arc::new(vec![0; groups]), elsewhere: 0, room: 0.0 }
+    }
+
     pub fn new(p: &'a Prepared, b: &'a Bounder, legality: &'a Legality, opts: Options) -> Search<'a> {
         Search { p, b, legality, opts }
     }
@@ -2502,7 +2619,7 @@ impl<'a> Search<'a> {
             "top" => Ok(Stage::Top),
             other => Err(format!("checkpoint: unknown phase {other}")),
         };
-        let pool = Arc::new(Pool::new(threads));
+        let pool = Arc::new(Pool::new(threads, self.opts.open.is_some()));
         let shared = Arc::new(
             Mutex::new(Shared {
                 first: self.opts.first,
@@ -2577,6 +2694,8 @@ impl<'a> Search<'a> {
                 to_push: Vec::new(),
                 to_park: Vec::new(),
                 to_defer: Vec::new(),
+                to_close: Vec::new(),
+                illegal: false,
                 deferrals: 0,
                 hook_started: started,
                 hook_prior_ms: prior_ms,
@@ -2591,9 +2710,8 @@ impl<'a> Search<'a> {
         let mut prior_nodes = 0;
         match &resume {
             None if self.opts.open.is_some() => {
-                // Bounded already; today's goal may drop some.
-                let nodes = &self.opts.open.as_ref().unwrap().nodes;
-                let (later, now): (Vec<Node>, Vec<Node>) = nodes.iter().filter(|n| view.recoil_max.is_none_or(|k| n.loss <= k)).cloned()
+                let nodes = self.opts.open.as_ref().unwrap();
+                let (later, now): (Vec<Node>, Vec<Node>) = nodes.iter().cloned()
                     // A whole layout whose tuning the stop cut short: tuned again within a budget, not to the end.
                     .map(|n| Node { deferred: n.deferred || !n.pinned && n.depth == self.legality.groups.len(), ..n })
                     .partition(|n| n.deferred);
@@ -2797,7 +2915,7 @@ impl<'a> Search<'a> {
                 open_nodes: pool.queued.load(AtomicOrdering::Relaxed),
                 parked_nodes: locked(&pool.parked).len(),
                 saved: None,
-                open: None,
+                branches: Default::default(),
             }
         };
         let mut prof = [0.0; 9];
@@ -2820,15 +2938,16 @@ impl<'a> Search<'a> {
                 *p += q;
             }
         }
+        if self.opts.open.is_some() {
+            pool.for_each_open(|n| out.branches.0.push(n.clone()));
+            out.branches.1 = std::mem::take(&mut *locked(&pool.closed));
+            // The queue's keys are rooms, not losses.
+            out.open_bound = [None; 3];
+        }
         if interrupted {
             let g = locked(&shared);
             let mut frontier = Vec::new();
             pool.for_each_open(|n| frontier.push(prefix_text(n)));
-            if self.b.eval.best_so_far.is_some() {
-                let mut nodes = Vec::with_capacity(frontier.len());
-                pool.for_each_open(|n| nodes.push(n.clone()));
-                out.open = Some(Open { nodes });
-            }
             out.saved = Some(Saved {
                 stage: stage_name(g.stage).into(),
                 max: g.max.clone(),

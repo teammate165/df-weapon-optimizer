@@ -40,6 +40,8 @@ pub struct Priced {
     /// Of the last node not refuted: (group, choice, share) of the mix that breaks its limits the least. A build close to it
     /// is a good one to try first.
     pub lean: Vec<(usize, usize, f64)>,
+    /// Its bound on how far each completion is over the limits, at most 0.
+    pub room: f64,
     /// Of the last node not refuted: (node, control, grid value, share) of the same mix. Near its average the
     /// whole layout has a tuning, if any (`tune::polish`).
     pub sliders: Vec<(usize, usize, f64, f64)>,
@@ -477,6 +479,7 @@ impl Priced {
         let costs: std::collections::HashMap<(&str, &str), f64> = legality.groups.iter().flat_map(|g| g.choices.iter().map(move |c| ((g.path.as_str(), c.item.as_str()), c.cost))).collect();
         Priced {
             lean: Vec::new(),
+            room: 0.0,
             sliders: Vec::new(),
             warm: Default::default(),
             fixed: b.nodes.iter().map(|n| part(&n.fixed)).collect(),
@@ -866,6 +869,7 @@ impl Priced {
             // The mix itself breaks nothing: no cut refutes this piece.
             let Some((v, x)) = cut.filter(|_| worst > gap && pieces + open.len() < most) else {
                 self.lean = columns.iter().zip(&chosen).filter(|c| c.0.1 > 0.0).flat_map(|(c, picks)| picks.0.iter().map(|&(g, i)| (g, i, c.1))).collect();
+                self.room = best;
                 self.sliders = columns.iter().zip(&chosen).filter(|c| c.0.1 > 0.0).flat_map(|(c, picks)| picks.1.iter().map(|&(n, i, at)| (n, i, at, c.1))).collect();
                 return Some(false);
             };
