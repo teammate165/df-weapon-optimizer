@@ -270,8 +270,42 @@ That table is native. In WebAssembly on one thread (`bench_wasm.mjs --all-round`
 
 They are labelled Best found, or keep the trade's certificate with the tie-break reported as open.
 
+That table and the open list are superseded by the next section for Operations.
+
 **Tried and dropped:** climbing from the first build a dive reaches, without the leaps (native: M16A4 52 s, M4A1 open at 60 s).
 
 **Mistakes the checks caught or missed**
 - The first required-slot rule certified a wrong M1014 (see the proofs). The bound sampler and the random check both catch it.
 - The only-child shortcut also ran in plain searches. It kept every answer but made the M4A1's Detonation search take 7.8 s instead of 0.9, with no build in the first 5 s. The all-weapon comparison ran Operations only and missed it; a browser test caught it. It is now limited to trades, and 207 of 207 cases (every weapon, three modes) are identical to the solver before this work, at the same speed.
+
+## Every step started over (2026-12-28, later)
+
+**Verdict: all 104 Operations cases prove the trade and the tie-break** in WebAssembly, one thread, 30 s (99 before). Total 490 to 382 s, worst 32.0 to 24.3 s, median 2.4 to 2.5 s, four at once, one run each.
+
+**The trend.** The open guns stalled in different places (priced bound, tunings, tie-break), but all of them repeated finished work: `trade_search` asks a chain of questions, each a little tighter, and each began at the root. S12K ran one 4 s search three times, node for node; the AS Val ran one five times; the SVCH kit tried 20 caps from nothing. Earlier speed-ups each shortened one step. Quick build already continued its steps (`Saved::tighter`), the trade search never did.
+
+**What changed**
+- *Open nodes are carried* from a stopped step to every tighter one ([proof](../optimization/pruning_proofs.md#rust-solver-all-round-trades-2026-12-28)).
+- *One climb, and no leap once nodes are carried:* finding the next build from them takes K416 0.3 s, another climb 2 s.
+- *A stalled cap is continued* once before its neighbours are tried.
+- *The priced bound now covers patterns without a chart.* It had answered "does not apply" at every node of both AS Vals, so tunings of 500,000 bounds did its work. `rust_bounds.mjs` now fails when the bound does not apply under a limit.
+
+| Operations, WebAssembly | Before | After |
+|---|---:|---:|
+| K416 | open | 24.3 s |
+| S12K | open | 17.2 s |
+| SVCH, long barrel and burst bolt | open | 12.0 s |
+| AS Val | open | 3.6 s |
+| AS Val, Assassin Premium Barrel | open | 2.2 s |
+| SCAR-H | 11.8 s | 3.9 s |
+| M7 | 13.7 s | 7.1 s |
+
+Slower by over 0.2 s: 20 cases, the most the SR-25 with the short barrel and trigger stock (8.5 to 11.4 s) and the PSG-1 with a precision trigger (2.3 to 4.2 s). 14 builds changed; none breaks the other solver's claims.
+
+**Other modes** (native, one thread, 30 s, 20 guns at once, conversion kits included): Detonation 8 cases open to 3 (M4A1, M16A4, SMG-45), Warfare 5 to 1 (M4A1's tie-break); none lost. With six at once the SMG-45 proves in 28 s; the M4A1 is on the edge.
+
+**Locked Holographic Sight** (WebAssembly, before the last change of cap order): 11 of the 12 test guns prove both parts, 17.4 s at most, and so does the CI-19 with the Rapid Gas Block (10.4 s). The plain CI-19 with that sight lacks the tie-break, as before this work.
+
+**Tried, dropped:** starting the tie-break in the middle of its range instead of at the floor. K416 31 to 24 s, but the SCAR-H and AK-12, which reach the floor, no longer finish. Trying a cap three times before its neighbours: the MDR in Detonation went from 8 s to open. Operations alone did not show it, so compare every mode.
+
+**Checks:** `ACCEL_CHECK_CARRIED=1` asks every question that carried nodes prove empty again from the root. No build turned up: 35 questions in Operations, and 53 in Detonation and 59 in Warfare (those two before the last change of cap order). A copy that carries nodes to looser caps fails it twice in 35. `random_trades.mjs` and a comparison of both solvers' claims missed that copy, so they say little about carried nodes. A copy that lowers the goal while a step winds down was not caught by any check; that rule rests on the proof. `diff_rust` against `ef434d8`: plain 207 of 207 identical; limits and other weights 150 identical, 6 open in both; Custom 34 of 34; Quick 69 of 69 certified, 57 with another build inside its precision. `random_trades` 29 agree, 0 wrong. The site's Quick search: 69 of 69 certified, same builds, 262.4 and 262.2 s. The new pattern term made 10% too high fails with 4,283 violations.

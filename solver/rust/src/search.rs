@@ -297,6 +297,8 @@ pub struct Outcome {
     pub parked_nodes: usize,
     /// The resumable state, when the search was interrupted.
     pub saved: Option<Saved>,
+    /// The same open nodes for `Options::open`.
+    pub open: Option<Open>,
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -354,6 +356,25 @@ fn stage_name(stage: Stage) -> &'static str {
     }
 }
 
+/// A stopped search's open nodes, in memory: every build it was asked for lies below one. A search asked for a part of
+/// those builds may start from them (proof in `pruning_proofs.md`, "Carried nodes").
+#[derive(Clone)]
+pub struct Open {
+    nodes: Vec<Node>,
+    pins: Arc<PinCache>,
+}
+
+impl Open {
+    /// For a tighter goal or cap. The best tuning may no longer fit, so what was exact is only a bound until it is tuned
+    /// again, and the tunings' results are left behind.
+    pub fn tighter(mut self) -> Open {
+        for n in &mut self.nodes {
+            (n.deferred, n.pinned, n.ties) = (n.deferred || n.pinned, false, None);
+        }
+        Open { nodes: self.nodes, pins: Arc::new(PinCache::new()) }
+    }
+}
+
 /// A node's decided prefix, two hex digits per decision in walk order (every later decision is undecided).
 fn prefix_text(n: &Node) -> String {
     n.assign[..n.depth].iter().map(|&c| format!("{c:02x}")).collect()
@@ -393,6 +414,8 @@ pub struct Options {
     pub stop: Arc<AtomicBool>,
     /// Continue a saved search instead of starting at the root (`--resume`).
     pub resume: Option<Saved>,
+    /// Start from these nodes instead of the root (`trade_search`).
+    pub open: Option<Open>,
     /// Seconds between hook lines (`--hook-ms`; 0: none): worker 0 prints `{"hook":<progress line>,"results":[rows]}`
     /// with the current Max, Min and Balanced picks, so a host that cannot interrupt the search (WebAssembly in a
     /// browser worker) can stop it and still return the best rows found. Read-only: the search is unchanged.
@@ -1537,8 +1560,9 @@ impl<'a> Worker<'a> {
         g.offer(row);
         self.pool.version.fetch_add(1, AtomicOrdering::SeqCst);
         self.view_version = self.pool.version.load(AtomicOrdering::SeqCst);
-        // The first tail entry is the goal's raw value; only Max runs (`single_search`).
-        if let (Some(best), Some(max)) = (&self.b.eval.best_so_far, &g.max) {
+        // The first tail entry is the goal's raw value; only Max runs (`single_search`). A search that ends at its first build
+        // keeps its goal: its open nodes must cover all it was asked for (`Open`).
+        if let (Some(best), Some(max), false) = (&self.b.eval.best_so_far, &g.max, self.opts.first) {
             if max.tail.values()[0] < f64::from_bits(best.goal.load(AtomicOrdering::Relaxed)) {
                 best.goal.store(max.tail.values()[0].to_bits(), AtomicOrdering::Relaxed);
             }
@@ -1584,7 +1608,9 @@ impl<'a> Worker<'a> {
             // The tuning was cut short: the layout stays open (its partial row, a real build, may still be offered).
             self.to_push.push(n.clone());
         }
-        if let Some(row) = tuned {
+        // A trade asks for a build at its goal; this layout has none (or, cut short, none yet).
+        let goal = self.b.eval.best_so_far.as_ref().filter(|b| self.opts.first && b.loss_floor.is_some()).map(|b| f64::from_bits(b.goal.load(AtomicOrdering::Relaxed)));
+        if let Some(row) = tuned.filter(|r| goal.is_none_or(|g| r.tail.values()[0] <= g)) {
             if self.opts.first && !self.tune.stopped {
                 // Under a tighter limit another tuning of this layout may still fit.
                 self.to_push.push(n.clone());
@@ -2231,9 +2257,6 @@ impl<'a> Climb<'a> {
         self.tuning.budget = Some(self.tuning.bounds + CLIMB_BUDGET);
         self.tuning.over_budget = false;
         let found = best_tuning(self.p, b, &config, &mounted, cost, &mut self.tuning, None)?.filter(|r| r.tail.values()[0] < goal);
-        if let Some(r) = &found {
-            best.store(r.tail.values()[0].to_bits(), AtomicOrdering::Relaxed);
-        }
         Ok(found.map(|r| (at.to_vec(), r)))
     }
 }
@@ -2254,6 +2277,7 @@ pub fn climb(p: &Prepared, b: &Bounder, legality: &Legality, opts: &Options, row
         .map(|(i, j)| (0..none.len()).filter(|&g| [families[i], families[j]].contains(&family(g))).collect::<Vec<_>>()));
     sets.extend((0..none.len()).flat_map(|g| (g + 1..none.len()).map(move |h| vec![g, h])));
     let goal = &b.eval.best_so_far.as_ref().unwrap().goal;
+    let reached = |r: &Row| goal.store(r.tail.values()[0].to_bits(), AtomicOrdering::Relaxed);
     loop {
         // Since the last better build: `quiet`, sets tried; `since`, the tunings before it.
         let (mut k, mut quiet, mut since) = (0, 0, c.tunings);
@@ -2262,6 +2286,7 @@ pub fn climb(p: &Prepared, b: &Bounder, legality: &Legality, opts: &Options, row
             let mut next = at.clone();
             sets[k].iter().for_each(|&g| next[g] = UNDECIDED);
             if let Some((found, r)) = c.better(&mut next, &none, over)? {
+                reached(&r);
                 (at, out, quiet, since) = (found, Some(r), 0, c.tunings);
                 if sets[k].len() > 1 { k = 0; }
                 continue;
@@ -2276,6 +2301,7 @@ pub fn climb(p: &Prepared, b: &Bounder, legality: &Legality, opts: &Options, row
             goal.store((f64::from_bits(own) * share).to_bits(), AtomicOrdering::Relaxed);
             c.left = LEAP_NODES;
             if let Some((found, r)) = c.better(&mut vec![UNDECIDED; none.len()], &none, over)? {
+                reached(&r);
                 (at, out, jumped) = (found, Some(r), true);
                 break;
             }
@@ -2504,7 +2530,7 @@ impl<'a> Search<'a> {
         }
         pool.peak.store(resume.as_ref().map_or(0, |r| r.frontier_peak), AtomicOrdering::Relaxed);
         pool.park_overflow.store(resume.as_ref().is_some_and(|r| r.rewalk), AtomicOrdering::SeqCst);
-        let pinned = PinCache::new();
+        let pinned = self.opts.open.as_ref().map_or_else(|| Arc::new(PinCache::new()), |o| o.pins.clone());
         let view = locked(&shared).view(self.b);
         let no_ban = Arc::new(vec![0; self.legality.groups.len()]);
         let mut workers: Vec<Worker> = (0..threads)
@@ -2559,6 +2585,18 @@ impl<'a> Search<'a> {
         let mut stats: [PhaseStats; 3] = Default::default();
         let mut prior_nodes = 0;
         match &resume {
+            None if self.opts.open.is_some() => {
+                // Bounded already; today's goal may drop some.
+                let nodes = &self.opts.open.as_ref().unwrap().nodes;
+                let (later, now): (Vec<Node>, Vec<Node>) = nodes.iter().filter(|n| view.recoil_max.is_none_or(|k| n.loss <= k)).cloned()
+                    // A whole layout whose tuning the stop cut short: tuned again within a budget, not to the end.
+                    .map(|n| Node { deferred: n.deferred || !n.pinned && n.depth == self.legality.groups.len(), ..n })
+                    .partition(|n| n.deferred);
+                for (k, part) in now.chunks(now.len().div_ceil(pool.queues.len()).max(1)).enumerate() {
+                    pool.push(part.to_vec().into_iter(), &view, k);
+                }
+                pool.push(later.into_iter(), &view, DEFERRED);
+            }
             None => {
                 let root = vec![UNDECIDED; self.legality.groups.len()];
                 if let Some(n) = workers[0].bound(&root, 0, 0.0) {
@@ -2754,6 +2792,7 @@ impl<'a> Search<'a> {
                 open_nodes: pool.queued.load(AtomicOrdering::Relaxed),
                 parked_nodes: locked(&pool.parked).len(),
                 saved: None,
+                open: None,
             }
         };
         let mut prof = [0.0; 9];
@@ -2780,6 +2819,11 @@ impl<'a> Search<'a> {
             let g = locked(&shared);
             let mut frontier = Vec::new();
             pool.for_each_open(|n| frontier.push(prefix_text(n)));
+            if self.b.eval.best_so_far.is_some() {
+                let mut nodes = Vec::with_capacity(frontier.len());
+                pool.for_each_open(|n| nodes.push(n.clone()));
+                out.open = Some(Open { nodes, pins: pinned.clone() });
+            }
             out.saved = Some(Saved {
                 stage: stage_name(g.stage).into(),
                 max: g.max.clone(),

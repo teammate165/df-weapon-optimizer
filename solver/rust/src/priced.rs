@@ -370,14 +370,17 @@ impl Ctx<'_> {
         let ev = &self.b.eval;
         let s = &p.model.perceived;
         let trigger = ev.pattern_kind == "trigger" && p.model.pattern.chart == Some(true);
-        if ev.pattern_kind != "chart" && !trigger { return None; }
+        // Every other pattern is hypot(H, V), as in `Evaluator::recoil_lower`.
+        let chart = ev.pattern_kind == "chart";
+        if !chart && ev.pattern_kind != "legacy" && ev.pattern_kind != "trigger" { return None; }
         let norm = perceived_sum(&p.baseline, &ev.weights, s);
         let mut k = 100.0 / (norm * cap);
-        let string = match &self.bx.timing { _ if trigger => 0.0, Timing::Known(t) => t.string_ms(), _ => ev.slowest_ms };
+        let string = match &self.bx.timing { _ if !chart => 0.0, Timing::Known(t) => t.string_ms(), _ => ev.slowest_ms };
         let value = |c: &mut Self, t: usize| { let f = c.b.eval.fallbacks[t]; c.value(t, f, false) };
         let mut out = Vec::new();
         let scaled = |t: Term, c: f64| Term { c: t.c * c, ..t };
-        if ev.weight("pattern") > 0.0 && s.pattern_scale != 0.0 {
+        let read = ev.weight("pattern") > 0.0 && s.pattern_scale != 0.0;
+        if read && (chart || trigger) {
             let r = if string > 0.0 { (s.string_ms / string).max(1.0) } else { 1.0 } / s.pattern_scale;
             // The scorer rounds each chart point to 5 decimals (one sideways, two vertical), so its pattern P is at least
             // the linear one L minus e, and wp·P² + rest ≤ 1 gives wp·L² + rest ≤ (1 + √wp·e)².
@@ -395,6 +398,9 @@ impl Ctx<'_> {
             group.push((wp, 2, parts.iter().map(|t| (t.c, t.e.iter().map(|x| x.0).collect())).collect()));
         }
         let pattern = out.len();
+        if read && !chart && !trigger {
+            for t in [H, V] { if let Some(x) = value(self, t) { out.push(scaled(times(&x, &x), ev.weight("pattern") * k / s.pattern_scale.powi(2))); } }
+        }
         let wc = ev.weight("camera") * k;
         if wc > 0.0 && s.shake_scale != 0.0 {
             let ids = match self.bx.profile { Some(i) => i..i + 1, None => 0..ev.profiles.len() };

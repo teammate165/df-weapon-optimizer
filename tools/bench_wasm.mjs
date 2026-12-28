@@ -65,7 +65,7 @@ if (!isMainThread) {
   const usage = 'node tools/bench_wasm.mjs [--weapons all|<id,...>] [--seconds 30] [--jobs 4] [--data <export>/data] [--wasm <solver.wasm>] [--accept] [--out <summary.json>] [--baseline <summary.json>] [--all-round]';
   const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['accept', 'all-round'], defaults: {weapons: 'all', seconds: '30', jobs: '4', out: undefined, baseline: undefined,
     data: DEFAULT_DATA, wasm: join(REPO, 'solver/target/wasm32-wasip1/release/solver.wasm')}});
-  const control = flags.baseline ? readJson(flags.baseline) : null, allRound = flags['all-round'];
+  const control = flags.baseline ? readJson(flags.baseline) : null, allRound = Boolean(flags['all-round']);
   if (control && Boolean(control.all_round) !== allRound) fail('--baseline was taken with the other preset');
   for (const key of ['seconds', 'jobs']) if (control && control[key] !== Number(flags[key])) fail(`--baseline was taken with --${key} ${control[key]}`);
   // Windows moves a windowless process of normal priority to the efficiency cores after about 3 s (half speed); a page

@@ -65,6 +65,8 @@ const report = JSON.parse(run.stdout.trim().split('\n').at(-1));
 // The sampler stops after 50 tries per sample, so a limit few builds meet would pass on no samples.
 assert.equal(report.samples, Number(flags.samples), 'too few builds meet the limit');
 assert(report.pinned_checks > 0, 'no pinned prefix sampled');
+// It opted out of the AS Val's pattern without a word, and no trade there could be proven (2026-12-28).
+if (flags.limit) assert.equal(report.priced_na, 0, 'the priced bound does not apply to this weapon');
 console.log(JSON.stringify(report));
 
 /** This script once per weapon, eight at a time; exit 1 unless every weapon passes. */

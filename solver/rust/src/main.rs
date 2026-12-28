@@ -629,7 +629,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         None => 0.0,
     };
     let differ = if alternates { Some(std::sync::Arc::new(solver::differ::Differ::new(&prepared.model.mounts, &legality)?)) } else { None };
-    let opts = Options { differ, apart: None, threads, seconds, dive_depth: dive, progress_every, stop, resume, stop_after, hook_every, block_end, symmetry, packages,
+    let opts = Options { differ, apart: None, threads, seconds, dive_depth: dive, progress_every, stop, resume, open: None, stop_after, hook_every, block_end, symmetry, packages,
         max_only: priceless || objective.max_only() || request.max_only, first: false, frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
         tune_budget: flag(args, "--tune-budget").map_or(Ok(8_000), |v| v.parse::<u64>().map_err(|_| "--tune-budget needs a count"))? };
     let mut quick_rows: (Vec<Value>, bool) = (Vec::new(), false);
@@ -886,9 +886,11 @@ const STEADY_STEP: f64 = 0.99;
 /// tunes builds that miss it by a hair for a minute (M16A4 with a sight).
 const STEADY_PRECISION: f64 = 1.002;
 /// Speed only: the least seconds for one cap (else twice the trade's longest proof), doubled once every cap in
-/// `STEADY_ASIDE` stalled (shares of the open range, from its middle).
+/// `STEADY_ASIDE` stalled (shares of the open range, from its middle). A cap tried again goes on where it stopped.
 const STEADY_SECONDS: f64 = 0.5;
-const STEADY_ASIDE: [f64; 5] = [0.0, -0.15, 0.15, -0.3, 0.3];
+const STEADY_ASIDE: [f64; 6] = [0.0, 0.0, -0.15, 0.15, -0.3, 0.3];
+/// Stopped searches whose open nodes are kept (some 10,000 each): speed only.
+const COVERS: usize = 16;
 /// `climb` looks for goals lower by at least this factor: speed only.
 const CLIMB_PRECISION: f64 = 1.002;
 
@@ -943,40 +945,59 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         let value = limited_value(p, b, i, &r)?;
         Ok((r, value))
     };
+    // Each stopped search's cap, cutoff and open nodes: a search within both goes on from there, not from the root.
+    let mut covers: Vec<(f64, f64, solver::search::Open)> = Vec::new();
     // Builds at or below a goal: `first` ends at the first one, else the search ends with the best. The outcome is the
     // search's own, None when a leap found the build.
-    let search = |one: &mut Bounder, cap: f64, from: f64, precision: f64, first: bool, seconds: f64| {
+    let mut search = |one: &mut Bounder, cap: f64, from: f64, precision: f64, first: bool, seconds: f64| {
         clear_own_stop(&opts);
         one.eval.limits.recoil_max = Some(cap);
         let shared = one.eval.best_so_far.as_mut().unwrap();
         (shared.precision, shared.loss_floor) = (precision, Some(foot.min(cap)));
         goal.store(from.to_bits(), AtomicOrdering::Relaxed);
-        if first {
+        let cutoff = one.eval.best_so_far.as_ref().unwrap().goal();
+        // An exact search starts from the root: the others may close a build that ties to the last bit (`Bounder::alike`).
+        let near = (0..covers.len()).filter(|&k| precision > 1.0 && covers[k].0 >= cap && covers[k].1 >= cutoff)
+            .min_by(|&a, &b| covers[a].0.total_cmp(&covers[b].0).then(covers[a].1.total_cmp(&covers[b].1)));
+        let same = near.is_some_and(|k| (covers[k].0, covers[k].1) == (cap, cutoff));
+        // Carried nodes lie close to what is left; a leap starts from an empty weapon.
+        if first && near.is_none() {
             if let Some(r) = solver::search::leap(p, one, legality, &opts, &over)? {
                 return Ok((Some(r), None));
             }
         }
-        let mut o = Search::new(p, one, legality, Options { first, seconds, ..opts.clone() }).run()?;
+        let open = near.map(|k| if same { covers.swap_remove(k).2 } else { covers[k].2.clone().tighter() });
+        let carried = open.is_some();
+        let mut o = Search::new(p, one, legality, Options { first, seconds, open, ..opts.clone() }).run()?;
+        // Diagnostic (`ACCEL_CHECK_CARRIED`): what carried nodes prove empty, a search from the root must find empty too.
+        if carried && first && o.proven[0] && o.max.is_none() && std::env::var_os("ACCEL_CHECK_CARRIED").is_some() {
+            let again = Search::new(p, one, legality, Options { first, seconds: 0.0, ..opts.clone() }).run()?;
+            clear_own_stop(&opts);
+            eprintln!("carried check: {}", again.max.as_ref().map_or("empty".into(), |r| format!("CARRIED VIOLATION cap {cap} goal {cutoff}: a build with loss {}", r.loss)));
+        }
+        // A search for the best lowers its goal as it goes, so its nodes cover less than it was asked for.
+        if let (Some(open), true) = (o.open.take(), first) {
+            covers.push((cap, cutoff, open));
+            if covers.len() > COVERS { covers.remove(0); }
+        }
         Ok::<_, String>((o.max.take(), Some(o)))
     };
     let within = |limit: f64| if opts.seconds > 0.0 { limit.min(left()) } else { limit };
     // Halve the range between the best goal and the greatest one with provably no build below. A proof right below a poor
     // build takes minutes (M16A4: 99 s, not 2); one far below it ends fast or finds a much better build.
     let mut nodes = out.total_nodes;
-    let (mut none, mut stalls, mut climbed) = (0.0f64, 0, false);
+    let (mut none, mut stalls) = (0.0f64, 0);
     // The longest a proof took: how long the ones after it get.
     let mut proof = 0.0f64;
     let wide = q.precision.max(TRADE_STEP);
+    // Once: after it a search finds the next build from its carried nodes for less than another climb (K416: 0.3 s, not 2).
+    one.eval.best_so_far.as_mut().unwrap().precision = CLIMB_PRECISION;
+    goal.store(goal_of(best.loss, value).to_bits(), AtomicOrdering::Relaxed);
+    if let Some(r) = solver::search::climb(p, &one, legality, &opts, &best, &over)? {
+        (best, value) = rescored(b, r)?;
+    }
+    eprintln!("trade: climbed to {:.4} {:.1} s", goal_of(best.loss, value), started.elapsed().as_secs_f64());
     while !over() {
-        if !climbed {
-            one.eval.best_so_far.as_mut().unwrap().precision = CLIMB_PRECISION;
-            goal.store(goal_of(best.loss, value).to_bits(), AtomicOrdering::Relaxed);
-            if let Some(r) = solver::search::climb(p, &one, legality, &opts, &best, &over)? {
-                (best, value) = rescored(b, r)?;
-            }
-            climbed = true;
-            eprintln!("trade: climbed to {:.4} {:.1} s", goal_of(best.loss, value), started.elapsed().as_secs_f64());
-        }
         let top = goal_of(best.loss, value) / wide;
         if none >= top * (1.0 - 1e-12) {
             break;
@@ -991,7 +1012,6 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         }
         let result = if let Some(r) = found {
             (best, value) = rescored(b, r)?;
-            climbed = false;
             "found"
         } else if out.proven[0] {
             none = aim;
