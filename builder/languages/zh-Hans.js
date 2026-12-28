@@ -342,7 +342,7 @@ export default {
   'Your own stats': '自选属性',
   'Builds rank on the first stat; each next stat breaks exact ties. Drag to reorder, or Alt+Arrow keys on a stat.': '按第一项属性排名；后面的属性仅在完全相同时比较。拖动排序，或在属性上按 Alt+方向键。',
   'Relative weights need whole numbers from 0 to 100.': '相对权重须为 0 到 100 的整数。',
-  'Includes the weapon': '包含枪械价格',
+  'Includes the weapon. Builds may go 5% over, as prices move.': '包含枪械价格。因价格波动，方案最多可超出 5%。',
   'Your must-haves': '你的必备条件',
   'Fire rate with your picks': '所选配件的射速',
   'The search leaves these parts out unless you pick them.': '除非你选择，否则搜索不会使用这些配件。',

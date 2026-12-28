@@ -344,7 +344,7 @@ export default {
   'Your own stats': 'Chỉ số bạn chọn',
   'Builds rank on the first stat; each next stat breaks exact ties. Drag to reorder, or Alt+Arrow keys on a stat.': 'Xếp hạng theo chỉ số đầu tiên; chỉ số sau chỉ dùng khi bằng điểm. Kéo để sắp xếp lại, hoặc dùng Alt+mũi tên trên một chỉ số.',
   'Relative weights need whole numbers from 0 to 100.': 'Trọng số tương đối phải là số nguyên từ 0 đến 100.',
-  'Includes the weapon': 'Tính cả súng',
+  'Includes the weapon. Builds may go 5% over, as prices move.': 'Tính cả súng. Cấu hình có thể vượt 5% vì giá thay đổi.',
   'Your must-haves': 'Yêu cầu của bạn',
   'Fire rate with your picks': 'Tốc độ bắn với lựa chọn này',
   'The search leaves these parts out unless you pick them.': 'Tìm kiếm bỏ qua các phụ kiện này trừ khi bạn chọn.',

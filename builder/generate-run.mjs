@@ -6,11 +6,15 @@ export function slotState(build,slotPath){
  return {slotPath,itemId:part?.itemId??'',...(part?.source==='equipped'?{}:{keepDefault:true})};
 }
 
-/** Operations: what is left of a total budget for attachments once the weapon is paid for. */
+/** How far over the budget an Operations build may go: prices moved too much this season (user, 2026-12-29). 1 takes it out. */
+const BUDGET_BUFFER = 1.05;
+
+/** Operations: what is left of a total budget, buffer included, for attachments once the weapon is paid for. */
 export function attachmentBudget(total, weapon) {
+  const most = Math.floor(total * BUDGET_BUFFER);
   if (!Number.isFinite(weapon.price)) throw Error(t("{gun} has no Operations price, so a total budget can't be checked.", {gun: weapon.name}));
-  if (weapon.price > total) throw Error(t('The gun alone costs {price}, which is over your budget of {budget}.', {price: fmt(weapon.price, 0), budget: fmt(total, 0)}));
-  return total - weapon.price;
+  if (weapon.price > most) throw Error(t('The gun alone costs {price}, which is over your budget of {budget}.', {price: fmt(weapon.price, 0), budget: fmt(total, 0)}));
+  return most - weapon.price;
 }
 
 function prepareRequest(input, {build, locks, forbiddenParts, switchedOffParts = [], costs, name}) {

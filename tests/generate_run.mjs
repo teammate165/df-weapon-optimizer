@@ -32,9 +32,9 @@ const timing = await createGenerateRun(async () => ({results:[seed]}))
   .execute(input,{...context,forbiddenParts:new Set(['other']),switchedOffParts:['part','rate']});
 assert.deepEqual(timing.request.forbidden_item_ids,['other','rate']);
 await assert.rejects(invalid.execute(input,{...context,forbiddenParts:new Set(['part']),switchedOffParts:['part']}),/both kept and excluded/);
-// Operations: the budget includes the weapon.
-assert.equal(attachmentBudget(500000, {name:'M4A1', price:129953}), 370047);
-assert.equal(attachmentBudget(129953, {name:'M4A1', price:129953}), 0);
+// Operations: the budget includes the weapon, and a build may go 5% over.
+assert.equal(attachmentBudget(500000, {name:'M4A1', price:129953}), 395047);
+assert.equal(attachmentBudget(100000, {name:'M4A1', price:105000}), 0);
 assert.throws(() => attachmentBudget(500000, {name:'AWM', price:838419}),
   {message:'The gun alone costs 838,419, which is over your budget of 500,000.'});
 assert.throws(() => attachmentBudget(500000, {name:'AWM', price:null}),
