@@ -1,7 +1,7 @@
 """Set up and tear down a subagent's git worktree: local inputs in, leftover processes and links out.
 
     python tools/worker_workspace.py setup <worktree> [--snapshot]
-    python tools/worker_workspace.py teardown <worktree> [--keep-worktree] [--force] [--dry-run]
+    python tools/worker_workspace.py teardown <worktree> [--keep-worktree] [--discard-ignored] [--force] [--dry-run]
 
 setup copies the gitignored local inputs (tools/local_inputs.py: SQLite dataset, calibration runtime, stat
 curves; then builds the default export) from the primary checkout into the worktree, and builds the Rust solver from the
@@ -12,7 +12,8 @@ teardown stops the processes it can attribute to the worktree: node and python p
 directory or command line is inside it, and any process whose executable is inside it (e.g. the Rust solver
 under solver/target). Its own process and ancestors are never stopped. Then, unless --keep-worktree, it removes
 the worktree with tools/remove_worktree.py, which unlinks every junction and symlink first; --force discards
-uncommitted and untracked files, which is otherwise refused. The worktree's branch is kept for merging.
+uncommitted and untracked files, which is otherwise refused, as are ignored files the primary checkout lacks
+(--discard-ignored lets those go). The worktree's branch is kept for merging.
 
 A subagent runs `teardown <its worktree> --keep-worktree` before reporting; the coordinator merges the branch,
 then runs `teardown <worktree>` from outside it.
@@ -157,7 +158,7 @@ def stop(pid):
             pass
 
 
-def teardown(worktree, keep_worktree=False, force=False, dry_run=False):
+def teardown(worktree, keep_worktree=False, force=False, dry_run=False, discard_ignored=False):
     worktree = Path(worktree).resolve()
     remove_worktree.check_target(worktree)
     if not keep_worktree and not dry_run and inside(os.getcwd(), worktree):
@@ -172,7 +173,7 @@ def teardown(worktree, keep_worktree=False, force=False, dry_run=False):
         if links:
             print('links left for the coordinator\'s teardown to unlink:\n  ' + '\n  '.join(links))
         return
-    remove_worktree.remove(worktree, force=force, dry_run=dry_run)
+    remove_worktree.remove(worktree, force=force, dry_run=dry_run, discard_ignored=discard_ignored)
 
 
 def main():
@@ -184,13 +185,15 @@ def main():
     down = commands.add_parser('teardown', help='stop the worktree\'s processes, then remove it')
     down.add_argument('worktree')
     down.add_argument('--keep-worktree', action='store_true', help='only stop processes')
-    down.add_argument('--force', action='store_true', help='discard uncommitted and untracked files')
+    down.add_argument('--force', action='store_true', help='discard uncommitted, untracked and ignored files')
+    down.add_argument('--discard-ignored', action='store_true', help='remove ignored files that exist only there')
     down.add_argument('--dry-run', action='store_true', help='list what would be stopped and unlinked')
     args = parser.parse_args()
     try:
         if args.command == 'setup':
             sys.exit(0 if setup(args.worktree, snapshot=args.snapshot) else 1)
-        teardown(args.worktree, keep_worktree=args.keep_worktree, force=args.force, dry_run=args.dry_run)
+        teardown(args.worktree, keep_worktree=args.keep_worktree, force=args.force, dry_run=args.dry_run,
+                 discard_ignored=args.discard_ignored)
     except Refused as error:
         sys.exit(str(error))
 

@@ -2,7 +2,8 @@
 
     python tools/remove_worktree.py <worktree>            # unlink every link inside, then git worktree remove
     python tools/remove_worktree.py <worktree> --dry-run  # list the links and stop
-    python tools/remove_worktree.py <worktree> --force    # also discard uncommitted or untracked files
+    python tools/remove_worktree.py <worktree> --discard-ignored  # the ignored files it listed may go
+    python tools/remove_worktree.py <worktree> --force    # also discard uncommitted, untracked and ignored files
 
 `git worktree remove --force` and `rm -rf` follow Windows junctions and delete the real folder behind them
 (this emptied .scratch/calibration-check on 2026-12-04). This tool finds every reparse point (junction or
@@ -13,14 +14,26 @@ directory links, so the target is never touched), checks again that none remain,
 It refuses the primary checkout, any path that is not the root of an entry in `git worktree list`, a
 worktree that contains another listed worktree, and (without --force) a worktree with uncommitted or
 untracked files: commit the work on the worktree's branch first. The branch itself is kept.
+
+It also refuses while ignored files (benchmark results, solver binaries) are missing from the primary checkout or differ
+there: copy what matters, then pass --discard-ignored. DISPOSABLE names what builds and tests write again. Last, it
+lists the notes that name the worktree's branch, which may still call it unmerged.
 """
 import argparse
+import filecmp
 import os
 import stat
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+
+DISPOSABLE = ('solver/target', *(f'.scratch/{name}' for name in (
+    'browser-export', 'github-pages-site', 'local-site', 'test-logs', 'test-stamps', 'verify-rust', 'generator',
+    'tactical-grouping', 'rust/models', 'rust/fixtures', 'rust/alternates-test', 'rust/bounds-test',
+    'rust/interface-test', 'rust/session-test')))
+DISPOSABLE_NAMES = ('__pycache__', 'node_modules')
 
 
 class Refused(Exception):
@@ -67,6 +80,37 @@ def find_links(root):
             elif entry.is_dir(follow_symlinks=False):
                 stack.append(entry.path)
     return sorted(found)
+
+
+def only_here(target, primary):
+    """{folder: [files, bytes]} of the ignored files the primary checkout lacks or holds with other content."""
+    found = {}
+    listed = git(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'], target).stdout
+    stack = [name.rstrip('/') for name in listed.split('\0') if name]
+    while stack:
+        name = stack.pop()
+        path = os.path.join(target, name)
+        if name in DISPOSABLE or os.path.basename(name) in DISPOSABLE_NAMES or is_link(path):
+            continue
+        if os.path.isdir(path):
+            stack += [f'{name}/{entry}' for entry in os.listdir(path)]
+            continue
+        other = os.path.join(primary, name)
+        if not os.path.isfile(other) or not filecmp.cmp(path, other, shallow=False):
+            count = found.setdefault('/'.join(name.split('/')[:2]), [0, 0])
+            count[0] += 1
+            count[1] += os.path.getsize(path)
+    return found
+
+
+def branch_mentions(target, primary):
+    """(the worktree's branch, the lines of current notes that name it in backticks)."""
+    branch = git(['branch', '--show-current'], target).stdout.strip()
+    if not branch:
+        return branch, []
+    lines = git(['grep', '-nF', '--untracked', '--no-exclude-standard', f'`{branch}`', '--', 'TODO.md', 'docs/*.md',
+                 '.claude/*.md', '.scratch/solver-rebuild/*.md', ':!docs/archive'], primary, check=False).stdout
+    return branch, lines.splitlines()
 
 
 def unlink(path):
@@ -139,13 +183,25 @@ def check_target(target):
     return primary
 
 
-def remove(target, force=False, dry_run=False, log=print):
+def remove(target, force=False, dry_run=False, log=print, discard_ignored=False):
     target = os.path.abspath(target)
     primary = check_target(target)
     dirty = git(['status', '--porcelain'], target).stdout.strip()
     if dirty and not force and not dry_run:
         raise Refused(f'Refusing {target}: it has uncommitted or untracked files (commit them on its branch, '
                       f'or pass --force to discard them):\n{dirty}')
+    unsaved = {} if force or discard_ignored else only_here(target, primary)
+    report = 'Ignored files missing from the primary checkout, or different there:\n' + '\n'.join(
+        f'  {folder}: {count} file(s), {size / 1e6:.1f} MB' for folder, (count, size) in sorted(unsaved.items()))
+    if unsaved and not dry_run:
+        raise Refused(f'Refusing {target}. {report}\nCopy what matters to the same path in {primary}, then pass '
+                      f'--discard-ignored')
+    if unsaved:
+        log(report)
+    branch, mentions = branch_mentions(target, primary)
+    if mentions:
+        log(f'Notes that name `{branch}`; correct any that call it unmerged or current:\n' + '\n'.join(
+            f'  {line[:200]}' for line in mentions))
     links = find_links(target)
     for path in links:
         log(f'{"would unlink" if dry_run else "unlinked"} {path}')
@@ -176,11 +232,12 @@ def remove(target, force=False, dry_run=False, log=print):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('worktree')
-    parser.add_argument('--force', action='store_true', help='discard uncommitted and untracked files')
-    parser.add_argument('--dry-run', action='store_true', help='list the links and stop')
+    parser.add_argument('--force', action='store_true', help='discard uncommitted, untracked and ignored files')
+    parser.add_argument('--discard-ignored', action='store_true', help='remove ignored files that exist only here')
+    parser.add_argument('--dry-run', action='store_true', help='list the links and the files only here, then stop')
     args = parser.parse_args()
     try:
-        remove(args.worktree, force=args.force, dry_run=args.dry_run)
+        remove(args.worktree, force=args.force, dry_run=args.dry_run, discard_ignored=args.discard_ignored)
     except Refused as error:
         sys.exit(str(error))
 

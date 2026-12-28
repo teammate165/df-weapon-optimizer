@@ -15,7 +15,7 @@ python tools/build_github_pages.py --builder-only --output .scratch/<dir>   # pa
 python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # serve an export (correct .mjs MIME)
 
 python tools/local_inputs.py                         # check gitignored inputs; in a worktree, copy them from the primary checkout
-python tools/worker_workspace.py setup|teardown <worktree>  # subagent worktree: copy inputs in, build the solver; stop processes, remove
+python tools/worker_workspace.py setup|teardown <worktree>  # subagent worktree: copy inputs in, build the solver; stop processes, remove. teardown --dry-run lists ignored files that exist only there and notes that name its branch
 python tools/remove_worktree.py <worktree>           # remove a worktree without deleting through its junctions
 python tools/run_tests.py                            # fast Node + Python suite, parallel (--jobs N; --known lists known failures)
 python tools/run_tests.py --data [.scratch/<dir>/data]   # + solver tests that need an export (bare: rebuilds and uses the default export)
@@ -25,7 +25,7 @@ python tools/run_tests.py --portable                 # the tests that need no gi
 python tools/run_tests.py --browser                  # browser tests (*.cjs) on a fresh export, served for you
 python tools/run_tests.py --status                   # which runs passed on this exact code: check before saying a suite has or has not run
 python tools/run_tests.py --all                      # --data and --browser together on one fresh export (~4 min): before a release
-# Reproducing a UI bug: script `openWorkshop` (tests/site_check.cjs) against `builder_server.py --dev`
+# Reproducing a UI bug: Orca's browser (below) against `builder_server.py --dev`
 bash tools/page_shot.sh <url> <width> <height> [js ...]   # look at one state in Orca's browser: closes its tab, restores the page's saved settings
 node tools/ui_shots.cjs [name filter]                # screenshots and layout checks of a served export (STATIC_SITE_URL)
 node tests/<name>.mjs [args]                         # one Node test (args per tests/README.md)
@@ -47,6 +47,7 @@ Proof dev tools (Node only, not shipped; usage in each file's header; workflow i
 ```powershell
 node tools/snapshot_code.mjs <dir> [--ref <commit>]  # freeze a code tree; --clean removes it safely
 node tools/proof_digest.mjs <progress.jsonl | out.json | case.log | UI trace.jsonl> | <sweep dir> <weapon id>   # ≤10-line digest; run before opening any proof log
+node tools/same_model.mjs [--ref <commit>]           # ~15 s: does every weapon still give the solver the same model and request? For a new option or refactor without solver/ changes
 node tools/compare_proofs.mjs <a.json> <b.json>      # identical certificates? per-phase ms and nodes; exit 3 = different problems (weights, locks, limits)
 node tools/replay_build.mjs --result <json> --weapon <id> [--label Max] [--code <dir>]   # native replay
 node tools/compare_sweeps.mjs <new sweep dir> <old sweep dir>
@@ -83,4 +84,7 @@ A run over 2 min writes its output to a log and runs in the background; carry on
 
 On Windows a windowless process runs on efficiency cores only (about half speed); the Rust solver opts out of power throttling itself. For the Workshop's exact searches, `$env:DF_RUST_THREADS='8'` before `builder_server.py` caps the Rust solver's threads (default: one per logical CPU) ([core use](../../docs/optimization/solver_performance.md#core-use-on-windows)).
 
-`tests/README.md` maps tests and lists browser tests (`*.cjs`, Playwright from `.scratch/browser-qa/node_modules`, `STATIC_SITE_URL`).
+Search with `git grep` or the Grep tool, which skip `.scratch`; name one subfolder when you need something in it. A `grep -r`, `find` or `du` over all of `.scratch` takes minutes.
+
+One-off browser work (reproduce, click through, screenshot): Orca's browser (user, 2026-12-28). Load the `orca-cli` skill and read its `browser` page. The Workshop is ready at `orca browser wait --selector 'body[aria-busy=false] .slot-tile'`; then check `orca browser console`.
+Registered browser tests (`*.cjs`, in `tests/README.md`) stay on Playwright: `python tools/run_tests.py --browser`.

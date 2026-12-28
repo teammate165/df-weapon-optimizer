@@ -44,6 +44,11 @@ class GatesTest(unittest.TestCase):
         self.assertIn('node tools/bench_wasm.mjs --all-round', gates)
         self.assertIn('node tools/bench_wasm.mjs --all-round', run_tests.gates_for(['tools/all_round.mjs']))
 
+    def test_same_model_is_offered_only_when_the_solver_is_untouched(self):
+        self.assertIn('tools/same_model.mjs', run_tests.gates_for(['tools/rust_model.mjs'])[0])
+        for path in ('solver/rust/src/chart.rs', 'tools/all_round.mjs', 'tools/quick_build.mjs', 'builder/app.js'):
+            self.assertNotIn('same_model', ' '.join(run_tests.gates_for(['tools/rust_model.mjs', path] if path != 'builder/app.js' else [path])), path)
+
     def test_last_line_names_open_gates(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):

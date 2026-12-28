@@ -117,6 +117,33 @@ class RemoveWorktreeTest(unittest.TestCase):
         self.assertEqual(snapshot(self.precious), self.before)
 
 
+    def test_ignored_files_only_here_are_refused_and_branch_notes_listed(self):
+        (self.repo / '.gitignore').write_text('.scratch/\n*.log\n')
+        (self.repo / 'TODO.md').write_text('Finished on `work`, not merged.\nOther work.\n')
+        git(self.repo, 'add', '.gitignore', 'TODO.md')
+        git(self.repo, 'commit', '-q', '-m', 'ignore scratch')
+        git(self.worktree, 'merge', '-q', 'main')
+        for root, name, text in [(self.worktree, 'same/a.txt', 'a'), (self.repo, 'same/a.txt', 'a'),
+                                 (self.worktree, 'bench/new.json', '1'), (self.worktree, 'bench/changed.json', '2'),
+                                 (self.repo, 'bench/changed.json', '3'), (self.worktree, 'test-logs/x.txt', 'log')]:
+            (root / '.scratch' / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / '.scratch' / name).write_text(text)
+            os.utime(root / '.scratch' / name, (0, 0))  # equal times and sizes must not hide changed content
+        make_dir_link(self.precious, self.worktree / '.scratch/linked')
+        (self.worktree / 'run.log').write_text('log')
+        self.assertEqual(remove_worktree.only_here(str(self.worktree), str(self.repo)), {'.scratch/bench': [2, 2], 'run.log': [1, 3]})
+        said = []
+        remove_worktree.remove(self.worktree, dry_run=True, log=said.append)
+        self.assertIn('.scratch/bench: 2 file(s)', '\n'.join(said))
+        self.assertIn('TODO.md:1:Finished on `work`', '\n'.join(said))
+        with self.assertRaisesRegex(remove_worktree.Refused, 'discard-ignored'):
+            remove_worktree.remove(self.worktree, log=said.append)
+        self.assertTrue((self.worktree / '.scratch/bench/new.json').exists())
+        self.assertTrue(remove_worktree.is_link(self.worktree / '.scratch/linked'))
+        remove_worktree.remove(self.worktree, discard_ignored=True, log=said.append)
+        self.assertFalse(os.path.lexists(self.worktree))
+        self.assertEqual(snapshot(self.precious), self.before)
+
     def test_leftover_folder_removed_only_when_empty(self):
         """The Windows leftover after a "Permission denied" removal: empty folders go, files and links stay."""
         empty = self.temp / 'leftover-empty'
