@@ -60,7 +60,7 @@ The "Keep the fire rate" switch goes (user). The search never adds a fire-rate p
 
 ## Top bars
 
-- **Site bar:** name, the two tabs as plain text with a lime underline under the open one, then Import code, Saved builds and About as plain buttons.
+- **Site bar:** name, the two tabs as plain text with a lime underline under the open one, then Import code, Saved builds and About as filled buttons without an outline, like Reset build: plain text did not look like a button (user).
 - **Gun bar**, over the gun: five equal columns (damage, fire rate, velocity, magazine, range), the budget with a fill bar (red when over; the price in Operations; "No limit" in Warfare), Weapon / Recoil, and "Reset build". It is the same on both tabs and never changes height: the preview message and errors sit under the gun, not in the bar.
 
 ## Performance
@@ -83,7 +83,7 @@ Each card shows its total and two rows. "Show all stats" shows the rest, and the
 ## Changes to the 2026-12-22 decisions
 
 - The Optimizer tab comes first, renamed "Find a build"; Builder becomes "Edit by hand". They are still two ways to make a build, not steps.
-- "A full border means a control" becomes "a filled shape means a control". Plain text buttons in the bars get a fill on hover and focus.
+- "A full border means a control" becomes "a filled shape means a control".
 - `--good` no longer equals `--accent`.
 - Mode, cost and gun picker leave the header and the weapon panel.
 
