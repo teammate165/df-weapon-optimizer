@@ -38,11 +38,12 @@ const nextSearch = async page => {
   if (await page.isVisible('#change-settings')) await page.click('#change-settings');
   return {request, error};
 };
-const clipped = page => page.evaluate(() => ({
+// The web font arrives late, and the stand-in is wider.
+const clipped = page => page.evaluate(() => document.fonts.ready.then(() => ({
   sideways: [...document.querySelectorAll('html, body, .panel, #optimizer-panel, #builder-panel, .gun-canvas, dialog[open], .browse-list')].filter(e => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1).map(e => e.id || e.className || e.tagName),
   cut: [...document.querySelectorAll('button, legend, h2, h3, h4, dt, dd, .weapon-facts span, .weapon-facts strong, .budget *, .slot-tile strong, .slot-tile small, .gun-button strong')]
     .filter(e => e.checkVisibility() && getComputedStyle(e).display !== 'inline' && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 3)).map(e => `${e.id || e.className || e.tagName}: ${e.textContent.trim().slice(0, 40)}`),
-}));
+})));
 
 const checks = {
   async 'opens on Find a build; changing the gun keeps the tab'({open}) {
