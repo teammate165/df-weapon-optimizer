@@ -877,18 +877,11 @@ fn single_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Optio
 
 /// `trade_search` closes in on the best trade to this factor (then, below it, to `QuickSpec::precision` in one search).
 const TRADE_STEP: f64 = 1.01;
-/// Speed only: the seconds for one goal, doubled once every one of `TRADE_AIMS` stalled (shares of the open range, from its top).
-const TRADE_SECONDS: f64 = 4.0;
-const TRADE_AIMS: [f64; 4] = [0.0, 0.5, 0.25, 0.75];
 /// `trade_search` stops at a build whose felt recoil is proven within this factor of the steadiest's.
 const STEADY_STEP: f64 = 0.99;
 /// It leaves out steadier builds whose trade misses the slack by less than this factor: a proof up to the exact threshold
 /// tunes builds that miss it by a hair for a minute (M16A4 with a sight).
 const STEADY_PRECISION: f64 = 1.002;
-/// Speed only: the least seconds for one cap (else twice the trade's longest proof), doubled once every cap in
-/// `STEADY_ASIDE` stalled (shares of the open range, from its middle). A cap tried again goes on where it stopped.
-const STEADY_SECONDS: f64 = 0.5;
-const STEADY_ASIDE: [f64; 6] = [0.0, 0.0, -0.15, 0.15, -0.3, 0.3];
 /// Stopped searches whose open nodes are kept (some 10,000 each): speed only.
 const COVERS: usize = 16;
 /// `climb` looks for goals lower by at least this factor: speed only.
@@ -959,14 +952,13 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         // An exact search starts from the root: the others may close a build that ties to the last bit (`Bounder::alike`).
         let near = (0..covers.len()).filter(|&k| precision > 1.0 && covers[k].0 >= cap && covers[k].1 >= cutoff)
             .min_by(|&a, &b| covers[a].0.total_cmp(&covers[b].0).then(covers[a].1.total_cmp(&covers[b].1)));
-        let same = near.is_some_and(|k| (covers[k].0, covers[k].1) == (cap, cutoff));
         // Carried nodes lie close to what is left; a leap starts from an empty weapon.
         if first && near.is_none() {
             if let Some(r) = solver::search::leap(p, one, legality, &opts, &over)? {
                 return Ok((Some(r), None));
             }
         }
-        let open = near.map(|k| if same { covers.swap_remove(k).2 } else { covers[k].2.clone().tighter() });
+        let open = near.map(|k| covers[k].2.clone().tighter());
         let carried = open.is_some();
         let mut o = Search::new(p, one, legality, Options { first, seconds, open, ..opts.clone() }).run()?;
         // Diagnostic (`ACCEL_CHECK_CARRIED`): what carried nodes prove empty, a search from the root must find empty too.
@@ -982,13 +974,9 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         }
         Ok::<_, String>((o.max.take(), Some(o)))
     };
-    let within = |limit: f64| if opts.seconds > 0.0 { limit.min(left()) } else { limit };
-    // Halve the range between the best goal and the greatest one with provably no build below. A proof right below a poor
-    // build takes minutes (M16A4: 99 s, not 2); one far below it ends fast or finds a much better build.
+    // Ask for a build at a step below the best goal until there is provably none.
     let mut nodes = out.total_nodes;
-    let (mut none, mut stalls) = (0.0f64, 0);
-    // The longest a proof took: how long the ones after it get.
-    let mut proof = 0.0f64;
+    let mut none = 0.0f64;
     let wide = q.precision.max(TRADE_STEP);
     // Once: after it a search finds the next build from its carried nodes for less than another climb (K416: 0.3 s, not 2).
     one.eval.best_so_far.as_mut().unwrap().precision = CLIMB_PRECISION;
@@ -998,14 +986,11 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     }
     eprintln!("trade: climbed to {:.4} {:.1} s", goal_of(best.loss, value), started.elapsed().as_secs_f64());
     while !over() {
-        let top = goal_of(best.loss, value) / wide;
-        if none >= top * (1.0 - 1e-12) {
+        let aim = goal_of(best.loss, value) / wide;
+        if none >= aim * (1.0 - 1e-12) {
             break;
         }
-        let low = none.max(top * 0.7);
-        let aim = top * (low / top).powf(TRADE_AIMS[stalls % TRADE_AIMS.len()]);
-        let begun = std::time::Instant::now();
-        let (found, o) = search(&mut one, cap, aim * CLIMB_PRECISION, CLIMB_PRECISION, true, within(TRADE_SECONDS * 2f64.powi((stalls / TRADE_AIMS.len()) as i32)))?;
+        let (found, o) = search(&mut one, cap, aim * CLIMB_PRECISION, CLIMB_PRECISION, true, left())?;
         if let Some(o) = o {
             nodes += o.total_nodes;
             out = o;
@@ -1015,12 +1000,10 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
             "found"
         } else if out.proven[0] {
             none = aim;
-            proof = proof.max(begun.elapsed().as_secs_f64());
             "none"
         } else {
             "open"
         };
-        stalls = if result == "open" { stalls + 1 } else { 0 };
         eprintln!("trade: at most {aim:.3}: {result} {:.1} s", started.elapsed().as_secs_f64());
     }
     if q.precision < wide && !over() {
@@ -1057,18 +1040,15 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         let most = goal_of(best.loss, value) * s.slack;
         let mut none = 0.0f64;
         let mut proven = true;
-        let mut stalls = 0;
         while best.loss > s.floor && none < best.loss * STEADY_STEP * STEADY_STEP {
             if over() {
                 proven = false;
                 break;
             }
-            // A build right at the edge of one cap can take a minute to tune there and nothing at a cap beside it.
             let (low, high) = (none.max(s.floor * 0.95).sqrt(), best.loss.sqrt());
             let middle = if none > 0.0 { (low + high) / 2.0 } else { s.floor.sqrt() };
-            let cap = (middle + (high - low) * STEADY_ASIDE[stalls % STEADY_ASIDE.len()]).powi(2);
-            let limit = (2.0 * proof).max(STEADY_SECONDS) * 2f64.powi((stalls / STEADY_ASIDE.len()) as i32);
-            let (found, o) = search(&mut one, cap, most, STEADY_PRECISION, true, within(limit))?;
+            let cap = middle.powi(2);
+            let (found, o) = search(&mut one, cap, most, STEADY_PRECISION, true, left())?;
             let result = if let Some(r) = found {
                 (best, value) = rescored(b, r)?;
                 "found"
@@ -1078,7 +1058,6 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
             } else {
                 "open"
             };
-            stalls = if result == "open" { stalls + 1 } else { 0 };
             eprintln!("steady: at most {:.3} felt: {result} {:.1} s", cap.sqrt(), started.elapsed().as_secs_f64());
         }
         // The first build found there is any that trades well enough: the best trade no less steady.
@@ -1304,7 +1283,7 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
                 }
                 s.set(&at);
                 let mut ban = vec![0; groups];
-                match priced.refutes(p, b, &mut s, cost, Some(loss), Some(&own), &mut ban, true) {
+                match priced.refutes(p, b, &mut s, cost, Some(loss), Some(&own), &mut ban, solver::priced::TUNING) {
                     Some(true) => {
                         violations += 1;
                         eprintln!("PRICED VIOLATION depth {cut} refuted, exact {loss} own {own:?} {:?}", config);

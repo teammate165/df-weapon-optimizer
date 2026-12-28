@@ -309,3 +309,29 @@ Slower by over 0.2 s: 20 cases, the most the SR-25 with the short barrel and tri
 **Tried, dropped:** starting the tie-break in the middle of its range instead of at the floor. K416 31 to 24 s, but the SCAR-H and AK-12, which reach the floor, no longer finish. Trying a cap three times before its neighbours: the MDR in Detonation went from 8 s to open. Operations alone did not show it, so compare every mode.
 
 **Checks:** `ACCEL_CHECK_CARRIED=1` asks every question that carried nodes prove empty again from the root. No build turned up: 35 questions in Operations, and 53 in Detonation and 59 in Warfare (those two before the last change of cap order). A copy that carries nodes to looser caps fails it twice in 35. `random_trades.mjs` and a comparison of both solvers' claims missed that copy, so they say little about carried nodes. A copy that lowers the goal while a step winds down was not caught by any check; that rule rests on the proof. `diff_rust` against `ef434d8`: plain 207 of 207 identical; limits and other weights 150 identical, 6 open in both; Custom 34 of 34; Quick 69 of 69 certified, 57 with another build inside its precision. `random_trades` 29 agree, 0 wrong. The site's Quick search: 69 of 69 certified, same builds, 262.4 and 262.2 s. The new pattern term made 10% too high fails with 4,283 violations.
+
+## Near misses and wasted rounds (2026-12-28, evening)
+
+**Verdict:** natively (one thread, 30 s, 20 guns at once) every gun proves both parts in Operations and Warfare. In Detonation the M16A4 and SMG-45 are left; alone they take 30.8 and 27.8 s.
+
+| Gun, native | Before (`72b871a`) | After |
+|---|---:|---:|
+| M4A1, Warfare | open at 60 s | 4.8 s |
+| M4A1, Detonation | 22.2 s | 15.3 s |
+| M16A4, Detonation | 59.5 s | 30.8 s |
+| K416, Operations | 18.2 s | 15.9 s |
+
+WebAssembly, All-Round: 104 of 104, total 367 to 348 s, worst 24.4 to 22.1 s. Slower: M4A1 10.8 to 17.1 s, CI-19 6.2 to 9.9 s.
+
+**Causes and fixes** (98% of the M16A4's trade time was the priced bound; 34 of 37 s of the Warfare M4A1's tie-break were tunings)
+- *Each bound started from the middle of its box* though it differs from the last by one part. It now starts where the last one ended (`Priced::warm`): on the M4A1 over half of the refutations take one round.
+- *The mix's line search shrank its step blindly*, five tries a move. One failed try and the slope now give the next.
+- *Before a tuning the bound stopped after 8 rounds*, 0.1% short of refuting layouts that then took up to 2.5 s to tune. Where no range is left to cut, it now goes on to 40.
+- *Layouts where the mix fits* have a real tuning beside it. `tune::polish` rounds the sliders and nudges one or two at a time: 114 of 124 near fits became builds on the CI-19. The tuner had walked 500,000 bounds without one.
+- *Time slices, goal detours and cap hopping* worked around those two, and are gone.
+
+**Tried, dropped:** deeper leaps (1,000 and 3,000 nodes) and a leap per barrel (better first builds, more time than they save); blending the first point into the second round (luck: M16A4 29 to 61 s); caching which slots must be filled (keyed on nearly every slot, no hits); other round and move counts; link-time optimization (no change).
+
+**Seen, not kept:** taking the node with the most room first (the priced bound's own value) cut the SMG-45 from 28.9 to 17.3 s and the S12K from 10.7 to 7.3 s, but the M16A4 took 37 s: every cap proven empty throws its work away, as it says nothing about a higher cap. About 12% of all time goes there. Next: one tree whose closed branches remember what they were closed for.
+
+**Checks:** `verify_rust` 34 of 34; `diff_rust` against `72b871a`: plain 207 of 207 identical, limits and other weights 150 identical and 6 open in both, Custom 34 of 34, Quick 69 of 69; `random_trades` 0 wrong; bounds 69 of 69 under `aimPace` and `adsTime`; `ACCEL_CHECK_CARRIED` 24 questions, 0 violations; neither solver's builds break the other's claims (247 guns, three modes).

@@ -584,6 +584,56 @@ fn tail_tuning(
     Ok(())
 }
 
+/// A trade's tuning near `mix` (`Priced::sliders`) with recoil at most `cap` and the goal below `goal`: the nearest
+/// positions, then one slider or two at a time while that helps. Every try is scored exactly; None says nothing.
+#[allow(clippy::too_many_arguments)]
+pub fn polish(p: &Prepared, b: &Bounder, config: &[(String, String)], mounted: &[MountedNode], cost: f64, mix: &[(usize, usize, f64, f64)], goal: f64, cap: f64) -> Result<Option<Row>, String> {
+    let Some((_, _, slots, _, _)) = layout_slots(p, b, mounted) else { return Ok(None) };
+    // Per slider its positions by grid value.
+    let lines: Vec<Vec<usize>> = slots.iter().map(|s| { let mut k = s.positions.clone(); k.sort_by(|&x, &y| s.grid[x].total_cmp(&s.grid[y])); k }).collect();
+    let mut at: Vec<usize> = slots.iter().zip(&lines).map(|(s, line)| {
+        let (sum, share) = mix.iter().filter(|x| (x.0, x.1) == (s.node, s.control)).fold((0.0, 0.0), |r, x| (r.0 + x.2 * x.3, r.1 + x.3));
+        let off = |k: usize| (s.grid[line[k]] - sum / share).abs();
+        if (s.loss || s.limited) && share > 0.0 { (0..line.len()).min_by(|&x, &y| off(x).total_cmp(&off(y))).unwrap() } else { line.iter().position(|&k| k == s.positions[0]).unwrap() }
+    }).collect();
+    let tunes_at = |at: &[usize]| {
+        let mut t: Tunes = HashMap::new();
+        for ((s, line), &i) in slots.iter().zip(&lines).zip(at) { t.entry(s.path.to_string()).or_default().insert(s.tune_id.to_string(), s.grid[line[i]]); }
+        t
+    };
+    // How far the worse of the two is over what is asked; below 0 it is a build that was sought.
+    let miss = |at: &[usize]| -> Result<f64, String> {
+        Ok(b.exact_unlimited(p, mounted, &tunes_at(at))?.map_or(f64::INFINITY, |(_, t)| (t.values()[0] / goal).ln().max(0.5 * (t.values()[1] / cap).ln())))
+    };
+    let mut best = miss(&at)?;
+    let moving: Vec<usize> = (0..slots.len()).filter(|&i| (slots[i].loss || slots[i].limited) && lines[i].len() > 1).collect();
+    let single = moving.iter().flat_map(|&i| [-1i64, 1].map(|d| vec![(i, d)]));
+    let double = moving.iter().enumerate().flat_map(|(n, &i)| moving[n + 1..].iter().flat_map(move |&j| [(-1i64, 1i64), (1, -1), (1, 1), (-1, -1)].map(|(d, e)| vec![(i, d), (j, e)])));
+    let moves: Vec<Vec<(usize, i64)>> = single.chain(double).collect();
+    let mut tries = POLISH_TRIES;
+    'step: for step in [8i64, 3, 1] {
+        let (mut k, mut quiet) = (0, 0);
+        while quiet < moves.len() {
+            if tries == 0 { break 'step; }
+            let mut next = at.clone();
+            for &(i, d) in &moves[k] { next[i] = (next[i] as i64 + d * step).clamp(0, lines[i].len() as i64 - 1) as usize; }
+            if next != at {
+                tries -= 1;
+                let x = miss(&next)?;
+                // The same move again while it helps.
+                if x < best - 1e-9 { (at, best, quiet) = (next, x, 0); continue; }
+            }
+            (k, quiet) = ((k + 1) % moves.len(), quiet + 1);
+        }
+    }
+    if best >= 0.0 { return Ok(None); }
+    let tunes = tunes_at(&at);
+    Ok(b.exact(p, mounted, &tunes)?.map(|(loss, tail)| Row { loss, tail, cost, config: config.to_vec(), tunes_key: tunes_key(&tunes), tunes, config_key: config_key(config) }))
+}
+
+/// `polish`: tunings scored at most.
+const POLISH_TRIES: u64 = 400;
+
 /// The best row of a layout, or None when it cannot be scored. `mounted` is the layout's mount list.
 pub fn best_tuning(
     p: &Prepared,
