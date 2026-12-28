@@ -18,6 +18,8 @@ Rules only native code decides are inferred: mark them and list them in TODO.md'
 
 Facts and build verdicts rest on our own solves, the game client and the user's in-game checks. Community and guide sites (loadout sites, wikis, videos) are not evidence (user, 2026-12-27): leave them out of findings and pages. Patch notes only say what to look up in the client.
 
+**Fetch everything first** (user, 2026-12-29). Before sampling or simulating, measure what the complete real data costs: 12 days of hourly trades for all 642 items took 49 seconds, and replaced a simulation of 10 items.
+
 Use repository paths, data identifiers, game versions, and reproducible in-game tests to support findings. Mark unverified interpretations as hypotheses.
 
 ## Backlog

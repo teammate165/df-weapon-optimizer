@@ -42,6 +42,7 @@ function record(directory, {model, request}) {
 /** Run `solver solve --stdin`: progress lines go to onProgress as they arrive, the last line is the result.
  * With stopOnSigint, the first SIGINT asks the solver to stop (it answers with Best found results), a second kills it. */
 export function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false, signal} = {}) {
+  if (!existsSync(binary)) throw new Error(`No solver binary at ${resolvePath(binary)}`);
   if (process.env.RECORD_QUESTIONS) record(process.env.RECORD_QUESTIONS, input);
   return new Promise((resolve, reject) => {
     const child = spawn(binary, args, {stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true});

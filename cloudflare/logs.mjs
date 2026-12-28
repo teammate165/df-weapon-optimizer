@@ -36,5 +36,6 @@ const result = await cf('POST', `/accounts/${account.id}/workers/observability/t
   queryId: 'dfapi-logs', view: 'events', limit: LIMIT, timeframe: {from: now - MINUTES * 60e3, to: now},
   parameters: {filters: [{key: '$metadata.service', operation: 'eq', type: 'string', value: NAME}]}});
 const events = (result.events?.events ?? []).sort((a, b) => a.timestamp - b.timestamp);
-for (const e of events) console.log(new Date(e.timestamp).toISOString(), e.$metadata?.message ?? JSON.stringify(e.source));
+for (const e of events) console.log(new Date(e.timestamp).toISOString(), e.$metadata?.message ?? JSON.stringify(e.source),
+  ...(e.$workers?.eventType === 'scheduled' ? [`${e.$workers.outcome}, CPU ${e.$workers.cpuTimeMs} ms (free plan: 10)`] : []));
 console.log(`${events.length} event(s) from ${NAME} in the last ${MINUTES} min${events.length === LIMIT ? ` (limit ${LIMIT} reached; pass --limit)` : ''}`);

@@ -458,6 +458,16 @@ def report(name, ok, detail, log, seconds, new_failures):
         new_failures.append(name)
 
 
+def rerun(names):
+    """The commands that run only these tests again: a one-line fix once cost two more full suites. --browser runs browser
+    tests alone, so the kinds are separate commands."""
+    browser = [name for name in names if name in sum(BROWSER, [])]
+    data = [name for name in names if name in [*NODE_DATA, *NEEDS_SOLVER]]
+    plain = [name for name in names if name not in browser + data]
+    return ' ; '.join(' '.join(['python tools/run_tests.py', *some, *flags])
+                      for some, flags in ((plain, []), (data, ['--data']), (browser, ['--browser'])) if some)
+
+
 def finish(new_failures, data, browser, stamp, count, not_run=(), gates=()):
     if not data and not browser:
         print(f'SKIPPED {len(NODE_DATA) + len(NEEDS_SOLVER)} data-dependent solver tests (Rust, stat registry):'
@@ -465,7 +475,8 @@ def finish(new_failures, data, browser, stamp, count, not_run=(), gates=()):
     print(('FAILED: ' + ', '.join(new_failures) if new_failures else 'OK')
           + (f'; NOT RUN, solver not built since its last edit: {", ".join(not_run)} (cargo build --release --manifest-path solver/Cargo.toml; '
              'tools/build_github_pages.py builds the WebAssembly one)' if not_run else '')
-          + (f'; STILL TO RUN: {"; ".join(gates)}' if gates else ''))
+          + (f'; STILL TO RUN: {"; ".join(gates)}' if gates else '')
+          + (f'\nAfter the fix, rerun only these: {rerun(new_failures)}' if new_failures else ''))
     if stamp and not new_failures:
         stamp.write_text(time.strftime('%Y-%m-%d %H:%M') + f', {count} tests | ' + ' '.join(sys.argv[1:]), 'utf-8')
     sys.exit(1 if new_failures else 0)

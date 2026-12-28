@@ -37,15 +37,17 @@ Finish the deploy once asked. Unrelated dirty files are not a reason to stop: co
    node tests/github_pages.cjs
    ```
    Also run the browser test for the feature being shipped (e.g. `tests/wasm_solver_browser.cjs`). Done when the tests pass and the page finishes loading in Chrome with no console errors. HTTP 200 alone is not "loads".
-6. **Commit and push `main`.**
+   When a test fails, fix it, move the source worktree to the new commit, rebuild, and rerun only the failed tests and those the fix reaches (`run_tests.py --changed <commit tested before>`), side by side.
+6. **Deploy the price Worker first, when `cloudflare/` changed since its last deploy.** `node cloudflare/deploy.mjs` from the source worktree. A new cron can take 15 minutes to start. Done when `/status.json` shows a finished run and `node cloudflare/logs.mjs --minutes 15 --limit 500` shows two price runs `ok` under 10 ms of CPU: this PC measures about a quarter of the CPU time Cloudflare does.
+7. **Commit and push `main`.**
    ```powershell
    git -C .scratch/pages-release-$sha add -A
    git -C .scratch/pages-release-$sha commit -m "Deploy source $sha: <summary>"
    git -C .scratch/pages-release-$sha push origin HEAD:main
    ```
-7. **Watch the Pages workflow.** `gh run list --branch main --limit 1`, then `gh run watch <id>`. A "couldn't find the uploaded artifact" failure is a known GitHub flake: `gh run rerun <id> --failed`.
-8. **Verify live.** Compare `https://teammate165.github.io/df-weapon-optimizer/release.json` with the export's `release.json`, then rerun `node tests/github_pages.cjs` with `STATIC_SITE_URL` set to the live URL. Done when both match and pass.
-9. **Clean up.** Stop the step 5 preview server (it runs from this checkout, so teardown cannot attribute it), then `python tools/worker_workspace.py teardown <dir> --force` for both `.scratch/pages-release-$sha` and `.scratch/src-$sha`: it stops processes running inside them, unlinks any junction, then removes the worktree. Never `git worktree remove --force` or `rm -rf` (both follow junctions).
+8. **Watch the Pages workflow.** `gh run list --branch main --limit 1`, then `gh run watch <id>`. A "couldn't find the uploaded artifact" failure is a known GitHub flake: `gh run rerun <id> --failed`.
+9. **Verify live.** Compare `https://teammate165.github.io/df-weapon-optimizer/release.json` with the export's `release.json`, then rerun `node tests/github_pages.cjs` with `STATIC_SITE_URL` set to the live URL. Done when both match and pass.
+10. **Clean up.** Stop the step 5 preview server (it runs from this checkout, so teardown cannot attribute it), then `python tools/worker_workspace.py teardown <dir> --force` for both `.scratch/pages-release-$sha` and `.scratch/src-$sha`: it stops processes running inside them, unlinks any junction, then removes the worktree. Never `git worktree remove --force` or `rm -rf` (both follow junctions).
 
 ## Report
 

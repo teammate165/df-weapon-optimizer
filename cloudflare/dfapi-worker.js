@@ -146,7 +146,8 @@ export async function latestTrades(env, itemIds) {
 // the average of the item's last RECENT trades, about an hour: single trades jump by a third within seconds. Against the
 // next hour's trades a 9-part build priced by the last hour is 2.3% off (median, all 642 items over 12 days), by the game's
 // weekly reference price 7.5%; 6 samples come within 1.4% of the average of an hour's 870 trades (2026-12-29).
-// An item without an answer keeps its trades. The state lives in KV under 'run'.
+// An item without an answer keeps its trades. The state lives in KV under 'run'. The page tells visitors what a price is in
+// `#price-note` (builder/index.html, builder/languages/).
 const STREAM = 100, EVERY = 5, RECENT = 6;
 export async function refreshPrices(env) {
   const now = new Date(Date.now()).toISOString(), day = iso(Date.now());

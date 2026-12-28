@@ -213,7 +213,8 @@ for (const bench of cases) {
         row.baseline = {status: same ? 'identical' : 'different', wall_s: before.wall_s, search_ms: before.search_ms,
           wall_ratio: row.wall_s / before.wall_s, search_ratio: row.search_ms / before.search_ms,
           slower: slowdowns(before, timings),
-          ...(same ? {} : {differences: certificateDifferences(before.results, row.results)})};
+          ...(same ? {} : {differences: certificateDifferences(before.results, row.results),
+            data_changed: before.stamp?.data_hash !== row.stamp.data_hash})};
         if (!same || row.baseline.slower.length) worst = 1;
       }
     }
@@ -232,7 +233,9 @@ mkdirSync(dirname(outFile), {recursive: true});
 writeFileSync(outFile, JSON.stringify(summary, null, 2));
 if (summary.cases.some(row => row.baseline?.status === 'different')) {
   const before = baseline.recoil_scoring ?? 'not recorded';
-  console.log(before === RECOIL_SCORING ? `certificates differ under the same Lowest Recoil scoring (${before}): suspect the solver or the data`
+  const different = summary.cases.filter(row => row.baseline?.status === 'different'), data = different.filter(row => row.baseline.data_changed);
+  console.log(`${data.length} of ${different.length} different certificates have other weapon data than the baseline: ${data.length === different.length ? 'compare the exports, not the solver' : 'suspect the solver for the rest'}`);
+  console.log(before === RECOIL_SCORING ? `Lowest Recoil scoring is the same (${before})`
     : `Lowest Recoil scoring changed: baseline ${before}, now ${RECOIL_SCORING}. That can explain differences in recoil cases`);
 }
 const digest = spawnSync(process.execPath, [join(REPO, 'tools/proof_digest.mjs'), outFile], {encoding: 'utf8'});

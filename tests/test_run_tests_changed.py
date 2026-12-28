@@ -51,6 +51,12 @@ class GatesTest(unittest.TestCase):
         self.assertEqual(out.getvalue().strip().splitlines()[-1], f'OK; STILL TO RUN: {self.BROWSER}')
 
 
+class RerunTest(unittest.TestCase):
+    def test_names_only_the_failed_tests_and_what_they_need(self):
+        self.assertEqual(run_tests.rerun(['languages']), 'python tools/run_tests.py languages')
+        self.assertEqual(run_tests.rerun(['github_pages', 'one_of']), 'python tools/run_tests.py one_of --data ; python tools/run_tests.py github_pages --browser')
+
+
 class BehindTest(unittest.TestCase):
     def test_names_files_both_sides_changed(self):
         repo = Path(tempfile.mkdtemp())
