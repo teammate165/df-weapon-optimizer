@@ -110,7 +110,7 @@ English, Simplified Chinese and Vietnamese now (user); another language later is
 
 ## Outside `builder/`
 
-The magazine rule goes into the shared model and checks in `tools/` (asked 2026-12-28); the Rust solver should not change. The page also needs each fire-rate part's slot, required parent, fire rate and firing mode. The cleanest source is a new field in the `evaluate` answer (`tools/builder_model.mjs`), also the coordinator's (asked). Both were approved and are built. The game names per language come from the client's own text files, through `tools/import_client_names.py` and the site export (approved and built).
+The magazine rule goes into the shared model and checks in `tools/` (asked 2026-12-28); the Rust solver only decides such a slot first. The page also needs each fire-rate part's slot, required parent, fire rate and firing mode. The cleanest source is a new field in the `evaluate` answer (`tools/builder_model.mjs`), also the coordinator's (asked). Both were approved and are built. The game names per language come from the client's own text files, through `tools/import_client_names.py` and the site export (approved and built).
 
 ## Checks
 

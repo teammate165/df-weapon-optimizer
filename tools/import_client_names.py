@@ -119,7 +119,8 @@ def import_language(content, language):
         texts.update(read_locres(content / 'Localization' / name / language / f'{name}.locres'))
     # One space kind only: some names hold no-break spaces, which would stop a search from matching.
     clean = lambda text: ' '.join(INVISIBLE.sub('', text).split())
-    out = {'version': content.parts[-3], 'language': language, 'terms': {term: clean(texts[key]) for term, key in TERMS.items()},
+    out = {'version': content.parts[-3], 'language': language, # A title may space out its Chinese characters.
+           'terms': {term: re.sub(r'(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])', '', clean(texts[key])) for term, key in TERMS.items()},
            'names': {item: clean(name) for item, name in names.items() if name}}
     path = ROOT / 'data' / f'client_names_{language}.json'
     path.write_text(json.dumps(out, ensure_ascii=False, indent=1) + '\n', encoding='utf-8', newline='\n')
