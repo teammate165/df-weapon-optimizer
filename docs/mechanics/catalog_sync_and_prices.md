@@ -78,8 +78,33 @@ Compatibility normalizers are vendored from upstream `AVA-2568/delta-gun-tierlis
 - Run `python tools/update_operation_prices.py` to refresh the local SQLite catalog from Orzice equipment pages (matches exact official object IDs, preserves unavailable/unmatched records, archives pages/backup/log under `data/operation_prices/<UTC timestamp>/`).
 - Supports comma-separated numbers, `NumQfw` templates, and decimal `万` values; unrecognized and zero values remain unavailable (`null`).
 - Validation: `python -m unittest discover -s tests -p test_operation_prices.py`.
-- **Live Garena prices (site only, 2026-12-15; trade prices since 2026-12-29):** the Worker (`cloudflare/dfapi-worker.js`, deployed by `cloudflare/deploy.mjs`) asks DeltaForceAPI `StreamItemAuctionPrices` for the latest trade of half the map's `priced` items every 5 minutes, in turn (4 calls of up to 100 items), and serves the average of each item's last 6, about an hour. All of them at once took 11 ms of CPU, over the free plan's 10 ms. It also saves each finished UTC day's low, average, high and reference price for a year (`GET /history/<YYYY-MM-DD>.json`, gzipped in KV, about 10 KB a day); `builder/static-worker.js` lays them over these prices. Not auctionable (AWM M-Lok Kit, Warfare ammo, Compound Bow) and `NOT_PRICED` items keep the SQLite price. Local solver runs and sweeps still use SQLite.
-- **Why the last hour's trades** (all 642 items, 12 days of hourly rows, 2026-12-29): against the next hour's average trade, a 9-part build priced by the last hour is 2.3% off (median; 90th percentile 6.4%), by the last 24 hours 4.6%, by the game's reference price 7.5% (17.5%). With the reference price, 53% of builds cost over 5% more than shown; with the last hour, 9%. Six samples, one every 10 minutes, come within 0 to 1.4% of the average of an hour's 870 trades (8 items).
+- **Live Garena prices (site only, 2026-12-15; trade prices since 2026-12-29):** the Worker (`cloudflare/dfapi-worker.js`, deployed by `cloudflare/deploy.mjs`) asks DeltaForceAPI `StreamItemAuctionPrices` for the latest trade of a sixth of the map's `priced` items every 2 minutes, in turn (2 calls of up to 100 items), and every 12 minutes publishes the average of each item's last 6 trades, about an hour. The free plan's limits set this shape ([CPU time](#price-worker-cpu-time-2026-12-29)). It also saves each finished UTC day's low, average, high and reference price for a year (`GET /history/<YYYY-MM-DD>.json`, gzipped in KV, about 10 KB a day); `builder/static-worker.js` lays them over these prices. Not auctionable (AWM M-Lok Kit, Warfare ammo, Compound Bow) and `NOT_PRICED` items keep the SQLite price. Local solver runs and sweeps still use SQLite.
+- **Why the last hour's trades** (all 642 items, 12 days of hourly rows, 2026-12-29): against the next hour's average trade, a 9-part build priced by the last hour is 2.3% off (median; 90th percentile 6.4%), by the last 24 hours 4.6%, by the game's reference price 7.5% (17.5%). With the reference price, 53% of builds cost over 5% more than shown; with the last hour, 9%. Six samples, one every 10 minutes (12 since later that day), come within 0 to 1.4% of the average of an hour's 870 trades (8 items).
+
+### Price Worker CPU time (2026-12-29)
+
+The free plan allows 10 ms of CPU a run. Cloudflare's logs, 2026-12-25 to 12-28 (every run ended `ok`, no `exceededCpu`):
+
+| Run | CPU, ms |
+| --- | --- |
+| Refresh, all 642 items (7 streams) | 20, 11 |
+| Refresh, half of them (4 streams) | 14, 10, 17, 17, 12, 14 |
+| Daily map read, no streams | 3 |
+| Older batches of 45 calls, prices or history | 3 to 15, mostly 6 to 9 |
+| Nothing due | 0 to 1 |
+
+Cold runs in Cloudflare's own runtime (`workerd` 1.20261223.1 on this PC, a fresh isolate each, medians, recorded API answers fed from memory):
+
+| Run | Before | Now |
+| --- | --- | --- |
+| Refresh | 4.3 ms | 1.7 ms |
+| Publish | in the refresh | 0.9 ms |
+| Daily map read | 2.8 ms | 2.8 ms |
+
+- **Measured:** no single step is the cause. Of the half refresh, streams took about 1.8 ms, reading and writing the KV state 1.4 ms and the averages most of the rest. The last two covered all 642 items even with half asked. A stream sends all its items in one 14 KB message in about 13 pieces, so the repeated buffer joins cost almost nothing (0.02 ms in Node).
+- **Not measured:** the live refresh costs far more than the local one, while the map read costs the same in both (3 and 2.8 ms). The difference is therefore probably the real network streams, which the local test replaces.
+- **Fix:** smaller runs. Each reads, asks and writes one group of about 107 items (`group:<n>` in KV, `id % 6`), with 2 streams instead of 4, and another run joins the groups' ready price texts. One KV write per refresh, not two, pays for this: about 720 + 120 + 20 a day of the 1,000 allowed.
+- **Update and rollback** (old and new code replayed on one KV store): the new Worker takes the older one's trades from `run` within 12 minutes and loses no price. The older Worker reads the new `run` and `prices`. Rolled back the same UTC day it mixes in its own older trades for up to an hour; on a later day it starts without trades, so for its first 5 minutes only half of the items have a live price. Do not deploy between 23:45 and 00:15 UTC: groups not yet taken over when the day changes would start without trades.
 
 ## Garena / client data-fetching assessment
 

@@ -2,11 +2,11 @@
 // Its saved day must agree with the same day added up from 15-minute slices, a different API answer, so a wrong
 // assumption about the API fails here where the fake API in tests/dfapi_worker.mjs cannot notice it.
 //
-//   node tools/check_price_worker.mjs     (about 40 API calls; cloudflare/deploy.mjs runs it before every upload)
+//   node tools/check_price_worker.mjs     (about 50 API calls; cloudflare/deploy.mjs runs it before every upload)
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {execFileSync} from 'node:child_process';
-import {callApi, handleRequest, refreshPrices, saveHistory} from '../cloudflare/dfapi-worker.js';
+import {callApi, handleRequest, publishPrices, refreshPrices, saveHistory} from '../cloudflare/dfapi-worker.js';
 
 export async function checkPriceWorker(apiKey, count = 20) {
   const map = JSON.parse(readFileSync(new URL('../data/deltaforceapi_map.json', import.meta.url), 'utf8'));
@@ -21,10 +21,14 @@ export async function checkPriceWorker(apiKey, count = 20) {
   const log = console.log;
   console.log = () => {};
   try {
-    // Both halves: the Worker takes them in turn, by the clock.
-    const clock = Date.now;
-    await refreshPrices(env);
-    try { Date.now = () => clock() + 3e5; await refreshPrices(env); } finally { Date.now = clock; }
+    // Two rounds of the six groups, which the Worker takes in turn by the clock: the first only hands out the items. A run reads the
+    // clock before it waits for anything, so a round's groups can run together.
+    const clock = Date.now, noon = Date.parse(`${day(0)}T12:00:00Z`);
+    for (let round = 0; round < 2; round++) await Promise.all(Array.from({length: 6}, (_, n) => {
+      Date.now = () => noon + (round * 6 + n) * 12e4;
+      try { return refreshPrices(env); } finally { Date.now = clock; }
+    }));
+    await publishPrices(env);
     for (let i = 0; i < 2; i++) await saveHistory(env);
   } finally { console.log = log; }
   const read = async path => (await handleRequest(new Request(`https://w/${path}`), env)).json();

@@ -1,14 +1,14 @@
-// cloudflare/dfapi-worker.js against a fake DeltaForceAPI and KV: hourly price refresh, price history, origin check, code check.
+// cloudflare/dfapi-worker.js against a fake DeltaForceAPI and KV: price rounds and publishing, state from and for the older Worker, price history, origin check, code check.
 import assert from 'node:assert/strict';
-import {handleRequest, scheduledRun, refreshPrices} from '../cloudflare/dfapi-worker.js';
+import {handleRequest, scheduledRun} from '../cloudflare/dfapi-worker.js';
 
-const store = new Map(), expires = new Map();
-const items = Object.fromEntries(Array.from({length: 250}, (_, i) => [`api-${i}`, `cat-${i}`]));
-let calls = 0, trade = 1200, streamDown = false, seriesDown = false, allowed = Infinity, blip = null, now = Date.parse('2026-12-28T00:00:00Z');
+const store = new Map(), expires = new Map(), cat = i => String(13020000000 + i);  // cat(i) is in group i % 6
+const items = Object.fromEntries(Array.from({length: 250}, (_, i) => [`api-${i}`, cat(i)]));
+let calls = 0, writes = 0, trade = 1200, streamDown = false, seriesDown = false, allowed = Infinity, blip = null, now = Date.parse('2026-12-28T00:00:00Z');
 Date.now = () => now;
 const day = n => new Date(now + n * 864e5).toISOString().slice(0, 10);
 globalThis.fetch = async (url, init) => {
-  if (url === 'map') return Response.json({items: {...items, 'api-x': 'cat-x'}, priced: items});
+  if (url === 'map') return Response.json({items: {...items, 'api-x': '99'}, priced: items});
   calls++;
   if (url.endsWith('StreamItemAuctionPrices')) {
     if (streamDown) return Response.json({}, {status: 503});
@@ -38,39 +38,67 @@ const logs = [];
 console.log = line => logs.push(JSON.parse(line));
 const env = {DF_API_KEY: 'k', MAP_URL: 'map', ALLOWED_ORIGINS: 'https://site',
   PRICES: {get: async (k, type) => store.has(k) ? (type === 'json' ? JSON.parse(store.get(k)) : store.get(k)) : null,
-    put: async (k, v, options) => { store.set(k, v); if (options) expires.set(k, options.expiration); }}};
+    put: async (k, v, options) => { writes++; store.set(k, v); if (options) expires.set(k, options.expiration); }}};
 
 const table = () => JSON.parse(store.get('prices'));
-store.set('run', JSON.stringify({hour: '2026-12-28T00', items: [], cursor: 0, prices: {}}));  // Left by the older Worker.
-calls = 0;
-await refreshPrices(env);
-assert.equal(calls, 0, 'the first run of a day only reads the item list');
-await refreshPrices(env);
-assert.equal(calls, 2, '125 items, half of them, in calls of 100');
-assert.equal(Object.keys(table().prices).length, 125);
-now += 3e5;
-await refreshPrices(env);
-assert.equal(Object.keys(table().prices).length, 249, 'an item without a price is left out, not zeroed');
-assert.ok(!('cat-x' in table().prices), 'items left off map.priced are never fetched');
-const status = await (await handleRequest(new Request('https://w/status.json'), env)).json();
-assert.deepEqual([status.priced, status.failed], [124, {'cat-7': 'no price'}], 'the status names each failed item and why');
+const state = k => JSON.parse(store.get(k)), KV_DAY = 1000;
+const cycle = async () => { for (let i = 0; i < 12; i++) { calls = 0; await scheduledRun(env); assert.ok(calls <= 45); now += 6e4; } };
+// Left by the older Worker, with all of its trades in 'run', an item since taken off the map, and its published prices.
+const map = Object.entries(items), recent = {...Object.fromEntries(map.map(([, id]) => [id, [1000, 1400]])), 77: [5]};
+delete recent[cat(8)];
+store.set('run', JSON.stringify({day: day(0), items: map, recent, last: {finished_at: '2026-12-27T23:55:00.000Z', items: 125, priced: 125, failed: {}}}));
+store.set('prices', JSON.stringify({updated_at: 'old', region: 'garena', prices: {[cat(0)]: 1200}}));
+store.set('historyRun', JSON.stringify({date: day(0), done: true}));  // No history in these rounds.
+const status = async () => (await handleRequest(new Request('https://w/status.json'), env)).json();
+now += 6e5; await scheduledRun(env); now -= 6e5;  // One group only.
+now += 66e4; await scheduledRun(env); now -= 66e4;
+assert.equal(table().updated_at, 'old', 'nothing is published before every group has its trades');
+assert.equal((await status()).items, 125, 'and the older status stands');
+await cycle();
+assert.equal(table().updated_at, new Date(Date.parse(day(0)) + 6e5).toISOString(), 'the group taken over first has been asked');
+assert.deepEqual([table().prices[cat(0)], table().prices[77], table().prices[cat(8)]], [1200, undefined, undefined], 'the older trades are kept, for the items on the map');
+await cycle();
+assert.equal(table().prices[cat(0)], 1200, 'averaged with the new one');
+assert.equal(table().prices[cat(8)], 1200);
+assert.equal(Object.keys(table().prices).length, 250, 'an item without an answer keeps its trades');
+assert.ok(!(99 in table().prices), 'items left off map.priced are never fetched');
+assert.deepEqual(Object.keys(table()), ['updated_at', 'region', 'prices']);
+const group = i => state(`group:${cat(i) % 6}`);
+assert.deepEqual(group(7).last.failed, {[cat(7)]: 'no price'}, 'each group names its failed items and why');
+assert.equal((await status()).finished_at, group(5).last.finished_at, 'the status is the last round: group 5');
 
-const start = now - 3e5, later = async price => { now += 6e5; trade = price; await refreshPrices(env); return table().prices['cat-0']; };
-now -= 3e5;  // The half with cat-0.
-assert.equal(await later(2400), 1800, 'a price is the average of its trades');
+const later = async price => { trade = price; await cycle(); return table().prices[cat(0)]; };
+assert.equal(await later(2400), 1500, 'a price is the average of its trades');
 for (let i = 0; i < 5; i++) await later(1800);
 assert.equal(await later(3000), 2000, 'of the last six');
 streamDown = true;
 const {updated_at} = table();
 assert.equal(await later(9000), 2000);
-assert.equal(table().updated_at, updated_at, 'a round without any answer publishes nothing');
-assert.equal(JSON.parse(store.get('run')).last.failed['cat-0'], 'API 503');
+assert.equal(table().updated_at, updated_at, 'a round without any answer is not a newer price');
+assert.equal(group(0).last.failed[cat(0)], 'API 503');
 streamDown = false;
 assert.equal(await later(3000), 2200, 'and loses no trades');
-[now, trade] = [start, 1200];
+
+// A new day: every group reads its items again and keeps its trades; an item taken off the map loses its price.
+now = Date.parse(day(1)); store.set('historyRun', JSON.stringify({date: day(0), done: true}));
+delete items['api-3'];
+await cycle();
+assert.equal(table().prices[cat(0)], 2200);
+assert.ok(!(cat(3) in table().prices));
+assert.equal(state('run').day, day(0));
+assert.deepEqual([state('run').items.length, state('run').recent], [249, {}], 'the older Worker can go on from run: its items, and no stale trades');
+items['api-3'] = cat(3);
+writes = 0;
+for (let i = 0; i < 120; i++) await cycle();
+assert.ok(writes <= 0.9 * KV_DAY, `${writes} KV writes in a day of prices`);
+trade = 1200; now = Date.parse('2026-12-28T00:00:00Z');
+store.delete('historyRun'); store.delete('lastHistory');
+for (const k of [...store.keys()]) if (k.startsWith('group:')) store.delete(k);
+store.set('run', JSON.stringify({day: day(0), items: map, recent: {}}));
+await cycle(); store.delete('historyRun'); now -= 72e4;
 
 // History: the minutes between price rounds save days, never today's, and a bad night is asked again.
-const night = async () => { const start = now; for (let i = 0; i < 40; i++) {
+const night = async () => { const start = now; for (let i = 0; i < 80; i++) {
   now += 6e4;
   const days = saved().length;
   calls = 0; await scheduledRun(env);
@@ -82,7 +110,7 @@ assert.deepEqual(saved(), [day(-13), day(-12), day(-11)], 'the first night saves
 assert.equal(expires.get(`history:${day(-13)}`), Date.parse(day(-13 + 366)) / 1000, 'a day is kept for a year');
 assert.ok(!expires.has('prices') && !expires.has('historyRun'), 'and only history expires');
 const old = await handleRequest(new Request(`https://w/history/${day(-13)}.json`), env);
-assert.deepEqual((await old.json())['cat-0'], [1, 2, 3, 4]);
+assert.deepEqual((await old.json())[cat(0)], [1, 2, 3, 4]);
 assert.equal((await handleRequest(new Request(`https://w/history/${day(0)}.json`), env)).status, 404);
 now += 864e5; seriesDown = true;
 await night();
@@ -100,9 +128,9 @@ assert.equal(calls, 0, 'a finished night makes no more calls');
 now -= 6e4;
 // Rate limited: the items are asked again after a growing wait, and none is lost or counted as failed.
 now += 864e5;
-const minute = async limit => { do now += 6e4; while (new Date(now).getUTCMinutes() % 5 === 0); calls = 0; allowed = limit; await scheduledRun(env); return calls; };
+const minute = async limit => { do now += 6e4; while (new Date(now).getUTCMinutes() % 2 === 0 || new Date(now).getUTCMinutes() % 12 === 11); calls = 0; allowed = limit; await scheduledRun(env); return calls; };
 assert.deepEqual([await minute(20), await minute(0), await minute(0), await minute(0), await minute(0), await minute(0)],
-  [45, 45, 0, 45, 0, 0], 'waits 1, 2, then 4 minutes');
+  [45, 45, 45, 0, 45, 0], 'waits 1, 2, then 4 minutes, with history every other minute');
 assert.equal(JSON.parse(store.get('historyRun')).cursor, 20, 'the answered items are kept');
 blip = 'api-60';
 for (let i = 0; i < 12; i++) await minute(30);
