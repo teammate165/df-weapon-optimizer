@@ -1153,6 +1153,19 @@ main {
     min-height: 50px;
     font-size: 19px;
   }
+  .budget {
+    flex: 1 1 0;
+    grid-template-columns: 1fr;
+  }
+  .budget strong {
+    text-align: left;
+  }
+  .workbench-controls {
+    gap: 5px;
+  }
+  .workbench-controls button {
+    padding: 0 8px;
+  }
   .weapon-facts :is(small,em) {
     display: block;
     font-size: 10px;
@@ -1786,10 +1799,6 @@ main {
 }
 
 /* ---------- Search progress and results ---------- */
-#results:not(:empty) {
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
 .search-progress {
   display: grid;
   gap: 6px;

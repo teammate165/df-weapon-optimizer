@@ -75,8 +75,12 @@ const checks = {
   },
 
   async 'the gun bar never changes height'({open}) {
-    for (const [width, height] of [[1440, 900], [390, 844]]) {
+    for (const [width, height, language] of [[1440, 900, 'en'], [390, 844, 'en'], [1366, 768, 'vi'], [390, 844, 'vi']]) {
       const page = await open({viewport: {width, height}});
+      await settled(page);
+      await page.selectOption('#language', language);
+      await page.waitForFunction(code => document.documentElement.lang === code, language);
+      if (language === 'vi') await page.click('[data-mode=sol]');  // the longest prices
       await settled(page);
       const bar = async () => { if (width < 761) await page.click('[data-pane=weapon]'); return page.$eval('.gun-bar', b => b.offsetHeight); };
       const before = await bar();
@@ -87,16 +91,18 @@ const checks = {
       await page.click('#parts-list [data-part]:nth-of-type(3)');
       await page.waitForSelector('#equip:not([hidden]):not([disabled])');
       assert.equal(await bar(), before, `with a preview at ${width}px`);
-      assert.match(await page.textContent('#status'), /^Trying /);
+      assert.match(await page.textContent('#status'), /^(Trying|Đang thử) /);
       const message = await page.$eval('#status', s => s.scrollWidth <= s.clientWidth + 1 && s.scrollHeight <= s.clientHeight + 1);
       assert(message, 'the message is not cut');
       assert.deepEqual((await clipped(page)).cut.filter(text => /^(STRONG|SPAN|budget)/.test(text)), [], `the bar's numbers at ${width}px`);
     }
   },
 
-  async 'nothing is cut or scrolls sideways'({open}) {
+  ...Object.fromEntries(['en', 'vi', 'zh-Hans'].map(language => [`nothing is cut or scrolls sideways (${language})`, async ({open}) => {
     for (const [width, height] of widths) {
       const page = await open({viewport: {width, height}});
+      await page.selectOption('#language', language);
+      await page.waitForFunction(code => document.documentElement.lang === code, language);
       for (const name of ['M4A1', 'QCQ171']) {
         await gun(page, name);
         for (const pane of width < 761 ? ['parts', 'weapon', 'stats'] : [null]) {
@@ -104,8 +110,40 @@ const checks = {
           assert.deepEqual(await clipped(page), {sideways: [], cut: []}, `${name} at ${width}px ${pane ?? ''}`);
         }
         if (width < 761) await page.click('[data-pane=parts]');
+        await page.click('#builder-tab');
+        assert.deepEqual(await clipped(page), {sideways: [], cut: []}, `${name} by hand at ${width}px`);
+        await page.click('#optimizer-tab');
       }
     }
+  }])),
+
+  async 'the language changes every text, and guns are found by either name'({open}) {
+    const page = await open();
+    await settled(page);
+    const english = await texts(page, 'button, legend, h2, h3, h4, dt');
+    await page.selectOption('#language', 'vi');
+    await page.waitForFunction(() => document.documentElement.lang === 'vi');
+    await settled(page);
+    assert.equal(await page.textContent('#generate'), 'Tìm cấu hình tốt nhất');
+    const same = (await texts(page, 'button, legend, h2, h3, h4, dt')).filter(text => /[a-z]{3}/.test(text) && english.includes(text));
+    assert.deepEqual(same.filter(text => !/^(M4A1|WASM|Laser)/.test(text)), []);
+    assert.equal(await page.evaluate(() => ['Vietnam', 'undefined', '{'].some(word => document.body.innerText.includes(word))), false);
+    // Rules read ids, not texts: the picks still reach the search.
+    await page.click('#fire-rows button:nth-of-type(2)');
+    await settled(page);
+    const {request} = await nextSearch(page);
+    assert.equal(request.fixed.length, 1);
+    await page.click('[data-choose-weapon]:visible');
+    await page.fill('#weapon-search', 'akm');
+    assert((await texts(page, '#weapon-list [data-weapon]')).length);
+    await page.keyboard.press('Escape');
+    // The choice is remembered, and going back is complete.
+    await page.reload();
+    await ready(page);
+    assert.equal(await page.getAttribute('html', 'lang'), 'vi');
+    await page.selectOption('#language', 'en');
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    assert.equal(await page.textContent('#generate'), 'Find best build');
   },
 
   async 'fire-rate picks combine, swap and bring the part they need'({open}) {
