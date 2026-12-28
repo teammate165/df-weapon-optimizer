@@ -180,9 +180,9 @@ const cardLayout = {
     line('Sway', '×', [['stability.hitCameraSway', 'Hit camera'], ['stability.hitGunSway', 'Hit gun'], ['stability.moveStability', 'Moving']]),
   ],
   waist: [
-    line('Hip spread', '°', [['waist.hipSpreadDeg', 'Idle'], ['waist.maxSpreadDeg', 'Max'],
+    line('Hip spread', '°', [['waist.hipSpreadDeg', 'Idle'], ['waist.maxSpreadDeg', 'Largest'],
       ['waist.legend.idle', 'Legend idle'], ['waist.legend.max', 'Legend max']]),
-    line('ADS spread', '°', [['waist.adsSpreadDeg', 'Base'], ['waist.aimMaxSpreadDeg', 'Max']]),
+    line('ADS spread', '°', [['waist.adsSpreadDeg', 'Base'], ['waist.aimMaxSpreadDeg', 'Largest']]),
     line('Tactical aim', '°', [['waist.laserAimSpreadDeg', 'Standing'], ['waist.laserAimMovingSpreadDeg', 'Moving'],
       ['waist.laserAimCrouchWalkSpreadDeg', 'Crouch-walk'], ['waist.laserAimAirborneSpreadDeg', 'Airborne']]),
   ],

@@ -11,7 +11,7 @@ import {matches, t} from './ui/i18n.js';
  * build() {config, locks, rpm, fireParts}, equip({remove, add, keep}), compare(config, slotPath), names {short, full, english},
  * slotName(slot), card(id, slotPath, entry), changed(). */
 export function createFindBuild(page) {
-  let offer = null, size = null, mount = null, loading = null;
+  let offer = null, size = null, mount = null, loading = null, asked = false;
   const equipped = path => page.build().config.find(row => row.slotPath === path)?.itemId;
   const mounted = rows => rows.every(row => equipped(row.slotPath) === row.itemId);
   const isSight = id => page.context().category(id) === 'scope' && !riserIds.has(id);
@@ -50,13 +50,14 @@ export function createFindBuild(page) {
     const context = page.context();
     if (offer?.key === context.key) { render(); return; }
     if (loading === context.key) return;
-    loading = context.key; offer = null; size = null;
+    loading = context.key; offer = null; size = null; asked = false;
     render();
     try {
       const found = await measure(context);
       if (loading !== context.key) return;
       offer = found; loading = null;
       render(); page.changed();
+      if (asked && found.mounts.length) chooseSight();
     } catch (error) { if (loading === context.key) { loading = null; console.error(error); } }
   }
 
@@ -186,7 +187,8 @@ export function createFindBuild(page) {
     page.changed(true);
   };
   $('any-sight').onclick = async () => { if (sight()) await change(sightRows(sight()), []); };
-  $('choose-sight').onclick = () => { if (offer?.mounts.length) chooseSight(); };
+  // Pressed before the gun is measured: the window opens as soon as it is.
+  $('choose-sight').onclick = () => { if (offer?.mounts.length) chooseSight(); else asked = !offer; };
 
   return {
     refresh, render,

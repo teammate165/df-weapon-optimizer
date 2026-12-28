@@ -264,6 +264,20 @@ const checks = {
     assert.deepEqual(await texts(page, '#sight-field [aria-pressed=true]'), ['Any, or none']);
   },
 
+  async 'a sight asked for before the gun is measured opens its window'({open}) {
+    const page = await open();
+    await page.click('#choose-weapon');
+    // Both presses land before the worker can answer.
+    await page.evaluate(() => {
+      const panel = document.querySelector('#find-musts');
+      new MutationObserver((_, watch) => { if (panel.getAttribute('aria-busy') === 'true') { watch.disconnect(); document.querySelector('#choose-sight').click(); window.early = !document.querySelector('#sight-dialog').open; } })
+        .observe(panel, {attributes: true});
+      document.querySelector('#weapon-list [data-weapon="18010000006"]').click();
+    });
+    await page.waitForFunction(() => document.querySelector('#sight-dialog').open && document.querySelector('#sight-list [data-part]'));
+    assert.equal(await page.evaluate(() => window.early), true);
+  },
+
   async 'fields a gun has no use for are hidden'({open}) {
     const page = await open();
     await gun(page, 'Compound Bow');

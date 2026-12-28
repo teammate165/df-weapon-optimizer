@@ -1,6 +1,7 @@
 // Vietnamese: each English text of the page and its translation. Guns, parts and the game's own words come from
 // data/client_names_vi.json instead. Keep the {gaps}; tests/languages.mjs lists missing and unused texts.
 export default {
+  'Largest': 'Tối đa',
   'per shot': 'mỗi phát',
   'This build no longer matches the catalog. The saved copy was kept.': 'Cấu hình này không còn khớp với dữ liệu hiện tại. Bản đã lưu vẫn được giữ.',
   'The Workshop could not mount every part of this build.': 'Không lắp được mọi phụ kiện của cấu hình này.',

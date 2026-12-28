@@ -1,6 +1,7 @@
 // Simplified Chinese: each English text of the page and its translation. Guns, parts and the game's own words come from
 // data/client_names_zh-Hans.json instead. Keep the {gaps}; tests/languages.mjs lists missing and unused texts.
 export default {
+  'Largest': '最大',
   'per shot': '每发',
   'This build no longer matches the catalog. The saved copy was kept.': '此配装与当前数据不再匹配。保存的副本已保留。',
   'The Workshop could not mount every part of this build.': '无法安装此配装的全部配件。',
