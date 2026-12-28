@@ -38,7 +38,7 @@ bounds, and direct native scoring for contexts outside the guard. A completed
 traversal certifies results within the modeled search domain.
 At the deadline, the builder labels qualifying results **Best found** or
 reports that the search is incomplete. Full-budget completion can take much
-longer than the default 30-second local run.
+longer than the default 60-second search.
 
 The page opens on **Find a build**: gun, mode, what matters most, must-haves (fire rate, magazine size, sight, suppressor, laser), then **Find best build**. Fire-rate parts are the player's choice: the search leaves them out until one is picked. A result can be applied or saved; it opens in **Edit by hand** with its tuning. There, select a slot to compare, equip and tune its parts, and use **Keep this slot** to preserve its equipped part, bundled default or empty state in searches. Required equipped parents are included automatically. Compatible child slots and calibration remain adjustable. Mode and weapon changes reset the build, the picks and the kept slots. The last search stays available through mode changes, build edits, calibration, and applying results for the same weapon. Changing weapons or starting a new search clears it. Applying a result restores its original weapon, mode and tuning. The page remembers the last gun and mode.
 

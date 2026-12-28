@@ -372,7 +372,7 @@ export default {
   'Coordinate passes': '逐轮搜索',
   'Total search budget': '总搜索时间',
   '5s · Quick': '5 秒 · 快速',
-  '30s · Standard': '30 秒 · 标准',
+  '60s · Standard': '60 秒 · 标准',
   '120s · Thorough': '120 秒 · 彻底',
   '300s': '300 秒',
   'No time limit': '不限时间',

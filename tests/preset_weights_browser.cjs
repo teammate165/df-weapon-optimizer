@@ -62,7 +62,7 @@ const fs=require('node:fs/promises');
   assert(await page.locator('#optimizer-time-options').isVisible());
   assert(await page.locator('#optimizer-pass-options').isHidden());
   assert.match(await page.locator('#optimizer-search-note').innerText(),/^WASM/);
-  assert.equal(await page.locator('#solver-time-limit').inputValue(),local?'0':'30');
+  assert.equal(await page.locator('#solver-time-limit').inputValue(),local?'0':'60');
   await method.selectOption('coordinate_passes');
   assert(await page.locator('#optimizer-pass-options').isVisible());
   assert(await page.locator('#optimizer-time-options').isHidden());

@@ -374,7 +374,7 @@ export default {
   'Coordinate passes': 'Dò theo lượt',
   'Total search budget': 'Tổng thời gian tìm',
   '5s · Quick': '5 giây · Nhanh',
-  '30s · Standard': '30 giây · Tiêu chuẩn',
+  '60s · Standard': '60 giây · Tiêu chuẩn',
   '120s · Thorough': '120 giây · Kỹ',
   '300s': '300 giây',
   'No time limit': 'Không giới hạn thời gian',
