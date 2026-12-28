@@ -292,7 +292,8 @@ impl Legality {
         out
     }
 
-    /// Does a single-variable row fix one of group `g`'s choices as bought (a lock)?
+    /// Does a single-variable row fix one of group `g`'s choices as bought (a lock), or ask for any of several that are
+    /// all in group `g` (`one_of`)? Only the order in which groups are decided reads this.
     pub fn locked(&self, g: usize) -> bool {
         self.rows.iter().any(|r| {
             let [(i, a)] = r.terms[..] else { return false };
@@ -302,7 +303,11 @@ impl Legality {
                 Sense::Ge => a > 0.0 && r.bound > 0.0,
                 Sense::Le => a < 0.0 && r.bound < 0.0,
             };
-            one && v.kind == Kind::Decision && v.group as usize == g
+            one && match v.kind {
+                Kind::Decision => v.group as usize == g,
+                Kind::Or => self.atom_groups(Atom::Var(i)) == [g],
+                _ => false,
+            }
         })
     }
 
@@ -430,5 +435,27 @@ impl<'a> Session<'a> {
             }
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn legality(either: [&str; 2]) -> Legality {
+        let player = |path: &str, var: &str| serde_json::json!({"path": path, "item": var, "var": var, "cost": 0.0, "family": null, "label": null});
+        let mounts = serde_json::json!({"budget": null, "nodes": [], "groups": [],
+            "players": [player("1", "a"), player("1", "b"), player("2", "c")],
+            "booleans": {"any": {"kind": "or", "args": either}},
+            "constraints": [{"name": "one_of", "terms": [["any", 1.0]], "sense": "==", "bound": 1.0}]});
+        Legality::new(&serde_json::from_value(mounts).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn any_of_one_slot_locks_it() {
+        let one = legality(["a", "b"]);
+        assert!(one.locked(0) && !one.locked(1));
+        let two = legality(["a", "c"]);
+        assert!(!two.locked(0) && !two.locked(1));
     }
 }

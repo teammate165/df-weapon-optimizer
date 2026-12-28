@@ -20,7 +20,7 @@ const noSilent = Object.keys(names).filter(key => names[key] === 'Silent Suppres
 
 for (const one_of of [[], 'x', [1], [''], null, {}]) assert.throws(() => policy({one_of}), /one_of/, JSON.stringify(one_of));
 
-const cases = [['QBZ95-1', 'bd', 30], ['AKS-74', 'bd', 30], ['AKM', 'sol', 30]].filter(([name]) => !only || name === only);
+const cases = [['QBZ95-1', 'bd', 30], ['AKS-74', 'bd', 30], ['AKM', 'sol', 30], ['CAR-15', 'bd', 60]].filter(([name]) => !only || name === only);
 assert(cases.length, `No case for ${only}`);
 for (const [name, mode, size] of cases) {
   const weapon = id(name), {pack, shop, prices} = loadWeapon(data, weapon), input = {pack, shop, prices};
