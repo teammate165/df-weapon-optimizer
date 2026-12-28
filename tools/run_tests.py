@@ -83,7 +83,7 @@ SLOW_FLOOR, STOP_FLOOR = 30, 120
 # Browser tests against the served export; rust_workshop_browser starts its own local Workshop.
 # Each chain runs one test at a time, both chains at once: the Workshop tests rebuild the same .scratch/local-site.
 BROWSER = [['github_pages', 'builder_ui_browser', 'wasm_solver_browser', 'preset_weights_browser'],
-           ['rust_workshop_browser', 'rust_custom_workshop_browser']]
+           ['find_build_browser', 'rust_workshop_browser', 'rust_custom_workshop_browser']]
 BROWSER_EXPORT = 'browser-export'
 
 

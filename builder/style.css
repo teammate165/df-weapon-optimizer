@@ -495,6 +495,10 @@ main {
   font-weight: 400;
   text-align: left;
 }
+/* The press must land on the card itself: focusing it repaints its text, and a click whose pressed text is gone is dropped. */
+.part-card>* {
+  pointer-events: none;
+}
 .part-card.selected {
   border-color: var(--accent);
   background-color: var(--accent-tint);
