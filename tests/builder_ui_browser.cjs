@@ -2,7 +2,7 @@
 // served by tools/serve_github_pages_preview.py; set STATIC_SITE_URL.
 //   node tests/builder_ui_browser.cjs
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
-const {requireSite,selectWeapon,workshopReady:ready}=require('./site_check.cjs');
+const {requireSite,selectWeapon,openSettings,pickGoal,pickMode,workshopReady:ready}=require('./site_check.cjs');
 const assert = require('node:assert/strict');
 
 const url = process.env.STATIC_SITE_URL || 'http://127.0.0.1:8770/github-pages-site/';
@@ -36,8 +36,8 @@ const tileLayout = () => {
       assert.deepEqual(layout.outside, [], `${width}x${height} socket tiles outside the workbench`);
       assert(layout.count >= 17, `${width}x${height} shows every M4A1 socket (${layout.count})`);
       // Side panels never scroll sideways, in either search method.
-      await page.click('#optimizer-tab');
-      await page.selectOption('#optimizer-preset', 'recoil');
+      await openSettings(page);
+      await pickGoal(page, 'recoil');
       for (const method of ['coordinate_passes', 'exact_ordinary_staged']) {
         await page.selectOption('#optimizer-search-method', method);
         const sideways = await page.$$eval('.side-pane, #optimizer-panel, #builder-panel', panes => panes.filter(p => p.offsetParent && p.scrollWidth > p.clientWidth + 1).map(p => p.id || p.className));
@@ -53,8 +53,9 @@ const tileLayout = () => {
     // Selecting a part keeps the list where it was.
     const scrolled = await browser.newPage({viewport: {width: 1440, height: 900}});
     await scrolled.goto(url, {waitUntil: 'domcontentloaded'}); await ready(scrolled);
+    await scrolled.click('#builder-tab');
     await scrolled.click('[data-slot="3"]');
-    await scrolled.waitForFunction(() => !document.querySelector('#parts-list').textContent.includes('Comparing stats'));
+    await scrolled.waitForFunction(() => document.querySelector('#parts-list [data-part]') && !document.querySelector('#parts-list').textContent.includes('Comparing stats'));
     const scrollBefore = await scrolled.$eval('#parts-list', list => list.scrollTop = Math.round((list.scrollHeight - list.clientHeight) / 2));
     const midPart = await scrolled.$eval('#parts-list', list => [...list.querySelectorAll('[data-part]')]
       .find(card => card.getBoundingClientRect().top > list.getBoundingClientRect().top + 100).dataset.part);
@@ -69,6 +70,7 @@ const tileLayout = () => {
     const mobile = await browser.newPage({viewport: {width: 390, height: 844}});
     mobile.on('pageerror', e => errors.push(e.message));
     await mobile.goto(url, {waitUntil: 'domcontentloaded'}); await ready(mobile);
+    await mobile.click('[data-pane=weapon]');
     const visible = id => mobile.evaluate(id => getComputedStyle(document.getElementById(id)).display !== 'none', id);
     assert.equal(await visible('slots-top'), false, 'Core attachments hides rails & optics');
     assert.equal(await visible('slots-bottom'), true);
@@ -86,6 +88,9 @@ const tileLayout = () => {
     const labels = await page.$$eval('#stats dt', rows => rows.map(row => row.textContent));
     assert(labels.length > 20);
     assert.deepEqual(labels.filter(label => /[a-z][A-Z]|_/.test(label)), [], 'stat labels come from the registry, not raw keys');
+    // A card shows its two main rows until all are asked for.
+    assert.deepEqual(await page.$$eval('.stat-overview', cards => cards.map(card => [...card.querySelectorAll('.stat-row')].filter(row => row.offsetParent).length <= 2)), [true, true, true, true]);
+    await page.click('#all-stats');
     // Values line up: within a card, every row's nth value starts at the same x.
     const edges = await page.$$eval('.stat-overview', cards => cards.map(card => [0, 1, 2].map(n => new Set([...card.querySelectorAll('.stat-row dl')]
       .map(dl => dl.children[n]).filter(Boolean).map(cell => Math.round(cell.getBoundingClientRect().left))).size)));
@@ -97,7 +102,7 @@ const tileLayout = () => {
     // The weapon's own stats are large and sit beside its name, above the sockets, in both views.
     for (const view of ['#gun-view', '#pattern-view', '#gun-view']) {
       await page.click(view);
-      const facts = await page.$$eval('.workbench-heading #weapon-facts>div', cells => cells.map(cell => [cell.querySelector('span').firstChild.textContent.trim(),
+      const facts = await page.$$eval('.gun-bar #weapon-facts>div', cells => cells.map(cell => [cell.querySelector('span').firstChild.textContent.trim(),
         parseFloat(getComputedStyle(cell.querySelector('strong')).fontSize) >= 20 && cell.getBoundingClientRect().height > 0]));
       assert.deepEqual(facts, ['Damage', 'Fire rate', 'Velocity', 'Magazine', 'Range'].map(label => [label, true]), view);
     }
@@ -106,7 +111,7 @@ const tileLayout = () => {
 
     // Header and About: one About entry point with the four source links; no tab tag.
     assert.equal(await page.$('header .source-link'), null);
-    assert.equal(await page.textContent('#optimizer-tab'), 'Optimizer');
+    assert.equal(await page.textContent('#optimizer-tab'), 'Find a build');
     const links = await page.$$eval('#source-notes-dialog .about-links a', anchors => anchors.map(a => a.href));
     assert.deepEqual(links, ['https://dfttk.com/demolition/builder', 'https://github.com/AVA-2568/delta-gun-tierlist', 'https://deltaforceapi.com/', 'https://github.com/teammate165/df-weapon-optimizer']);
     checks.push('About links and header');
@@ -139,7 +144,7 @@ const tileLayout = () => {
     await ready(page);
     checks.push('sight risers: raised sight label and row');
 
-    for (const [open, dialog] of [['#choose-weapon', '#weapon-dialog'], ['#open-saved-builds', '#saved-builds-dialog'], ['#open-source-notes', '#source-notes-dialog']]) {
+    for (const [open, dialog] of [['[data-choose-weapon]:visible', '#weapon-dialog'], ['#open-saved-builds', '#saved-builds-dialog'], ['#open-source-notes', '#source-notes-dialog']]) {
       await page.click(open);
       assert(await page.$eval(dialog, d => d.open));
       await page.mouse.click(4, 4);
@@ -158,7 +163,7 @@ const tileLayout = () => {
     assert.deepEqual(await primaries(), [], 'nothing to equip yet');
     const tunable = '[data-part="13030000109"]';
     await page.click(tunable);
-    await page.waitForFunction(() => /Equip to calibrate/.test(document.querySelector('#tuning').textContent) && !document.querySelector('#calibration').hidden);
+    await page.waitForFunction(() => /Equip it to tune it/.test(document.querySelector('#tuning').textContent) && !document.querySelector('#calibration').hidden);
     assert.deepEqual(await primaries(), ['equip']);
     await page.click('#equip'); await ready(page);
     assert.deepEqual(await primaries(), []);
@@ -169,28 +174,28 @@ const tileLayout = () => {
     // A quick drag: every position fires, and only the last one may stick.
     await sliders[0].evaluate(input => { for (const v of [input.min, input.max, input.min, input.max]) { input.value = v; input.dispatchEvent(new Event('input', {bubbles: true})); } });
     await page.waitForFunction(() => document.querySelector('#tuning-effects .benefit, #tuning-effects .loss'));
-    await page.waitForFunction(() => /updated live/.test(document.querySelector('#status').textContent));
+    await page.waitForFunction(() => /Tuning updated/.test(document.querySelector('#status').textContent));
     assert.notEqual(await page.textContent('#stats'), statsBefore, 'Performance follows the slider');
     assert.equal(await sliders[0].evaluate(input => input.value === input.max && input.isConnected), true, 'the slider stays put during live updates');
     const effects = await page.$$eval('#tuning-effects span', all => all.map(e => [e.className, e.textContent]));
     assert(effects.every(([tone, text]) => ['benefit', 'loss', 'neutral'].includes(tone) && /[+-]?\d/.test(text) && !/ [+-]?0( |$)/.test(text)), JSON.stringify(effects));
     const ads = effects.find(([, text]) => /^ADS time/.test(text));
     if (ads) assert.equal(ads[0], /\+/.test(ads[1]) ? 'loss' : 'benefit', 'a slower ADS is a loss');
-    assert.match(await page.textContent('[data-slot="1"] .tile-tune'), /^Tune /);
+    assert.match(await page.textContent('[data-slot="1"] .tile-tune'), /^Tuning /);
     // Another slot takes the section with it; coming back restores the tuning.
     await page.click('[data-slot="5"]');
     assert(await page.$eval('#calibration', c => c.hidden));
     await page.click('[data-slot="1"]');
     await page.waitForFunction(() => document.querySelector('#tuning-effects .benefit, #tuning-effects .loss'));
     await page.click('#reset-tuning');
-    await page.waitForFunction(() => /^Default tuning/.test(document.querySelector('#tuning-effects').textContent) && /updated live/.test(document.querySelector('#status').textContent));
+    await page.waitForFunction(() => /^Default tuning/.test(document.querySelector('#tuning-effects').textContent) && /Tuning updated/.test(document.querySelector('#status').textContent));
     assert.equal(await page.textContent('#stats'), statsBefore, 'Reset tuning returns to the default stats');
     checks.push('calibration beside the parts list');
 
     // Attachment effects wrap: no part row or effect is cut, down to phone width.
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await page.setViewportSize({width, height});
-      if (width < 761) await page.click('.mobile-nav [data-pane=weapon]');
+      if (width < 761) await page.click('[data-pane=weapon]');
       await page.click('[data-slot="4/8"]');
       await page.waitForFunction(() => document.querySelectorAll('[data-part-changes] .benefit').length > 3);
       const clipped = await page.$$eval('#parts-list :is(.part-card,.part-copy,.part-name,.part-changes,.part-changes span)', all => all
@@ -204,14 +209,14 @@ const tileLayout = () => {
 
     // A part's tooltip compares unit kick sizes, never the legacy kick ratio (weapons with kick data).
     await page.click('[data-slot="2/6"]');
-    await page.hover('#parts-list [data-part]:nth-child(3)');
+    await page.hover('#parts-list :nth-child(3 of [data-part])');
     await page.waitForSelector('#part-tooltip table');
     const compared = await page.textContent('#part-tooltip');
     assert.match(compared, /random kick/); assert.doesNotMatch(compared, /Kick scale/);
     checks.push('tooltip kick rows');
 
     // Sub stat limits leave out fire rate and the gun kick scales; Custom keeps fire rate.
-    await page.click('#optimizer-tab');
+    await openSettings(page);
     assert.equal(await page.textContent('#detail-title'), 'Sub stat limits');
     const offered = async picker => page.$$eval(`${picker} option`, options => options.map(o => o.value));
     const retired = ids => ids.filter(id => ['fireRate', 'gunKickHorizontal', 'gunKickVertical'].includes(id));
@@ -221,14 +226,14 @@ const tileLayout = () => {
     const groups = picker => page.$$eval(`${picker} optgroup`, all => all.map(g => g.label));
     assert.deepEqual(await groups('#stat-picker'), ['Control', 'Handling', 'Stability', 'Accuracy', 'Range']);
     assert.deepEqual(await groups('#custom-objective-add'), ['Control', 'Handling', 'Stability', 'Accuracy', 'Range', 'Weapon']);
-    await page.selectOption('#optimizer-preset', 'custom');
+    await pickGoal(page, 'custom');
     await page.selectOption('#custom-objective-add', 'adsTime');
     await page.click('#custom-objective-list .custom-objective-direction');
     await page.selectOption('#custom-objective-add', 'adsSpeed');
     assert.deepEqual(await page.$$eval('#custom-objective-list li', all => all.map(li => [li.dataset.stat, li.dataset.direction])), [['adsTime', 'higher'], ['adsSpeed', 'lower']]);
     assert(await page.$eval('#optimizer-weight-error', e => e.hidden), 'no conflict');
     for (let i = 0; i < 2; i++) await page.click('#custom-objective-list .custom-objective-remove');
-    await page.selectOption('#optimizer-preset', 'recoil');
+    await pickGoal(page, 'recoil');
     assert.deepEqual(await primaries(), ['generate']);
     // The weight-limit checkbox sits on its label's line, and readouts do not look like buttons.
     await page.click('#optimizer-weights>summary');
@@ -239,28 +244,31 @@ const tileLayout = () => {
       [['kept-count', 'none'], ['excluded-count', 'none'], ['lock', 'solid'], ['solution-badge', 'none']]);
     checks.push('sub stat pickers, checkbox line, readout vs control');
 
-    // Optimizer panel: kept/excluded counts and group summaries.
+    // Optimizer panel: kept/excluded counts and what the search says.
     await page.click('[data-slot="2/6"]');
-    await page.dblclick('#parts-list [data-part]:nth-child(2)');
+    await page.dblclick('#parts-list :nth-child(2 of [data-part])');
     await ready(page);
     await page.click('#keep-slot');
     await page.click('#optimizer-tab');
     assert.equal(await page.textContent('#kept-count'), '1 slot kept');
     assert.equal(await page.textContent('#excluded-count'), '0 parts excluded');
     assert.equal(await page.textContent('#lock'), 'Release all kept');
-    assert.equal(await page.textContent('#requirements-summary'), '1 kept · Fire rate kept');
+    assert.equal(await page.textContent('#more-summary'), '1 slot kept');
+    const says = () => page.textContent('#search-says');
+    assert.doesNotMatch(await says(), /laser|Suppressed/);
     assert(!await page.isChecked('#exclude-lasers'));  // lasers allowed by default (user, 2026-12-27)
     assert.match(await page.textContent('#lasers-help'), /PEQ-2 Red Laser-Light Combo/);
-    await page.check('#exclude-lasers');
-    assert.equal(await page.textContent('#requirements-summary'), '1 kept · Fire rate kept · No lasers');
-    await page.uncheck('#exclude-lasers');
+    await page.click('[data-rule=exclude-lasers] [data-on="1"]');
+    assert.match(await says(), /No lasers\./);
+    await page.click('[data-rule=exclude-lasers] [data-on=""]');
     // Part rules: each i button shows the parts its switch covers; Suppressed only is off by default.
     assert(!await page.isChecked('#require-suppressor'));
     await page.click('[data-rule-info=suppressor-help]');
     assert.match(await page.textContent('#optimizer-score-tooltip'), /Whisper Tactical Suppressor/);
-    await page.click('label[for=require-suppressor]');
-    assert.equal(await page.textContent('#requirements-summary'), '1 kept · Fire rate kept · Suppressed');
-    await page.uncheck('#require-suppressor');
+    await page.click('[data-rule=require-suppressor] [data-on="1"]');
+    assert(await page.isChecked('#require-suppressor'));
+    assert.match(await says(), /Suppressed\./);
+    await page.click('[data-rule=require-suppressor] [data-on=""]');
     await page.click('#clear-optimizer-constraints');
     assert.equal(await page.textContent('#kept-count'), '0 slots kept');
     assert(await page.$eval('#clear-optimizer-constraints', b => b.hidden));
@@ -268,7 +276,7 @@ const tileLayout = () => {
     await ready(page);
     await page.click('#optimizer-tab');
     assert.equal(await page.$eval('#source-notes-dialog', d => d.textContent.includes('Model notes')), false, 'About has no model notes');
-    checks.push('optimizer kept/excluded counts, Clear, summaries; About without model notes');
+    checks.push('kept/excluded counts, Clear, what the search says; About without model notes');
 
     // Weapons without a kick of their own, even where a part brings one: kick is Not measured, both menus block it, and
     // a kick entry already in the Custom list stops Generate until it is removed.
@@ -279,7 +287,7 @@ const tileLayout = () => {
     const sorted = async picker => (await kickOptions(picker)).sort((a, b) => a[0].localeCompare(b[0]));
     assert.deepEqual(await sorted('#stat-picker'), kicks(false));
     assert.deepEqual(await sorted('#custom-objective-add'), kicks(false));
-    await page.selectOption('#optimizer-preset', 'custom');
+    await pickGoal(page, 'custom');
     await page.selectOption('#custom-objective-add', 'randomKickVertical');
     assert(await page.isEnabled('#generate'));
     for (const id of ['18060000009', '18070000003']) { // M700, .357 Revolver
@@ -294,46 +302,50 @@ const tileLayout = () => {
     await page.selectOption('#custom-objective-add', 'adsTime');
     assert(await page.isEnabled('#generate'));
     await page.click('#custom-objective-list .custom-objective-remove');
-    await page.selectOption('#optimizer-preset', 'recoil');
+    await pickGoal(page, 'recoil');
     await selectWeapon(page, weapon);
-    await page.click('#optimizer-tab');
+    await openSettings(page);
     checks.push('unmeasured kick: stats card, both menus, Custom list');
 
     // Progress bar, folded settings, previewed result on the workbench.
     await page.selectOption('#optimizer-search-method', 'exact_ordinary_staged');
     await page.selectOption('#solver-time-limit', '5');
-    assert.equal(await page.textContent('#search-summary'), 'WASM · 5s');
     await page.click('#generate');
     await page.waitForSelector('#results .search-progress progress[max="5"]');
     assert(await page.$eval('.opt-footer #cancel-generate', b => !b.hidden && b.getBoundingClientRect().bottom <= innerHeight));
     await page.waitForFunction(() => !document.querySelector('#generate').hidden && !document.querySelector('#generate').disabled, null, {timeout: 180000});
-    assert.deepEqual(await page.$$eval('.opt-group', groups => groups.map(g => g.open)), [false, false, false], 'settings fold when results arrive');
+    assert.deepEqual([await page.isVisible('#find-settings'), await page.isVisible('#find-done')], [false, true], 'settings fold when results arrive');
+    assert.match(await page.textContent('#find-picks'), /^Detonation, Low Recoil/);
     const applyBox = await page.$eval('[data-apply]', b => { const r = b.getBoundingClientRect(), p = document.getElementById('optimizer-panel').getBoundingClientRect(); return {bottom: r.bottom, panel: p.bottom}; });
     assert(applyBox.bottom <= applyBox.panel, 'Apply build visible without scrolling');
     assert.deepEqual(await primaries(), ['Apply build'], 'one next action once a build can be applied');
     assert.equal(await page.textContent('#generate'), 'Search again');
     assert.equal(await page.$eval('.search-details', d => d.open), false);
-    assert.match(await page.textContent('.search-details summary'), /^Search details · [\d.]+ s elapsed$/);
+    assert.match(await page.textContent('.search-details summary'), /^Search details, [\d.]+ s$/);
     assert.match(await page.textContent('.solution-context'), /Proven optimal|Best found/);
+    await page.waitForSelector('#build-parts li');
+    assert.equal(await page.$('#results .stat-overview, #results dl'), null, 'the totals are under Performance only');
     await page.waitForFunction(() => document.querySelector('#gun-canvas').classList.contains('solution-preview'));
     assert(await page.$$eval('#gun-canvas .slot-tile.changed', tiles => tiles.length) > 0, 'previewed attachments shown on tiles');
     // A full build adds sockets (the stock's cheek rest) that the default build lacks.
     for (const [width, height] of [[1366, 768], [1024, 768], [1440, 900]]) {
       await page.setViewportSize({width, height});
       const full = await page.evaluate(tileLayout);
-      assert(await page.evaluate(() => { const top = s => document.querySelector(s).getBoundingClientRect(); return top('#gun-view').top < top('#choose-weapon').bottom && top('#weapon-facts').top < top('#choose-weapon').bottom; }), `picker, stats and view buttons share one row at ${width}`);
+      assert(await page.evaluate(() => { const top = s => document.querySelector(s).getBoundingClientRect(); return top('.gun-bar').bottom <= top('#gun-canvas').top + 1; }), `the gun bar sits above the gun at ${width}`);
       assert.deepEqual([full.overlaps, full.outside], [[], []], `${width}x${height} full build's socket tiles`);
     }
-    assert.match(await page.textContent('#cap'), /^PREVIEW · /);
+    assert(await page.$eval('#cap', cap => cap.classList.contains('preview')), 'the budget is the previewed build\'s');
     assert.equal(await page.$eval('#solution-badge', b => b.hidden), false);
+    await page.click('.search-details summary');
     await page.hover('.result-score-info');
-    assert.match(await page.textContent('#optimizer-score-tooltip'), /default build is 0/);
+    assert.match(await page.textContent('#optimizer-score-tooltip'), /stock gun, which scores 0/);
     await page.click('#builder-tab');
-    assert.equal(await page.$$eval('#gun-canvas .slot-tile.changed', tiles => tiles.length), 0, 'Builder tab shows the equipped build');
-    assert.doesNotMatch(await page.textContent('#cap'), /PREVIEW/);
+    assert.equal(await page.$$eval('#gun-canvas .slot-tile.changed', tiles => tiles.length), 0, 'Edit by hand shows the equipped build');
+    assert(!await page.$eval('#cap', cap => cap.classList.contains('preview')));
     await page.click('#optimizer-tab');
-    await page.click('#requirements-group>summary');
-    assert(await page.$eval('#requirements-group', g => g.open), 'a folded group reopens');
+    await page.click('#change-settings');
+    assert(await page.isVisible('#fire-rows'), 'Change reopens the settings');
+    assert(await page.isVisible('[data-apply]'), 'and keeps the result');
     checks.push('progress bar, settings fold, solution preview on workbench, relative score info');
     await page.click('#save-result-build');
     await page.fill('#save-build-name', 'UI audit exact result');
@@ -358,13 +370,13 @@ const tileLayout = () => {
     await shared.waitForFunction(() => !document.querySelector('#import-code-dialog').open, null, {timeout: 60000});
     await ready(shared);
     assert.equal(await shared.inputValue('#mode'), 'bd', 'the code\'s mode label picks the mode');
-    assert.equal(await shared.textContent('#weapon-name'), 'AN-94 Assault Rifle');
-    assert.match(await shared.textContent('#status'), new RegExp(`^Imported build code ${fixture.code} in Detonation`));
+    assert.equal(await shared.textContent('[data-weapon-name]'), 'AN-94 Assault Rifle');
+    assert.match(await shared.textContent('#status'), new RegExp(`^Imported ${fixture.code} in Detonation`));
     checks.push('build-code import: full code text, mode from its label, prices.json fallback');
 
-    await shared.selectOption('#mode', 'sol'); await ready(shared);
+    await shared.click('#optimizer-tab'); await pickMode(shared, 'sol');
     await shared.click('#choose-weapon'); await shared.click('[data-weapon="18040000004"]');
-    await shared.waitForFunction(() => document.querySelector('#weapon-name').textContent.startsWith('QJB')); await ready(shared);
+    await shared.waitForFunction(() => document.querySelector('[data-weapon-name]').textContent.startsWith('QJB')); await ready(shared);
     const magazines = async () => { await shared.click('[data-slot="5"]'); return shared.$$eval('#parts-list [data-part]', cards => cards.map(c => c.dataset.part)); };
     assert(!(await magazines()).includes('13120000380'), 'legacy HVK Windrage hidden by default');
     await shared.check('#allow-legacy'); await ready(shared);
@@ -380,61 +392,45 @@ const tileLayout = () => {
     const ops = await browser.newPage({viewport: {width: 1440, height: 900}});
     ops.on('pageerror', e => errors.push(e.message));
     await ops.goto(url, {waitUntil: 'domcontentloaded'}); await ready(ops);
-    await ops.selectOption('#mode', 'sol'); await ready(ops);
+    await pickMode(ops, 'sol');
     assert.match(await ops.innerText('#price-note'), /daily at 5:30 AM \(UTC\+7\)/);
     const pick = async (id, name) => {
       await ops.click('#choose-weapon'); await ops.click(`[data-weapon="${id}"]`);
-      await ops.waitForFunction(name => document.querySelector('#weapon-name').textContent.startsWith(name), name); await ready(ops);
+      await ops.waitForFunction(name => document.querySelector('[data-weapon-name]').textContent.startsWith(name), name); await ready(ops);
       await ops.click('#optimizer-tab');
     };
     await pick('18020000003', 'Vector');
-    await ops.selectOption('#optimizer-preset', 'recoil');
+    await pickGoal(ops, 'recoil');
     assert.equal(await ops.textContent('label[for="budget-0"]'), 'Budget');
     assert.equal(await ops.inputValue('#budget-0'), '500000');
     assert.equal(await ops.textContent('#budget-help'), 'Includes the weapon');
     await ops.click('#generate');
     await ops.waitForSelector('.result-picker', {timeout: 60000});
-    assert.deepEqual(await ops.$$eval('.result-picker button', b => b.map(x => x.textContent)), ['Max', 'Alternate 1', 'Alternate 2']);
+    assert.deepEqual(await ops.$$eval('.result-picker button', b => b.map(x => x.firstChild.textContent)), ['Max', 'Alternate 1', 'Alternate 2']);
     const number = text => Number(text.replace(/[^\d]/g, ''));
     for (const index of [0, 1, 2]) {
       await ops.click(`[data-result="${index}"]`);
-      const cost = await ops.$eval('[aria-label="Build cost"]', cell => ({total: cell.querySelector('strong').textContent, split: cell.querySelector('small').textContent}));
-      const [weapon, parts] = cost.split.split('+').map(number);
-      assert(weapon > 0 && weapon + parts === number(cost.total) && number(cost.total) <= 500000, JSON.stringify(cost));
+      const total = number(await ops.textContent(`[data-result="${index}"] small`));
+      const [weapon, parts] = (await ops.$$eval('#results > .helper', all => all.map(p => p.textContent).find(text => text.startsWith('Gun ')))).split('+').map(number);
+      assert(weapon > 0 && weapon + parts === total && total <= 500000, `${weapon} + ${parts} = ${total}`);
       const versus = await ops.$('#alternate-result');
       assert.equal(Boolean(versus), index > 0);
       const quick = await ops.$('#quick-result');
-      assert.match(await quick.textContent(), /^Recoil feels -?[\d.]+% stronger than the lowest possible · ADS time \d+ → \d+ ms · ADS movement [\d.]+ → [\d.]+ m\/s$/);
+      assert.match(await quick.textContent(), /^Recoil feels -?[\d.]+% stronger than the lowest possible\. In return, ADS time goes from \d+ to \d+ ms and ADS movement from [\d.]+ to [\d.]+ m\/s\.$/);
       if (versus) assert(parseInt(await versus.textContent(), 10) >= 3);
     }
-    // The reminder above Generate names the sight and the magazine until each is kept; a kept riser is not a sight.
-    const reminder = (id = '#sight-reminder') => ops.$eval(id, p => p.getBoundingClientRect().height > 0);
-    assert.equal(await reminder(), true, 'no sight kept');
-    assert.equal(await reminder('#magazine-reminder'), true, 'no magazine kept');
-    assert.deepEqual(await ops.$$eval('.opt-group>summary h3', titles => titles.filter(h => h.scrollWidth > h.clientWidth).map(h => h.textContent)), [],
-      'a long hint does not cover its group title');
+    // A sight kept by hand is a sight pick too; a kept riser alone is not.
     const keep = async item => {
       await ops.click('#builder-tab'); await ops.click('[data-slot="11"]'); await ops.click(`[data-part="${item}"]`);
       await ops.waitForSelector('#equip:not([disabled])'); await ops.click('#equip'); await ready(ops);
       if (await ops.getAttribute('#keep-slot', 'aria-pressed') !== 'true') await ops.click('#keep-slot');
-      await ops.click('#optimizer-tab');
+      await openSettings(ops);
     };
     await keep('13210000013');
-    assert.equal(await reminder(), true, 'a kept riser is not a sight');
+    assert.equal(await ops.getAttribute('#choose-sight', 'aria-pressed'), 'false', 'a kept riser is not a sight');
     await keep('13110000040');
-    assert.equal(await reminder(), false, 'a sight is kept');
-    // Its button leads to the slot, then keeps what is equipped there.
-    await ops.click('#magazine-reminder button');
-    assert.equal(await ops.textContent('#slot-title'), 'Magazine');
-    await ops.click('#parts-list [data-part]:not([data-part=""])');
-    await ops.waitForSelector('#equip:not([disabled])'); await ops.click('#equip'); await ready(ops);
-    await ops.click('#optimizer-tab');
-    assert.match(await ops.textContent('#magazine-reminder'), /is not kept/);
-    await ops.click('#magazine-reminder button');
-    assert.equal(await reminder('#keep-reminder'), false, 'both are kept');
-    assert.equal(await ops.textContent('#kept-count'), '2 slots kept');
+    assert.equal(await ops.getAttribute('#choose-sight', 'aria-pressed'), 'true', 'a sight is kept');
     // A budget below the weapon's own price.
-    await ops.click('#requirements-group > summary');
     await ops.fill('#budget-0', '1000');
     await ops.click('#generate');
     await ops.waitForFunction(() => /over your budget of 1,000/.test(document.querySelector('#results').textContent));

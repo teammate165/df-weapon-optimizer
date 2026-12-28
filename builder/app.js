@@ -629,7 +629,8 @@ function updateOptimizerSummaries(){
 function foldSettings(open){$('find-settings').hidden=!open;$('find-done').hidden=open;if(open)findBuild.render();$('optimizer-panel').scrollTop=0;}
 $('change-settings').onclick=()=>{foldSettings(true);$('choose-weapon').focus();};
 function conflictText(list){
- const second=list.find((_,i)=>familyConflict(list.slice(0,i+1))),first=list.find(entry=>familyConflict([entry,second]));
+ const second=list.find((_,i)=>familyConflict(list.slice(0,i+1)));if(!second)return '';
+ const first=list.find(entry=>familyConflict([entry,second]));
  return t('{first} and {second} pull against each other: stats of one family improve together.',{first:customStatLabel(first.stat),second:customStatLabel(second.stat)});
 }
 $('optimizer-panel').addEventListener('input',updateOptimizerSummaries);
@@ -883,7 +884,7 @@ function renderSavedBuilds(){
 }
 async function loadSavedBuild(id){
  setBusy(true);$('saved-build-status').textContent=t('Loading the build…');
- try{const saved=savedBuilds.read(id);await applyBuild(saved.build,'This build no longer matches the catalog. The saved copy was kept.');status(`${t('Loaded {name}.',{name:saved.name})} ${t(savedScoringNote(saved.build).trim())}`);}
+ try{const saved=savedBuilds.read(id);await applyBuild(saved.build,t('This build no longer matches the catalog. The saved copy was kept.'));status(`${t('Loaded {name}.',{name:saved.name})} ${t(savedScoringNote(saved.build).trim())}`);}
  catch(error){$('saved-build-status').textContent=t(error.message);}finally{setBusy(false);}
 }
 async function applyBuild(build,mismatch){
@@ -926,7 +927,7 @@ $('import-code-form').onsubmit=async event=>{
  try{
   const {code,label,mode}=parseBuildCode($('import-code').value);
   const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json',location.href)});
-  await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},'The Workshop could not mount every part of this build.');
+  await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},t('The Workshop could not mount every part of this build.'));
   $('import-code-dialog').close();$('import-code').value='';
   status(t('Imported {code} in {mode}.',{code,mode:modeName($('mode').value)})+(label&&!mode?' '+t('The mode "{mode}" is not known here, so the current one was kept.',{mode:label}):''));
  }catch(error){$('import-code-status').textContent=t(error.message);}finally{setBusy(false);}

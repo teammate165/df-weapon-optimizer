@@ -108,7 +108,7 @@ export function createFindBuild(page) {
   const mountName = option => option.config.length ? option.config.map(row => page.names.full(row.itemId)).join(' + ') : t('On the gun');
 
   let entry = null;
-  function drawSights() {
+  function drawMounts() {
     const base = mount.config[0]?.itemId, first = offer.mounts.filter(option => option.config.length < 2);
     const stack = base ? offer.mounts.filter(option => option.config[0]?.itemId === base) : [];
     const button = (option, on, label) => `<button type="button" data-mount="${esc(option.id)}" aria-pressed="${on}">${esc(label)}<small>${esc(t('{n} sights', {n: option.sights.length}))}</small></button>`;
@@ -116,14 +116,23 @@ export function createFindBuild(page) {
     $('sight-mount').innerHTML = first.map(option => button(option, option.config[0]?.itemId === base, mountName(option))).join('');
     $('sight-stack').hidden = stack.length < 2;
     $('sight-stack').innerHTML = stack.map(option => button(option, option === mount, option.config.length < 2 ? t('Nothing on top') : '+ ' + page.names.full(option.config.at(-1).itemId))).join('');
+  }
+  function sightCards() {
     const chosen = sight();
-    $('sight-list').innerHTML = mount.sights.filter(id => matches($('sight-search').value, page.names.full(id), page.names.english(id)))
+    return mount.sights.filter(id => matches($('sight-search').value, page.names.full(id), page.names.english(id)))
       .map(id => page.card(id, mount.sightPath, entry, chosen?.mount === mount && chosen.id === id)).join('') || `<p class="helper">${esc(t('No matching sights.'))}</p>`;
   }
+  const drawSights = () => { $('sight-list').innerHTML = sightCards(); };
   async function showMount(option) {
-    mount = option; entry = null; drawSights();
+    mount = option; entry = null; drawMounts(); drawSights();
     const found = await page.compare(option.config, option.sightPath).catch(() => null);
-    if (mount === option && $('sight-dialog').open) { entry = found; drawSights(); }
+    if (mount !== option || !$('sight-dialog').open) return;
+    entry = found;
+    // Only what is inside the cards changes: a card or button replaced while it is pressed would lose the click.
+    const fresh = document.createElement('template');
+    fresh.innerHTML = sightCards();
+    const cards = $('sight-list').querySelectorAll('[data-part]');
+    fresh.content.querySelectorAll('[data-part]').forEach((card, i) => cards[i].replaceChildren(...card.childNodes));
   }
   function chooseSight() {
     $('sight-search').value = '';

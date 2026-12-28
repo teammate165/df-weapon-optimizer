@@ -42,12 +42,22 @@ exports.selectWeapon = async (page, weaponId, mode) => {
     document.getElementById('stats').innerHTML !== old, before.stats, {timeout: 120000});
 };
 
-// One search through the page: opens the optimizer and its folded settings, sets what is given, waits for the end.
+// Show every setting of Find a build: the tab, the settings a result folds away, and More options.
+exports.openSettings = async page => {
+  await page.click('#optimizer-tab');
+  if (await page.isVisible('#change-settings')) await page.click('#change-settings');
+  if (!await page.$eval('#more-options', details => details.open)) await page.click('#more-options > summary');
+};
+/** Pick the goal ('allround', 'recoil', 'custom') or the game mode ('bd', 'sol', 'mp') with its button. */
+exports.pickGoal = async (page, goal) => { await page.click(`[data-goal="${goal}"]`); };
+exports.pickMode = async (page, mode) => { await page.click(`[data-mode="${mode}"]`); await workshopReady(page); };
+
+// One search through the page: opens the search and its folded settings, sets what is given, waits for the end.
 // Returns the text of the whole result, its context line (build and proof status) and the solver details.
 exports.runSearch = async (page, {preset, method, seconds, timeout = 180000} = {}) => {
-  await page.click('#optimizer-tab');
-  for (const summary of await page.$$('.opt-group:not([open])>summary')) await summary.click();
-  for (const [id, value] of [['optimizer-preset', preset], ['optimizer-search-method', method], ['solver-time-limit', seconds]]) {
+  await exports.openSettings(page);
+  if (preset !== undefined) await exports.pickGoal(page, preset);
+  for (const [id, value] of [['optimizer-search-method', method], ['solver-time-limit', seconds]]) {
     if (value !== undefined) await page.selectOption('#' + id, String(value));
   }
   await page.click('#generate');

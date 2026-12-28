@@ -88,7 +88,7 @@ const checks = {
       assert.equal(await bar(), before, 'on Edit by hand');
       await page.click('[data-slot="2"]');
       await page.waitForFunction(() => document.querySelectorAll('[data-part-changes] .loss, [data-part-changes] .benefit').length > 3);
-      await page.click('#parts-list [data-part]:nth-of-type(3)');
+      await page.click('#parts-list :nth-child(3 of [data-part])');
       await page.waitForSelector('#equip:not([hidden]):not([disabled])');
       assert.equal(await bar(), before, `with a preview at ${width}px`);
       assert.match(await page.textContent('#status'), /^(Trying|Đang thử) /);
@@ -227,6 +227,12 @@ const checks = {
       return (await texts(page, '#sight-list [data-part]')).length;
     };
     const all = await listed(), start = await box();
+    // The comparison numbers arrive in place: a button redrawn while it is pressed would lose the click.
+    await page.click('#sight-mount button');
+    await page.$$eval('#sight-dialog :is([data-mount], [data-part])', buttons => buttons.forEach(button => { button.dataset.seen = 1; }));
+    assert.match(await page.textContent('#sight-list'), /Comparing/);
+    await page.waitForFunction(() => !/Comparing/.test(document.querySelector('#sight-list').textContent));
+    assert.equal(await page.$$eval('#sight-dialog :is([data-mount], [data-part]):not([data-seen])', buttons => buttons.length), 0);
     // Closing changes nothing.
     await page.keyboard.press('Escape');
     assert.equal(await page.$eval('#sight-dialog', d => d.open), false);

@@ -1,5 +1,5 @@
 const {chromium}=require('../.scratch/browser-qa/node_modules/playwright');
-const {requireSite}=require('./site_check.cjs');
+const {requireSite,openSettings,pickGoal}=require('./site_check.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 
@@ -21,11 +21,11 @@ const fs=require('node:fs/promises');
   await idle();
   // Gun Stability is hidden everywhere (2026-12-07): not in the stats pane, the summary or the weight labels.
   assert.doesNotMatch(await page.locator('body').innerText(),/Gun Stability/);
-  await page.click('#optimizer-tab');
+  await openSettings(page);
   // All-Round is the default (user, 2026-12-28); the weights belong to Low Recoil.
   assert.equal(await page.locator('#optimizer-preset').inputValue(),'allround');
   assert(await page.locator('#optimizer-weights').isHidden());
-  await page.selectOption('#optimizer-preset','recoil');
+  await pickGoal(page,'recoil');
   await page.locator('#optimizer-weights summary').click();
   assert.match(await page.locator('#optimizer-weights').innerText(),/^Kick$/m);
   assert.doesNotMatch(await page.locator('body').innerText(),/Gun Stability/);
@@ -44,7 +44,7 @@ const fs=require('node:fs/promises');
   assert.deepEqual(await values(),[38,23,39]);
   assert(await page.locator('#generate').isEnabled());
   // Highest Agility was removed (2026-12-21): Lowest Recoil is the only weighted preset.
-  assert.equal(await page.locator('#optimizer-preset option[value="agility"]').count(),0);
+  assert.equal(await page.locator('[data-goal="agility"]').count(),0);
   await page.click('#reset-optimizer-weights');
   assert.deepEqual(await values(),[60,15,25]);
   await number('pattern').fill('100');
@@ -96,9 +96,9 @@ const fs=require('node:fs/promises');
     await page.click('#keep-slot');
     assert.equal(await page.locator('#keep-slot').getAttribute('aria-pressed'),'true');
    }
-   await page.click('#optimizer-tab');
+   await openSettings(page);
    await page.setViewportSize(preset==='recoil'?{width:1440,height:900}:{width:390,height:844});
-   await page.selectOption('#optimizer-preset',preset);
+   await pickGoal(page,preset);
    await number(Object.keys(settings).find(metric=>settings[metric]===100)).fill('100');
    assert(await page.locator('#optimizer-weights[open]').isVisible());
    assert(await page.locator('#optimizer-weight-sliders input').evaluateAll(inputs=>inputs.every(input=>{
@@ -107,8 +107,8 @@ const fs=require('node:fs/promises');
    })));
    await page.selectOption('#optimizer-passes','6');
    await page.locator('#minimum-handling').fill('25');
-   assert(await page.isChecked('#exclude-fire-timing'));  // on by default (user, 2026-12-25)
-   assert.match(await page.locator('#fire-timing-help').innerText(),/Silent Suppressor/);
+   // Fire-rate parts stay out until they are picked.
+   assert.match(await page.locator('#fire-rows').innerText(),/Silent Suppressor/);
    await page.click('#generate');
    await page.locator('[data-apply]').waitFor({timeout:180000});
    await idle();
@@ -182,9 +182,9 @@ const fs=require('node:fs/promises');
    assert.notEqual(replay[1].optimization.score,replay[0].optimization.score);
    assert.equal(replay[2].optimization,undefined);
    assert.deepEqual(replay[2].build.config,exported.request.config);
-   await page.click('#optimizer-tab');
-   // Results fold the settings groups; reopen them as a user would.
-   for(const group of await page.$$('.opt-group:not([open])>summary'))await group.click();
+   await openSettings(page);
+
+
    await page.click('#reset-optimizer-weights');
    if(preset==='recoil')await method.selectOption('exact_ordinary_staged');
    await page.click('#builder-tab');
@@ -193,7 +193,7 @@ const fs=require('node:fs/promises');
    await idle();
    await page.locator('[data-slot="38"]').click();
    assert.equal(await page.locator('#keep-slot').getAttribute('aria-pressed'),'true');
-   await page.click('#optimizer-tab');
+   await openSettings(page);
    assert.equal(await page.locator('#optimizer-preset').inputValue(),preset);
    assert.deepEqual(await values(),preset==='recoil'? [settings.pattern,settings.kick,settings.camera] : Object.values(settings));
    assert.equal(await method.inputValue(),'coordinate_passes');

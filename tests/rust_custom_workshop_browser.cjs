@@ -7,7 +7,7 @@
 // Starts tools/builder_server.py (live site + local solver) on a spare port unless LOCAL_SITE_URL names a running server. The Pages check runs
 // when STATIC_SITE_URL names a served export (tools/run_tests.py --browser sets it).
 const assert = require('node:assert/strict');
-const {runSearch} = require('./site_check.cjs');
+const {runSearch, openSettings, pickGoal, pickMode} = require('./site_check.cjs');
 const {spawn} = require('node:child_process');
 const path = require('node:path');
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
@@ -47,16 +47,16 @@ async function run() {
     await page.locator('#weapon-search').fill(M4A1);
     await page.locator(`[data-weapon="${M4A1}"]`).click();
     await idle();
-    await page.locator('#mode').selectOption('bd');
+    await pickMode(page, 'bd');
     await idle();
-    await page.locator('#optimizer-tab').click();
-    for (const summary of await page.$$('.opt-group:not([open])>summary')) await summary.click();
+    await openSettings(page);
+
 
     // Custom runs on either exact search. Coordinate passes cannot solve it, so choosing Custom moves off it to WASM.
     const method = page.locator('#optimizer-search-method');
-    await page.locator('#optimizer-preset').selectOption('recoil');
+    await pickGoal(page, 'recoil');
     await method.selectOption('coordinate_passes');
-    await page.locator('#optimizer-preset').selectOption('custom');
+    await pickGoal(page, 'custom');
     assert.equal(await method.inputValue(), 'exact_ordinary_staged');
     assert(await method.locator('option[value="coordinate_passes"]').isDisabled());
     await method.selectOption('rust');
@@ -73,7 +73,7 @@ async function run() {
     assert(await page.locator('#generate').isEnabled(), 'same-way Handling entries run');
     await adsSpeed.locator('.custom-objective-direction').click();
     assert(await page.locator('#generate').isDisabled(), 'a within-family direction mix cannot run');
-    assert.match(await page.locator('#optimizer-weight-error').innerText(), /both are Handling stats/);
+    assert.match(await page.locator('#optimizer-weight-error').innerText(), /pull against each other/);
     await adsSpeed.locator('.custom-objective-remove').click();
     assert(await page.locator('#optimizer-weight-error').isHidden());
 
@@ -116,7 +116,7 @@ async function run() {
 
     // The same list on WASM: the same certified values and cost.
     const shown = () => page.locator('#results').evaluate(el => [el.querySelector('#custom-objective-result').textContent,
-      ...[...el.querySelectorAll('.solution-panel strong')].map(e => e.textContent)]);
+      el.querySelector('.solution-actions ~ *').textContent, el.querySelector('#build-parts').textContent]);
     const generateWasm = async p => {
       const {context, details} = await runSearch(p, {method: 'exact_ordinary_staged', seconds: 120});
       assert.match(details, /^WASM/);
@@ -131,9 +131,9 @@ async function run() {
       const pages = await browser.newPage();
       await pages.goto(process.env.STATIC_SITE_URL, {waitUntil: 'domcontentloaded'});
       await pages.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false' && document.querySelector('.slot-tile'));
-      await pages.locator('#optimizer-tab').click();
+      await openSettings(pages);
       assert.equal(await pages.locator('#optimizer-search-method option[value="rust"]').count(), 0, 'Pages offers Rust (local)');
-      await pages.locator('#optimizer-preset').selectOption('custom');
+      await pickGoal(pages, 'custom');
       await pages.locator('#custom-objective-add').selectOption('hipMaxSpread');
       await generateWasm(pages);
       assert.match(await pages.locator('#custom-objective-result').innerText(), /Maximum hip spread[^·]*1\.88/);
