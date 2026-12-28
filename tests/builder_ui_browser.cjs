@@ -409,7 +409,7 @@ const tileLayout = () => {
     ops.on('pageerror', e => errors.push(e.message));
     await ops.goto(url, {waitUntil: 'domcontentloaded'}); await ready(ops);
     await pickMode(ops, 'sol');
-    assert.match(await ops.innerText('#price-note'), /last hour, updated every 5 minutes/);
+    assert.match(await ops.innerText('#price-note'), /last hour's average trade/);
     const pick = async (id, name) => {
       await ops.click('#choose-weapon'); await ops.click(`[data-weapon="${id}"]`);
       await ops.waitForFunction(name => document.querySelector('[data-weapon-name]').textContent.startsWith(name), name); await ready(ops);

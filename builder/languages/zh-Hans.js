@@ -398,7 +398,7 @@ export default {
   'shots': '发',
   'Source-model coordinates; not measured impacts or camera motion. Mannequin size uses DFTTK distance scaling. Drag it to reposition it.': '模型坐标；并非实测弹着点或镜头运动。假人大小采用 DFTTK 的距离比例。拖动可移动假人。',
   'Loading weapon model...': '正在加载枪械模型…',
-  'Prices: average trade of the last hour, updated every 5 minutes': '价格：最近一小时成交均价，每 5 分钟更新',
+  "Prices: last hour's average trade": '价格：最近一小时成交均价',
   'Performance': '性能',
   'An independent, unofficial attachment builder and optimizer for Delta Force.': '独立、非官方的《三角洲行动》配件搭配与优化工具。',
   'Sources': '来源',

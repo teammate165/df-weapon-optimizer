@@ -400,7 +400,7 @@ export default {
   'shots': 'phát',
   'Source-model coordinates; not measured impacts or camera motion. Mannequin size uses DFTTK distance scaling. Drag it to reposition it.': 'Tọa độ theo mô hình; không phải điểm trúng đo được hay chuyển động camera. Cỡ hình nộm theo tỉ lệ khoảng cách của DFTTK. Kéo để đổi vị trí.',
   'Loading weapon model...': 'Đang tải mô hình súng…',
-  'Prices: average trade of the last hour, updated every 5 minutes': 'Giá: trung bình giao dịch trong giờ qua, cập nhật mỗi 5 phút',
+  "Prices: last hour's average trade": 'Giá: trung bình trong giờ qua',
   'Performance': 'Hiệu năng',
   'An independent, unofficial attachment builder and optimizer for Delta Force.': 'Công cụ lắp phụ kiện và tối ưu cho Delta Force, độc lập và không chính thức.',
   'Sources': 'Nguồn',
