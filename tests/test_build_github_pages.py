@@ -50,5 +50,25 @@ class ClearReleaseTest(unittest.TestCase):
                 build_github_pages.clear_release(folder)
 
 
+class RefreshTest(unittest.TestCase):
+    def test_updates_the_page_and_keeps_solver_and_data(self):
+        root = Path(tempfile.mkdtemp())
+        (root / 'data').mkdir()
+        (root / 'solver.wasm').write_bytes(b'solver')
+        (root / 'data/catalog.json').write_text('{}')
+        (root / 'app.js').write_text('old')
+        for _ in range(2):  # A second refresh starts from versioned files.
+            build_github_pages.refresh(root)
+            self.assertIn('?v=', (root / 'app.js').read_text('utf-8'))
+            self.assertNotRegex((root / 'app.js').read_text('utf-8'), r'\?v=\w+\?v=')
+        self.assertTrue((root / 'data/client_names_vi.json').is_file())
+        self.assertEqual((root / 'solver.wasm').read_bytes(), b'solver')
+        self.assertEqual((root / 'data/catalog.json').read_text(), '{}')
+
+    def test_needs_a_full_export(self):
+        with self.assertRaisesRegex(SystemExit, 'has no solver.wasm, data/catalog.json'):
+            build_github_pages.refresh(Path(tempfile.mkdtemp()))
+
+
 if __name__ == '__main__':
     unittest.main()

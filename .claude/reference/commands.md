@@ -2,15 +2,16 @@
 
 Scripted edits: `sys.path.insert(0, 'tools'); from doc_edit import edit, edit_files, replace_line`; `edit(path, [(old, new), ...])` writes nothing unless every `old` occurs exactly once. Several files go in one `edit_files({path: [(old, new), ...], ...})`, which writes all or none. Chain what depends on the edit with `&&`.
 
-Suites and `verify_rust` take one machine-wide lock (`tools/checks_lock.py`, `.mjs`): a second one prints who holds it and waits. A run with a name filter does not wait, unless it is a browser run.
+Suites and `verify_rust` take one machine-wide lock (`tools/checks_lock.py`, `.mjs`): a second one prints who holds it and waits. A run with a name filter does not wait, unless it is a browser run. Start a long run as a background command and wait for its finish notice; its exit code is the result. A command that runs several checks exits non-zero when any of them fails (`wait $pid || failed=1`).
 
-Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit, weapon-id literals in `tools/`, stylesheet colours and breakpoints, TODO.md may not grow while over 15 KB, no retired glossary terms in added doc lines) runs as the pre-commit hook and in CI on `source`; CI also runs `run_tests.py --portable`.
+Guardrail: `tools/check_syntax.py` (syntax, import resolution via `tools/check_imports.mjs`, word limit, weapon-id literals in `tools/`, stylesheet colours and breakpoints, a second `t` in a module that imports the translation `t`, TODO.md may not grow while over 15 KB, no retired glossary terms in added doc lines) runs as the pre-commit hook and in CI on `source`; CI also runs `run_tests.py --portable`.
 
 ```powershell
 python tools/builder_server.py [--dev]               # http://127.0.0.1:8766: the live site (fresh export, WASM) + Rust (local); --dev serves builder/ raw, searches on the server
 python tools/verify_calibration_reference.py         # (re)create the calibration runtime in .scratch/calibration-check from tools/vendor/dfttk_calculator
 python tools/check_calculator.py                     # has dfttk changed its stat formulas since our saved copy?
 python tools/build_github_pages.py --output .scratch/<dir>   # static site export (seconds)
+python tools/build_github_pages.py --builder-only --output .scratch/<dir>   # page edits into an existing export, in a second or two (solver and weapon data stay)
 python tools/serve_github_pages_preview.py --directory .scratch --port 8770   # serve an export (correct .mjs MIME)
 
 python tools/local_inputs.py                         # check gitignored inputs; in a worktree, copy them from the primary checkout
@@ -18,13 +19,14 @@ python tools/worker_workspace.py setup|teardown <worktree>  # subagent worktree:
 python tools/remove_worktree.py <worktree>           # remove a worktree without deleting through its junctions
 python tools/run_tests.py                            # fast Node + Python suite, parallel (--jobs N; --known lists known failures)
 python tools/run_tests.py --data [.scratch/<dir>/data]   # + solver tests that need an export (bare: rebuilds and uses the default export)
-python tools/run_tests.py --changed [<ref>]          # only tests that reach files changed since <ref>; the last line names the gates still to run. Green trees are stamped: a repeat says "already green"
+python tools/run_tests.py --changed [<ref>]          # only tests that reach files changed since <ref>; the first line names what `source` has that this branch lacks, the last line names the gates still to run. Green trees are stamped: a repeat says "already green"
 python tools/run_tests.py <substring>                # filter by test name
 python tools/run_tests.py --portable                 # the tests that need no gitignored input (what CI runs)
 python tools/run_tests.py --browser                  # browser tests (*.cjs) on a fresh export, served for you
 python tools/run_tests.py --status                   # which runs passed on this exact code: check before saying a suite has or has not run
 python tools/run_tests.py --all                      # --data and --browser together on one fresh export (~4 min): before a release
 # Reproducing a UI bug: script `openWorkshop` (tests/site_check.cjs) against `builder_server.py --dev`
+bash tools/page_shot.sh <url> <width> <height> [js ...]   # look at one state in Orca's browser: closes its tab, restores the page's saved settings
 node tools/ui_shots.cjs [name filter]                # screenshots and layout checks of a served export (STATIC_SITE_URL)
 node tests/<name>.mjs [args]                         # one Node test (args per tests/README.md)
 python -m unittest discover -s tests -p test_<name>.py   # one Python test

@@ -284,6 +284,17 @@ def gates_for(changed):
     return gates
 
 
+def behind(base='source'):
+    """What `base` has that this branch lacks, as one line, or '': git merges files both sides changed without testing them together."""
+    if subprocess.run(['git', 'rev-parse', '-q', '--verify', base], cwd=ROOT, capture_output=True).returncode:
+        return ''
+    fork = git('merge-base', 'HEAD', base).strip()
+    count = int(git('rev-list', '--count', f'{fork}..{base}'))
+    both = sorted(set(git('diff', '--name-only', fork, base).split()) & set(changed_files(fork)))
+    return count and (f'{base} has {count} commit(s) this branch lacks' + (f'; changed on both sides: {", ".join(both)}. '
+                      'Test the two together before merging' if both else '')) or ''
+
+
 def changed_jobs(jobs, ref):
     """(the jobs that reach a file changed since ref, the gates they leave open)."""
     changed = changed_files(ref)
@@ -295,6 +306,8 @@ def changed_jobs(jobs, ref):
         if hits:
             picked.append((name, command))
             covered |= hits
+    if note := behind():
+        print(note)
     print(f'--changed {ref}: {len(changed)} file(s) changed; {len(picked)} of {len(jobs)} tests reach them')
     uncovered = [p for p in changed if p not in covered and p.endswith(('.mjs', '.js', '.py', '.rs'))]
     if uncovered:

@@ -21,6 +21,7 @@ Two more guardrails:
 - TODO.md budget: at most TODO_BUDGET bytes. While it is over budget, a commit may not make it larger.
 - Stylesheet (builder/style.css): colours are tokens, so a hex literal belongs in :root; and @media uses only
   the shared CSS_WIDTHS and CSS_HEIGHTS breakpoints.
+- Translation function: a builder/ module that imports `t` from ui/i18n.js may not declare another `t`.
 - Retired terms (--staged only): a doc line a commit adds may not use a name GLOSSARY.md retired, unless the line
   says it is history (HISTORY_WORDS). Dated records and archives (HISTORY_DOCS) are exempt.
 - Doc paths: a Markdown path under docs/ named in code must exist (doc_path_errors).
@@ -131,6 +132,19 @@ def weapon_case_errors(names, staged):
     errors += [':'.join(line.split(':', 2)[:2]) + ': names a weapon id; derive the condition from the model '
                '(fixes are global, AGENTS.md)' for line in rust.stdout.splitlines()]
     return errors
+
+
+# `t` declared again: a lone or listed arrow parameter, a function parameter, a variable, or a destructured name.
+SHADOWED_T = re.compile(r'''(?<![\w.$'"`])(?:t\s*=>|(?:const|let|var)\s+(?:t\s*(?:=|,|;|of\s|in\s)|[^;]*,\s*t\s*=(?!=))|(?:const|let|var)\s*[\[{][^=;]*\bt\s*[,}\]]'''
+                        r'''|(?:function\s*\w*\s*)\((?:[^()]*[,{\[\s])?t\s*[,)}\]=]|\((?:[^()=]*[,{\[]\s*)?t\s*(?:[,}\]][^()]*)?\)\s*=>)''')
+
+
+def shadowed_t_errors(name, text):
+    """A page module that imports the translation `t` may not reuse the name: `t('...')` would call the other value."""
+    if not re.search(r'import\s*\{[^}]*\bt\b[^}]*\}\s*from\s*[\'"][^\'"]*i18n\.js', text):
+        return []
+    return [f'{name}:{number}: `t` is the translation function here; give this value another name'
+            for number, line in enumerate(text.splitlines(), 1) if SHADOWED_T.search(line)]
 
 
 CSS_WIDTHS = {760, 1100, 1300}  # max-width; the matching min-width is one more
@@ -248,6 +262,7 @@ def main():
         imports_failed, imports_report = imports.result()
     limit_errors = (word_limit_errors() + weapon_case_errors(names, args.staged) + todo_budget_errors(args.staged)
                     + unregistered_test_errors(args.staged) + missing_doc_paths(args.staged) + css_errors(read('builder/style.css', args.staged))
+                    + [error for name in names if name.startswith('builder/') for error in shadowed_t_errors(name, read(name, args.staged))]
                     + (retired_term_errors(staged_docs_diff()) if args.staged else []))
     for error in errors:
         print(error, file=sys.stderr)
@@ -255,7 +270,7 @@ def main():
         print(error, file=sys.stderr)
     print(f'syntax: {len(names) - len(errors)} of {len(names)} files ok')
     print(imports_report, file=sys.stderr if imports_failed else sys.stdout)
-    print(f'word limit, weapon ids, TODO budget, registered tests, doc paths, stylesheet, retired terms: {"ok" if not limit_errors else f"{len(limit_errors)} errors"}')
+    print(f'word limit, weapon ids, TODO budget, registered tests, doc paths, stylesheet, shadowed t, retired terms: {"ok" if not limit_errors else f"{len(limit_errors)} errors"}')
     sys.exit(1 if errors or limit_errors or imports_failed else 0)
 
 

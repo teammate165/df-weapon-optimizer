@@ -153,8 +153,8 @@ export async function composeWeapon(weaponId,mounted) {
  const loaded=await Promise.all(parts.map(p=>imageFor(directory,p.url)));
  const tiles=parts.flatMap((part,order)=>part.tiles.map(tile=>({...tile,order}))).sort((a,b)=>a.band-b.band||a.order-b.order);
  if(!tiles.length)throw Error('Empty weapon composition');
- const left=Math.min(...tiles.map(t=>t.destination[0])),top=Math.min(...tiles.map(t=>t.destination[1]));
- const right=Math.max(...tiles.map(t=>t.destination[0]+t.source[2])),bottom=Math.max(...tiles.map(t=>t.destination[1]+t.source[3]));
+ const left=Math.min(...tiles.map(tile=>tile.destination[0])),top=Math.min(...tiles.map(tile=>tile.destination[1]));
+ const right=Math.max(...tiles.map(tile=>tile.destination[0]+tile.source[2])),bottom=Math.max(...tiles.map(tile=>tile.destination[1]+tile.source[3]));
  const padding=Math.max(12,Math.ceil(Math.max(right-left,bottom-top)*.04)),canvas=document.createElement('canvas');
  canvas.width=right-left+padding*2;canvas.height=bottom-top+padding*2;
  const context=canvas.getContext('2d');if(!context)throw Error('Canvas unavailable');context.translate(padding-left,padding-top);

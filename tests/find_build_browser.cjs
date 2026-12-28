@@ -2,7 +2,7 @@
 // tools/serve_github_pages_preview.py; set STATIC_SITE_URL.
 //   node tests/find_build_browser.cjs [part of a check's name]
 const {chromium} = require('../.scratch/browser-qa/node_modules/playwright');
-const {openWorkshop, workshopReady: ready} = require('./site_check.cjs');
+const {openWorkshop, replacedButtons, workshopReady: ready} = require('./site_check.cjs');
 const assert = require('node:assert/strict');
 
 const url = process.env.STATIC_SITE_URL || 'http://127.0.0.1:8770/find-build/';
@@ -228,13 +228,7 @@ const checks = {
     };
     const all = await listed(), start = await box();
     // The comparison numbers arrive in place: a button redrawn while it is pressed would lose the click.
-    assert.match(await page.evaluate(() => {
-      document.querySelector('#sight-mount button').click();
-      for (const button of document.querySelectorAll('#sight-dialog :is([data-mount], [data-part])')) button.dataset.seen = 1;
-      return document.querySelector('#sight-list').textContent;
-    }), /Comparing/);
-    await page.waitForFunction(() => !/Comparing/.test(document.querySelector('#sight-list').textContent));
-    assert.equal(await page.$$eval('#sight-dialog :is([data-mount], [data-part]):not([data-seen])', buttons => buttons.length), 0);
+    assert.equal(await replacedButtons(page, {trigger: '#sight-mount button', list: '#sight-list', buttons: '#sight-dialog :is([data-mount], [data-part])'}), 0);
     // Closing changes nothing.
     await page.keyboard.press('Escape');
     assert.equal(await page.$eval('#sight-dialog', d => d.open), false);
@@ -394,7 +388,7 @@ const checks = {
   async 'a press on the stat text of a card selects the part'({open}) {
     const page = await open();
     await page.click('#builder-tab');
-    await page.click('[data-slot="2/6"]');
+    assert.equal(await replacedButtons(page, {trigger: '[data-slot="2/6"]', list: '#parts-list'}), 0);
     await page.waitForFunction(() => document.querySelectorAll('[data-part-changes] .benefit').length > 3);
     const card = page.locator('#parts-list [data-part]').nth(2);
     const id = await card.getAttribute('data-part'), text = await card.locator('.part-changes span').first().boundingBox();

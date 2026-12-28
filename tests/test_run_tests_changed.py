@@ -51,6 +51,29 @@ class GatesTest(unittest.TestCase):
         self.assertEqual(out.getvalue().strip().splitlines()[-1], f'OK; STILL TO RUN: {self.BROWSER}')
 
 
+class BehindTest(unittest.TestCase):
+    def test_names_files_both_sides_changed(self):
+        repo = Path(tempfile.mkdtemp())
+
+        def commit(**files):
+            for name, text in files.items():
+                (repo / name).write_text(text)
+            for command in (['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x']):
+                subprocess.run(['git', '-C', str(repo), *command], check=True)
+
+        subprocess.run(['git', 'init', '-q', '-b', 'source', str(repo)], check=True)
+        commit(a='1', b='1')
+        subprocess.run(['git', '-C', str(repo), 'checkout', '-q', '-b', 'work'], check=True)
+        with mock.patch.object(run_tests, 'ROOT', repo):
+            self.assertEqual(run_tests.behind(), '')
+            commit(a='2')
+            subprocess.run(['git', '-C', str(repo), 'checkout', '-q', 'source'], check=True)
+            commit(a='3', b='3')
+            subprocess.run(['git', '-C', str(repo), 'checkout', '-q', 'work'], check=True)
+            self.assertIn('1 commit(s) this branch lacks; changed on both sides: a.', run_tests.behind())
+            self.assertEqual(run_tests.behind('no-such-branch'), '')
+
+
 class SlowTest(unittest.TestCase):
     def run_sleep(self, **options):
         """A 3 s test that usually takes 0.1 s, with the 30 s and 2 min floors scaled down."""

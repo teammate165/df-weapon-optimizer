@@ -103,10 +103,8 @@ def clear_release(destination):
         (destination / name).unlink(missing_ok=True)
 
 
-def build(destination, local=False):
-    # Retired research pages and modules live under builder/archive and tools/archive and are never exported.
-    destination = destination.resolve()
-    destination.mkdir(parents=True, exist_ok=True)
+def copy_page(destination, local=False):
+    """Everything the page loads except solver.wasm, the catalog and the weapon packs."""
     # Copy only reviewed browser source types. Never copy local binary assets.
     for source in (ROOT / 'builder').rglob('*'):
         if 'archive' in source.relative_to(ROOT / 'builder').parts:
@@ -140,19 +138,39 @@ def build(destination, local=False):
         # builder/ modules ship at the site root, so model/ imports them from '../'.
         source = (ROOT / f'tools/{name}.mjs').read_text('utf-8')
         (destination / f'model/{name}.mjs').write_text(source.replace('../builder/', '../'), 'utf-8')
-    build_wasm_solver(destination)
     (destination / 'runtime').mkdir(exist_ok=True)
     for name in ('curves', 'kernel', 'attributes', 'laser_effects'):
         shutil.copyfile(REFERENCE / f'{name}.mjs', destination / f'runtime/{name}.mjs')
+    data_dir = destination / 'data'
+    data_dir.mkdir(exist_ok=True)
+    for names in (ROOT / 'data').glob('client_names_*.json'):  # Loaded only when the page's language is chosen.
+        shutil.copyfile(names, data_dir / names.name)
+    shutil.copyfile(ROOT / 'data/deltaforceapi_map.json', data_dir / 'deltaforceapi_map.json')  # Build-code import.
+
+
+def refresh(destination, local=False):
+    """Bring an existing export up to the current page source in a second or two; its solver.wasm and data stay."""
+    destination = destination.resolve()
+    if missing := [name for name in ('solver.wasm', 'data/catalog.json') if not (destination / name).is_file()]:
+        sys.exit(f'--builder-only refreshes a full export; {destination} has no {", ".join(missing)}. Build it once without the flag.')
+    copy_page(destination, local)
+    version_browser_assets(destination)
+    check_imports(destination)
+    print(f'Refreshed the page in {destination}; solver.wasm and weapon data are as they were.')
+
+
+def build(destination, local=False):
+    # Retired research pages and modules live under builder/archive and tools/archive and are never exported.
+    destination = destination.resolve()
+    destination.mkdir(parents=True, exist_ok=True)
+    copy_page(destination, local)
+    build_wasm_solver(destination)
     data = catalog()
     data_dir = destination / 'data'
     (data_dir / 'weapons').mkdir(parents=True, exist_ok=True)
     def dump(path, value):
         path.write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':')), 'utf-8')
     dump(data_dir / 'catalog.json', data)
-    for names in (ROOT / 'data').glob('client_names_*.json'):  # Loaded only when the page's language is chosen.
-        shutil.copyfile(names, data_dir / names.name)
-    shutil.copyfile(ROOT / 'data/deltaforceapi_map.json', data_dir / 'deltaforceapi_map.json')  # Build-code import.
     for weapon in data['weapons']:
         dump(data_dir / 'weapons' / f"{weapon['id']}.json", pack(weapon['id']))
     (destination / '.nojekyll').touch()
@@ -227,7 +245,14 @@ if __name__ == '__main__':
                         help='Live release: refuse to build unless builder/ and tools/ match HEAD')
     parser.add_argument('--local', action='store_true',
                         help='for tools/builder_server.py: add Rust (local) on its Rust solver')
+    parser.add_argument('--builder-only', action='store_true',
+                        help='refresh the page (builder/, tools/ page modules, languages) of an existing export; solver and weapon data stay')
     args = parser.parse_args()
+    if args.builder_only:
+        if args.release:
+            sys.exit('A release is always a full build')
+        refresh(args.output, local=args.local)
+        sys.exit()
     if args.local and args.release:
         sys.exit('--local exports are for builder_server.py, never a release')
     if args.release:

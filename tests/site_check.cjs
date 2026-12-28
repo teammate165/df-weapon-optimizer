@@ -42,6 +42,19 @@ exports.selectWeapon = async (page, weaponId, mode) => {
     document.getElementById('stats').innerHTML !== old, before.stats, {timeout: 120000});
 };
 
+/** Press `trigger`, which draws a list whose comparisons arrive later; count its buttons that the late numbers replaced.
+ * It must be 0: a button redrawn while it is pressed loses the click. */
+exports.replacedButtons = async (page, {trigger, list, buttons = `${list} [data-part]`}) => {
+  const waiting = await page.evaluate(([press, inside, all]) => {
+    document.querySelector(press).click();
+    for (const button of document.querySelectorAll(all)) button.dataset.seen = 1;
+    return /Comparing/.test(document.querySelector(inside).textContent);
+  }, [trigger, list, buttons]);
+  if (!waiting) throw Error(`${list} was drawn with its numbers, so nothing arrives late to test`);
+  await page.waitForFunction(inside => !/Comparing/.test(document.querySelector(inside).textContent), list);
+  return page.$$eval(buttons, all => all.filter(button => !button.dataset.seen).length);
+};
+
 // Show every setting of Find a build: the tab, the settings a result folds away, and More options.
 exports.openSettings = async page => {
   await page.click('#optimizer-tab');

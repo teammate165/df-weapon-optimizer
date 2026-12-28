@@ -1,6 +1,7 @@
 import {attachmentBudget, createGenerateRun, slotState} from './generate-run.mjs';
 import {createClient} from './deployment.js';
 import {createFindBuild} from './find-build.js';
+import {createGunWindow} from './gun-window.js';
 import {imageLoaded,prepareImageCache} from './image-loading.js';
 import {createSavedBuildStore,savedScoringNote} from './saved-builds.js';
 import {decodeBuildCode,parseBuildCode} from './build-code.js';
@@ -156,7 +157,7 @@ function renderSlots(){
  const isRaised=slot=>raisedIds.includes(slot.socketId)||slots.some(parent=>raisedIds.includes(parent.socketId)&&slot.slotPath.startsWith(parent.slotPath+'/'));
  for(const slot of slots){const part=shown(slot.slotPath),explicit=part?.source==='equipped',item=explicit?part.itemId:null;
  const equipped=mounted(slot.slotPath),changed=Boolean(preview)&&(equipped?.source==='equipped'?equipped.itemId:null)!==item;
- const tuned=explicit?controlsAt(model,slot.slotPath):[],values=tuned.map(t=>[tuningLabel(t),tuningDisplay(t,preview?t.value:state.tunes[t.slotPath]?.[t.id]??t.value)]);
+ const tuned=explicit?controlsAt(model,slot.slotPath):[],values=tuned.map(slider=>[tuningLabel(slider),tuningDisplay(slider,preview?slider.value:state.tunes[slider.slotPath]?.[slider.id]??slider.value)]);
  const html=`<button class="slot-tile ${state.slot===slot.slotPath&&state.tab==='builder'?'active':''} ${explicit?'mounted rarity-'+rarityClass(item):''} ${state.locks.has(slot.slotPath)?'locked':''} ${changed?'changed':''}" data-slot="${esc(slot.slotPath)}" aria-pressed="${state.slot===slot.slotPath&&state.tab==='builder'}" title="${esc([slotName(slot),item?name(item):slot.defaultItemId?t('Stock part'):t('Empty'),...values.map(([label,value])=>`${label} ${value}`)].join(' / '))}">${item?portrait(item,sockets[slot.socketId]??'Component',slot.socketId):defaultSlotIcon(slot.socketId)}<span class="tile-copy"><strong>${esc(slotName(slot))}</strong>${item||slot.defaultItemId?`<small>${esc(item?shortName(item):t('Stock part'))}</small>`:`<small class="add">+ ${esc(t('Add'))}</small>`}${values.length?`<span class="tile-tune">${esc(t('Tuning {values}',{values:values.map(([,value])=>value).join(' / ')}))}</span>`:''}${state.locks.has(slot.slotPath)?`<span class="tile-kept">${esc(t('Kept'))}</span>`:''}</span></button>`;
  const area=areaFor(slot);
  if(area!=='top'){rails[area].push(html);continue;}
@@ -396,7 +397,7 @@ let calibrationRevision=0,calibrationPending=null,calibrationRunning=false;
 function cancelLiveCalibration(){calibrationRevision++;calibrationPending=null;}
 // A part's sliders in the order the game lists them.
 const controlsAt=(model,path)=>model.controls.filter(control=>control.slotPath===path).reverse();
-const atDefault=t=>Math.abs((state.tunes[t.slotPath]?.[t.id]??t.value)-t.control.range.defaultValue)<1e-6;
+const atDefault=slider=>Math.abs((state.tunes[slider.slotPath]?.[slider.id]??slider.value)-slider.control.range.defaultValue)<1e-6;
 // The selected slot's equipped part, tuned beside the parts list. A previewed part is tuned after it is equipped.
 function renderTuning(){
  const previewing=Boolean(state.preview),controls=controlsAt(previewing?state.preview.model:state.model,state.slot);
@@ -417,7 +418,7 @@ function queueCalibration(){
  clearPreview();calibrationRevision++;calibrationPending={revision:calibrationRevision,request:structuredClone(equippedRequest())};status(t('Updating the tuning…'));pumpCalibration();
 }
 $('reset-tuning').onclick=()=>{
- for(const t of controlsAt(state.model,state.slot))(state.tunes[t.slotPath]??={})[t.id]=t.control.range.defaultValue;
+ for(const slider of controlsAt(state.model,state.slot))(state.tunes[slider.slotPath]??={})[slider.id]=slider.control.range.defaultValue;
  renderTuning();queueCalibration();
 };
 // What the selected part's tuning changes, against this build with that part at default tuning. The reference does not
@@ -845,29 +846,7 @@ for(const info of document.querySelectorAll('[data-rule-info]')){
 }
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.optimizer-score-info'))hideAccuracyInfo();});
 window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('scroll',hideAccuracyInfo,true);
-function weaponPriceLabel(weapon,mode){
- if(mode==='mp')return '';
- const price=mode==='bd'?weapon.tier?.price:weapon.price;
- return Number.isFinite(price)?t('Price {price}',{price:fmt(price,0)}):t('Price unavailable');
-}
-// The game's gun classes, by the start of the gun's id.
-const gunClasses=()=>({1801:t('Assault rifles'),1802:t('Submachine guns'),1803:t('Shotguns'),1804:t('Machine guns'),1805:t('Marksman rifles'),1806:t('Sniper rifles'),1807:t('Pistols')});
-function renderWeapons(){
- const mode=$('mode').value,query=$('weapon-search').value,classes=gunClasses(),classOf=w=>classes[w.id.slice(0,4)]??t('Special weapons');
- // Tiers are the Detonation shop's.
- const tier=w=>mode==='bd'&&w.tier?.tier||0;
- const card=w=>{
-  const price=weaponPriceLabel(w,mode);
-  return `<button type="button" class="part-card ${tier(w)?'tier-'+tier(w):''} ${w.id===$('weapon').value?'selected':''}" data-weapon="${esc(w.id)}">${portrait(w.baseId??w.id,'GUN',undefined,false)}<span><span class="part-name">${esc(name(w.id))}</span>${tier(w)?`<small class="tier">${esc(t('Tier {tier}, mod budget {price}',{tier:tier(w),price:fmt(w.tier.gunsmithLimit,0)}))}</small>`:''}${price?`<small>${esc(price)}</small>`:''}</span></button>`;
- };
- const found=state.catalog.weapons.filter(w=>matches(query,name(w.id),w.name,w.id,classOf(w))).sort((a,b)=>tier(a)-tier(b));
- $('weapon-list').innerHTML=[...Object.values(classes),t('Special weapons')].map(label=>{
-  const guns=found.filter(w=>classOf(w)===label);
-  return guns.length?`<h3>${esc(label)}</h3>`+guns.map(card).join(''):'';
- }).join('')||`<p class="helper">${esc(t('No matching weapons.'))}</p>`;
- document.querySelectorAll('[data-weapon]').forEach(button=>button.onclick=()=>{$('weapon').value=button.dataset.weapon;$('weapon-dialog').close();evaluate({reset:true});});
-}
-for(const button of document.querySelectorAll('[data-choose-weapon]'))button.onclick=()=>{$('weapon-search').value='';renderWeapons();openDialog($('weapon-dialog'),'#weapon-search');};$('weapon-search').oninput=renderWeapons;
+createGunWindow({weapons:()=>state.catalog.weapons,name,portrait:id=>portrait(id,'GUN',undefined,false),choose:id=>{$('weapon').value=id;evaluate({reset:true});}});
 $('mode').onchange=()=>evaluate({reset:true});$('reset').onclick=()=>evaluate({reset:true});$('shots').onchange=()=>evaluate();$('view').onchange=drawGraph;
 
 const savedBuilds=createSavedBuildStore();
