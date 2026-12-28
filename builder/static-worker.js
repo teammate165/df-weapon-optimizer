@@ -23,7 +23,7 @@ function withoutLegacy(pack){
   }
   return currentPacks.get(pack);
 }
-// Operations prices refresh every 5 minutes (Garena auction, average of the last hour's trades) through the Worker; the export's prices stay as
+// Operations prices refresh every 10 minutes (Garena auction, average of the last hour's trades) through the Worker; the export's prices stay as
 // the fallback for any item it lacks or when it can't be reached.
 async function loadCatalog() {
   const data=await loadJSON('./data/catalog.json');

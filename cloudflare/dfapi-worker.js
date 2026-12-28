@@ -6,7 +6,7 @@
 //   GET  /status.json          -> the last price run: {finished_at, items, priced, failed: {catalogId: reason},
 //                                 history: {date, ok, saved: last saved day, from, to, failed: count}}
 //   GET  /history/<YYYY-MM-DD>.json -> that day's trades: {catalogId: [low, average, high, reference]}
-//   scheduled                  -> refreshes all prices every 5 minutes; between, once a day, saves the price history of the days
+//   scheduled                  -> refreshes half of the prices every 5 minutes; between, once a day, saves the price history of the days
 //                                 that ended since the last save, in batches (free plan: 50 subrequests per run)
 //
 // Deploy: node cloudflare/deploy.mjs (bindings PRICES KV, ALLOWED_ORIGINS, MAP_URL, DF_API_KEY secret, BUILD_LIMIT
@@ -142,38 +142,40 @@ export async function latestTrades(env, itemIds) {
   return found;
 }
 
-// Every EVERY minutes all items at once. A price is the average of the item's last RECENT trades, about an hour: single trades
-// jump by a third within seconds. Against the next hour's trades a 9-part build is 2.3% off (median, all 642 items over 12
-// days), by the game's weekly reference price 7.5%; 12 samples are within 1% of the average of all 870 trades (2026-12-29).
+// Every EVERY minutes half of the items, in turn: all at once took 11 ms of CPU, and the free plan's limit is 10. A price is
+// the average of the item's last RECENT trades, about an hour: single trades jump by a third within seconds. Against the
+// next hour's trades a 9-part build priced by the last hour is 2.3% off (median, all 642 items over 12 days), by the game's
+// weekly reference price 7.5%; 6 samples come within 1.4% of the average of an hour's 870 trades (2026-12-29).
 // An item without an answer keeps its trades. The state lives in KV under 'run'.
-const STREAM = 100, EVERY = 5, RECENT = 12;
+const STREAM = 100, EVERY = 5, RECENT = 6;
 export async function refreshPrices(env) {
-  const hour = hourNow(), now = new Date(Date.now()).toISOString();
+  const now = new Date(Date.now()).toISOString(), day = iso(Date.now());
   let run = await env.PRICES.get('run', 'json');
-  if (run?.hour !== hour || !run.recent) {
+  if (run?.day !== day) {  // Reading the map takes as long as a round, so it has its own run, once a day.
     const response = await fetch(env.MAP_URL);
     if (!response.ok) throw Error(`map ${response.status}`);
-    run = {...run, hour, items: Object.entries((await response.json()).priced), recent: run?.recent ?? {}};
+    run = {day, items: Object.entries((await response.json()).priced), recent: run?.recent ?? {}, last: run?.last};
+    return env.PRICES.put('run', JSON.stringify(run));
   }
-  const parts = [];
-  for (let i = 0; i < run.items.length; i += STREAM) parts.push(run.items.slice(i, i + STREAM).map(([apiId]) => apiId));
+  const half = Math.floor(Date.now() / 6e4 / EVERY) % 2, asked = run.items.filter((_, i) => i % 2 === half), parts = [];
+  for (let i = 0; i < asked.length; i += STREAM) parts.push(asked.slice(i, i + STREAM).map(([apiId]) => apiId));
   const results = await Promise.allSettled(parts.map(ids => latestTrades(env, ids)));
   const trades = Object.assign({}, ...results.map(r => r.value));
   const errors = results.filter(r => r.status === 'rejected').map(r => r.reason.message);
   const recent = {}, prices = {}, failed = {};
+  for (const [apiId, id] of asked) if (!trades[apiId]) failed[id] = errors[0] ?? 'no price';
   for (const [apiId, id] of run.items) {
-    if (!trades[apiId]) failed[id] = errors[0] ?? 'no price';
     const last = [...run.recent[id] ?? [], ...trades[apiId] ? [trades[apiId]] : []].slice(-RECENT);
     if (last.length) [recent[id], prices[id]] = [last, Math.round(last.reduce((sum, x) => sum + x, 0) / last.length)];
   }
   const missed = Object.keys(failed).length;
-  run = {hour, items: run.items, recent, last: {finished_at: now, items: run.items.length, priced: run.items.length - missed, failed}};
+  run = {day, items: run.items, recent, last: {finished_at: now, items: asked.length, priced: asked.length - missed, failed}};
   if (missed) log('prices-missed', {items: missed, errors});
-  if (missed < run.items.length) await env.PRICES.put('prices', JSON.stringify({updated_at: now, region: 'garena', prices}));
+  if (missed < asked.length) await env.PRICES.put('prices', JSON.stringify({updated_at: now, region: 'garena', prices}));
   await env.PRICES.put('run', JSON.stringify(run));
 }
 
-const DAY = 864e5, iso = time => new Date(time).toISOString().slice(0, 10), hourNow = () => new Date(Date.now()).toISOString().slice(0, 13);
+const DAY = 864e5, iso = time => new Date(time).toISOString().slice(0, 10);
 
 async function finishHistory(env, run, ok) {
   const summary = {date: run.date, ok, saved: run.saved, from: run.from, to: run.to, items: run.items.length, failed: run.failed};

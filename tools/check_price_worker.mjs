@@ -14,14 +14,17 @@ export async function checkPriceWorker(apiKey, count = 20) {
   const items = all.filter((_, i) => i % step === 0).slice(0, count);
   const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), yesterday = day(-1);
   const store = new Map([
-    ['run', JSON.stringify({hour: new Date().toISOString().slice(0, 13), items, recent: {}})],
+    ['run', JSON.stringify({day: day(0), items, recent: {}})],
     ['historyRun', JSON.stringify({saved: day(-2)})]]);
   const env = {DF_API_KEY: apiKey, PRICES: {put: async (k, v) => store.set(k, v),
     get: async (k, type) => store.has(k) ? (type === 'json' ? JSON.parse(store.get(k)) : store.get(k)) : null}};
   const log = console.log;
   console.log = () => {};
   try {
+    // Both halves: the Worker takes them in turn, by the clock.
+    const clock = Date.now;
     await refreshPrices(env);
+    try { Date.now = () => clock() + 3e5; await refreshPrices(env); } finally { Date.now = clock; }
     for (let i = 0; i < 2; i++) await saveHistory(env);
   } finally { console.log = log; }
   const read = async path => (await handleRequest(new Request(`https://w/${path}`), env)).json();

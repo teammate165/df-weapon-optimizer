@@ -44,23 +44,29 @@ const table = () => JSON.parse(store.get('prices'));
 store.set('run', JSON.stringify({hour: '2026-12-28T00', items: [], cursor: 0, prices: {}}));  // Left by the older Worker.
 calls = 0;
 await refreshPrices(env);
-assert.equal(calls, 3, '250 items in calls of 100');
+assert.equal(calls, 0, 'the first run of a day only reads the item list');
+await refreshPrices(env);
+assert.equal(calls, 2, '125 items, half of them, in calls of 100');
+assert.equal(Object.keys(table().prices).length, 125);
+now += 3e5;
+await refreshPrices(env);
 assert.equal(Object.keys(table().prices).length, 249, 'an item without a price is left out, not zeroed');
 assert.ok(!('cat-x' in table().prices), 'items left off map.priced are never fetched');
 const status = await (await handleRequest(new Request('https://w/status.json'), env)).json();
-assert.deepEqual([status.priced, status.failed], [249, {'cat-7': 'no price'}], 'the status names each failed item and why');
+assert.deepEqual([status.priced, status.failed], [124, {'cat-7': 'no price'}], 'the status names each failed item and why');
 
-const start = now, later = async price => { now += 3e5; trade = price; await refreshPrices(env); return table().prices['cat-0']; };
+const start = now - 3e5, later = async price => { now += 6e5; trade = price; await refreshPrices(env); return table().prices['cat-0']; };
+now -= 3e5;  // The half with cat-0.
 assert.equal(await later(2400), 1800, 'a price is the average of its trades');
-for (let i = 0; i < 11; i++) await later(1800);
-assert.equal(await later(3000), 1900, 'of the last twelve, the hour having turned meanwhile');
+for (let i = 0; i < 5; i++) await later(1800);
+assert.equal(await later(3000), 2000, 'of the last six');
 streamDown = true;
 const {updated_at} = table();
-assert.equal(await later(9000), 1900);
+assert.equal(await later(9000), 2000);
 assert.equal(table().updated_at, updated_at, 'a round without any answer publishes nothing');
 assert.equal(JSON.parse(store.get('run')).last.failed['cat-0'], 'API 503');
 streamDown = false;
-assert.equal(await later(3000), 2000, 'and loses no trades');
+assert.equal(await later(3000), 2200, 'and loses no trades');
 [now, trade] = [start, 1200];
 
 // History: the minutes between price rounds save days, never today's, and a bad night is asked again.
