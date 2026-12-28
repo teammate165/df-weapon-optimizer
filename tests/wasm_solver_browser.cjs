@@ -160,7 +160,7 @@ async function run() {
       await page.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false' && !document.querySelector('#saved-builds-dialog').open);
       assert.equal(await page.inputValue('#optimizer-preset'), 'allround');
       // A weapon the preset leaves out gets the Low Recoil result, with the reason.
-      await selectWeapon(page, await page.evaluate(() => [...document.querySelector('#weapon').options].find(o => o.textContent.startsWith('AWM')).value), 'sol');
+      await selectWeapon(page, '18060000011', 'sol'); // AWM
       await page.click('#optimizer-tab');
       await page.evaluate(() => { const b = document.querySelector('#budget-0'); b.value = '1500000'; b.dispatchEvent(new Event('input', {bubbles: true})); });
       await runSearch(page, {seconds: 30});
