@@ -37,6 +37,7 @@ export function replayOrdinaryBuild({pack, request, shop, prices}, modules, {con
   if (mode === 'bd' && equipped.some(row => shop.hiddenItemIds.includes(row.itemId))) problems.push('hidden item');
   if (equipped.some(row => request.forbidden_item_ids?.includes(row.itemId))) problems.push('forbidden item');
   if (request.suppressed && !build.mounted.some(row => isSuppressor(pack, row.itemId, mode))) problems.push('not suppressed');
+  if (request.one_of && !build.mounted.some(row => request.one_of.includes(row.itemId))) problems.push('no part of one_of');
   const laserLimit = Math.max(1, fixed.filter(row => kernel.l(pack, row.itemId, mode)).length);
   if (build.mounted.filter(row => kernel.l(pack, row.itemId, mode)).length > laserLimit) problems.push('laser limit');
   for (const [path, values] of Object.entries(tunes)) {
