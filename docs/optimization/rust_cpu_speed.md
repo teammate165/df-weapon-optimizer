@@ -173,6 +173,22 @@ Certificates: 16/16 benchmark cases identical to the standing baseline; `diff_ru
 - `diff_rust` on every weapon, Operations and Detonation, default weights: 135 of 136 identical, 1 open in both builds (.357 Revolver Operations, certified in 10 s alone); wall time ×0.70.
 - `verify_rust`: 484 → 116 s, together with one shared fixture queue (`--claims`) and two instead of three tuning positions in the CI-19 patch fixture, half of the oracle's time. CI-19 itself is an easy weapon (0.1 s of search).
 
+## Dominated choices leave the problem (2026-12-29)
+
+Before the search is built, each choice that another one of its slot makes needless is forbidden ([proof](pruning_proofs.md#rust-solver-dominated-choices-2026-12-29)). About 100 choices per gun go: 22 of the M4A1's 32 sights, most lasers of one slot, handguard panels that change nothing the goal reads. This replaces the old rule for equivalent items, which needed equal prices and equal unread stats. The check takes 0.1 to 0.3 s.
+
+| Website engine, one thread | before | after |
+|---|---:|---:|
+| All-Round, 121 cases: proven | 118 | 121 |
+| All-Round, total | 384 s | 310 s |
+| Quick, 69 guns: total | 255 s | 177 s |
+| Quick, slowest gun | 15.8 s | 10.0 s |
+| M700 with the Whirlwind frame (3 cases) | not proven in 30 s | 18 to 31 s |
+
+Native: plain searches ×0.85, Custom goals ×0.77. SMG-45 Detonation (all three price points) was open after 45 s and takes 22 s. The K416 hardly changes: few of its nodes hold a needless part. 14 All-Round cases are over 0.2 s slower, the PSG-1 most (1.7 to 3.3 s): another first build, another path.
+
+Dropped in the same study: listing all builds that pass a node's price vectors instead of branching (Carlyle, Royset and Wood 2008) would save at most 2%.
+
 ## Commands
 
 ```sh

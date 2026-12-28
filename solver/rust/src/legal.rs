@@ -190,6 +190,16 @@ impl Legality {
         Ok(legality)
     }
 
+    /// Rule out the marked choices (per group and domain index).
+    pub fn forbid<T>(&mut self, gone: &[Vec<Option<T>>]) {
+        for (i, v) in self.vars.iter().enumerate() {
+            if v.kind == Kind::Decision && gone[v.group as usize][v.choice as usize].is_some() {
+                self.rows.push(Row { terms: vec![(i as u32, 1.0)], constant: 0.0, sense: Sense::Eq, bound: 0.0 });
+            }
+        }
+        self.row_groups = self.compute_row_groups();
+    }
+
     /// The decision groups each row depends on (see `row_groups`).
     fn compute_row_groups(&self) -> Vec<u64> {
         if self.groups.len() > 64 {

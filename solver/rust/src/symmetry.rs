@@ -31,10 +31,6 @@ pub struct Symmetry {
     classes: Vec<Vec<usize>>,
     /// Per decision group, per domain index (0 = empty): the item's rank in quoted-id order, EMPTY for 0.
     rank: Vec<Vec<u32>>,
-    /// Per decision group, per domain index: an equivalent item with a smaller quoted id is offered at the same
-    /// slot and price (equivalent items, see `equivalent_items`), so this choice is never walked.
-    redundant: Vec<Vec<bool>>,
-    redundant_count: usize,
 }
 
 fn quoted(s: &str) -> String {
@@ -43,30 +39,15 @@ fn quoted(s: &str) -> String {
 
 impl Symmetry {
     pub fn none(groups: usize) -> Symmetry {
-        Symmetry { member: vec![None; groups], classes: Vec::new(), rank: vec![Vec::new(); groups], redundant: vec![Vec::new(); groups], redundant_count: 0 }
-    }
-
-    /// Choices dropped as equivalent to a smaller-id item at the same slot.
-    pub fn redundant_count(&self) -> usize {
-        self.redundant_count
-    }
-
-    /// Is this choice an equal twin of a smaller-id item at the same slot?
-    pub fn is_redundant(&self, d: usize, c: usize) -> bool {
-        self.redundant[d].get(c).copied().unwrap_or(false)
+        Symmetry { member: vec![None; groups], classes: Vec::new(), rank: vec![Vec::new(); groups] }
     }
 
     pub fn classes(&self) -> &[Vec<usize>] {
         &self.classes
     }
 
-    /// Does deciding group `d` put two decided members of its class out of canonical order, or choose an item
-    /// with an equivalent smaller-id twin?
+    /// Does deciding group `d` put two decided members of its class out of canonical order?
     pub fn violates(&self, assign: &[u16], d: usize) -> bool {
-        let c = assign[d];
-        if c != UNDECIDED && self.is_redundant(d, c as usize) {
-            return true;
-        }
         let Some((class, pos)) = self.member[d] else { return false };
         let rank = |g: usize| -> Option<u32> {
             let c = assign[g];
@@ -92,8 +73,6 @@ impl Symmetry {
         let groups = &legality.groups;
         let mut sym = Symmetry::none(groups.len());
         let mounts = &m.mounts;
-        let group_keys: HashSet<&str> = mounts.groups.iter().map(|g| g.key.as_str()).collect();
-        let required: HashSet<&str> = m.items.values().filter_map(|i| i.r#override.as_ref()).flat_map(|o| o.requires.iter().map(String::as_str)).collect();
         let mut by_signature: HashMap<String, Vec<usize>> = HashMap::new();
         for g in patch_groups(m, legality, control_adds, alternates) {
             let group = &groups[g];
@@ -151,45 +130,6 @@ impl Symmetry {
             }
             sym.classes.push(class);
         }
-        // Equivalent items: same slot, same price, the same compiled operations, no tuning, no child slots, no
-        // per-item model data, and swapping them is an automorphism of the legality model.
-        let referenced = format!("{:?}{:?}{:?}", m.fire_control, m.kick_score, m.baseline);
-        let item_plain = |path: &str, item: &str| -> bool {
-            let Some(it) = m.items.get(item) else { return false };
-            it.tune_ids.is_empty()
-                && it.r#override.is_none()
-                && !required.contains(item)
-                && !group_keys.contains(format!("{path}|{item}").as_str())
-                && !referenced.contains(item)
-                && mounts.nodes.iter().filter(|n| n.path == path && n.item == item).all(|n| m.controls.get(&n.controls).is_none_or(|c| c.is_empty()))
-        };
-        let signature = |item: &str| -> String {
-            let it = &m.items[item];
-            format!("{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", it.ops, it.bound_ammo, it.unmodeled, m.references.get(item), m.aiming_ads_seconds.get(item), m.profile_ids.get(item))
-        };
-        for (g, group) in groups.iter().enumerate() {
-            sym.redundant[g] = vec![false; group.choices.len() + 1];
-            if sym.member[g].is_some() {
-                continue; // a symmetry class already orders these choices
-            }
-            for (i, ci) in group.choices.iter().enumerate() {
-                if !ci.cost.is_finite() || !item_plain(&group.path, &ci.item) {
-                    continue;
-                }
-                let twin = group.choices.iter().any(|cj| {
-                    quoted(&cj.item) < quoted(&ci.item)
-                        && cj.cost == ci.cost
-                        && (!alternates || counted(m, cj) == counted(m, ci))
-                        && item_plain(&group.path, &cj.item)
-                        && signature(&cj.item) == signature(&ci.item)
-                        && item_swap_invariant(m, &group.path, &ci.item, &cj.item)
-                });
-                if twin {
-                    sym.redundant[g][i + 1] = true;
-                    sym.redundant_count += 1;
-                }
-            }
-        }
         items.sort_by_key(|i| quoted(i));
         for (g, group) in groups.iter().enumerate() {
             if sym.member[g].is_some() {
@@ -235,11 +175,6 @@ fn swap_invariant(m: &Model, a: &str, b: &str) -> bool {
         nodes.push((*na, *nb));
     }
     automorphism(m, &players, &nodes, false)
-}
-
-/// Is the compiled model invariant under swapping items `a` and `b` at slot path `path`?
-fn item_swap_invariant(m: &Model, path: &str, a: &str, b: &str) -> bool {
-    item_swap(m, path, a, b, false)
 }
 
 /// Is the compiled model invariant under swapping items `a` and `b` at slot path `path`, with the attachment budget
@@ -314,6 +249,9 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
                 grew |= map.len() != before;
             }
         }
+        // Only nodes that read a moved variable: so do their images, as σ undoes itself. What moves below waits a round.
+        let known: HashSet<String> = map.keys().cloned().collect();
+        let reads = |b: &crate::model::BoolNode| b.args.iter().any(|a| matches!(a, Ref::Var(v) if known.contains(v)));
         // Upward: a node whose arguments' images are exactly another node's arguments (same kind) is its image.
         let key = |kind: &str, args: Vec<String>| -> String {
             let mut a = args;
@@ -334,7 +272,7 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
                 Ref::Var(n) => n.clone(),
             }
         };
-        let by_key: HashMap<String, &String> = mounts.booleans.iter().map(|(n, b)| (key(&b.kind, b.args.iter().map(plain_text).collect()), n)).collect();
+        let by_key: HashMap<String, &String> = mounts.booleans.iter().filter(|(_, b)| reads(b)).map(|(n, b)| (key(&b.kind, b.args.iter().map(plain_text).collect()), n)).collect();
         let mut names: Vec<&String> = mounts.booleans.keys().collect();
         names.sort();
         for name in names {
@@ -342,7 +280,7 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
                 continue;
             }
             let b = &mounts.booleans[name];
-            if !b.args.iter().any(|a| matches!(a, Ref::Var(v) if map.contains_key(v))) {
+            if !reads(b) {
                 continue;
             }
             let Some(&image) = by_key.get(&key(&b.kind, b.args.iter().map(|a| text(a, &map)).collect())) else {
@@ -378,7 +316,9 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
     };
     let trace = std::env::var_os("ACCEL_TRACE_SYMMETRY").is_some();
     // Boolean network: σ(node) must be the node at σ(name).
-    for (name, node) in &mounts.booleans {
+    // Only what names a moved variable can change.
+    let moved = |r: &Ref| matches!(r, Ref::Var(v) if map.contains_key(v));
+    for (name, node) in mounts.booleans.iter().filter(|(n, b)| map.contains_key(n.as_str()) || b.args.iter().any(moved)) {
         let Some(image) = mounts.booleans.get(&sigma(name)) else { return false };
         if image.kind != node.kind {
             if trace {
@@ -406,7 +346,8 @@ fn automorphism(m: &Model, players: &[(&Player, &Player)], nodes: &[(&Node, &Nod
         format!("{t:?}{sense}{bound}")
     };
     let mut before: HashMap<String, i64> = HashMap::new();
-    for c in mounts.constraints.iter().filter(|c| !(ignore_budget && c.name == "attachment_budget")) {
+    // The export numbers its rows (`attachment_budget_3415`).
+    for c in mounts.constraints.iter().filter(|c| !(ignore_budget && c.name.starts_with("attachment_budget")) && c.terms.iter().any(|t| map.contains_key(&t.0))) {
         *before.entry(row(c.terms.clone(), &c.sense, c.bound)).or_default() += 1;
         *before.entry(row(c.terms.iter().map(|(n, v)| (sigma(n), *v)).collect(), &c.sense, c.bound)).or_default() -= 1;
     }

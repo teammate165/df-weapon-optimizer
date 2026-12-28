@@ -1503,10 +1503,6 @@ impl<'a> Worker<'a> {
                 continue;
             }
             assign[d] = c as u16;
-            // An equal twin of a walked part must not pass for a different one.
-            if (self.view.stage == Stage::Top || self.view.apart.is_some()) && self.opts.symmetry.is_redundant(d, c) {
-                continue;
-            }
             self.s.assignment.copy_from_slice(assign);
             self.s.touch();
             // The prefix before d is legal (the node, then each step below): only group d changed.

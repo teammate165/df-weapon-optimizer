@@ -31,7 +31,8 @@ Read these when the task needs them:
 | Decision order, `--diag-config`, request handling | `main.rs` |
 | Stat limits, floors, pattern cap | `stats.rs` |
 | Ranking of rows, Custom objectives | `objective.rs` |
-| Interchangeable patch slots and equivalent items | `symmetry.rs` |
+| Interchangeable patch slots | `symmetry.rs` |
+| Dominated choices, forbidden before the search is built | `dominance.rs` |
 | Patch packages | `packages.rs` |
 | How far two Operations builds differ | `differ.rs` |
 | Model format | `model.rs` |

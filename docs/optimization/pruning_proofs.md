@@ -1039,17 +1039,7 @@ that order (`Symmetry::violates`). The orbit's canonical member breaks no
 pair, so it is never rejected. It is the member `compare_rows` selects among
 the tied builds, so every certificate is unchanged.
 
-**Equivalent items.** At one slot, two choices with the same price, the
-same compiled operations (`Debug` text of the op list, ammo and unmodeled
-flags, and the item's reference, ADS and profile entries), no tuning, no
-child slots, no override (and none requiring them), no mention in the fire
-control, firing-kick or baseline data, and whose exchange σ (purchase and
-mount-node variables) is an automorphism of the Boolean network and the
-constraint rows give builds with the same price and the same native state.
-Every objective, limit value and tuning key ties, so of the pair only the
-smaller quoted id can be the canonical tied build; the other choice is never
-walked (`Symmetry::violates`). σ is found and checked as for patch slots. This is the spec's same-price sight grouping,
-applied to every category.
+**Equivalent items.** Now a case of [dominated choices](#rust-solver-dominated-choices-2026-12-29).
 
 **Measured effect.** With the two reductions on versus `--no-symmetry`, every
 certificate is identical. AN-94 limited takes 94 s instead of 334 s, M4A1
@@ -1353,7 +1343,7 @@ The Lowest Recoil kick term is `kick = h·h + v·v` with `h = gH·(a_h·R + b_h�
 **The bound.** `kick_lower` evaluates the scorer's operations, in the scorer's order, with `Iv` arithmetic over the boxes of the six inputs, and returns the enclosure's lower end, clamped at 0. Each `Iv` operation encloses the float result of that operation for every operand in its boxes: float `+`, `×` and division by a fixed positive divisor are monotone in each operand for a fixed sign, and `mul` takes the extremes of the four endpoint products. So the enclosure contains the float kick of every build in the box. The float kick is a sum of two float squares, so it is never below 0. No sign assumption on the coefficients or inputs is needed: a box crossing 0 only widens the enclosure. A NaN enclosure returns 0.
 - **Targets:** with the kick weighted, the four axis-scale targets join the loss targets, so pinning, summary tables and influence see the parts that change only one axis.
 - **Loss:** `objectives` adds kick unnormalized and, when kick is weighted, divides the sum by its stock value, a constant per model. The loss stays monotone in each component, so the bound composes as before.
-- **Equivalent items:** `symmetry.rs` already requires the same compiled operations on every target, so parts that differ only in `GGunkickH` or `GGunkickV` are never merged.
+- **Dominated choices:** `dominance.rs` compares every scored target, these four included, so a part that is worse in `GGunkickH` or `GGunkickV` never replaces another.
 
 **Evidence.**
 - **Unit test:** `boxeval::kick_tests` checks 20,000 random coefficient sets and boxes (including negative coefficients and boxes crossing 0): the bound equals the scorer on points and never exceeds a member's kick. It fails when the bound returns the enclosure's upper end.
@@ -1805,6 +1795,31 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - *Check:* `native_oracle.mjs --trade` compares both with brute force on the Detonation fixtures.
 
 **Evidence** (from just before the last change, which only took a shortcut out of plain searches): `native_oracle.mjs --trade` against brute force on every fixture; random parts, budgets and caps on real guns against the solver of 3c9ab84: 121 agree, none wrong, 47 of them on conversion kits; `rust_bounds` 69 of 69 weapons with a pace limit; five weapons with a raised target.
+
+## Rust solver: dominated choices (2026-12-29)
+
+`dominance.rs`: a choice `c` of a slot is forbidden before the search is built when another choice `w` of that slot, or leaving it empty, makes it needless.
+
+**Claim.** Every legal build with `c` has a build with `w` in its place that is legal, and that `compare_rows` ranks strictly before it. So no row that any search returns as the best holds `c`.
+
+**Conditions.**
+- **Price:** `w` is cheaper, or as cheap with a smaller quoted id. The empty slot must be strictly cheaper, so in Warfare, where all parts are free, it replaces nothing.
+- **Numbers:** `w` covers `c`: on each number of its `Contrib` it is equal or lies on the good side (below), and its sliders match `c`'s one by one, position by position, under the same test. The empty slot covers with zeros and needs `c` to have no slider and no slots of its own.
+- **The rest:** equal ammo flag and reference writes; neither part has an override, is required by one, is unmodeled, writes the firing schedule, or is named in the fire control, kick or baseline data.
+- **Legality:** exchanging `c` and `w` is an automorphism of the Boolean network and the rows, without the budget row (`symmetry::item_swap`, as for patch packages): the build with `w` is legal, and costs no more. For the empty slot (`removable`): no other part's place reads the purchase; every row that reads it is `<=`, with coefficients of at least 0 on what turns off and nothing that a `not` could turn on.
+- **Alternates:** the two count alike (family and label), and the empty slot replaces nothing.
+
+**Good sides.** The pattern, shake and kick factors, ADS and sprint-to-fire time: lower, since every loss and tie-break term is a sum of products of them with factors of at least 0. A stat limit's side follows from its expression (`moves`: sums and products of values of at least 0 keep the side, a divisor flips it, rounding keeps it). A number that two readers want on different sides, or that sits in an expression without a known side, must be equal, and so must the firing-animation row. Main stats use the declared directions of the patch packages. Custom goals: every scored number must be equal.
+
+**Floats.** Each native fold is a chain of additions or products of factors of at least 0, and each such float step is monotone in each operand. The two builds fold the same chain but for the one slot, so an operand on the good side gives a result on the good side, or equal. No part of the 69 guns writes a scored number twice (checked 2026-12-29).
+
+**Together with the other reductions.** Symmetry classes, patch packages and this rule each replace a build by one that is strictly preferred in the same total order. Builds are finite, so from any build a chain of replacements ends at one that no rule drops.
+
+**Evidence.**
+- **Sampling:** `--check-bound` puts dominated choices into random legal builds and compares both layouts' best tunings. Every gun in Operations (with an ADS limit, and with an aim-pace limit), Detonation and Warfare: 0 violations. `--raise dominance:1` takes every part for as good as any other: 118 violations on 60 M4A1 builds.
+- **Certificates against the solver before it:** 692 `diff_rust` cases (all guns in all modes, other weights, ADS limits, the Custom grid, Quick): 0 different, 0 lost, 25 newly proven. `random_trades`: 0 wrong.
+
+**A fault found on the way.** `item_swap` looked for a row named `attachment_budget`, but the export numbers its rows (`attachment_budget_3415`). The exemption never applied, so patches of different prices were not exchanged in the node cut either: a lost speed-up, never a wrong result.
 
 ## Rust solver: tight limits and price shaving (2026-12-23)
 

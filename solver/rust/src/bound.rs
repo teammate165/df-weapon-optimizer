@@ -603,7 +603,7 @@ pub struct NodeInfo {
     pub controls: Vec<TuneControl>,
     pub(crate) child: Option<usize>,
     pub(crate) active: Atom,
-    timing_writer: bool,
+    pub timing_writer: bool,
     /// Tuning that writes a timing target makes the schedule depend on positions (no fixed schedule).
     pub timing_tuned: bool,
     /// Writes a reference (a recoil or aiming profile, say): never loss-free.

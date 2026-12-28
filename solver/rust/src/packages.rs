@@ -41,7 +41,7 @@ fn dir(text: Option<&String>) -> Dir {
 }
 
 /// `combineDirections`.
-fn combine(a: Dir, b: Dir) -> Dir {
+pub fn combine(a: Dir, b: Dir) -> Dir {
     match (a, b) {
         (Dir::Ignore, x) | (x, Dir::Ignore) => x,
         (x, y) if x == y => x,

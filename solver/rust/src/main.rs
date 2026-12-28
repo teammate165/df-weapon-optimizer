@@ -5,8 +5,9 @@
 //! stdout: one result per request: {"id", "ok": true, "loss", "handling", "cost", "components", "mounted"}
 //! or {"id", "ok": false, "error"}. Logs go to stderr. Exit 1 on a model error.
 use solver::bound::{Bounder, Contrib};
-use solver::tune::{best_tuning, loss_ties, TuneStats};
+use solver::tune::{best_tuning, loss_ties, Row, TuneStats};
 use solver::boxeval::{Evaluator, Limits};
+use solver::dominance::Directions;
 use solver::fold::Tunes;
 use solver::legal::Legality;
 use solver::search::{Options, Search};
@@ -363,11 +364,21 @@ fn solve(args: &[String]) -> Result<i32, String> {
     // Warfare has no prices (every cost 0, no budget): the budget is 0 and only Max is searched.
     let priceless = m.mode == "mp";
     let budget = if priceless { 0.0 } else { m.mounts.budget.ok_or("Detonation or Operations budget required")? };
-    let mut bounder = Bounder::new(&prepared, &legality, eval, budget)?;
     let mut block_spans: Vec<(usize, usize)> = Vec::new();
     let alternates = request.alternates && !request.max_only && !priceless;
     let quick_alternates = request.quick.as_ref().and_then(|q| q.alternates.as_ref());
     let told_apart = alternates || quick_alternates.is_some();
+    // Choices another one makes needless (`dominance.rs`). Only the parts' own numbers are read here, which know no budget:
+    // at 0 the tables are one level deep. The sampling test wants every build, so there they stay.
+    let mut dominated = 0;
+    if !args.iter().any(|a| a == "--no-dominance" || a == "--check-bound") {
+        let parts = Bounder::new(&prepared, &legality, evaluator(limits.clone(), objective.clone())?, 0.0)?;
+        let dirs = Directions::new(&prepared.model, &parts, &solver::packages::request_directions(&prepared.model, &limits, &objective));
+        let gone = solver::dominance::dominated(&prepared.model, &legality, &parts, &dirs, told_apart);
+        dominated = gone.iter().flatten().flatten().count();
+        legality.forbid(&gone);
+    }
+    let mut bounder = Bounder::new(&prepared, &legality, eval, budget)?;
     // Decision order: the slots whose open table loosens the root bound most go first; a slot follows the
     // slot of its host. (Any order is exact; this one makes bounds tight early.)
     {
@@ -480,10 +491,15 @@ fn solve(args: &[String]) -> Result<i32, String> {
             let (rule, factor) = v.split_once(':').and_then(|(r, f)| Some((r, f.parse::<f64>().ok()?))).ok_or("--raise needs <rule>:<factor>")?;
             match rule {
                 "joint" => bounder.eval.joint.as_mut().ok_or("--raise joint: the joint kick bound is off here")?.raise(factor),
+                "dominance" => {} // below
                 _ => return Err(format!("--raise: unknown rule {rule}")),
             }
         }
-        return check_bound(&prepared, &legality, &bounder, samples);
+        let mut dirs = Directions::new(&prepared.model, &bounder, &solver::packages::request_directions(&prepared.model, &limits, &objective));
+        if flag(args, "--raise").is_some_and(|v| v.starts_with("dominance")) {
+            dirs.blind();
+        }
+        return check_bound(&prepared, &legality, &bounder, &dirs, samples);
     }
     if let Some(cfg) = flag(args, "--diag-config") {
         let rows: Vec<ConfigRow> = serde_json::from_str(cfg).map_err(|e| e.to_string())?;
@@ -559,8 +575,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let pair_names: Vec<String> = bounder.eval.links.pairs.iter().map(|&(x, y, k)| format!("{}*{k}~{}", prepared.model.targets[bounder.eval.target_ids[x] as usize], prepared.model.targets[bounder.eval.target_ids[y] as usize])).collect();
     eprintln!("coupled pairs {pair_names:?}; Mult_A lattices {:?}", bounder.eval.lattice);
     let classes: Vec<Vec<&str>> = symmetry.classes().iter().map(|c| c.iter().map(|&g| legality.groups[g].path.as_str()).collect()).collect();
-    eprintln!("symmetry classes {classes:?}, {} equivalent-item choices dropped", symmetry.redundant_count());
-    let redundant_count = symmetry.redundant_count();
+    eprintln!("symmetry classes {classes:?}, {dominated} dominated choices dropped");
     let prep_ms = started.elapsed().as_secs_f64() * 1e3;
     let (vars, rows, terms) = legality.size();
     eprintln!("prepared in {prep_ms:.0} ms: {} decision groups, {} table cells, {} levels; legality {vars} variables, {rows} rows, {terms} terms",
@@ -746,7 +761,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         "max_lower_bound": out.max_lower, "results": results, "phases": phases,
         "frontier": {"open": out.open_nodes, "parked": out.parked_nodes, "peak": out.frontier_peak},
         "stats": {"threads": threads, "nodes": out.total_nodes, "symmetry_cuts": out.symmetry_cuts, "patch_packages": package_json,
-            "package_cuts": out.package_cuts, "package_leaf_cuts": out.package_leaf_cuts, "symmetry_classes": classes_json, "equivalent_item_choices": redundant_count, "frontier_peak": out.frontier_peak, "tune_leaves": out.tune_leaves,
+            "package_cuts": out.package_cuts, "package_leaf_cuts": out.package_leaf_cuts, "symmetry_classes": classes_json, "dominated_choices": dominated, "frontier_peak": out.frontier_peak, "tune_leaves": out.tune_leaves,
             "tune_bounds": out.tune_bounds, "pinned_tunings": out.pinned_tunings, "proposals": out.proposals, "deferrals": out.deferrals, "elapsed_ms": out.elapsed_ms, "prepare_ms": prep_ms,
             "table_cells": bounder.table_cells(), "budget_levels": bounder.levels.count, "decision_groups": legality.groups.len()}});
     println!("{}", serde_json::to_string(&result).map_err(|e| e.to_string())?);
@@ -1337,7 +1352,7 @@ fn quick_alternates_search(p: &Prepared, b: &mut Bounder, free: &Bounder, legali
 
 /// Soundness sampling (spec §9): random legal layouts and random tunings. At each, the point bound and the node
 /// bound of every prefix of the layout's decisions must not exceed the exact score.
-fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -> Result<i32, String> {
+fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, dirs: &Directions, samples: usize) -> Result<i32, String> {
     let mut seed: u64 = 0x9e3779b97f4a7c15;
     let mut next = move |n: usize| -> usize {
         seed ^= seed << 13;
@@ -1360,6 +1375,10 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
             eprintln!("HULL VIOLATION {}: a stored hull misses a position", c.tune_id);
         }
     }
+    // Dominated choices (`dominance.rs`), as (group, choice, the one that replaces it), and how many swaps were tried.
+    let gone = solver::dominance::dominated(&p.model, legality, b, dirs, false);
+    let gone: Vec<(usize, u16, u16)> = gone.iter().enumerate().flat_map(|(g, x)| x.iter().enumerate().filter_map(move |(c, w)| Some((g, c as u16, (*w)?)))).collect();
+    let mut swaps = 0;
     let mut attempts = 0usize;
     let (mut priced, mut na) = (None, 0usize);
     while checked < samples && attempts < samples * 50 {
@@ -1435,6 +1454,26 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
         } else {
             violations += 1;
             eprintln!("POINT VIOLATION {:?}: bound says infeasible, exact ({loss}, {tail:?})", config);
+        }
+        // With a dominated choice put in, the build with its replacement is legal, no dearer and no worse.
+        for _ in 0..gone.len().min(8) {
+            let (g, c, w) = gone[next(gone.len())];
+            let mut best = |c: u16| -> Result<Option<(f64, Option<Row>)>, String> {
+                let mut at = assign.clone();
+                at[g] = c;
+                s.set(&at);
+                let config: Vec<(String, String)> = at.iter().zip(&legality.groups).filter(|x| *x.0 != 0).map(|(&c, g)| (g.path.clone(), g.choices[c as usize - 1].item.clone())).collect();
+                if !s.possible() { return Ok(None); }
+                let (mounted, cost) = p.graph.mount(&p.model.mounts, &config)?;
+                Ok(Some((cost, best_tuning(p, b, &config, &mounted, cost, &mut TuneStats::default(), None)?)))
+            };
+            let Some((cost, Some(own))) = best(c)? else { continue };
+            swaps += 1;
+            let other = best(w)?;
+            if !other.as_ref().is_some_and(|(price, r)| *price <= cost && r.as_ref().is_some_and(|r| solver::tune::compare_rows(r, &own).is_lt())) {
+                violations += 1;
+                eprintln!("DOMINANCE VIOLATION {}: {} for {c} gives {:?}, not better than {:?}: {config:?}", legality.groups[g].path, w, other.and_then(|x| x.1).map(|r| (r.loss, r.tail)), (own.loss, own.tail));
+            }
         }
         // Node bounds along a random-length prefix (and the full assignment).
         let mut prefix = vec![solver::legal::UNDECIDED; groups];
@@ -1555,7 +1594,7 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
             }
         }
     }
-    println!("{}", serde_json::json!({"samples": checked, "priced_na": na, "prefix_checks": prefix_checks, "pinned_checks": pinned_checks, "tune_checks": tune_checks, "violations": violations, "min_gap": worst_gap, "mean_loss": loss_sum / checked as f64, "mean_gap": gap_sum / checked as f64, "weapon": p.model.weapon_id}));
+    println!("{}", serde_json::json!({"samples": checked, "priced_na": na, "prefix_checks": prefix_checks, "pinned_checks": pinned_checks, "tune_checks": tune_checks, "swaps": swaps, "violations": violations, "min_gap": worst_gap, "mean_loss": loss_sum / checked as f64, "mean_gap": gap_sum / checked as f64, "weapon": p.model.weapon_id}));
     Ok(if violations == 0 { 0 } else { 1 })
 }
 
