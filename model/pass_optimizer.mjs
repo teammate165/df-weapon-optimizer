@@ -1,17 +1,17 @@
-import {completeRiserOptics,fixedSlotSeed,retainsFixedSlots} from './optimizer_mounts.mjs?v=e2a12ff03cc5175c';
-import {timedRecoil} from './timed_recoil.mjs?v=e2a12ff03cc5175c';
-import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=e2a12ff03cc5175c';
-import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs?v=e2a12ff03cc5175c';
-import {presets} from './optimizer_presets.mjs?v=e2a12ff03cc5175c';
-import {alternatesNote,createDifference,MIN_DIFFERENCE} from './build_difference.mjs?v=e2a12ff03cc5175c';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=e2a12ff03cc5175c';
+import {completeRiserOptics,fixedSlotSeed,isSuppressor,retainsFixedSlots} from './optimizer_mounts.mjs?v=ed681c899857b9f1';
+import {timedRecoil} from './timed_recoil.mjs?v=ed681c899857b9f1';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=ed681c899857b9f1';
+import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs?v=ed681c899857b9f1';
+import {presets} from './optimizer_presets.mjs?v=ed681c899857b9f1';
+import {alternatesNote,createDifference,MIN_DIFFERENCE} from './build_difference.mjs?v=ed681c899857b9f1';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=ed681c899857b9f1';
 
 async function loadRuntime(directory) {
   const {pathToFileURL}=await import('node:url');
   const path=await import('node:path');
-  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=e2a12ff03cc5175c')));
-  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=e2a12ff03cc5175c')));
-  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=e2a12ff03cc5175c')));
+  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=ed681c899857b9f1')));
+  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=ed681c899857b9f1')));
+  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=ed681c899857b9f1')));
   return {curves,kernel,calculate};
 }
 
@@ -165,6 +165,8 @@ export async function generatePasses(input, runtime) {
         const ranking=objectives?.(components);
         metrics={...detailedStatsFor?.(build,tunes,state),components,score:ranking?.[0]??score(components),stats:Object.fromEntries(Object.entries(statIds).map(([k,id])=>[k,numeric.mainAttr[id]]))};
         if(ranking)metrics.objectives=ranking;
+        // Outweighs any stat-limit violation, so the search fits a suppressor first.
+        if(settings.suppressed)metrics.detailedViolation=(metrics.detailedViolation??0)+(build.mounted.some(m=>isSuppressor(pack,m.itemId,mode))?0:1e6);
         if(!Number.isFinite(metrics.score)||metrics.objectives?.some(v=>!Number.isFinite(v)))throw Error('Non-finite optimizer objective');
         evaluated++;
         if(cache.size>=20000)cache.delete(oldestKey());
@@ -223,6 +225,13 @@ export async function generatePasses(input, runtime) {
         if(!Array.isArray(candidate?.config))continue;
         const next=evaluate(candidate.config,candidate.tunes);
         if(next&&(!start||better(next,start)))start=next;
+      }
+    }
+    // Fit a suppressor before anything else is bought: the passes could spend the budget and never afford one.
+    if(settings.suppressed&&start&&!start.build.mounted.some(m=>isSuppressor(pack,m.itemId,mode))){
+      for(const slot of start.build.slots)for(const itemId of slot.options.filter(id=>isSuppressor(pack,id,mode))){
+        const next=evaluate([...start.config.filter(x=>x.slotPath!==slot.slotPath&&!x.slotPath.startsWith(slot.slotPath+'/')),{slotPath:slot.slotPath,itemId}],start.tunes);
+        if(next&&better(next,start))start=next;
       }
     }
     let best=tune(start);

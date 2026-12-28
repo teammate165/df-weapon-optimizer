@@ -1,12 +1,14 @@
-import {createTriggerPattern,TRIGGER_SIDEWAYS_WEIGHT,randomMultipliers,recoveredPoints,timedRecoil} from './timed_recoil.mjs?v=e2a12ff03cc5175c';
-import {defaultRecoilWeights,validateWeights} from '../optimizer_weights.mjs?v=e2a12ff03cc5175c';
-import {kickCoefficients,kickFadeSeconds,kickScore} from './kick_score.mjs?v=e2a12ff03cc5175c';
-import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs?v=e2a12ff03cc5175c';
+import {createTriggerPattern,suddenDrop,TRIGGER_SIDEWAYS_WEIGHT,randomMultipliers,recoveredPoints,timedRecoil} from './timed_recoil.mjs?v=ed681c899857b9f1';
+import {defaultRecoilWeights,validateWeights} from '../optimizer_weights.mjs?v=ed681c899857b9f1';
+import {kickCoefficients,kickFadeSeconds,kickScore} from './kick_score.mjs?v=ed681c899857b9f1';
+import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs?v=ed681c899857b9f1';
 // Each preset supplies lower-is-better normalized loss plus diagnostic components.
 // The engine is independent of the particular game metrics being optimized.
 // Sideways recoil counts this many times vertical recoil (user's in-game grip tests, 2026-12-25; docs/optimization/recoil_generator.md#sideways-weight-2026-12-25). `SIDEWAYS_WEIGHT` in chart.rs repeats it.
 export const SIDEWAYS_WEIGHT=8;
-export const horizontalPatternLoss=(vertical,horizontal)=>vertical+SIDEWAYS_WEIGHT*horizontal;
+// Climb that falls suddenly makes the player's steady pull overshoot, so it counts as sideways recoil does (user, 2026-12-28;
+// docs/optimization/recoil_generator.md#sudden-drops-2026-12-28).
+export const horizontalPatternLoss=(vertical,horizontal,drop=0)=>vertical+SIDEWAYS_WEIGHT*horizontal+SIDEWAYS_WEIGHT*drop;
 const handlingLoss=(components,baseline)=>{
   const ratio=(value,base)=>base>0?value/base:value;
   return 50*(ratio(components.ads_seconds,baseline.ads_seconds)+ratio(components.sprint_to_fire_seconds,baseline.sprint_to_fire_seconds));
@@ -79,9 +81,10 @@ export const presets = {
           const horizontal=Math.max(...xs.map(Math.abs)),vertical=Math.max(...ys)-Math.min(...ys);
           if(!Number.isFinite(horizontal)||!Number.isFinite(vertical))throw Error('Invalid recoil scoring trajectory');
           const [mh,mv]=randomMultiplier(s.references.adsRecoilProfileId);
-          pattern=horizontalPatternLoss(vertical*mv,horizontal*mh);
+          const drop=suddenDrop(pack.handling.recoilProfiles[s.references.adsRecoilProfileId],20,path.single)*Math.max(0,recoil('V'));
+          pattern=horizontalPatternLoss(vertical*mv,horizontal*mh,drop*mv);
           diagnostics={pattern_model:patternModel,string_ms:points.at(-1).time_ms,horizontal_distance:horizontal,
-            horizontal_span:Math.max(...xs)-Math.min(...xs),vertical_excursion:vertical,
+            horizontal_span:Math.max(...xs)-Math.min(...xs),vertical_excursion:vertical,sudden_drop:drop,
             horizontal_multiplier:SIDEWAYS_WEIGHT,pattern_shots:20,random_multiplier:[mh,mv]};
         }else pattern=norm(recoil('H'),recoil('V'));
         return {...diagnostics,pattern,...otherComponents(s)};

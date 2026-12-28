@@ -11,7 +11,7 @@ export function attachmentBudget(total, weapon) {
   return total - weapon.price;
 }
 
-function prepareRequest(input, {build, locks, forbiddenParts, fireTimingParts = [], costs, name}) {
+function prepareRequest(input, {build, locks, forbiddenParts, switchedOffParts = [], costs, name}) {
   const locked_slots = [...locks];
   const fixed = input.config.filter(row => locked_slots.some(path =>
     path === row.slotPath || row.slotPath.startsWith(path + '/')));
@@ -22,9 +22,9 @@ function prepareRequest(input, {build, locks, forbiddenParts, fireTimingParts = 
   if (forbiddenLock) {
     throw Error(`${name(forbiddenLock.itemId)} is both locked and excluded. Unlock it or remove the exclusion.`);
   }
-  // The fire-rate checkbox limits what the optimizer may pick, so a part the user locked stays.
+  // The fire-rate and laser checkboxes limit what the optimizer may pick, so a part the user locked stays.
   const lockedParts = new Set(fixed.filter(row => !row.keepDefault).map(row => row.itemId));
-  const forbidden = new Set([...forbiddenParts, ...fireTimingParts.filter(id => !lockedParts.has(id))]);
+  const forbidden = new Set([...forbiddenParts, ...switchedOffParts.filter(id => !lockedParts.has(id))]);
   if (input.mode === 'bd' || input.mode === 'sol') {
     const unpriced = fixed.find(({itemId, keepDefault}) =>
       itemId && !keepDefault && (!Number.isFinite(costs[itemId]) || costs[itemId] < 0));

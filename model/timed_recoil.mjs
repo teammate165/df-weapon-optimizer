@@ -1,4 +1,4 @@
-export {nativeTimingTargets} from './stat_targets.mjs?v=e2a12ff03cc5175c';
+export {nativeTimingTargets} from './stat_targets.mjs?v=ed681c899857b9f1';
 
 export function firingTimingChoices(pack, mode, choices) {
   const overrides = pack.combat?.specialFire?.itemOverrides ?? {};
@@ -152,6 +152,16 @@ export function randomMultipliers(profile, count, single = false) {
     const pattern = squares(false);
     return pattern > 0 ? Math.sqrt(1 + squares(true) / 12 / pattern) : 1;
   });
+}
+
+// A drop in climb from one shot to the next is sudden above this many times the pattern's average climb: 1.22 (M249) was fine
+// in game, 1.88 (AKM Performance Barrel Combo) was not (docs/optimization/recoil_generator.md#sudden-drops-2026-12-28).
+export const SUDDEN_DROP = 1.5;
+/** How far the climb of the first `count` chart shots falls too suddenly, at a vertical multiplier of 1; 0 for gentle changes. */
+export function suddenDrop(profile, count, single = false) {
+  const climb = sourceChartCoefficients(profile, count, 'vertical', single);
+  const free = SUDDEN_DROP * (Math.max(0, climb.reduce((sum, c) => sum + c, 0)) / count);
+  return climb.reduce((sum, c, i) => i ? sum + Math.max(0, climb[i - 1] - c - free) : sum, 0) / 10;
 }
 
 // Aim recovery between shots (docs/mechanics/game_client_weapon_mechanics.md#recoil): once a shot's push (`easeMs`) and a

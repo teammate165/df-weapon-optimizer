@@ -1,23 +1,24 @@
-import {attachmentBudget, createGenerateRun, slotState} from './generate-run.mjs?v=e2a12ff03cc5175c';
-import {createClient} from './deployment.js?v=e2a12ff03cc5175c';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=e2a12ff03cc5175c';
-import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=e2a12ff03cc5175c';
-import {decodeBuildCode,parseBuildCode} from './build-code.js?v=e2a12ff03cc5175c';
-import {slotIcons} from './assets/slot-icons.js?v=e2a12ff03cc5175c';
-import {portraits} from './assets/portraits.js?v=e2a12ff03cc5175c';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=e2a12ff03cc5175c';
-import {majorStatGroups,cardSections,statDefinition} from './stat-definitions.js?v=e2a12ff03cc5175c';
-import {createStatResponseView} from './stat-response-view.js?v=e2a12ff03cc5175c';
-import {createRecoilChart} from './recoil-chart.js?v=e2a12ff03cc5175c';
-import {createWeaponImage} from './weapon-layers.js?v=e2a12ff03cc5175c';
-import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=e2a12ff03cc5175c';
-import {detailedStats,familyConflict} from './detailed-stats.mjs?v=e2a12ff03cc5175c';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=e2a12ff03cc5175c';
-import {createCustomObjective,customStatLabel} from './custom-objective.js?v=e2a12ff03cc5175c';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=e2a12ff03cc5175c';
-import {fmt,plural} from './ui/format.js?v=e2a12ff03cc5175c';
-import {initDialogs,openDialog} from './ui/dialog.js?v=e2a12ff03cc5175c';
-import {createPopover} from './ui/popover.js?v=e2a12ff03cc5175c';
+import {attachmentBudget, createGenerateRun, slotState} from './generate-run.mjs?v=ed681c899857b9f1';
+import {createClient} from './deployment.js?v=ed681c899857b9f1';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=ed681c899857b9f1';
+import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=ed681c899857b9f1';
+import {decodeBuildCode,parseBuildCode} from './build-code.js?v=ed681c899857b9f1';
+import {slotIcons} from './assets/slot-icons.js?v=ed681c899857b9f1';
+import {portraits} from './assets/portraits.js?v=ed681c899857b9f1';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=ed681c899857b9f1';
+import {majorStatGroups,cardSections,statDefinition} from './stat-definitions.js?v=ed681c899857b9f1';
+import {createStatResponseView} from './stat-response-view.js?v=ed681c899857b9f1';
+import {createRecoilChart} from './recoil-chart.js?v=ed681c899857b9f1';
+import {createWeaponImage} from './weapon-layers.js?v=ed681c899857b9f1';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=ed681c899857b9f1';
+import {detailedStats,familyConflict} from './detailed-stats.mjs?v=ed681c899857b9f1';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=ed681c899857b9f1';
+import {createCustomObjective,customStatLabel} from './custom-objective.js?v=ed681c899857b9f1';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=ed681c899857b9f1';
+import {fmt,plural} from './ui/format.js?v=ed681c899857b9f1';
+import {sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=ed681c899857b9f1';
+import {initDialogs,openDialog} from './ui/dialog.js?v=ed681c899857b9f1';
+import {createPopover} from './ui/popover.js?v=ed681c899857b9f1';
 initDialogs();
 const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
@@ -27,7 +28,6 @@ const updateWeaponImage=createWeaponImage({canvas:$('gun-assembly'),fallback:$('
 const state={catalog:null,model:null,config:[],tunes:{},locks:new Set(),slot:null,preview:null,previewSerial:0,previewLoading:false,busy:false,tab:'builder',results:null,resultIndex:0,solutionPreview:null,solutionPreviewLoading:false};
 const forbiddenParts=new Set();
 const labels={rearGrip:'Pistol grip',barrel:'Barrel',stock:'Stock',magazine:'Magazine',scope:'Optic',muzzle:'Muzzle',foregrip:'Foregrip',functional:'Rail accessory',unique:'Component'};
-const sockets={1:'Pistol grip',2:'Barrel',3:'Stock',4:'Handguard',5:'Magazine',6:'Muzzle',7:'Front sight',8:'Foregrip',9:'Rear sight',10:'Rail bipod',11:'Optic',12:'Magazine',13:'Rear optic',14:'Tactical',15:'Front rail',16:'Rear rail',17:'Top rail',18:'Bottom rail',19:'Left rail',20:'Right rail',21:'Optic mount',22:'Unique',23:'Upgrade kit',24:'Aux optic',25:'Aux optic',26:'Aux optic',27:'Handguard',28:'Stock pad',29:'Cheek rest',30:'Grip patch',31:'Side sight',32:'Top patch',33:'Bottom patch',34:'Left patch',35:'Right patch',36:'Barrel bipod',37:'Handguard kit',38:'Stock kit',39:'Barrel kit',40:'Top sight',41:'Raised sight',43:'Grip mount',44:'Magwell',45:'Lens hood',46:'Upper guard',47:'Gas system',48:'Hammer',49:'Trigger',50:'Raised sight',51:'Heat shield',52:'Bolt',53:'Pistol grip',54:'Charging handle',55:'Bowstring',56:'Grip panel',57:'Bow limbs',58:'Bow sight',59:'Arrow rest',60:'Stabilizer',61:'Release',62:'Lever',63:'Guard sight',64:'Guard sight',65:'Handguard',66:'Magazine',67:'Stock',68:'Pistol grip',69:'Raised sight',70:'Left rail',71:'Right rail',72:'Barrel',73:'Ammo',74:'Bowstring',75:'Stock',76:'Bolt kit',77:'Muzzle',78:'Line',79:'Reel',100:'Conflict',150:'Charm'};
 const name=id=>state.catalog?.weapons.find(w=>w.id===id)?.name??state.catalog?.names[id]??id;
 const category=slot=>state.catalog.slots[slot.options[0]??slot.defaultItemId]??'unique';
 // The MEO Micro Sight Riser exposes its sight as another Optic socket (11) where
@@ -259,7 +259,11 @@ function updateActions(){
  $('selection-info').textContent=state.preview?(state.preview.id?name(state.preview.id):'Restore default')+' · '+costText(state.preview.id):part?.source==='equipped'?name(part.itemId):'Default / empty slot. Select a part to compare.';
  $('kept-count').textContent=`${plural(state.locks.size,'slot')} kept`;
  const timing=state.model?.fire_timing_parts??[];
- $('fire-timing-help').textContent=timing.length?`Also covers fire modes and firing schedules. Parts in kept slots stay. On this weapon: ${timing.map(name).join(', ')}.`:'No part changes the fire rate of this weapon.';
+ $('fire-timing-help').textContent=timing.length?`Leaves out parts that change the fire rate, fire modes or firing schedule. Parts in kept slots stay. On this weapon: ${timing.map(name).join(', ')}.`:'No part changes the fire rate of this weapon.';
+ const lasers=state.model?.laser_parts??[];
+ $('lasers-help').textContent=lasers.length?`Leaves out lasers, which give tactical aiming. Parts in kept slots stay. On this weapon: ${lasers.map(name).join(', ')}.`:'This weapon takes no laser.';
+ const suppressors=state.model?.suppressor_parts??[];
+ $('suppressor-help').textContent=suppressors.length?`Every build carries a suppressor or an integrally suppressed barrel. If kept slots, the budget or a limit rule that out, there is no build. On this weapon: ${suppressors.map(name).join(', ')}.`:'No suppressor fits this weapon, so this switch does nothing.';
  $('excluded-count').textContent=`${plural(forbiddenParts.size,'part')} excluded`;
  $('excluded-count').title=[...forbiddenParts].map(name).join(', ');
  updateKeepReminder();
@@ -295,7 +299,9 @@ function updateKeepReminder(){
   row('magazine-reminder',{free:'any size',offered:magazines,chosen:equipped,kept:magazines.some(s=>state.locks.has(s.slotPath))})];
  $('keep-reminder').hidden=!shown.some(Boolean);
 }
-$('exclude-fire-timing').onchange=updateOptimizerSummaries;
+$('exclude-fire-timing').onchange=$('exclude-lasers').onchange=$('require-suppressor').onchange=updateOptimizerSummaries;
+// Asked for only where a suppressor fits, so the switch can stay on across weapons.
+const suppressedOnly=()=>$('require-suppressor').checked&&state.model?.suppressor_parts.length>0;
 $('forbid-part').onclick=()=>{
  const itemId=state.preview?.id??equippedId();
  if(!itemId||state.busy||state.previewLoading)return;
@@ -327,16 +333,6 @@ $('part-search').onkeydown=event=>{
 };
 let calibrationRevision=0,calibrationPending=null,calibrationRunning=false;
 function cancelLiveCalibration(){calibrationRevision++;calibrationPending=null;}
-// Placement labels count source notches from neutral; requests retain source coordinates.
-function tuningDisplay(t,value){
- if(t.control.sliderType!=='Discrete')return fmt(value,3);
- // Discrete sliders show their step from the neutral position, a plain number like the continuous ones.
- const index=t.values.findIndex(v=>Math.abs(v-value)<1e-6);
- const neutral=t.values.findIndex(v=>Math.abs(v-t.control.range.defaultValue)<1e-6);
- return fmt(index-neutral,3);
-}
-const tuningNames={'\u539a\u5ea6':'Thickness','\u957f\u5ea6':'Length','\u91cd\u91cf':'Weight','\u4f4d\u7f6e':'Position','\u91cd\u5fc3':'Balance','\u914d\u91cd':'Weight','\u77b3\u8ddd':'Eye Relief','\u7f29\u653e\u500d\u7387':'Zoom','\u6258\u816e\u677f\u5b89\u88c5\u4f4d\u7f6e':'Cheek Pad Placement','托垫安装位置':'Stock Pad Placement','\u5b89\u88c5\u4f4d\u7f6e':'Position'};
-const tuningLabel=t=>{const raw=t.control.labels.mainLocId.replace('authoring:','');return tuningNames[raw]??raw;};
 // A part's sliders in the order the game lists them.
 const controlsAt=(model,path)=>model.controls.filter(control=>control.slotPath===path).reverse();
 const atDefault=t=>Math.abs((state.tunes[t.slotPath]?.[t.id]??t.value)-t.control.range.defaultValue)<1e-6;
@@ -446,6 +442,8 @@ function drawGraph(){
 // Presets share controls, constraints and solution rendering; add display metadata here.
 const presetTemplates={
  recoil:{title:'Low Recoil',summary:'The fastest aiming build within 2% of the lowest felt recoil. For the lowest itself, use Custom with Perceived recoil.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
+ // The Low Recoil score at its default weights, traded for speed under a limit (tools/all_round.mjs).
+ allround:{title:'All-Round',summary:'The best trade of recoil for speed: at least 2.15 m/s while aiming where a build can, then ADS time and ADS movement speed equally, and sprint to fire a little. It gives up 1% more felt recoil only for over 1% more speed, prefers the steadiest of the builds that trade nearly as well (down to 28% of a stock AKM\'s recoil), and never passes 35% of a stock AKM\'s felt recoil. Burst and single fire: at most 55% of the weapon\'s own stock recoil. Bolt actions, the bow and weapons that can\'t reach the limit get the Low Recoil build.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // No weights: the priority list (custom-objective.js) is the objective.
  custom:{title:'Custom',defaults:{},labels:{},field:'objective'}
 };
@@ -459,12 +457,13 @@ function objectiveRequest(r){
  const preset=r.preset??'recoil',template=presetTemplates[preset];
  // Custom has no Coordinate passes: only the two exact searches solve it.
  if(preset==='custom')return {preset,objective:structuredClone(r.objective??[]),...(r.search_method?{search_method:['rust','accelerated'].includes(r.search_method)?'rust':'exact_ordinary_staged'}:{})};
- return {preset,[template.field]:{...(r[template.field]??template.defaults)},
+ return {preset,[template.field]:{...(r[template.field]??template.defaults)},...(r.all_round?{all_round:true}:{}),
   ...(r.firing?{firing:r.firing}:{}),
   ...(r.search_method?{search_method:['exact_ordinary','exact_ordinary_staged'].includes(r.search_method)?'exact_ordinary_staged':['rust','accelerated'].includes(r.search_method)?'rust':'coordinate_passes',
    ...(r.search_method==='coordinate_passes'?{passes:r.passes}:{})}:{})};
 }
 const currentObjective=()=>selectedPreset()==='custom'?objectiveRequest({preset:'custom',objective:customObjective.value()})
+ :selectedPreset()==='allround'?objectiveRequest({preset:'recoil',all_round:true})
  :objectiveRequest({preset:selectedPreset(),[presetTemplates[selectedPreset()].field]:weightSelections[selectedPreset()]});
 let redistribution;
 function editWeight(key,metric,points){
@@ -531,7 +530,7 @@ $('reset-optimizer-weights').onclick=()=>{
 };
 function updatePreset(){
  const preset=presetTemplates[$('optimizer-preset').value],custom=selectedPreset()==='custom';
- $('optimizer-weights').hidden=custom;$('custom-objective').hidden=!custom;
+ $('optimizer-weights').hidden=custom||selectedPreset()==='allround';$('custom-objective').hidden=!custom;
  updateWeightControls();
  syncSearchMethod();
  $('optimizer-panel').dataset.preset=$('optimizer-preset').value;
@@ -556,7 +555,7 @@ function updateOptimizerSummaries(){
  $('goal-summary').textContent=[optionText($('optimizer-preset')),...list].join(' · ');
  const minimums=['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').length,limits=$('limit-rows').children.length;
  const budget=$('mode').value==='sol'?[`Budget ${fmt(Number($('budget-0').value),0)}`]:[];
- $('requirements-summary').textContent=[...budget,minimums&&plural(minimums,'minimum'),limits&&plural(limits,'limit'),state.locks.size&&`${state.locks.size} kept`,forbiddenParts.size&&`${forbiddenParts.size} excluded`,$('exclude-fire-timing').checked&&'Fire rate kept'].filter(Boolean).join(' · ')||'None';
+ $('requirements-summary').textContent=[...budget,minimums&&plural(minimums,'minimum'),limits&&plural(limits,'limit'),state.locks.size&&`${state.locks.size} kept`,forbiddenParts.size&&`${forbiddenParts.size} excluded`,$('exclude-fire-timing').checked&&'Fire rate kept',$('exclude-lasers').checked&&'No lasers',suppressedOnly()&&'Suppressed'].filter(Boolean).join(' · ')||'None';
  const effort=coordinatePasses()?`${$('optimizer-passes').value} passes`:optionText($('solver-time-limit')).replace(/ · .*/,'');
  $('search-summary').textContent=`${optionText($('optimizer-search-method'))} · ${effort}`;
 }
@@ -567,7 +566,7 @@ new MutationObserver(updateOptimizerSummaries).observe($('limit-rows'),{childLis
 function syncSearchMethod(){
  const select=$('optimizer-search-method');
  const passes=select.querySelector('option[value="coordinate_passes"]');
- passes.disabled=selectedPreset()==='custom';
+ passes.disabled=selectedPreset()!=='recoil';
  // Empty: a saved build names Rust (local), which the live site does not have.
  if(!select.value||(passes.disabled&&coordinatePasses()))select.value='exact_ordinary_staged';
  const coordinate=coordinatePasses();
@@ -628,10 +627,11 @@ $('generate').onclick=async()=>{
    }),
    minimum_stats:Object.fromEntries(['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').map(k=>[k,Number($('minimum-'+k).value)])),
   };
+  if(suppressedOnly())input.suppressed=true;
   if(detailedLimits.active())input.stat_limits=detailedLimits.values();
   if(input.mode==='sol')input.budget=attachmentBudget(Number($('budget-0').value),state.catalog.weapons.find(w=>w.id===input.weapon_id));
   const costs=input.mode==='bd'?state.catalog.shop.partCosts:state.catalog.prices;
-  const {result,request:r}=await run.execute(input,{build:state.model.build,locks:state.locks,forbiddenParts,fireTimingParts:$('exclude-fire-timing').checked?state.model.fire_timing_parts:[],costs,name},{
+  const {result,request:r}=await run.execute(input,{build:state.model.build,locks:state.locks,forbiddenParts,switchedOffParts:[...$('exclude-fire-timing').checked?state.model.fire_timing_parts:[],...$('exclude-lasers').checked?state.model.laser_parts:[]],costs,name},{
    onSearch(){
     started=Date.now();
     status(coordinate?'Searching attachment and calibration passes...':'Searching attachment combinations, then calibrating...');
@@ -713,11 +713,13 @@ function renderResults(){
  const versus=row.differences?.length?`<p class="helper" id="alternate-result">${row.differences[0]} main parts differ from Max &middot; score ${fmt(solutionScore(run,row)-solutionScore(run,max))}</p>`:'';
  const change=row.versus_max;
  const quick=change?`<p class="helper" id="quick-result">Recoil feels ${fmt(100*(change.felt_recoil-1),1)}% stronger than the lowest possible &middot; ADS time ${fmt(change.ads_time[0],0)} &rarr; ${fmt(change.ads_time[1],0)} ms &middot; ADS movement ${fmt(change.ads_speed[0],2)} &rarr; ${fmt(change.ads_speed[1],2)} m/s</p>`:run.quick_note?`<p class="helper" id="quick-note">${esc(run.quick_note)}</p>`:'';
+ const round=run.all_round,whose=round?.base==='AKM'?'a stock AKM\'s':'its own stock';
+ const allRound=!round?'':`<p class="helper" id="all-round-result">${round.level?`All-Round &middot; felt recoil ${fmt(100*round.felt,1)}% of ${whose} (limit ${fmt(100*round.level,0)}%) &middot; ${round.moveGoal?`moves at least ${fmt(round.moveGoal,2)} m/s while aiming`:`no build that fits moves 2.15 m/s while aiming`}`:!round.tried?'All-Round leaves out bolt actions and the bow, so this is the Low Recoil result.':`No build that sways little enough gets down to ${fmt(100*round.tried,0)}% of ${whose} recoil, so this is the Low Recoil result.`}</p>`;
  const note=run.alternates_note?`<p class="helper" id="alternates-note">${esc(run.alternates_note)}</p>`:'';
  const total=run.mode==='sol'&&row.cost!==null&&Number.isFinite(weapon?.price);
  const cost=row.cost===null?'Unpriced':fmt(total?row.cost+weapon.price:row.cost,0);
  const split=total?`<small>Weapon ${fmt(weapon.price,0)} + attachments ${fmt(row.cost,0)}</small>`:'';
- $('results').innerHTML=picker+context+versus+quick+note+pattern+custom+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>${total?'Total cost':'Cost'}</span><strong>${cost}</strong>${split}</section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`)+solver;
+ $('results').innerHTML=picker+context+allRound+versus+quick+note+pattern+custom+(row.status!=='best_found'?`<article class="result"><h3>${row.status==='unavailable'?'No distinct alternative':row.status==='unresolved'?'Search incomplete':run.stat_limits?'No matching build found':'No feasible build'}</h3><p class="helper">${esc(row.reason)}</p></article>`:`<article class="result compact-solution"><div class="solution-grid solution-preview"><section class="solution-panel solution-preview-top" aria-label="Relative score"><span>Relative score <button type="button" class="optimizer-score-info result-score-info" aria-label="What relative score means" aria-expanded="false">i</button></span><strong>${fmt(solutionScore(run,row))}</strong></section><section class="solution-panel solution-preview-top" aria-label="Build cost"><span>${total?'Total cost':'Cost'}</span><strong>${cost}</strong>${split}</section><div class="solution-stat-row">${stat('control','Control')}${stat('handling','Handling')}${stat('stability','Stability')}${stat('accuracy','Accuracy')}</div></div>${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button class="primary" data-apply="${state.resultIndex}">Apply build</button><button class="solution-save" id="save-result-build">Save build</button></div></article>`)+solver;
  document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);renderResults();});
  const apply=$('results').querySelector('[data-apply]');setGenerateAction(Boolean(apply));
  if(apply)apply.onclick=()=>{
@@ -743,10 +745,14 @@ function showAccuracyInfo(button,objective){
   scoreInfo.show(button,`<strong>Custom scoring</strong><p>${list}</p><p>Builds rank on the first stat; each next stat breaks exact ties. Relative score is the first stat's improvement over the default build, in percent. Detonation's Min and Balanced need a nonzero default value.</p>`);
   return;
  }
- const template=presetTemplates[objective.preset],weights=objective[template.field];
+ const template=presetTemplates[objective.all_round?'allround':objective.preset],weights=objective[template.field];
  const total=Object.values(weights).reduce((sum,value)=>sum+value,0);
  const mix=total>0?Object.entries(template.labels).map(([key,label])=>`${label} ${fmt(100*weights[key]/total)}%`).join(' / '):'Set at least one weight above zero.';
  scoreInfo.show(button,`<strong>${template.title}</strong><p>${template.summary}</p><p>${mix}</p>${objective.preset==='recoil'?'<p>Each term is squared against a fixed reference scale (the stock AKM), so cutting a large term earns more than cutting a small one. The pattern includes the aim recovering between shots, and kick fades between shots, so slower fire lowers both. Firing faster than the weapon\'s stock rate makes it count more.</p>':''}<p>Relative score measures weighted improvement over the default build. Higher is better. Handling breaks equal-recoil ties.</p>`);
+}
+for(const info of document.querySelectorAll('[data-rule-info]')){
+ const help=$(info.dataset.ruleInfo),explain=()=>scoreInfo.show(info,`<strong>${esc(info.previousElementSibling.textContent)}</strong><p>${esc(help.textContent)}</p>`);
+ info.onmouseenter=info.onfocus=info.onclick=explain;info.onmouseleave=info.onblur=hideAccuracyInfo;info.onkeydown=e=>{if(e.key==='Escape')hideAccuracyInfo();};
 }
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.optimizer-score-info'))hideAccuracyInfo();});
 window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('scroll',hideAccuracyInfo,true);
@@ -804,14 +810,14 @@ async function applyBuild(build,mismatch){
   // A Highest Agility save (preset removed 2026-12-21) loads its build only.
   state.appliedObjective=build.preset&&build.preset!=='agility'?objectiveRequest(build):null;
   if(state.appliedObjective){
-   const {preset}=state.appliedObjective,field=presetTemplates[preset].field;
-   $('optimizer-preset').value=preset;
+   const {preset,all_round}=state.appliedObjective,field=presetTemplates[preset].field;
+   $('optimizer-preset').value=all_round?'allround':preset;
    if(preset==='custom')customObjective.set(state.appliedObjective.objective);
    $('optimizer-search-method').value=state.appliedObjective.search_method??'exact_ordinary_staged';
    if(build.search_method==='coordinate_passes'&&['6','12','20'].includes(String(build.passes)))$('optimizer-passes').value=String(build.passes);
    syncSearchMethod();
    redistribution=undefined;
-   if(preset!=='custom')Object.assign(weightSelections[preset],state.appliedObjective[field]);
+   if(preset!=='custom'&&!all_round)Object.assign(weightSelections[preset],state.appliedObjective[field]);
    if(weightLimit.checked)normalizeWeights(weightSelections[preset]);
    updatePreset();
    foldSettings(true);
@@ -833,7 +839,7 @@ $('import-code-form').onsubmit=async event=>{
  event.preventDefault();setBusy(true);$('import-code-status').textContent='Decoding build code...';
  try{
   const {code,label,mode}=parseBuildCode($('import-code').value);
-  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=e2a12ff03cc5175c',location.href)});
+  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=ed681c899857b9f1',location.href)});
   await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},'The Workshop could not mount every part of this build.');
   const modeName=$('mode').selectedOptions[0].textContent;
   $('import-code-dialog').close();$('import-code').value='';

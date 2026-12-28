@@ -1,7 +1,7 @@
 // Presets own objective semantics; the search owns mounting, tuning and costs.
-import {detailedStats} from '../detailed-stats.mjs?v=e2a12ff03cc5175c';
-import {presets} from './optimizer_presets.mjs?v=e2a12ff03cc5175c';
-import {validateObjective} from './custom_objective.mjs?v=e2a12ff03cc5175c';
+import {detailedStats} from '../detailed-stats.mjs?v=ed681c899857b9f1';
+import {presets} from './optimizer_presets.mjs?v=ed681c899857b9f1';
+import {validateObjective} from './custom_objective.mjs?v=ed681c899857b9f1';
 export const statIds = {control:'3', handling:'5', stability:'6', accuracy:'4'};
 /** Validate a request's constraints. `custom: true` (the Rust front door only) admits the Custom preset; every
  * other engine refuses it. */
@@ -10,6 +10,7 @@ export function policy(request, {custom = false} = {}) {
   if (!Array.isArray(forbidden) || forbidden.some(id => typeof id !== 'string' || !id)) {
     throw Error('forbidden_item_ids must contain attachment IDs');
   }
+  if (![undefined, true, false].includes(request.suppressed)) throw Error('suppressed must be true or false');
   const forbiddenItems = new Set(forbidden);
   const conflict = request.fixed?.find?.(row => !row?.keepDefault && forbiddenItems.has(row?.itemId));
   if (conflict) throw Error(`Attachment ${conflict.itemId} is both locked and forbidden`);
@@ -35,7 +36,7 @@ export function policy(request, {custom = false} = {}) {
   if(!Array.isArray(targets)||targets.length>8||targets.some(v=>!Number.isFinite(v)||v<=0||v>100))throw Error('effectiveness_targets must contain up to eight percentages in (0,100]');
   const patternReduction=request.pattern_reduction_percent;
   if(patternReduction!==undefined&&(preset!=='recoil'||!Number.isFinite(patternReduction)||patternReduction<=0||patternReduction>=100))throw Error('pattern_reduction_percent requires Lowest Recoil and a percentage between 0 and 100');
-  return {preset,minimums,detailedLimits,patternReduction,automatic,forbiddenItems,targets:[...new Set(targets)].sort((a,b)=>a-b)};
+  return {preset,minimums,detailedLimits,patternReduction,automatic,forbiddenItems,suppressed:request.suppressed===true,targets:[...new Set(targets)].sort((a,b)=>a-b)};
 }
 export const shortfall=(stats,minimums)=>Object.entries(minimums).reduce((sum,[key,min])=>sum+Math.max(0,min-stats[key]),0);
 export function createPatternConstraint(preset, resolve, request, reductionPercent) {
@@ -74,7 +75,8 @@ export function comparator(minimums, targetScore=null, patternCap=null) {
 export function candidateConstraints(settings, patternConstraint) {
   const {minimums, detailedLimits} = settings;
   const patternCap = patternConstraint?.maximum ?? null;
-  const hasDetailedLimits = Object.keys(detailedLimits).length > 0;
+  // An unsuppressed build counts as a violation too (pass_optimizer.mjs).
+  const hasDetailedLimits = Object.keys(detailedLimits).length > 0 || settings.suppressed;
   return {
     patternCap,
     eligible: row => (!hasDetailedLimits || row.detailedViolation === 0) &&

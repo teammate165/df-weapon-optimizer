@@ -17,6 +17,10 @@ export function fixedSlotSeed(resolve,fixed,equippedConfig=[]){
 // distinguish a riser from an actual optic in this catalog.
 export const riserIds=new Set(['13210000012','13210000013','13210000014']);
 export const isOptic=(pack,id)=>pack.display.objects[id]?.categoryId==='scope'&&!riserIds.has(id);
+// The game shortens the distance a shot is heard at (`ShotDistance`) on suppressors and integrally suppressed barrels
+// only: the same 27 parts it names suppressors (client 1.103.37119.20).
+export const isSuppressor=(pack,id,mode)=>(pack.effectsByItemId?.[id]?.[mode]??[]).some(op=>op.target.endsWith('ShotDistance')&&op.modifier==='Mult_C'&&op.value<1);
+export const suppressorParts=(pack,mode)=>Object.keys(pack.parts).filter(id=>isSuppressor(pack,id,mode));
 export function emptyRisers(pack,build) {
   return build.mounted.filter(m=>riserIds.has(m.itemId)&&!build.mounted.some(child=>
     child.slotPath.startsWith(m.slotPath+'/')&&isOptic(pack,child.itemId)));

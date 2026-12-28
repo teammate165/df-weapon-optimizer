@@ -2,7 +2,7 @@
 // the fastest aiming build (`aimPace`: ADS time and ADS movement speed) whose recoil feels about the same as Max's,
 // within the sway the user accepts. The solver bisects the pace (`quick_search`, solver/rust/src/main.rs).
 // Host-neutral: no Node APIs.
-import {detailedStatValues} from './detailed_stat_values.mjs?v=e2a12ff03cc5175c';
+import {detailedStatValues} from './detailed_stat_values.mjs?v=ed681c899857b9f1';
 
 // Felt recoil goes with the square root of the loss, so a share of it means the same on every weapon and at every score.
 export const QUICK_FELT_RECOIL = 1.02;

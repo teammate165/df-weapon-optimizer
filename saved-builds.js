@@ -1,12 +1,13 @@
-import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=e2a12ff03cc5175c';
-import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=e2a12ff03cc5175c';
+import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=ed681c899857b9f1';
+import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=ed681c899857b9f1';
 const PREFIX='dfw_saved_v1_';
 const CHUNK_SIZE=3300,MAX_CHUNKS=4,MAX_STORAGE=32000;
 const YEAR=365*24*60*60;
 // The Lowest Recoil scoring a save was made under: perceived recoil, pattern, camera shake and kick (2026-12-21);
 // v3: single/burst recoil (2026-12-22); v4: steeper kick above 0.5, fire rate in pattern and kick (2026-12-25);
-// v5: the steeper kick removed (2026-12-26); v6: sideways kick counts double (2026-12-27).
-export const RECOIL_SCORING='perceived-v6';
+// v5: the steeper kick removed (2026-12-26); v6: sideways kick counts double (2026-12-27);
+// v7: sudden drops in climb count (2026-12-28).
+export const RECOIL_SCORING='perceived-v7';
 // A one-time note for a Lowest Recoil save made before the current scoring (its weights load as saved), or for a
 // Highest Agility save (removed 2026-12-21: its build loads, its objective does not).
 export function savedScoringNote(build){
@@ -60,7 +61,7 @@ export function createSavedBuildStore({document:doc=globalThis.document,secure=g
    const p=decode(chunks.join(''));
    if(p.v!==1||p.i!==id||typeof p.n!=='string'||!p.n.trim()||p.n.length>80||typeof p.u!=='string')throw Error();
    const build={weapon_id:p.w,mode:p.m,config:p.c.map(([slotPath,itemId])=>({slotPath,itemId})),tunes:Object.fromEntries(p.t.map(([slot,values])=>[slot,Object.fromEntries(values)])),shot_count:p.s,locked_slots:p.l,
-    ...(p.o?{preset:p.o.p,...(p.o.k?{recoil_scoring:p.o.k}:{}),...(p.o.w?{weights:p.o.w}:{}),...(p.o.a?{objective_weights:p.o.a}:{}),...(p.o.f?{firing:p.o.f}:{}),...(p.o.j?{objective:p.o.j}:{}),...(p.o.s?{search_method:p.o.s,passes:p.o.n}:{})}:{})};
+    ...(p.o?{preset:p.o.p,...(p.o.k?{recoil_scoring:p.o.k}:{}),...(p.o.w?{weights:p.o.w}:{}),...(p.o.a?{objective_weights:p.o.a}:{}),...(p.o.f?{firing:p.o.f}:{}),...(p.o.j?{objective:p.o.j}:{}),...(p.o.r?{all_round:true}:{}),...(p.o.s?{search_method:p.o.s,passes:p.o.n}:{})}:{})};
    validate(build);
    return {id,name:p.n,updated_at:p.u,build};
   }catch{throw Error('This saved build is incomplete or unreadable. You can delete it and save a new copy.');}
@@ -76,7 +77,7 @@ export function createSavedBuildStore({document:doc=globalThis.document,secure=g
   if(!name||name.length>80)throw Error('Use a build name between 1 and 80 characters');
   if(!validId(id))throw Error('Invalid saved build ID');
   const p={v:1,i:id,n:name,u:new Date().toISOString(),w:build.weapon_id,m:build.mode,c:build.config.map(c=>[c.slotPath,c.itemId]),t:Object.entries(build.tunes).map(([slot,values])=>[slot,Object.entries(values)]),s:build.shot_count,l:build.locked_slots};
-  if(build.preset)p.o={p:build.preset,w:build.weights,a:build.objective_weights,f:build.firing,s:build.search_method,n:build.passes,j:build.objective,
+  if(build.preset)p.o={p:build.preset,w:build.weights,a:build.objective_weights,f:build.firing,s:build.search_method,n:build.passes,j:build.objective,r:build.all_round,
    ...(build.preset==='recoil'?{k:RECOIL_SCORING}:{})};
   const encoded=encode(p),n=Math.ceil(encoded.length/CHUNK_SIZE),revision=random();
   if(n>MAX_CHUNKS)throw Error('This build is too large for cookie storage. Download the JSON instead.');
