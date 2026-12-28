@@ -421,3 +421,13 @@ All-Round now returns Min and Balanced in Detonation ([rules](../optimization/ca
 The times are from the version without Min's speed limit.
 
 **Checks:** brute force on 2,678 Min and Balanced questions, 360 with a Balanced; `tests/all_round.mjs`; the affected tests and the browser suite; 39 ordinary searches identical to the old solver. Not run: the release checks listed in TODO.md. Not played.
+
+## In-game check of the 35% limit (user, 2026-12-28)
+
+Detonation, builds that spend almost the whole limit on speed:
+
+- CAR-15 at 400 points (35.0% of a stock AKM's felt recoil, 219 ms ADS) and AR-57 at 440 points (34.9%, 218 ms): fine.
+- M4A1 at 420 points: first called borderline, then "probably fine": the M4A1's viewmodel sits closer to the camera, which made it look worse. Which of two 420-point builds was tried is not certain; one had the Restricted Zone stock, which the game no longer calibrates.
+- M4A1 at 500 points (32.0%, 229 ms) was clearly better than that build.
+
+Decision: the 35% limit and Balanced's price rule stay.

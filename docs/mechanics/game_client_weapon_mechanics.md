@@ -421,6 +421,16 @@ So a burst reads `SingleOrBurstShootRecoil`, and a one-entry pattern repeats: ne
 
 **Camera-shake units.** `WeaponRecoilTable` names `RecoilShakePitch`/`Yaw` amplitudes without a unit. Degrees is only the engine's rotation convention, so this is still unconfirmed.
 
+## Integral stocks and bow sights cannot be calibrated (2026-12-28)
+
+Reported and checked in game by the user (client 1.103.37119.28): Restricted Zone `13030000115` and Resonant 2 `13030000178` Integral Stocks and the Compound Bow's sights cannot be calibrated; Vector Resonant `13040000123` and the RM277 and MDR recoil pads can.
+
+- **Tables:** `PartsDataTable.TuneIds` still lists two sliders for each, the same in client .20 and .28, so the tables alone do not show it.
+- **Slot:** the two locked stocks mount in slot 38 (`StoKit_point`), the Vector's in slot 3 (`Sto_point`). The calibration screen's slot list, `GunsmithFineCavasPointConfig.lua`, has `Sto_point` and not `StoKit_point`. That a slot missing there cannot be calibrated is inferred from the names. The bow sights (slot 58, `BowScope_point`) are missing and locked too. The recoil pads (slot 28, `StockP_point`) have no entry by that name yet do calibrate; the list's `Connector_point`, which no slot in `PartSocketsTable` is called, may be theirs.
+- **Model:** `untunable` in `data/pack_extras.json` lists the two stocks, so their sliders stay at the default 0, no effect (user, 2026-12-28: these two only, for now). It affects the M4A1, K416, M16A4, CAR-15 and AR-57. Remove them from the list if the game calibrates them again. The bow sights follow the tables: their sliders change only zoom and eye relief.
+- **When and why:** unknown. No official Steam announcement up to 2026-12-23 mentions it, and the list is the same in the oldest export, client .20.
+- **Unchecked:** the 93R Weasel kit (handguard slot 4) can no longer be selected in game; it is already a legacy item, left out of searches.
+
 ## Open questions
 
 - <a id="functionitems-xy-2026-12-20"></a>**Resolved 2026-12-20: `FunctionItems` X/Y are not applied to direct targets.** No Lua reads `FunctionItems`. The AVA engine (`delta-gun-tierlist/src/engine/weapon_state.py`, verification anchors) matches official M4A1 muzzle velocities bit-for-bit: Range `Mult_A 0.30` takes 575 to 747.5 and `0.18` to 678.5, the relative change with no X/Y factor. Our kernel gives 748 and 678 (displayed rounded). The stacking rule: absolute value = curve(stat) × product of scales + sum of addends, `Mult_A` = 1 + v, `Mult_C` = v; ADS time confirms it.

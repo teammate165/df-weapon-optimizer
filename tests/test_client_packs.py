@@ -60,6 +60,11 @@ class ClientPacks(unittest.TestCase):
         # The MP5 stock's own tube has no notches, so its slider is off.
         self.assertEqual((stock('18020000001', '13040000190')['default']['enabled'], stock('18020000001', '13040000190')['contexts']), (False, {}))
 
+    def test_untunable_parts_keep_their_defaults(self):
+        pack = build_pack(M4A1)
+        for item in set(client_packs._json('pack_extras.json').get('untunable', ())) & set(pack['parts']):
+            self.assertEqual({pack['tunes'][t]['availability']['default']['enabled'] for t in pack['parts'][item]['tuneIds']}, {False})
+
     def test_firing_schedules_come_from_the_client(self):
         fire = lambda weapon: build_pack(weapon)['combat']['specialFire']
         an94 = fire('18010000052')['weaponProfile']['fireScheduleRules'][0]

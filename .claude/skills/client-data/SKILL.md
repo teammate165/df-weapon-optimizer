@@ -96,7 +96,7 @@ Mode keys in our data: `sol` Operations, `mp` Warfare, `bd` Detonation.
   6. `import_client_firing_anim.py`: each weapon's own firing kick and intensities, and the rows parts swap in.
 - Importers that compare with an export print how many values match the last one. A mismatch is a patch change or a finding: report it.
 - New weapons and parts arrive on their own: the playable weapons are those in the Detonation armory (`CompetitiveArmoryTable`).
-- `data/pack_extras.json` holds the few exceptions kept by hand: hidden parts left out (`excluded`), three `selectable` overrides, `categories` of unusual parts, `images` the portrait host lacks, `disabled` reasons, `prices`.
+- `data/pack_extras.json` holds the few exceptions kept by hand: hidden parts left out (`excluded`), three `selectable` overrides, `categories` of unusual parts, `images` the portrait host lacks, `disabled` reasons, `prices`, and parts the game will not calibrate (`untunable`).
 - After an import: rebuild the export (`python tools/build_github_pages.py --output .scratch/github-pages-site`), run `python tools/run_tests.py --changed`, and `node tools/verify_rust.mjs --data .scratch/github-pages-site/data` when solver inputs moved. Record the finding in `docs/mechanics/game_client_weapon_mechanics.md`.
 
 Done when every value used names its source (client table and row, or the fallback and why), and inferred rules are marked and listed in TODO.md's in-game checks item.
