@@ -60,7 +60,7 @@ The "Keep the fire rate" switch goes (user). The search never adds a fire-rate p
 
 ## Top bars
 
-- **Site bar:** name, the two tabs, then Import code, Saved builds and About as plain buttons.
+- **Site bar:** name, the two tabs as plain text with a lime underline under the open one, then Import code, Saved builds and About as plain buttons.
 - **Gun bar**, over the gun: five equal columns (damage, fire rate, velocity, magazine, range), the budget with a fill bar (red when over; the price in Operations; "No limit" in Warfare), Weapon / Recoil, and "Reset build". It is the same on both tabs and never changes height: the preview message and errors sit under the gun, not in the bar.
 
 ## Performance
@@ -78,7 +78,7 @@ Each card shows its total and two rows. "Show all stats" shows the rest, and the
 
 - Blue-black and lime stay (user, 2026-12-22). The gun lies on a blue-black work mat with faint pale grid lines, lit behind the gun and fully faded into the panel before any edge ("Deep").
 - Lime marks what is picked and what to press next. Better stats get their own blue-green.
-- Choices in one group share a strip. Idle slot tiles lose their outline and keep their fill.
+- Choices in one group share a strip, Weapon / Recoil and the phone's pane buttons included. Idle slot tiles lose their outline and keep their fill.
 
 ## Changes to the 2026-12-22 decisions
 
