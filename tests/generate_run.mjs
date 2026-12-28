@@ -32,6 +32,11 @@ const timing = await createGenerateRun(async () => ({results:[seed]}))
   .execute(input,{...context,forbiddenParts:new Set(['other']),switchedOffParts:['part','rate']});
 assert.deepEqual(timing.request.forbidden_item_ids,['other','rate']);
 await assert.rejects(invalid.execute(input,{...context,forbiddenParts:new Set(['part']),switchedOffParts:['part']}),/both kept and excluded/);
+// The budget bar: its level, never wider than the bar, and how far a build is over.
+assert.deepEqual([0, 80, 81, 100, 101].map(paid => budgetLevel(paid, 100)), ['free', 'free', 'near', 'near', 'over']);
+assert.match(budgetBar(521336, 500000), /class="over".*--used:100%/);
+assert.equal(overBudget(521336, 500000), '4.3% over budget');
+assert.equal(overBudget(500000, 500000), '');
 // Operations: the budget includes the weapon, and a build may go 5% over.
 assert.equal(attachmentBudget(500000, {name:'M4A1', price:129953}), 395047);
 assert.equal(attachmentBudget(100000, {name:'M4A1', price:105000}), 0);

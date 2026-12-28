@@ -1911,6 +1911,23 @@ main {
   margin: 5px 0;
   border-radius: 3px;
 }
+/* What the price is made of, and on the right, in the bar's colour, how far it is over. */
+#results .result-price small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 12px;
+}
+.result-price b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.result-price em {
+  margin-left: auto;
+  color: var(--over);
+  font-style: normal;
+  font-weight: 600;
+}
 #results .result-price strong {
   text-align: right;
 }

@@ -3,7 +3,7 @@
 export default {
   'Compared with the stock gun': '与原枪相比',
   'Price': '价格',
-  '{percent}% over your budget': '超出预算 {percent}%',
+  '{percent}% over budget': '超出预算 {percent}%',
   'Parts list ({n}), to follow in the game': '配件清单（{n}），供游戏内照装',
   'Tier {tier}, mod budget {price}': '{tier}级，改装点数 {price}',
   'Largest': '最大',
@@ -139,7 +139,7 @@ export default {
   'Relative score': '相对得分',
   'What relative score means': '相对得分的含义',
   'Search details, {time} s': '搜索详情，{time} 秒',
-  'Gun {gun} + attachments {parts}': '枪 {gun} + 配件 {parts}',
+  'Gun': '枪',
   'Apply build': '应用配装',
   'Save build': '保存配装',
   'No other build': '没有其他配装',

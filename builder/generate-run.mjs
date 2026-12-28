@@ -20,7 +20,7 @@ export function attachmentBudget(total, weapon) {
 /** How full a budget is: `free`, `near` (over 80%) or `over`. Over is allowed up to the buffer, so it is no error. */
 export const budgetLevel = (paid, limit) => paid > limit ? 'over' : paid > 0.8 * limit ? 'near' : 'free';
 export const budgetBar = (paid, limit) => `<i class="${budgetLevel(paid, limit)}" style="--used:${Math.min(100, 100 * paid / limit)}%"></i>`;
-export const overBudget = (paid, limit) => paid > limit ? t('{percent}% over your budget', {percent: fmt(100 * (paid / limit - 1), 1)}) : '';
+export const overBudget = (paid, limit) => paid > limit ? t('{percent}% over budget', {percent: fmt(100 * (paid / limit - 1), 1)}) : '';
 
 function prepareRequest(input, {build, locks, forbiddenParts, switchedOffParts = [], costs, name}) {
   const locked_slots = [...locks];

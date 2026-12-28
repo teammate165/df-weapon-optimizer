@@ -804,8 +804,8 @@ function renderResults(){
  // Operations: the typed budget, which a build may pass a little (attachmentBudget). Detonation: the gun's mod budget.
  const limit=total?run.total_budget:weapon?.tier?.gunsmithLimit,paid=total?row.cost+weapon.price:row.cost;
  const known=Number.isFinite(row.cost)&&Number.isFinite(limit),share=known?overBudget(paid,limit):'';
- const split=total&&found?t('Gun {gun} + attachments {parts}',{gun:fmt(weapon.price,0),parts:fmt(row.cost,0)}):'',under=[share,split].filter(Boolean).join('. ');
- const paidMarkup=!price(row)?'':`<div id="result-price" class="budget result-price"><span>${esc(t('Price'))}</span><strong>${price(row)}${known?` / ${fmt(limit,0)}`:''}</strong>${known?budgetBar(paid,limit):''}${under?`<small>${esc(under)}</small>`:''}</div>`;
+ const under=[...total&&found?[[t('Gun'),weapon.price],[t('Attachments'),row.cost]].map(([label,value])=>`<span>${esc(label)} <b>${fmt(value,0)}</b></span>`):[],share&&`<em>${esc(share)}</em>`].filter(Boolean).join('');
+ const paidMarkup=!price(row)?'':`<div id="result-price" class="budget result-price"><span>${esc(t('Price'))}</span><strong>${price(row)}${known?` / ${fmt(limit,0)}`:''}</strong>${known?budgetBar(paid,limit):''}${under?`<small>${under}</small>`:''}</div>`;
  const gains=`<h3>${esc(t('Compared with the stock gun'))}</h3><ul id="result-gains" class="result-gains"></ul>`;
  // The tiles already show the parts, except on a phone, where they are on another screen.
  const parts=`<details id="build-list" class="build-list" ${state.partsOpen??matchMedia('(max-width:760px)').matches?'open':''}><summary>${esc(t('Parts list ({n}), to follow in the game',{n:row.config?.length??0}))}</summary><ol id="build-parts" class="build-parts"></ol></details>`;

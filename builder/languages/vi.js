@@ -3,7 +3,7 @@
 export default {
   'Compared with the stock gun': 'So với súng gốc',
   'Price': 'Giá',
-  '{percent}% over your budget': 'Vượt ngân sách {percent}%',
+  '{percent}% over budget': 'Vượt ngân sách {percent}%',
   'Parts list ({n}), to follow in the game': 'Danh sách phụ kiện ({n}), để lắp trong game',
   'Tier {tier}, mod budget {price}': 'Bậc {tier}, điểm cải tạo {price}',
   'Largest': 'Tối đa',
@@ -141,7 +141,7 @@ export default {
   'Relative score': 'Điểm tương đối',
   'What relative score means': 'Điểm tương đối là gì',
   'Search details, {time} s': 'Chi tiết tìm kiếm, {time} giây',
-  'Gun {gun} + attachments {parts}': 'Súng {gun} + phụ kiện {parts}',
+  'Gun': 'Súng',
   'Apply build': 'Áp dụng',
   'Save build': 'Lưu cấu hình',
   'No other build': 'Không có cấu hình khác',

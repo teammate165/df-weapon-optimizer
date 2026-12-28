@@ -427,10 +427,10 @@ const tileLayout = () => {
     for (const index of [0, 1, 2]) {
       await ops.click(`[data-result="${index}"]`);
       const total = number(await ops.textContent(`[data-result="${index}"] small`));
-      const [weapon, parts] = (await ops.textContent('#result-price small')).match(/Gun .*/)[0].split('+').map(number);
+      const [weapon, parts] = await ops.$$eval('#result-price b', all => all.map(b => Number(b.textContent.replace(/,/g, ''))));
       assert(weapon > 0 && weapon + parts === total && total <= 525000, `${weapon} + ${parts} = ${total}`);
       assert.equal(await ops.textContent('#result-price strong'), `${total.toLocaleString('en-US')} / 500,000`);
-      assert.equal(/% over your budget/.test(await ops.textContent('#result-price')), total > 500000);
+      assert.equal(/% over budget/.test(await ops.textContent('#result-price')), total > 500000);
       const versus = await ops.$('#alternate-result');
       assert.equal(Boolean(versus), index > 0);
       const quick = await ops.$('#quick-result');
@@ -454,7 +454,7 @@ const tileLayout = () => {
     await ops.waitForFunction(limit => document.querySelector('#result-price strong')?.textContent.endsWith('/ ' + limit), typed.toLocaleString('en-US'), {timeout: 60000});
     const spent = number((await ops.textContent('#result-price strong')).split('/')[0]), over = 100 * (spent / typed - 1);
     assert(over <= 5, `${spent} against ${typed}`);
-    assert.equal(/^[\d.]+% over your budget/.test(await ops.textContent('#result-price small')), over > 0);
+    assert.equal(/[\d.]+% over budget$/.test(await ops.textContent('#result-price small')), over > 0);
     assert.equal(await ops.$eval('#result-price i', bar => bar.className), over > 0 ? 'over' : 'near');
     assert.equal(await ops.$eval('#result-price strong', p => p.classList.contains('negative')), false);
     await openSettings(ops);
