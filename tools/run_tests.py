@@ -68,7 +68,7 @@ RUST_BINARY = ROOT / 'solver/target/release' / ('solver.exe' if sys.platform == 
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_rust_ctrl_c', 'test_run_sweep',
-          'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_client_firing_kick', 'test_client_packs', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_build_github_pages', 'test_shot_times', 'test_checks_lock', 'test_recoil_climb', 'test_edit_hook']
+          'test_run_tests_changed', 'test_diff_release', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_client_names', 'test_client_firing_kick', 'test_client_packs', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_build_github_pages', 'test_shot_times', 'test_checks_lock', 'test_recoil_climb', 'test_edit_hook']
 # Tests that pass in a bare clone, without the gitignored inputs, on Linux too: CI runs them (.github/workflows/check.yml).
 # Left out for Linux: v8-norm-floor (this machine's Node build) and test_worker_workspace (Windows process lookup).
 PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'optimizer_selection', 'part_comparisons', 'proof_digest',

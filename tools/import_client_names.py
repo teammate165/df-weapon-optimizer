@@ -12,6 +12,12 @@ files into the client export first (they are not in the JSON table export):
 
 Without --apply it prints every translation whose name differs from the client's. --apply writes the client name
 into translation/translations.json, marks it verified, and keeps a changed earlier name in the notes.
+
+    python tools/import_client_names.py --language vi
+
+writes data/client_names_<language>.json instead: the client's names of the catalog's guns and parts, and its words for
+stats, slots and modes (TERMS), in that language. It prints the items the client has no name for; the page shows those
+in English. A new language needs its .locres files in the export (the FILES and TERM_FILES of that language).
 """
 import argparse
 import json
@@ -25,6 +31,23 @@ ROOT = Path(__file__).resolve().parents[1]
 TRANSLATIONS = ROOT / 'translation' / 'translations.json'
 MAGIC = bytes.fromhex('0E147475674A03FC4A15909DC3377F1B')
 FILES = ['GameItem', 'R13NGlobal_Base']  # later files override earlier ones
+TERM_FILES = ['Lua', 'BeforeLogin']
+# The page's English term -> (namespace, key) of the client's own label.
+_DETAIL, _SLOT = 'LUALOC_ItemDetailModule', 'LUALOC_GlobalText'
+TERMS = {
+    **{term: (_DETAIL, f'Lua_ItemDetail_SecondWeapon_{key}_Text') for term, key in {
+        'Damage': 'harm', 'Control': 'recoilControl', 'Handling': 'handling', 'Stability': 'stability', 'Accuracy': 'waist'}.items()},
+    **{term: (_DETAIL, f'Lua_ItemDetail_FireMode{key}_Text') for term, key in {'Auto': 'Auto', 'Single': 'Single', 'Burst': 'Burst'}.items()},
+    **{term: (_SLOT, f'Lua_ItemConfig_{key}_Text') for term, key in {
+        'Muzzle': 'Muzzle', 'Barrel': 'GunBarral', 'Stock': 'Stock', 'Magazine': 'Magazine', 'Handguard': 'Handguard', 'Foregrip': 'Foregrip',
+        'Pistol grip': 'PistolGrip', 'Optic': 'Sight', 'Stock pad': 'Connector', 'Bolt': 'Bolt'}.items()},
+    'Fire rate': ('UIST_UMGCommon', 'WBP_ItemDetailContent_Effect_Detail'),
+    'Velocity': ('UIST_UMGCommon', 'WBP_ContentEquippedWeapon_WBP_ItemDetailContent_Effect_3_Detail'),
+    'Range': ('UIST_UMGCommon', 'WBP_ContentEquippedWeapon_WBP_ItemDetailContent_LimitGroup_1_Text'),
+    'Operations': ('UIST_UMGCommon', 'WBP_ModeLoading2_ModeText_0'),
+    'Warfare': ('LUALOC_CollectionModule', 'Lua_Collection_ModeName2_Text'),
+    'Detonation': ('LUALOC_CollectionModule', 'Lua_Collection_ModeName4_Text'),
+}
 TERM = re.compile(r'\[Term#([^\]]+)\]')
 INVISIBLE = re.compile('[\u200b-\u200f\u202a-\u202e\u2060\ufeff]')
 
@@ -71,10 +94,10 @@ def read_locres(path):
     return out
 
 
-def client_names(content):
+def client_names(content, language='en'):
     table = {}
     for name in FILES:
-        table.update(read_locres(content / 'Localization' / name / 'en' / f'{name}.locres'))
+        table.update(read_locres(content / 'Localization' / name / language / f'{name}.locres'))
     items = {k: v for (ns, k), v in table.items() if ns == 'LOC_GameItem'}
 
     def expand(text, depth=0):
@@ -86,12 +109,34 @@ def client_names(content):
     return lambda item_id: expand(INVISIBLE.sub('', items[keys[item_id]])) if items.get(keys.get(item_id), '').strip() else None
 
 
+def import_language(content, language):
+    from builder_server import catalog
+    name_of, data = client_names(content, language), catalog()
+    english = {**{w['id']: w['name'] for w in data['weapons'] if 'baseId' not in w}, **data['names']}
+    names = {item: name_of(item) for item in sorted(english)}
+    texts = {}
+    for name in TERM_FILES:
+        texts.update(read_locres(content / 'Localization' / name / language / f'{name}.locres'))
+    # One space kind only: some names hold no-break spaces, which would stop a search from matching.
+    clean = lambda text: ' '.join(INVISIBLE.sub('', text).split())
+    out = {'version': content.parts[-3], 'language': language, 'terms': {term: clean(texts[key]) for term, key in TERMS.items()},
+           'names': {item: clean(name) for item, name in names.items() if name}}
+    path = ROOT / 'data' / f'client_names_{language}.json'
+    path.write_text(json.dumps(out, ensure_ascii=False, indent=1) + '\n', encoding='utf-8', newline='\n')
+    missing = [f'{item} {english[item]}' for item, name in names.items() if not name]
+    print(f'{path.name}: {len(out["names"])} names, {len(out["terms"])} terms; {len(missing)} without a client name, shown in English:')
+    print('\n'.join(missing))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--content', type=Path)
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--language', help='write data/client_names_<language>.json')
     args = parser.parse_args()
     content = args.content or export_root()
+    if args.language:
+        return import_language(content, args.language)
     version = content.parts[-3]
     name_of = client_names(content)
     data = json.loads(TRANSLATIONS.read_text(encoding='utf-8'))
