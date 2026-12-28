@@ -180,13 +180,23 @@ const cardLayout = {
     line('Sway', '×', [['stability.hitCameraSway', 'Hit camera'], ['stability.hitGunSway', 'Hit gun'], ['stability.moveStability', 'Moving']]),
   ],
   waist: [
-    line('Hip spread', '°', [['waist.hipSpreadDeg', 'Idle'], ['waist.maxSpreadDeg', 'Max'],
+    line('Hip spread', '°', [['waist.hipSpreadDeg', 'Idle'], ['waist.maxSpreadDeg', 'Largest'],
       ['waist.legend.idle', 'Legend idle'], ['waist.legend.max', 'Legend max']]),
-    line('ADS spread', '°', [['waist.adsSpreadDeg', 'Base'], ['waist.aimMaxSpreadDeg', 'Max']]),
+    line('ADS spread', '°', [['waist.adsSpreadDeg', 'Base'], ['waist.aimMaxSpreadDeg', 'Largest']]),
     line('Tactical aim', '°', [['waist.laserAimSpreadDeg', 'Standing'], ['waist.laserAimMovingSpreadDeg', 'Moving'],
       ['waist.laserAimCrouchWalkSpreadDeg', 'Crouch-walk'], ['waist.laserAimAirborneSpreadDeg', 'Airborne']]),
   ],
 };
+
+// The rows a folded card still shows: these where the card has them, else its first rows with a value above zero.
+const keyRows = {recoil: ['20-shot recoil', 'Recoil', 'Random kick', 'Kick scale'], handling: ['Timing', 'Speed'], stability: ['Breath sway', 'ADS shake']};
+const keyTitles = new Set(Object.values(keyRows).flat());
+/** `sections` with `key: true` on the two rows a card shows before "Show all stats". */
+export function keySections(sections) {
+  const named = sections.filter(section => keyTitles.has(section.title));
+  const key = (named.length ? named : sections.filter(section => section.items.some(item => item?.value))).slice(0, 2);
+  return sections.map(section => ({...section, key: key.includes(section)}));
+}
 
 /** One card's sections, {title, unit, axes, items}. Each item: {path, label, title (full label), unit, value, baseline,
  *  change: 'better' | 'worse' | null}; an `axes` section keeps null for a hidden axis, so the other keeps its column.
@@ -199,7 +209,7 @@ export function cardSections(group, current, base) {
     if (!definition || !Number.isFinite(value) || !plan.visible(path)) return null;
     const diff = value - baseline, better = definition.better;
     const change = !Number.isFinite(diff) || close(value, baseline) || !better ? null : diff * better > 0 ? 'better' : 'worse';
-    return {path, label, title: statLabel(path, plan.label(path)), unit: definition.unit, value, baseline, change};
+    return {path, label, stat: plan.label(path), title: statLabel(path, plan.label(path)), unit: definition.unit, value, baseline, change};
   };
   const sections = (cardLayout[group.detail] ?? []).map(section => {
     const items = section.items.map(([path, label]) => item(path, label));

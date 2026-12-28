@@ -1,19 +1,20 @@
 // Host-neutral core of the Rust solver's JavaScript side: request mapping, native replay of every returned row,
 // and conversion to Exact ordinary's and the Workshop's result shapes. Shared by the Node CLI (rust_solve.mjs,
 // rust_workshop.mjs) and the browser runner (builder/wasm-solver.mjs), so it imports nothing from node:*.
-import {presets} from './optimizer_presets.mjs?v=ed681c899857b9f1';
-import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=ed681c899857b9f1';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=ed681c899857b9f1';
-import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=ed681c899857b9f1';
-import {timedRecoil} from './timed_recoil.mjs?v=ed681c899857b9f1';
-import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty} from './all_round.mjs?v=ed681c899857b9f1';
-import {firstRequest, solveQuick} from './quick_build.mjs?v=ed681c899857b9f1';
-import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=ed681c899857b9f1';
+import {presets} from './optimizer_presets.mjs?v=888f9e0017f6fca7';
+import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=888f9e0017f6fca7';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=888f9e0017f6fca7';
+import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=888f9e0017f6fca7';
+import {timedRecoil} from './timed_recoil.mjs?v=888f9e0017f6fca7';
+import {detailedStats} from '../detailed-stats.mjs?v=888f9e0017f6fca7';
+import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty, STOCK_PACE} from './all_round.mjs?v=888f9e0017f6fca7';
+import {firstRequest, solveQuick} from './quick_build.mjs?v=888f9e0017f6fca7';
+import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=888f9e0017f6fca7';
 
 // The request keys the Rust solver models: Lowest Recoil with every constraint Exact ordinary accepts
 // (user ruling 2026-12-05). Anything else would change the question.
 export const SUPPORTED_REQUEST_KEYS = Object.freeze(['fixed', 'forbidden_item_ids', 'stat_limits', 'minimum_stats',
-  'pattern_reduction_percent', 'config', 'tunes', 'locked_slots', 'weights', 'budget', 'preset', 'objective', 'max_only', 'suppressed']);
+  'pattern_reduction_percent', 'config', 'tunes', 'locked_slots', 'weights', 'budget', 'preset', 'objective', 'max_only', 'suppressed', 'one_of']);
 
 /** Validate a constraint request and map it to the solver's request line: weights, stat limits, minimums as pairs and
  * the pattern cap (`pattern_reduction_percent` below the pattern of the request's own build, as Exact ordinary computes
@@ -26,7 +27,9 @@ export function prepareSolve({pack, mode, weights, request = {}, modules}) {
   if (settings.preset !== 'recoil' && settings.preset !== 'custom') throw new Error('The Rust solver solves Low Recoil and Custom');
   const objective = settings.preset === 'custom' ? request.objective : null;
   if (objective) validateObjective(objective, pack);
-  const limits = request.stat_limits ?? {};
+  // A minimum as the page shows it must keep the build it was read from: 28.75 m is 28.749999999999996 in floats.
+  const limits = Object.fromEntries(Object.entries(request.stat_limits ?? {})
+    .map(([id, limit]) => [id, detailedStats[id]?.direction === 'min' ? limit * (1 - 1e-12) : limit]));
   const minimums = request.minimum_stats ?? {};
   const resolve = config => modules.curves.o(pack, config, mode);
   const patternConstraint = createPatternConstraint(presets.recoil.create({pack, request: {...request, mode, weights},
@@ -203,7 +206,9 @@ async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, pr
 
 /** All-Round: the best trade at the first recoil limit a build can meet, or Low Recoil's result when none can or the
  * preset leaves the weapon out (bolt actions, the bow; no `tried`).
- * `out.all_round`: {base, level, felt, steadiest (proven)}, `level` null for that fallback. */
+ * Detonation adds Min and Balanced; every row has its own `felt`. Min is never slower than the stock weapon (user,
+ * 2026-12-28).
+ * `out.all_round` (Max's): {base, level, felt, steadiest (proven)}, `level` null for that fallback. */
 async function solveAllRound({solve, seconds, signal, ...context}) {
   const {pack, mode, weights, modules} = context, started = performance.now();
   const left = () => seconds > 0 ? Math.max(0.01, seconds - (performance.now() - started) / 1e3) : 0;
@@ -214,12 +219,19 @@ async function solveAllRound({solve, seconds, signal, ...context}) {
     if (provenEmpty(out)) continue;
     if (out.stopped) out.ignored_stat_limits = ignoredStatLimits(pack, limits);
     // The claim is the trade.
-    out.search_complete = row?.status === 'certified' && !out.stopped;
+    out.search_complete = row?.status === 'certified' && !out.stopped && (mode !== 'bd' || out.search_complete);
     checkResult(out, {...context, limits});
     if (!row) return out;
-    const {loss} = row;
-    if (!(loss <= recoilMax)) Object.assign(out, {replay_ok: false, exit: 1});
-    out.all_round = {base, level, moveGoal, felt: Math.sqrt(loss / recoilMax) * level, steadiest: out.quick?.steadiest === true};
+    const felt = ({loss}) => Math.sqrt(loss / recoilMax) * level;
+    if (!out.results.every(({loss}) => loss <= recoilMax)) Object.assign(out, {replay_ok: false, exit: 1});
+    for (const row of out.results) row.felt = felt(row);
+    out.all_round = {base, level, moveGoal, felt: felt(row), steadiest: out.quick?.steadiest === true};
+    const min = out.results.find(row => row.label === 'Min');
+    if (min) {
+      const {snapPace: pace} = createDetailedStatEvaluator(pack, mode, limits, modules)(
+        modules.curves.o(pack, min.config, mode), min.tunes ?? {}).detailedValues;
+      if (!(pace <= STOCK_PACE)) Object.assign(out, {replay_ok: false, exit: 1});
+    }
     return out;
   }
   const out = await solveAndCheck({...context, solve, signal, quick: true, seconds: left()});
@@ -272,6 +284,10 @@ export function exactOrdinaryResult(out, {weights}) {
 const SEARCH_KEYS = ['weapon_id', 'mode', 'search_method', 'time_limit_seconds', 'shot_count',
   'budgets', 'budget', 'weights', 'objective_weights', 'quick_build', 'all_round'];
 const PHASES = {max: 'maximum', min: 'minimum', bal: 'balanced', top: 'alternates', quick: 'quick'};
+// What an All-Round certificate covers.
+const MARGIN = `${Math.round(100 * (ALL_ROUND_PRECISION - 1))}%`;
+const ALL_ROUND_CLAIMS = {Max: `within ${MARGIN} of the best trade`, Min: `the lowest price at stock speed or faster, within ${MARGIN} of the best trade there`,
+  Balanced: `within ${MARGIN} of the best value between Min and Max`};
 const PHASE_OF_LABEL = Object.fromEntries(Object.entries(PHASE_LABELS).map(([phase, label]) => [label, phase]));
 
 /** One solver progress line (`t ph inc lb|ub gap n nps fr pk act`) as a Workshop progress event. */
@@ -322,7 +338,8 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
       components, config: build.config, tunes, mounted: build.mounted,
       ...(details && {detailedValues: details.detailedValues}), label: row.label, ...(row.differences && {differences: row.differences}), ...(row.versus_max && {versus_max: row.versus_max}), budget: budget ?? null,
       status: 'best_found', certified: row.certified, gap,
-      proof: out.all_round?.level && row.certified ? `Certified: within ${Math.round(100 * (ALL_ROUND_PRECISION - 1))}% of the best trade` : row.proof,
+      ...(row.felt && {felt: row.felt}),
+      proof: out.all_round?.level && row.certified ? `Certified: ${ALL_ROUND_CLAIMS[row.label]}` : row.proof,
       recoil_path: timedRecoil(pack, build, tunes, request, modules)};
   });
   const searchComplete = out.search_complete !== false && !out.interrupted;

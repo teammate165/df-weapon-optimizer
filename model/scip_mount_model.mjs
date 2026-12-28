@@ -1,5 +1,5 @@
-import {LinearModel} from './scip_linear_model.mjs?v=ed681c899857b9f1';
-import {riserIds,isOptic,isSuppressor} from './optimizer_mounts.mjs?v=ed681c899857b9f1';
+import {LinearModel} from './scip_linear_model.mjs?v=888f9e0017f6fca7';
+import {riserIds,isOptic,isSuppressor} from './optimizer_mounts.mjs?v=888f9e0017f6fca7';
 
 // Symbolically unrolls the source resolver's mounted-item fixed point, rather
 // than assuming a static list of independent sockets.
@@ -95,6 +95,7 @@ export function compileMounts({pack,shop,prices,request,candidateConfigs,allowEm
  m.constrain(m.add(...nodes.filter(n=>kernel.l(pack,n.item,mode)).map(n=>n.active)),'<=',laserLimit,'laser_limit');
  m.constrain(m.add(...nodes.filter(n=>pack.parts[n.item]?.boundAmmoByMode?.[mode]).map(n=>n.active)),'<=',1,'bound_ammo');
  if(request.suppressed)m.constrain(m.or(...nodes.filter(n=>isSuppressor(pack,n.item,mode)).map(n=>n.active)),'==',1,'suppressed');
+ if(request.one_of)m.constrain(m.or(...nodes.filter(n=>request.one_of.includes(n.item)).map(n=>n.active)),'==',1,'one_of');
  if(!allowEmptyRisers)for(const node of nodes.filter(n=>riserIds.has(n.item))){
   const optics=nodes.filter(n=>n.path.startsWith(node.path+'/')&&isOptic(pack,n.item));
   m.constrain(m.add(node.active,m.scale(m.add(...optics.map(n=>n.active)),-1)),'<=',0,'riser_sight');

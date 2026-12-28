@@ -3,7 +3,7 @@
 // 2026-12-28): `snapPace`, ADS time and movement alike and sprint to fire a little; moving at MOVE_GOAL while aiming if any
 // such build fits. Of the builds that trade nearly as well it takes the steadiest (`trade_search` in solver/rust/src/main.rs).
 // Host-neutral: no Node APIs.
-import {QUICK_SWAY} from './quick_build.mjs?v=ed681c899857b9f1';
+import {QUICK_SWAY} from './quick_build.mjs?v=888f9e0017f6fca7';
 
 // Felt recoil limits, tried in order. Full auto: shares of a stock AKM's; burst and single fire, whose patterns only
 // compare with the weapon's own: a share of its stock recoil.
@@ -18,12 +18,16 @@ export const STEADY_LEVELS = Object.freeze({AKM: 0.28, own: 0.44});
 // ADS movement speed, m/s, that gives the third-person strafe with the head bob: no bob at 2.00, full bob at 2.15 (13 recordings,
 // M4A1, 2026-12-28; docs/research/2026-12-27-one-search.md).
 export const MOVE_GOAL = 2.15;
-// A pace every build beats (100 is stock).
+// `snapPace` of the stock weapon; higher is slower.
+export const STOCK_PACE = 100;
+// A pace every build beats.
 const ANY_PACE = 1000;
 
-/** The tries of an All-Round search: [{base, level, moveGoal, recoilMax, limits, request}]. `scorer`: the recoil preset's scorer
+/** Detonation (user, 2026-12-28): Min and Balanced too, by price (`trade_tiers` in main.rs). Min is
+ * at least as fast as the stock weapon.
+ * The tries of an All-Round search: [{base, level, moveGoal, recoilMax, limits, request}]. `scorer`: the recoil preset's scorer
  * of this weapon with the default weights. None for bolt actions and the bow, which All-Round leaves out. */
-export function allRoundTries({pack, scorer, solverRequest, limits = {}}) {
+export function allRoundTries({pack, mode, scorer, solverRequest, limits = {}}) {
   const {pattern_model: model} = scorer.baseline;
   const bolt = pack.display.objects[pack.weaponId].categoryId === 'sniperRifle' && pack.weapon.fireControl.sdkTiming.chamberTime > 0;
   if (bolt || model === 'single-trigger-multiplier-v2') return [];
@@ -33,7 +37,7 @@ export function allRoundTries({pack, scorer, solverRequest, limits = {}}) {
     const own = {...QUICK_SWAY, ...limits, ...(moveGoal && {adsSpeed: Math.max(moveGoal, limits.adsSpeed ?? 0)}), snapPace: ANY_PACE};
     const recoilMax = 100 * level ** 2 / (base === 'AKM' ? scorer.solverPlan.normalizer : 1);
     return {base, level, moveGoal, recoilMax, limits: own, request: {...request, stat_limits: own, recoil_max: recoilMax, max_only: true,
-      quick: {stat: 'snapPace', precision: TRADE_PRECISION, trade: true,
+      quick: {stat: 'snapPace', precision: TRADE_PRECISION, trade: true, ...(mode === 'bd' && {tiers: STOCK_PACE}),
         steady: {slack: ALL_ROUND_PRECISION / TRADE_PRECISION, floor: recoilMax * (STEADY_LEVELS[base] / level) ** 2}}}};
   }));
 }
