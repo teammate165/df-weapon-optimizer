@@ -171,8 +171,8 @@ const group = await Promise.all([
   run('scoring', node, ['tests/rust_scoring.mjs', '--data', data]),
   ...weapons.map(weapon => run(`interface-${weapon}`, node, ['tests/rust_interface.mjs', '--data', data, '--weapons', weapon])),
   run('impossible-limits', node, ['tests/rust_impossible_limits.mjs', '--data', data]),
-  ...benchmarks.bounds.map(({weapon, limit, band, raise}) =>
-    run(`bounds-${weapon}${limit ? '-' + limit.replace('=', '') : ''}${band ? '-' + band.replace(/[:=]/g, '-') : ''}${raise ? '-raised-' + raise.replace(':', '-') : ''}`, node, ['tests/rust_bounds.mjs', '--data', data, '--weapon', weapon, ...(limit ? ['--limit', limit] : []), ...(band ? ['--band', band, '--samples', '200'] : []), ...(raise ? ['--raise', raise] : [])])),
+  ...benchmarks.bounds.map(({weapon, mode, limit, band, raise}) =>
+    run(`bounds-${weapon}${mode ? '-' + mode : ''}${limit ? '-' + limit.replace('=', '') : ''}${band ? '-' + band.replace(/[:=]/g, '-') : ''}${raise ? '-raised-' + raise.replace(':', '-') : ''}`, node, ['tests/rust_bounds.mjs', '--data', data, '--weapon', weapon, ...(mode ? ['--mode', mode] : []), ...(limit ? ['--limit', limit] : []), ...(band ? ['--band', band, '--samples', '200'] : []), ...(raise ? ['--raise', raise] : [])])),
 ]);
 results.push(...group);
 // The camera check needs one certificate change across all shards (each shard reports its count).

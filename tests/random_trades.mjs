@@ -1,5 +1,5 @@
 // All-Round's trade and tie-break against plain Low Recoil searches, on real guns with random bans, recoil caps and budgets.
-//   node tests/random_trades.mjs [--control <older solver>] [--binary <solver>] [--cases <sweep case>[,...]] [--seconds 60] [--seed 1] [--data <export>/data]
+//   node tests/random_trades.mjs [--control <older solver>] [--binary <solver>] [--cases <sweep case>[,...]] [--seconds 60] [--seed 1] [--mode sol|bd] [--data <export>/data]
 // The trade search claims that no build within the cap has a lower felt recoil x pace, and the tie-break that no build over
 // 1% steadier trades within the slack. Plain searches look for one, at other paces and recoils. They come from --control:
 // give a build from before the change, since the default (--binary itself) shares any broken bound. Run several seeds at once.
@@ -15,9 +15,9 @@ import {QUICK_SWAY} from '../tools/quick_build.mjs';
 import {prepareSolve, replayRow} from '../tools/rust_core.mjs';
 import {DEFAULT_BINARY, runSolver} from '../tools/rust_solve.mjs';
 
-const usage = 'node tests/random_trades.mjs [--control <older solver>] [--binary <solver>] [--cases <sweep case>[,...]] [--seconds 60] [--seed 1] [--data <export>/data]';
-const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {control: undefined, binary: DEFAULT_BINARY, cases: undefined, seconds: '60', seed: '1', data: DEFAULT_DATA}});
-const {data, binary, control = binary} = flags, mode = 'sol', {modules} = await loadRuntime();
+const usage = 'node tests/random_trades.mjs [--control <older solver>] [--binary <solver>] [--cases <sweep case>[,...]] [--seconds 60] [--seed 1] [--mode sol|bd] [--data <export>/data]';
+const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {control: undefined, binary: DEFAULT_BINARY, cases: undefined, seconds: '60', seed: '1', mode: 'sol', data: DEFAULT_DATA}});
+const {data, binary, control = binary, mode} = flags, {modules} = await loadRuntime();
 const all = JSON.parse(spawnSync(process.execPath, [join(REPO, 'tools/sweep_cases.mjs'), '--data', data, '--modes', mode], {encoding: 'utf8', maxBuffer: 1 << 28}).stdout);
 const cases = flags.cases ? flags.cases.split(',').map(id => all.find(x => x.case === id) ?? fail(`No sweep case ${id}`, usage)) : all;
 let seed = Number(flags.seed);

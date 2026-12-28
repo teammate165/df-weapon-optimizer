@@ -14,7 +14,7 @@ After any change to `trade_search`, run All-Round with `ACCEL_CHECK_TREE=1`: no 
 
 ## Open
 
-- **Holographic Sight locked, native, 30 s:** Warfare, the SCAR-H (tie-break) and the .357 Revolver (no build in time). `SIGHT=13110000040 MODE=mp node .scratch/trend/run.mjs <binary> 30 <tag> 1 18010000021` repeats one.
+- **Holographic Sight locked, native, 30 s:** Warfare, the SCAR-H (tie-break). `SIGHT=13110000040 MODE=mp node .scratch/trend/run.mjs <binary> 30 <tag> 1 18010000021` repeats one.
 - Detonation and Warfare are not timed in WebAssembly: `bench_wasm` runs Operations only.
 - `solve_at.mjs --all-round` drops the solver's stage lines (`trade:`, `steady:`); `.scratch/trend/run.mjs` keeps them (`MODE=bd` for Detonation).
 - `bench_wasm --all-round` runs without a locked sight; `solve_at.mjs --all-round --sight` covers one.

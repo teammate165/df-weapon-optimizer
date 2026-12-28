@@ -68,9 +68,10 @@ node tests/rust_workshop_browser.cjs          # local Workshop: Rust (local) MP5
 node tests/rust_interface.mjs [--data <dir>]   # stdin protocol, progress lines, stop, pause/resume in every phase, refusals
 node tests/native_oracle.mjs <export>/data [--claims=<empty folder>]   # Rust vs brute-force fixtures + known failures (verify_rust runs 8 processes on one queue)
 solver/target/release/solver solve --model <json> --check-bound 3000   # bound soundness: random layouts, prefixes, pinned loss and tie sets; slow; verify_rust runs 400 on each `bounds` entry of data/rust_benchmarks.json (tests/rust_bounds.mjs)
-node tests/rust_bounds.mjs --weapon all --limit adsTime=100% --samples 100   # the same sampling on every weapon under a limit; after a bound change
+node tests/rust_bounds.mjs --weapon all --limit adsTime=100% --samples 100 [--mode bd]   # the same sampling on every weapon under a limit; after a bound change; bd also reaches the whole-part budget
 node tests/rust_bounds.mjs --weapon <id> --raise joint:1.1   # the joint kick bound made 10% too high; passes when the sampling notices
-node tests/random_trades.mjs --control <old exe> [--cases <id,...>] [--seed 1] [--seconds 60]   # All-Round's trade and tie-break against an older solver's plain searches, on random bans, caps and budgets
+node tests/random_trades.mjs --control <old exe> [--cases <id,...>] [--seed 1] [--seconds 60] [--mode bd]   # All-Round's trade and tie-break against an older solver's plain searches, on random bans, caps and budgets
+node tools/solver_outliers.mjs [--modes bd,sol,mp] [--top 12]   # which guns are suspiciously slow under All-Round, and which rule makes them so (~3 min)
 node tests/rust_impossible_limits.mjs [--weapons a,b]   # every weapon proves an unreachable recoil limit within 10 s (~25 s; verify_rust runs it)
 node tools/custom_objective_sweep.mjs --objective '[{"stat":"<id>","direction":"lower"}]' --out .scratch/<dir> [--modes bd,sol]   # lowest/highest of any stat per weapon (Max only; resumable)
 ```

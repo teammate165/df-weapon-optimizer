@@ -163,6 +163,8 @@ pub struct TuneStats {
     pub stop_at_bounds: Option<u64>,
     pub ties: Vec<(f64, f64, Vec<(usize, usize, usize)>)>,
     pub ties_overflow: bool,
+    /// With `record_ties`: the best row's own combination, which the list may have no room for.
+    pub own_tie: Vec<(usize, usize, usize)>,
 }
 
 /// A layout's controls: (timing, fixed contribution, slots ordered loss controls first, loss-control count,
@@ -736,6 +738,7 @@ pub fn best_tuning(
                 if let Some((loss, tail)) = exact(&tunes)? {
                     let row = Row { loss, tail, cost, config: config.to_vec(), tunes_key: tunes_key(&tunes), tunes, config_key: config_key.to_string() };
                     if best.as_ref().is_none_or(|bst| compare_rows(&row, bst) == Ordering::Less) {
+                        if stats.record_ties { stats.own_tie = (0..loss_controls).map(|i| (slots[i].node, slots[i].control, chosen[i])).collect(); }
                         *best = Some(row);
                     }
                 }
@@ -777,6 +780,7 @@ pub fn best_tuning(
                 if std::env::var_os("ACCEL_TRACE_TUNE").is_some() {
                     eprintln!("  improved at loss leaf {}: ({}, {:?})", stats.loss_leaves, row.loss, row.tail);
                 }
+                if stats.record_ties { stats.own_tie = (0..loss_controls).map(|i| (slots[i].node, slots[i].control, chosen[i])).collect(); }
                 *best = Some(row);
             }
             return Ok(());

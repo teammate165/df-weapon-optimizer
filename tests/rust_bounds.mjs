@@ -1,6 +1,6 @@
 // Bound soundness by sampling: `solver solve --check-bound N` draws random legal builds and fails when a bound (node,
 // pin, tie set or tuning) exceeds a build's exact score, or a slider's stored hull misses one of its positions. Run with and without a stat limit, which switches on its own
-// bounds. Operations at the default weights, or, with --band, Custom <stat> lower while <other> stays within ± the
+// bounds. Operations (--mode bd: Detonation, whose few price levels switch on `Priced::whole`) at the default weights, or, with --band, Custom <stat> lower while <other> stays within ± the
 // tolerance of stock (0.2 = 20%): two targets that one curve scales, which switches on `couple_scales` and `curve_values`.
 //
 // --weapon all samples every weapon but the bow, eight at a time (~1 min), and lists each one without a pass. A limit
@@ -9,7 +9,7 @@
 // --raise joint:1.1 makes the joint kick bound 10% too high and passes only if the sampling finds that. A new rule gets
 // its own name in `--raise` (main.rs).
 //
-//   node tests/rust_bounds.mjs --weapon <id>|all [--limit <stat>=<value> | --band <stat>:<other>=<tolerance>] [--raise <rule>:<factor>] [--samples 400] [--seconds 170] [--data <export>/data] [--binary <exe>]
+//   node tests/rust_bounds.mjs --weapon <id>|all [--limit <stat>=<value> | --band <stat>:<other>=<tolerance>] [--raise <rule>:<factor>] [--samples 400] [--seconds 170] [--mode sol|bd|mp] [--data <export>/data] [--binary <exe>]
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import {mkdirSync, writeFileSync} from 'node:fs';
@@ -21,9 +21,9 @@ import {objectiveValues} from '../tools/custom_objective.mjs';
 import {DEFAULT_DATA, fail, loadRuntime, loadWeapon, parseFlags, readJson, rustScratch} from '../tools/proof_cli.mjs';
 import {DEFAULT_BINARY} from '../tools/rust_solve.mjs';
 
-const usage = 'node tests/rust_bounds.mjs --weapon <id>|all [--limit <stat>=<value> | --band <stat>:<other>=<tolerance>] [--raise <rule>:<factor>] [--samples 400] [--seconds 170] [--data <dir>] [--binary <exe>]';
+const usage = 'node tests/rust_bounds.mjs --weapon <id>|all [--limit <stat>=<value> | --band <stat>:<other>=<tolerance>] [--raise <rule>:<factor>] [--samples 400] [--seconds 170] [--mode sol|bd|mp] [--data <dir>] [--binary <exe>]';
 const {flags} = parseFlags(process.argv.slice(2), {usage,
-  defaults: {weapon: undefined, limit: undefined, band: undefined, raise: undefined, samples: '400', seconds: '170', data: undefined, binary: DEFAULT_BINARY}});
+  defaults: {weapon: undefined, limit: undefined, band: undefined, raise: undefined, samples: '400', seconds: '170', mode: 'sol', data: undefined, binary: DEFAULT_BINARY}});
 if (!flags.weapon) fail('Missing --weapon <id>', usage);
 if (flags.weapon === 'all') {
   if (flags.raise) fail('--raise takes one weapon', usage);
@@ -34,11 +34,12 @@ const [stat, value] = flags.limit?.split('=') ?? [];
 const [goal, other, tolerance] = flags.band?.split(/[:=]/) ?? [];
 const stockValue = async id => {
   const {modules} = await loadRuntime(), {pack} = loadWeapon(flags.data, flags.weapon);
-  return objectiveValues([{stat: id, direction: 'lower'}], pack, 'sol', modules.curves.o(pack, [], 'sol'), {}, modules)[0];
+  return objectiveValues([{stat: id, direction: 'lower'}], pack, flags.mode, modules.curves.o(pack, [], flags.mode), {}, modules)[0];
 };
 const limits = stat ? {stat_limits: {[stat]: value.endsWith('%') ? await stockValue(stat) * parseFloat(value) / 100 : Number(value)}} : {};
-const request = goal ? {preset: 'custom', objective: [{stat: goal, direction: 'lower'}], max_only: true} : limits;
-const {model} = await exportModel({weapon: flags.weapon, mode: 'sol', data: flags.data, request});
+// A budget most random builds meet; without one Detonation has no price levels.
+const request = goal ? {preset: 'custom', objective: [{stat: goal, direction: 'lower'}], max_only: true} : {...limits, ...(flags.mode === 'bd' && {budget: 1600})};
+const {model} = await exportModel({weapon: flags.weapon, mode: flags.mode, data: flags.data, request});
 let solve = {weights: defaultRecoilWeights, ...limits};
 if (goal) {
   // Requests cannot ask for a floor on a recoil stat, so the model gets a twin of the stat that reads as one.
@@ -75,7 +76,7 @@ async function everyWeapon() {
   const total = queue.length, failed = [];
   const sample = id => new Promise(done => {
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--weapon', id,
-      ...(flags.limit ? ['--limit', flags.limit] : []), ...(flags.band ? ['--band', flags.band] : []), '--samples', flags.samples, '--seconds', flags.seconds, '--binary', flags.binary, ...(flags.data ? ['--data', flags.data] : [])]);
+      ...(flags.limit ? ['--limit', flags.limit] : []), ...(flags.band ? ['--band', flags.band] : []), '--samples', flags.samples, '--mode', flags.mode, '--seconds', flags.seconds, '--binary', flags.binary, ...(flags.data ? ['--data', flags.data] : [])]);
     let text = '';
     child.stdout.resume();
     child.stderr.on('data', chunk => text += chunk);

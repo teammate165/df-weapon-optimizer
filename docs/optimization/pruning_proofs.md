@@ -1755,6 +1755,12 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - *Proof:* every build's loss is at least `loss_floor` (the foot, from a search of recoil alone), so a build under the goal has `pace < goal / √foot`. In `Priced::refutes` the goal is one more limit, `½·ln loss + ln pace − ln goal ≤ 0`, a sum of two convex forms. Its flat forms use the chord of `ln` on `[least, 1]`, which is below `ln` there. `least` is a lower end of the pace's share of its limit.
 - *Pace floor (`least_term`):* some stats give no range as a whole (barrel 13020000512 on the G3 and PTR-32: one over a speed whose range reaches 0). Then the floor is the sum over the compiled terms, each factor at its least, or its greatest under a negative power. The terms are already a lower bound of the pace. Without a floor the forms were left out and two kits stayed open at 60 s; with it they close in 2 s.
 
+**Whole parts within the budget** (`Priced::whole`, 2026-12-28; when at most 100 price levels are left, as in Detonation). A price per point lets a mix buy shares of parts, so it lands on the budget exactly where no build does.
+- *Claim:* for any weights, no completion within the budget has a priced total below the table's.
+- *Proof:* the priced total is a sum of one number per chosen part. Every price is a whole multiple of `step`, their greatest common divisor, so a completion spends a whole number of steps, and at most `floor(left / step)`. The tables hold, per host's group and number of steps, the least sum over all choices that spend no more: a slot takes the least over its parts, a part adds its own value and its children's table, and slots join by the least sum over every split. By induction from the deepest host up, that is at most every completion's total. The budget then holds for each choice, so its own inequality is dropped.
+- *Bans:* the same total with one choice held, from the table of everything else. Above 0, no completion has it.
+- *Checks:* `rust_bounds.mjs --mode bd` gives each sampled build no more to spend than it costs. A copy that is one step short fails with 237 to 427 violations on three guns.
+
 **Laser points.** Lasers do not add up: the strongest counts (`Priced::lasers`).
 - With a price that wants more of a main, each open laser is credited with its points over the one sure to be mounted. The sum is at least the strongest's, so the total is only lower.
 - With a price that wants less, only the sure laser counts, which every completion has at least.
@@ -1768,7 +1774,7 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 
 **Classes of cores (`Bounder::alike`).** Cores whose parts write the same numbers tune to the same losses up to the order of float sums. They share verdicts, only when the precision is above 1. The reported bound is multiplied by `1 − 1e-12`, which covers the rounding.
 
-**No claim from finding builds.** `climb`, `leap`, `improve`, `lean` and `polish` only offer builds, and each is scored exactly. A round that finds nothing proves nothing.
+**No claim from finding builds.** A tuning that runs out of budget offers its best row by its own slider positions (`TuneStats::own_tie`), scored exactly. `climb`, `leap`, `improve`, `lean` and `polish` only offer builds, and each is scored exactly. A round that finds nothing proves nothing.
 
 **Tie-break.** With best trade `T` (proven to 1%) and slack `s = 1.03 / 1.01`, it asks for a build with 1% less felt recoil than the last one found, until there is none. Each cap either holds a build with `g ≤ s·T`, or a search with precision 1.002 proves there is none below `s·T / 1.002`.
 - *Claim when `steadiest` is true:* no build whose felt recoil is over 1% lower trades within the slack less 0.2%, unless the build is already at the floor (28% of a stock AKM, 44% of own stock).

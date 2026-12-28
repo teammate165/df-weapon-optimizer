@@ -1243,8 +1243,10 @@ impl<'a> Worker<'a> {
                         // Its finer root bound still holds, and so does the best tuning it reached: a real build there
                         // is an early incumbent (M4A1 at 300 ms ADS time deferred nearly every pin and had none).
                         loss = loss.max(self.tune.root_loss.min(nb.plateau.as_ref().map_or(f64::INFINITY, |x| x.1)));
-                        if let Pin::Exact(found, Some(ties), _) = v {
-                            let node = Node { assign: assign.into(), depth, selected_cost, pinned: false, ties: Some(std::sync::Arc::new(vec![ties[0].clone()])),
+                        // By its own tuning: under many exact ties the list overflows, and every build found was dropped (.357
+                        // Revolver in Warfare: no result at all).
+                        if let Pin::Exact(found, ..) = v {
+                            let node = Node { assign: assign.into(), depth, selected_cost, pinned: false, ties: Some(std::sync::Arc::new(vec![self.tune.own_tie.clone()])),
                                 loss: found, tail, open_costs: nb.costs.0.clone().into_boxed_slice(), deferred, ban: self.ban.clone(), elsewhere: 0, room: 0.0 };
                             if self.opts.propose && self.view.alive(&node) {
                                 self.propose(&node);

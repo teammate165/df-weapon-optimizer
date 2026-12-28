@@ -1271,7 +1271,8 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
             let state = solver::fold::evaluate(p, &mounted, tunes)?;
             let own = b.eval.limits.stats.iter().map(|x| Ok(solver::stats::value(p, &state, &p.model.detailed_stats[x.stat].value)?.num())).collect::<Result<Vec<f64>, String>>()?;
             let priced = priced.get_or_insert_with(|| solver::priced::Priced::new(p, b, legality));
-            // Every prefix, up to the whole build.
+            // Every prefix, up to the whole build, each with no more left to spend than the build does.
+            let spare = b.budget - cost;
             let (mut at, mut cost) = (vec![solver::legal::UNDECIDED; groups], 0.0);
             for cut in 0..=groups {
                 if cut > 0 {
@@ -1280,7 +1281,7 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
                 }
                 s.set(&at);
                 let mut ban = vec![0; groups];
-                match priced.refutes(p, b, &mut s, cost, Some(loss), Some(&own), &mut ban, solver::priced::TUNING) {
+                match priced.refutes(p, b, &mut s, cost + spare, Some(loss), Some(&own), &mut ban, solver::priced::TUNING) {
                     Some(true) => {
                         violations += 1;
                         eprintln!("PRICED VIOLATION depth {cut} refuted, exact {loss} own {own:?} {:?}", config);

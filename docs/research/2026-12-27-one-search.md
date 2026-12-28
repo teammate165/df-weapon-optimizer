@@ -338,7 +338,7 @@ WebAssembly, All-Round: 104 of 104, total 367 to 348 s, worst 24.4 to 22.1 s. Sl
 
 ## One tree (2026-12-28, night)
 
-**Verdict:** natively (one thread, 30 s, 20 guns at once) every case proves both parts in all three modes: 306 of 306, conversion kits included. Alone, the M16A4 in Detonation takes 28.7 s (30.8 before) and the SMG-45 16.2 s (27.8).
+**Verdict:** natively (one thread, 30 s, 20 guns at once) 305 of 306 cases prove both parts in the three modes, conversion kits included. (Corrected: "306" missed the .357 Revolver in Warfare, which gave no build at all, before and after.) Alone, the M16A4 in Detonation takes 28.7 s (30.8 before) and the SMG-45 16.2 s (27.8).
 
 **The cause.** Every question threw away what the last "none" had shown, unless the next one was stricter. Now all questions share one list of branches, and a closed branch remembers the cap and goal it was closed for ([proof](../optimization/pruning_proofs.md#rust-solver-all-round-trades-2026-12-28), "One tree"). That made three simpler rules possible:
 - *The branch with the most room first* (the priced bound's own value).
@@ -356,3 +356,22 @@ WebAssembly, All-Round: 104 of 104, total 367 to 348 s, worst 24.4 to 22.1 s. Sl
 **A measuring fault:** `solve_at --engine wasm` showed the K416 at 25 s where `bench_wasm` had 15. Windows moves a windowless process to the efficiency cores; only `bench_wasm` raised its priority. `solve_at` now does too.
 
 **Checks:** `verify_rust` 34 of 34; `diff_rust` against `70e2a11`: 0 different, 0 lost (plain 207, limits and weights 156, Custom 221, Quick 69); `random_trades` 0 wrong in 6 seeds; `ACCEL_CHECK_TREE` 54 questions, 0 violations, against 18 and 1 in two broken copies; neither solver's builds break the other's claims.
+
+## Outliers (2026-12-28, later)
+
+**Why:** the M16A4 in Detonation "proved in time" at 80,000 nodes, where the median gun needs under 1,000. The user asked why. `tools/solver_outliers.mjs` now asks it of every gun: it reruns the slowest with one rule taken away at a time.
+
+| Gun, native, one thread | Before (`d7cd8c9`) | After |
+|---|---:|---:|
+| M16A4, Detonation | 28.8 s | 13.1 s |
+| SMG-45, Detonation | 16.1 s | 8.7 s |
+| M4A1, Detonation | 14.4 s | 13.1 s |
+| .357 Revolver, Warfare | no build in 30 s | 0.3 s |
+
+- *Shares of parts.* The priced bound charged the attachment budget per point, so its mix could buy 40% of one barrel and 60% of another and land on 600 exactly. Where few price levels are left it now takes whole parts only ([proof](../optimization/pruning_proofs.md#rust-solver-all-round-trades-2026-12-28), "Whole parts within the budget"). At 1,000 points the old solver took 6.5 s.
+- *Builds thrown away.* A tuning that ran out of budget offered its best build only if its list of ties had not overflowed. The revolver has thousands of exact ties, so it found builds and dropped them all.
+- *Tests that could not see it.* `rust_bounds` and `random_trades` ran Operations only; both now take `--mode`.
+
+**Tried, dropped:** going down to a whole build before the next branch: the M16A4's first find fell from 10 to 2.4 s, but the K416 took twice as long.
+
+**Checks:** all 306 cases certified (0 uncertified, counted by status); `verify_rust` 35 of 35; `diff_rust` against `70e2a11`: 0 different, 0 lost; `random_trades` 0 wrong in 5 seeds, 4 in Detonation; `rust_bounds` 69 of 69 in both modes; `ACCEL_CHECK_TREE` 42 questions, 0 violations. WebAssembly not run yet.
