@@ -3,7 +3,7 @@
 Rules: read this at the start of project work; keep each item to its requirement, acceptance criteria and links; mark `[x]` only when the stated validation is met.
 Move dated progress, measurements and sweep tables to the linked doc or the [backlog history](docs/archive/project_todo_history.md) (latest: [2026-12-23](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo)).
 Preserve source IDs, game versions, price provenance and reproducible evidence; keep missing prices distinct from zero; mark provisional translations and unverified interpretations as hypotheses.
-A source-model match and a client measurement establish different things. Code import uses DeltaForceAPI (2026-12-15); code generation stays research ([archive](docs/archive/weapon_import_codes.md)).
+A source-model match and a client measurement establish different things. Code import uses DeltaForceAPI (2026-12-15); code generation stays research: the API makes codes, but Garena rejected one (2026-12-28, [archive](docs/archive/weapon_import_codes.md#code-generation-through-deltaforceapi-2026-12-28)).
 
 ## Now
 
@@ -21,6 +21,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] Full-auto first shot reads the full-auto pattern, not the single-shot value (M14, 2026-12-28). [Evidence](docs/mechanics/game_client_weapon_mechanics.md#m14-first-shot-check-2026-12-28)
 - [x] **Sideways kick counts double in Low Recoil** (2026-12-27): two fair AKM tests agree, and the new best AKM and Thompson builds feel better in game; 13 of 69 best builds change. [Tests and limits](docs/optimization/recoil_generator.md#horizontal-kick-test-2026-12-27)
 - [x] **Solver: special-case rules reviewed** (2026-12-27): coupled pairs, split trades, shared curves and joint kick all still make some search faster, so none was removed ([numbers](docs/sweeps/rust_profile_stalls.md#2026-12-27-last-which-older-rules-the-priced-bound-replaces)). Joint kick was rewritten with 215 fewer lines at the same speed ([what else was tried](docs/sweeps/rust_profile_stalls.md#2026-12-27-a-simpler-joint-kick)).
 - [x] **Solver: coupled pairs no longer slow Quick as much** (2026-12-27): site benchmark 264 to 253 s, worst unchanged, no weapon slower. [Cause and numbers](docs/sweeps/rust_profile_stalls.md#2026-12-27-coupled-pairs-in-quick).
