@@ -29,4 +29,4 @@ One WebAssembly thread, the site's 30 s limit. All 12 test guns prove both parts
 ## Decided (user, 2026-12-28)
 
 - The design is approved as built.
-- Work stays on `one-search`, where optimizing continues. All-Round stays off `source` so that solver stays exhaustive; merging and deploying wait for an explicit request.
+- Merged into `source` on 2026-12-28 (user). The other presets there stay exhaustive. Deploying waits for the user.

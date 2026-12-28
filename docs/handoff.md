@@ -2,13 +2,13 @@
 
 ## State
 
-- **Branch `one-search`** (worktree `df-weapon-optimizer-pairs`), local only. All-Round stays off `source`, which must stay a true exhaustive solver; merge, push or deploy only when the user asks.
+- **Merged into `source`** (user, 2026-12-28) from `one-search`. The other presets keep their exhaustive search: no certificate changed or was lost. Not deployed; deploy only when the user asks.
 - **The [design](superpowers/specs/2026-12-28-all-round-design.md) is approved** (user, 2026-12-28); do not reopen it.
 - **Speed:** all 306 cases in the three modes prove the trade and the tie-break natively (one thread, 30 s), counted by status. In WebAssembly all 104 Operations cases do, the slowest at 13.9 s, and so do the four slow Detonation guns tried, the slowest the M16A4 at 20.2 s ([latest round](research/2026-12-27-one-search.md#half-the-time-went-to-the-local-search-2026-12-28-evening)).
 
 ## Next action
 
-Ask the user whether the branch is ready to merge. If more speed is wanted, look for fewer nodes: the priced bound takes 80 to 95% of a slow gun's time, and making each call cheaper is used up (five ideas, all within 5%). `node tools/solver_outliers.mjs` ranks the guns.
+Time Warfare in WebAssembly before a deploy: the site has never been timed there. If more speed is wanted, look for fewer nodes: the priced bound takes 80 to 95% of a slow gun's time, and making each call cheaper is used up (five ideas, all within 5%). `node tools/solver_outliers.mjs` ranks the guns.
 
 After any change to `trade_search`, run All-Round with `ACCEL_CHECK_TREE=1`: no line may say `TREE VIOLATION`. Fixes are global: no per-weapon case.
 

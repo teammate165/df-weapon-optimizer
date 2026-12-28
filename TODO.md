@@ -20,7 +20,7 @@ Known gaps left by finished items:
 
 ## Client validation (Global/Garena)
 
-- [ ] **All-Round preset** (branches `all-round`, `one-search`; not on `source`, not deployed): the best trade of felt recoil for speed, and of the near-best builds the steadiest. The design is settled in game (user, 2026-12-28; [results](docs/research/2026-12-27-one-search.md), [earlier tests](docs/research/2026-12-27-acceptable-recoil.md)). The 12 test guns prove the trade and the steadiest build in WebAssembly in 30 s on one thread, and the release checks pass. The [design](docs/superpowers/specs/2026-12-28-all-round-design.md) is approved (user, 2026-12-28). All 306 cases in the three modes prove both natively in 30 s, and all 104 Operations cases in WebAssembly (2026-12-28). Next: the SCAR-H in Warfare with a locked sight, and Warfare in WebAssembly ([handoff](docs/handoff.md)). Merge only when the user asks.
+- [ ] **All-Round preset** (merged into `source` 2026-12-28, not deployed): the best trade of felt recoil for speed, and of the near-best builds the steadiest. The design is settled in game (user, 2026-12-28; [results](docs/research/2026-12-27-one-search.md), [earlier tests](docs/research/2026-12-27-acceptable-recoil.md)). The 12 test guns prove the trade and the steadiest build in WebAssembly in 30 s on one thread, and the release checks pass. The [design](docs/superpowers/specs/2026-12-28-all-round-design.md) is approved (user, 2026-12-28). All 306 cases in the three modes prove both natively in 30 s, and all 104 Operations cases in WebAssembly (2026-12-28). Next: the SCAR-H in Warfare with a locked sight, and Warfare in WebAssembly ([handoff](docs/handoff.md)). Deploy only when the user asks.
 
 ## Done
 
