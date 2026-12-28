@@ -394,6 +394,16 @@ The last three were missed before because dfttk also reads 0. On the PSG-1, 0 dr
 
 The ratio is 16% (15–17% across pairs). The model gives 18%; a −0.6 clamp on the total gives 40% (about 93 px), one on part and slider bonuses alone 26% (about 60 px). So the AKM row does not clamp in-match recoil. The other 13 rows and the −0.7 default are taken to behave the same; they were not fired.
 
+<a id="m14-first-shot-check-2026-12-28"></a>**Full-auto first shot, M14 (user recordings, 2026-12-28; Garena, Operations firing range, 60 FPS, a VMX sight on an otherwise stock gun as asked; client version not recorded).** Question: does shot 1 of full auto read `SingleOrBurstShootRecoil` (vertical 1.0) or the first `ContinueShootRecoil` entry (17.0)? moligod.com's trajectory uses the single value for shot 1. Climb held after each shot (`tools/recoil_climb.py`, crops `560:480:640:30,360:520:1250:130`), three magazines:
+
+| | Shot 1 | Shot 2 | Shot 3 | Shot 1 / shot 3 |
+|---|---|---|---|---|
+| Measured | 39.6, 36.5, 41.6 px | 73.0, 68.6, 77.1 px | 105.9, 100.7, 116.4 px | 0.37, 0.36, 0.36 |
+| Full-auto pattern from shot 1 (ours) | | | | 0.34 |
+| Single value, then the pattern | | | | 0.03 |
+
+So full auto reads the continuous pattern from shot 1; no change to the score or charts. Control: the first five single-fire shots each peaked at 4 to 9 px and settled within 4 px of the start. Random draws and spring recovery are not separated out.
+
 <a id="m16a4-burst-check-2026-12-22"></a>**M16A4 burst recoil (user recording, 2026-12-22; firing range, iron sights, client version not recorded, stock build as asked).** Four 3-round bursts and two single shots. Vertical camera climb, mean of two wall areas either side of the sight (this cancels camera roll), as a share of the burst's total:
 
 | | After shot 1 | After shot 2 | Total |

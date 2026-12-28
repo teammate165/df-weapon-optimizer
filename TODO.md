@@ -3,7 +3,7 @@
 Rules: read this at the start of project work; keep each item to its requirement, acceptance criteria and links; mark `[x]` only when the stated validation is met.
 Move dated progress, measurements and sweep tables to the linked doc or the [backlog history](docs/archive/project_todo_history.md) (latest: [2026-12-23](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo)).
 Preserve source IDs, game versions, price provenance and reproducible evidence; keep missing prices distinct from zero; mark provisional translations and unverified interpretations as hypotheses.
-A source-model match and a client measurement establish different things. Code import uses DeltaForceAPI (2026-12-15); code generation stays research ([archive](docs/archive/weapon_import_codes.md)).
+A source-model match and a client measurement establish different things. Code import uses DeltaForceAPI (2026-12-15); code generation stays research: the API makes codes, but Garena rejected one (2026-12-28, [archive](docs/archive/weapon_import_codes.md#code-generation-through-deltaforceapi-2026-12-28)).
 
 ## Now
 
@@ -26,6 +26,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] Full-auto first shot reads the full-auto pattern, not the single-shot value (M14, 2026-12-28). [Evidence](docs/mechanics/game_client_weapon_mechanics.md#m14-first-shot-check-2026-12-28)
 - [x] **Exclude lasers switch** (user, 2026-12-27): under the fire-rate checkbox in the optimizer, off by default because lasers give tactical aiming. It bans the six devices with an enabled laser bonus; kept slots stay. Not deployed.
 - [x] **Sideways kick counts double in Low Recoil** (2026-12-27): two fair AKM tests agree, and the new best AKM and Thompson builds feel better in game; 13 of 69 best builds change. [Tests and limits](docs/optimization/recoil_generator.md#horizontal-kick-test-2026-12-27)
 - [x] **Price history** (2026-12-27): the price Worker fetches at 07:00 and 19:00 UTC+7 and keeps each day's trade prices for a year ([how](docs/mechanics/catalog_sync_and_prices.md)).
