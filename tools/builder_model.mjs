@@ -65,6 +65,22 @@ function plotRecoil(pack, snapshot, stockModes, state, {kernel, calculate}) {
   }
 }
 
+/** Each part that changes how the gun fires: the purchases it needs (its parent part first), and the fire rate and modes
+ * with those alone. Leaves out parts the gun or the shop does not offer. */
+function fireOptions(pack,shop,mode,{curves,calculate}) {
+  const resolve=config=>curves.o(pack,config,mode),stock=resolve([]);
+  const offered=id=>mode!=='bd'||!shop.hiddenItemIds.includes(id);
+  const spot=(build,id)=>build.slots.find(slot=>slot.options.includes(id))?.slotPath;
+  return fireTimingParts(pack,mode).filter(offered).flatMap(itemId=>{
+    const place=config=>{const slotPath=spot(resolve(config),itemId);return slotPath&&[...config,{slotPath,itemId}];};
+    let config=place([]);
+    if(!config)for(const slot of stock.slots)for(const parent of slot.options.filter(offered))config??=place([{slotPath:slot.slotPath,itemId:parent}]);
+    if(!config)return [];
+    const {fireRateRpm,supportedFireModes}=calculate(pack,{tacticalEffective:true,mode,resolvedLoadout:resolve(config),tunes:{},preservePrecision:true}).current.weaponStats;
+    return [{itemId,config,fireRateRpm,supportedFireModes}];
+  });
+}
+
 export async function executeModel(input,modules) {
   if(input.action==='optimize')return generate(input,modules);
   if(input.action!=='evaluate')throw Error('Unknown action');
@@ -165,5 +181,5 @@ export async function executeModel(input,modules) {
   }
   // A pump entry (tools/client_packs.py pump_pack) reports its own id; itemId is the weapon item, for its picture.
   stats.itemId=pack.weaponId;stats.weaponId=pack.entryId??pack.weaponId;
-  return {build,stats,effective_stats,ignored_stat_ids:ignoredStatIds(pack),fire_timing_parts:fireTimingParts(pack,r.mode),laser_parts:Object.keys(pack.parts).filter(id=>kernel.l(pack,id,r.mode)),suppressor_parts:suppressorParts(pack,r.mode),controls,tunes,comparisons,response_curve,optimization,display:pack.display.objects,cost:r.mode==='mp'||missing.length?null:total,missing,tier:shop.weapons[pack.weaponId],provenance:input.provenance};
+  return {build,stats,effective_stats,ignored_stat_ids:ignoredStatIds(pack),fire_timing_parts:fireTimingParts(pack,r.mode),...(r.fire_options&&{fire_options:fireOptions(pack,shop,r.mode,modules)}),laser_parts:Object.keys(pack.parts).filter(id=>kernel.l(pack,id,r.mode)),suppressor_parts:suppressorParts(pack,r.mode),controls,tunes,comparisons,response_curve,optimization,display:pack.display.objects,cost:r.mode==='mp'||missing.length?null:total,missing,tier:shop.weapons[pack.weaponId],provenance:input.provenance};
 }

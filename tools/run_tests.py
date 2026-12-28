@@ -52,7 +52,7 @@ NODE_WITH_ARGS = {'calibration_reference': [RUNTIME]}
 NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
 NODE_DATA = ['scoring_fast_paths',
              'detailed_stat_limit_order', 'detailed_stat_registry', 'stat_response_curves',
-             'horizontal_speed', 'kick_preset', 'kick_score', 'perceived_recoil', 'laser_stacking', 'weapon_layers', 'coordinate_cross_check', 'stat_directions',
+             'horizontal_speed', 'kick_preset', 'kick_score', 'perceived_recoil', 'laser_stacking', 'fire_options', 'weapon_layers', 'coordinate_cross_check', 'stat_directions',
              'rust_core', 'build_difference', 'sweep_cases', 'find_test_pair', 'show_build']
 # Rust solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
 RUST = 'rust_scoring'
