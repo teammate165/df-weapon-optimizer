@@ -3,7 +3,7 @@
 //   node cloudflare/logs.mjs [--minutes 60] [--name dfwo-api] [--account <id>] [--limit 100]
 //
 // Needs CLOUDFLARE_API_TOKEN with Account: Workers Observability Read, from the environment or (Windows) the user
-// environment. The last finished price run is also public at https://<worker>/status.json.
+// environment. The last price run is also public at https://<worker>/status.json.
 import {execFileSync} from 'node:child_process';
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };

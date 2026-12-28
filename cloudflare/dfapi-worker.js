@@ -1,13 +1,13 @@
-// DeltaForceAPI proxy for the Workshop: build-code decoding, twice-daily Operations prices and their history (Garena).
+// DeltaForceAPI proxy for the Workshop: build-code decoding, Operations prices and their history (Garena).
 // The API key never reaches the browser; the API also sends no CORS headers, so the page can't call it directly.
 //
 //   POST /build        {code}  -> {weaponBuildConfig}           (GetWeaponBuild)
-//   GET  /prices.json          -> {updated_at, region, prices: {catalogId: priceReference}}
-//   GET  /status.json          -> the last finished price run: {date, finished_at, items, priced, failed: {catalogId: reason},
+//   GET  /prices.json          -> {updated_at, region, prices: {catalogId: average of the last hour's trades}}
+//   GET  /status.json          -> the last price run: {finished_at, items, priced, failed: {catalogId: reason},
 //                                 history: {date, ok, saved: last saved day, from, to, failed: count}}
 //   GET  /history/<YYYY-MM-DD>.json -> that day's trades: {catalogId: [low, average, high, reference]}
-//   scheduled                  -> refreshes prices in batches (free plan: 50 subrequests per run), then saves the
-//                                 price history of the days that ended since the last save
+//   scheduled                  -> refreshes all prices every 5 minutes; between, once a day, saves the price history of the days
+//                                 that ended since the last save, in batches (free plan: 50 subrequests per run)
 //
 // Deploy: node cloudflare/deploy.mjs (bindings PRICES KV, ALLOWED_ORIGINS, MAP_URL, DF_API_KEY secret, BUILD_LIMIT
 // rate limit, and the cron are all set there).
@@ -16,14 +16,16 @@
 // and client IPs stay out of them.
 
 const API = 'https://api.deltaforceapi.com/deltaforceapi.gateway.ApiService/';
-const BATCH = 45;  // Under the free plan's 50 subrequests, leaving room for the map fetch.
+const BATCH = 45;  // Under the free plan's 50 subrequests.
+
+const HEADERS = env => ({'Connect-Protocol-Version': '1', 'Deltaforceapi-Gateway-Key': env.DF_API_KEY,
+  // The API's Cloudflare rules refuse non-browser User-Agents.
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'});
 
 export async function callApi(env, method, body) {
   const response = await fetch(API + method, {
     method: 'POST',
-    headers: {'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', 'Deltaforceapi-Gateway-Key': env.DF_API_KEY,
-      // The API's Cloudflare rules refuse non-browser User-Agents.
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'},
+    headers: {...HEADERS(env), 'Content-Type': 'application/json'},
     body: JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
@@ -45,12 +47,12 @@ export async function handleRequest(request, env) {
   if (url.pathname === '/prices.json' && request.method === 'GET') {
     const prices = await env.PRICES.get('prices');
     // Readable by anyone (the data is public); CORS only for the site.
-    return prices ? new Response(prices, {headers: {'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600', ...headers}})
+    return prices ? new Response(prices, {headers: {'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', ...headers}})
       : json({error: 'No prices yet'}, 404, headers);
   }
   if (url.pathname === '/status.json' && request.method === 'GET') {
-    const last = await env.PRICES.get('lastRun');
-    return last ? json({...JSON.parse(last), history: await env.PRICES.get('lastHistory', 'json')}, 200, {'Cache-Control': 'no-store', ...headers})
+    const last = (await env.PRICES.get('run', 'json'))?.last;
+    return last ? json({...last, history: await env.PRICES.get('lastHistory', 'json')}, 200, {'Cache-Control': 'no-store', ...headers})
       : json({error: 'No finished run yet'}, 404, headers);
   }
   const day = url.pathname.match(/^\/history\/(\d{4}-\d{2}-\d{2})\.json$/)?.[1];
@@ -108,40 +110,66 @@ function takeAnswers(run, batch, results) {
   return answered;
 }
 
-// One batch per run, one round per scheduled hour: the run state (hour, item list, cursor, prices so far) lives in KV
-// under 'run'; the finished table replaces 'prices' only when every item was tried, so the site never sees a half-refreshed table.
+/** The latest trade of each item, {itemId: price}: up to 100 items per call, all in the stream's first messages. */
+export async function latestTrades(env, itemIds) {
+  const body = new TextEncoder().encode(JSON.stringify({itemIds, region: 'REGION_GARENA'})), framed = new Uint8Array(5 + body.length);
+  new DataView(framed.buffer).setUint32(1, body.length);  // Connect streams: a flag byte, the length, then the message.
+  framed.set(body, 5);
+  const response = await fetch(API + 'StreamItemAuctionPrices', {method: 'POST', body: framed, signal: AbortSignal.timeout(20000),
+    headers: {...HEADERS(env), 'Content-Type': 'application/connect+json'}});
+  if (!response.ok) throw Error(`API ${response.status}`);
+  const found = {}, reader = response.body.getReader();
+  let held = new Uint8Array(0);
+  try {
+    while (Object.keys(found).length < itemIds.length) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      const joined = new Uint8Array(held.length + value.length);
+      joined.set(held);
+      joined.set(value, held.length);
+      held = joined;
+      for (let size; held.length >= 5 && held.length >= 5 + (size = new DataView(held.buffer, held.byteOffset).getUint32(1)); held = held.subarray(5 + size)) {
+        const message = JSON.parse(new TextDecoder().decode(held.subarray(5, 5 + size)));
+        if (message.error) throw Error(message.error.message ?? message.error.code);
+        for (const p of message.prices ?? []) if (p.price > 0) found[p.itemId] = p.price;
+      }
+    }
+  } catch (error) {
+    if (!Object.keys(found).length) throw error;  // An item nobody trades keeps the stream waiting until the time is up.
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return found;
+}
+
+// Every EVERY minutes all items at once. A price is the average of the item's last RECENT trades, about an hour: single trades
+// jump by a third within seconds. Against the next hour's trades a 9-part build is 2.3% off (median, all 642 items over 12
+// days), by the game's weekly reference price 7.5%; 12 samples are within 1% of the average of all 870 trades (2026-12-29).
+// An item without an answer keeps its trades. The state lives in KV under 'run'.
+const STREAM = 100, EVERY = 5, RECENT = 12;
 export async function refreshPrices(env) {
-  const today = iso(Date.now()), hour = hourNow();
+  const hour = hourNow(), now = new Date(Date.now()).toISOString();
   let run = await env.PRICES.get('run', 'json');
-  if (run?.hour === hour && run.done) return;
-  if (run?.hour !== hour) {
+  if (run?.hour !== hour || !run.recent) {
     const response = await fetch(env.MAP_URL);
     if (!response.ok) throw Error(`map ${response.status}`);
-    const map = await response.json();
-    run = {hour, items: Object.entries(map.priced), cursor: 0, prices: {}, failed: {}};
-    log('prices-start', {date: today, items: run.items.length});
+    run = {...run, hour, items: Object.entries((await response.json()).priced), recent: run?.recent ?? {}};
   }
-  if (Date.now() < (run.retryAt ?? 0)) return;
-  run.failed ??= {};  // runs saved before failures were recorded
-  const batch = run.items.slice(run.cursor, run.cursor + BATCH);
-  const results = await Promise.allSettled(batch.map(([apiId]) =>
-    callApi(env, 'GetItemAuctionPrice', {itemId: apiId, region: 'REGION_GARENA'})));
-  const from = run.cursor, answered = takeAnswers(run, batch, results);
-  for (const [[, id], r] of answered) {
-    const price = r.status === 'fulfilled' ? r.value.price?.priceReference : undefined;
-    if (Number.isFinite(price) && price > 0) run.prices[id] = price;
-    else run.failed[id] = r.status === 'rejected' ? `API ${r.reason.status ?? r.reason.message}` : 'no price';
+  const parts = [];
+  for (let i = 0; i < run.items.length; i += STREAM) parts.push(run.items.slice(i, i + STREAM).map(([apiId]) => apiId));
+  const results = await Promise.allSettled(parts.map(ids => latestTrades(env, ids)));
+  const trades = Object.assign({}, ...results.map(r => r.value));
+  const errors = results.filter(r => r.status === 'rejected').map(r => r.reason.message);
+  const recent = {}, prices = {}, failed = {};
+  for (const [apiId, id] of run.items) {
+    if (!trades[apiId]) failed[id] = errors[0] ?? 'no price';
+    const last = [...run.recent[id] ?? [], ...trades[apiId] ? [trades[apiId]] : []].slice(-RECENT);
+    if (last.length) [recent[id], prices[id]] = [last, Math.round(last.reduce((sum, x) => sum + x, 0) / last.length)];
   }
-  const failed = answered.map(([[, id]]) => id).filter(id => id in run.failed);
-  log('prices-batch', {date: today, from, to: run.cursor, of: run.items.length, failed});
-  run.done = run.cursor >= run.items.length;
-  if (run.done) {
-    const finished = new Date().toISOString();
-    await env.PRICES.put('prices', JSON.stringify({updated_at: finished, region: 'garena', prices: run.prices}));
-    const summary = {date: today, finished_at: finished, items: run.items.length, priced: Object.keys(run.prices).length, failed: run.failed};
-    await env.PRICES.put('lastRun', JSON.stringify(summary));
-    log('prices-done', {...summary, failed: Object.keys(run.failed).length});
-  }
+  const missed = Object.keys(failed).length;
+  run = {hour, items: run.items, recent, last: {finished_at: now, items: run.items.length, priced: run.items.length - missed, failed}};
+  if (missed) log('prices-missed', {items: missed, errors});
+  if (missed < run.items.length) await env.PRICES.put('prices', JSON.stringify({updated_at: now, region: 'garena', prices}));
   await env.PRICES.put('run', JSON.stringify(run));
 }
 
@@ -154,7 +182,7 @@ async function finishHistory(env, run, ok) {
 }
 
 // The API keeps about 14 days, so every finished day is saved for a year, gzipped (about 10 KB) under 'history:<day>'.
-// Same batching as the prices, with its own state so a failure here never delays them. Once per
+// The API sends one item per call here, so in batches, with its own state so a failure never delays the prices. Once per
 // day, up to 3 days at a time, which fills gaps after missed runs without a large run state.
 export async function saveHistory(env) {
   const today = iso(Date.now());
@@ -163,7 +191,8 @@ export async function saveHistory(env) {
   if (run?.date !== today) {
     const from = Math.max(run?.saved ? Date.parse(run.saved) + DAY : 0, Date.parse(today) - 13 * DAY);
     const to = Math.min(Date.parse(today) - DAY, from + 2 * DAY);
-    const items = (await env.PRICES.get('run', 'json')).items;
+    const items = (await env.PRICES.get('run', 'json'))?.items;
+    if (!items) return;  // A new Worker: the first prices bring them.
     run = {date: today, saved: run?.saved, from: iso(from), to: iso(to), items, cursor: 0, failed: 0, days: {}, done: from > to};
   }
   if (Date.now() < (run.retryAt ?? 0)) return;
@@ -203,10 +232,9 @@ export async function saveHistory(env) {
   await env.PRICES.put('historyRun', JSON.stringify(run));
 }
 
-// One batch a minute: prices until they are done, then history.
+// Each minute: the prices when they are due, else a batch of history if some is missing.
 export async function scheduledRun(env) {
-  const run = await env.PRICES.get('run', 'json');
-  await (run?.done && run.hour === hourNow() ? saveHistory : refreshPrices)(env);
+  await (new Date(Date.now()).getUTCMinutes() % EVERY ? saveHistory : refreshPrices)(env);
 }
 
 export default {

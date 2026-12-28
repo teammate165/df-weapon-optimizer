@@ -23,7 +23,7 @@ function withoutLegacy(pack){
   }
   return currentPacks.get(pack);
 }
-// Operations prices refresh twice a day (Garena auction priceReference) through the Worker; the export's prices stay as
+// Operations prices refresh every 5 minutes (Garena auction, average of the last hour's trades) through the Worker; the export's prices stay as
 // the fallback for any item it lacks or when it can't be reached.
 async function loadCatalog() {
   const data=await loadJSON('./data/catalog.json');
@@ -33,7 +33,7 @@ async function loadCatalog() {
     const {updated_at,prices}=await response.json();
     for(const weapon of data.weapons){const price=prices[weapon.baseId??weapon.id];if(Number.isFinite(price))weapon.price=price;}
     for(const id of Object.keys(data.prices))if(Number.isFinite(prices[id]))data.prices[id]=prices[id];
-    data.provenance.price_sources=[{type:'live',currency:'Koen',updated_at,source:'DeltaForceAPI Garena auction priceReference'},...data.provenance.price_sources];
+    data.provenance.price_sources=[{type:'live',currency:'Koen',updated_at,source:'DeltaForceAPI Garena auction, average of the last hour'},...data.provenance.price_sources];
   } catch {}
   return data;
 }

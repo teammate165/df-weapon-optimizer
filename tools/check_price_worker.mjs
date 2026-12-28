@@ -2,7 +2,7 @@
 // Its saved day must agree with the same day added up from 15-minute slices, a different API answer, so a wrong
 // assumption about the API fails here where the fake API in tests/dfapi_worker.mjs cannot notice it.
 //
-//   node tools/check_price_worker.mjs     (about 60 API calls; cloudflare/deploy.mjs runs it before every upload)
+//   node tools/check_price_worker.mjs     (about 40 API calls; cloudflare/deploy.mjs runs it before every upload)
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {execFileSync} from 'node:child_process';
@@ -14,7 +14,7 @@ export async function checkPriceWorker(apiKey, count = 20) {
   const items = all.filter((_, i) => i % step === 0).slice(0, count);
   const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), yesterday = day(-1);
   const store = new Map([
-    ['run', JSON.stringify({hour: new Date().toISOString().slice(0, 13), items, cursor: 0, prices: {}, failed: {}})],
+    ['run', JSON.stringify({hour: new Date().toISOString().slice(0, 13), items, recent: {}})],
     ['historyRun', JSON.stringify({saved: day(-2)})]]);
   const env = {DF_API_KEY: apiKey, PRICES: {put: async (k, v) => store.set(k, v),
     get: async (k, type) => store.has(k) ? (type === 'json' ? JSON.parse(store.get(k)) : store.get(k)) : null}};
