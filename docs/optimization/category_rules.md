@@ -31,6 +31,16 @@ The build that aims fastest while its recoil feels about the same as Max's. Max 
 - **Time:** it uses what is left of the search time; in Operations the alternates get at least a quarter of that. On the site (one thread, 30 s, Operations, 2026-12-26) all 69 weapons certify every result ([numbers](../sweeps/rust_profile_stalls.md#2026-12-26-the-sites-30-seconds)). The riser rule made the hard guns slower to prove; forbidding an empty sight slot in the bound tables, a sight block in the decision order and separate symmetry for Max did not help enough to keep.
 - Code: `tools/quick_build.mjs`. Tools and sweeps leave it out unless asked (`quick` in `solveRust`, `quick_build` in a page request).
 
+## All-Round in Detonation (2026-12-28)
+
+All-Round returns Max, Balanced and Min too (user, 2026-12-28). They follow the rules above with two changes, because All-Round scores a trade (felt recoil × speed) and has limits of its own:
+
+- **Min:** the cheapest build that still meets every All-Round limit (recoil, sway, 2.15 m/s if Max meets it) and whose speed score (`snapPace`) is no slower than the stock weapon's (user, 2026-12-28: slower ones were 76 of 81). A share of Max's improvement would ignore those limits.
+- **Balanced:** the same straight-line rule on the trade, and only a build better than the line counts. There may be none, and there is none without a Min. Balanced and Max may be slower than stock.
+- **The build at each price** is the one All-Round itself picks for that money, tie-break included.
+- **Certified:** Min has the lowest price, and its trade is within 3% of the best there. Balanced: no price between does better, even with a trade 3% worse than its own ([proof](pruning_proofs.md#rust-solver-all-round-trades-2026-12-28)).
+- Weapons that fall back to Low Recoil keep its Min and Balanced.
+
 ## Operations: Max and alternates (2026-12-22)
 
 Operations no longer returns Balanced and Min: the player sets the price through the budget. It returns **Max** and up to two **alternates**, each the best build that differs from every better result in at least 3 main parts. Detonation keeps Max, Balanced and Min; Warfare keeps Max only.

@@ -1,6 +1,6 @@
 # All-Round preset (design, 2026-12-28)
 
-Status: **approved by the user, 2026-12-28.** Built and tested on branch `one-search`; not merged, not deployed.
+Status: **approved by the user, 2026-12-28.** Built, tested and merged into `source` (2026-12-28); not deployed.
 
 ## Why
 
@@ -30,3 +30,4 @@ One WebAssembly thread, the site's 30 s limit. All 12 test guns prove both parts
 
 - The design is approved as built.
 - Merged into `source` on 2026-12-28 (user). The other presets there stay exhaustive. Deploying waits for the user.
+- Detonation also shows Min and Balanced, with the existing category rules on the trade ([rules](../../optimization/category_rules.md#all-round-in-detonation-2026-12-28)). Min is never slower than the stock weapon (user). Built 2026-12-28, not deployed.

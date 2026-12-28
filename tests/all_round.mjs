@@ -41,6 +41,24 @@ for (const [name, base, level] of [['MP5', 'AKM', 0.35], ['Desert Eagle', 'own',
   }
   console.log(`${name}: ${(100 * out.all_round.felt).toFixed(1)}% of ${base}, ${stat} ${got[stat].toFixed(1)}, moves ${got.adsSpeed.toFixed(2)} m/s`);
 }
+// Detonation: Min and Balanced. No cheaper build meets the limits at stock speed, and All-Round's own pick at other prices is no better value.
+{
+  const name = 'MP5', budget = weapons.find(w => w.id === id(name)).tier.gunsmithLimit, {pack} = loadWeapon(data, id(name));
+  const ask = (budget, extra) => solveRust({weapon: id(name), mode: 'bd', weights, data, seconds: 60, threads: 2, request: {...noSilent, budget, ...extra?.request}, allRound: !extra});
+  const goal = row => Math.sqrt(row.loss) * detailedStatValues(pack, 'bd', modules.curves.o(pack, row.config, 'bd'), row.tunes ?? {}, modules, undefined, ['snapPace']).snapPace;
+  const out = await ask(budget), {Max: max, Min: min, Balanced: balanced} = Object.fromEntries(out.results.map(row => [row.label, row]));
+  assert.deepEqual([out.exit, out.replay_ok, out.all_round.steadiest], [0, true, true]);
+  assert(min.cost < balanced.cost && balanced.cost < max.cost);
+  const cheaper = await ask(min.cost - 20, {request: {max_only: true, stat_limits: {...QUICK_SWAY, adsSpeed: out.all_round.moveGoal, snapPace: 100}}});
+  assert(!cheaper.results.length || cheaper.results[0].loss > max.loss * (0.35 / max.felt) ** 2, 'a cheaper build meets the limits');
+  // Picks give up at most 3% of the trade, so each may be that far from the value the solver compared.
+  const first = goal(min);
+  assert(first / Math.sqrt(min.loss) <= 100, 'Min is slower than the stock weapon');
+  const value = (row, g = goal(row)) => first - g - (first - goal(max)) / (max.cost - min.cost) * (row.cost - min.cost);
+  const others = await Promise.all([0.2, 0.4, 0.6, 0.8].map(share => ask(20 * Math.round((min.cost + share * (max.cost - min.cost)) / 20))));
+  for (const {results: [row]} of others) assert(value(row) <= value(balanced) + 0.06 * first, `better value at ${row.cost}`);
+  console.log(`${name} Detonation: ${[max, balanced, min].map(row => `${row.label} ${row.cost} at ${(100 * row.felt).toFixed(1)}%`).join(', ')}`);
+}
 // No build reaches the last limit: Low Recoil's own result.
 const [fallback, low] = [await solve('G18', {allRound: true}), await solve('G18', {quick: true})];
 assert.equal(fallback.all_round.level, null);

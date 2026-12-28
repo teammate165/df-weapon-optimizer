@@ -11,6 +11,8 @@ export const removeBestSockets = {
   'floor:stability': [['3', '13040000110', '13040000234']],
   // No default-set part changes fire rate; the Silent Suppressor lowers it (and kick), so a kick-led optimum takes it.
   fireRate: [['2', '13020000347'], ['2/6', '13130000169', '13130000155']],
+  // Both default barrels have the same range: here the long and short barrels and two muzzles trade it for recoil.
+  effectiveRange: [['2', '13020000351', '13020000349'], ['2/6', '13130000164', '13130000224']],
   // Gun kick moves only on the compensators: the horizontal and vertical ones, so each axis has a lower build.
   gunKickHorizontal: [['2', '13020000347'], ['2/6', '13130000167', '13130000168']],
   // Muzzles only: with the barrel, its 168-muzzle build is best on pattern, shake and kick and has the least vertical

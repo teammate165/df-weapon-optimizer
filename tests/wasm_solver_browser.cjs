@@ -159,6 +159,14 @@ async function run() {
       await page.click('[data-load-build]');
       await page.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false' && !document.querySelector('#saved-builds-dialog').open);
       assert.equal(await page.inputValue('#optimizer-preset'), 'allround');
+      // Detonation: cheaper builds beside Max, each with its own recoil and claim.
+      await selectWeapon(page, '18020000001', 'bd');
+      await runSearch(page, {seconds: 30});
+      for (const [label, claim] of [['Min', /Certified: the lowest price at stock speed or faster/], ['Balanced', /Certified: within 3% of the best value/]]) {
+        await page.click(`.result-picker button:text-is("${label}")`);
+        assert.match(await page.textContent('.solution-context'), claim);
+        assert.match(await page.textContent('#all-round-result'), /felt recoil [\d.]+% of a stock AKM's \(limit 35%\)/);
+      }
       // A weapon the preset leaves out gets the Low Recoil result, with the reason.
       await selectWeapon(page, '18060000011', 'sol'); // AWM
       await page.click('#optimizer-tab');

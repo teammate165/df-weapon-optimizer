@@ -30,7 +30,7 @@ async function runCase(entry, {module, data, limit, allRound, mode}) {
   const started = performance.now();
   const search = () => solveAndCheck({pack, mode, weights, modules, shop, prices, ...prepared, quick: true, allRound, seconds: limit,
     solve: async (solverRequest, seconds) => runWasm(module, {model, solverRequest, seconds})});
-  if (allRound) return allRoundRow(entry, search, started);
+  if (allRound) return allRoundRow({...entry, mode}, search, started);
   const out = await search();
   const seconds = (performance.now() - started) / 1e3, max = out.results.find(row => row.label === 'Max')?.status;
   const rows = out.results.filter(row => row.versus_max).map(row => `${row.label} ${row.status} ${row.versus_max.ads_time[1]} ms ` +
@@ -46,11 +46,14 @@ async function allRoundRow(entry, search, started) {
   const out = await search();
   const seconds = (performance.now() - started) / 1e3, [row] = out.results, round = out.all_round;
   const trade = row?.status === 'certified', low = round?.level === null;
-  const claim = !row ? 'no build found' : low ? `Low Recoil ${row.status}` : `${(100 * round.felt).toFixed(1)}% of ${round.base}, trade ${row.status}, tie-break ${round.steadiest ? 'proven' : 'open'}`;
+  const claim = !row ? 'no build found' : low ? `Low Recoil ${row.status}` : `${(100 * round.felt).toFixed(1)}% of ${round.base}, trade ${row.status}, tie-break ${round.steadiest ? 'proven' : 'open'}` +
+    out.results.slice(1).map(row => ` | ${row.label} ${row.cost}: ${(100 * row.felt).toFixed(1)}% ${row.status}`).join('');
+  // Detonation's Min and Balanced; one that is proven not to exist counts.
+  const tiers = entry.mode !== 'bd' || low ? {} : {min: out.proven.minimum && trade, balanced: out.proven.balanced && trade};
   return {id: entry.case, weapon: entry.weapon, seconds, replay_ok: out.replay_ok !== false,
     builds: out.results.map(({label, status, loss, cost, config, tunes}) => ({label, status, loss, cost, config, tunes})),
     // The Low Recoil fallback has no tie-break to prove.
-    certified: {trade, steadiest: trade && (low || round.steadiest)}, text: `${entry.weapon}: ${claim} | ${seconds.toFixed(1)} s`};
+    certified: {trade, steadiest: trade && (low || round.steadiest), ...tiers}, text: `${entry.weapon}: ${claim} | ${seconds.toFixed(1)} s`};
 }
 
 if (!isMainThread) {
@@ -96,7 +99,7 @@ if (!isMainThread) {
     rows = [...rows.filter(row => !again.has(row.id)), ...await run(cases.filter(x => again.has(allRound ? x.case : x.id)), 1)];
   }
   const count = key => rows.filter(row => row.certified[key]).length, times = rows.map(row => row.seconds).sort((a, b) => a - b);
-  console.log(`${rows.length} weapons, certified: ${allRound ? `trade ${count('trade')}, tie-break ${count('steadiest')}` : `lowest recoil ${count('max')}, Quick ${count('quick')}`}, ` +
+  console.log(`${rows.length} weapons, certified: ${allRound ? `trade ${count('trade')}, tie-break ${count('steadiest')}${mode === 'bd' ? `, Min ${rows.filter(row => row.certified.min !== false).length}, Balanced ${rows.filter(row => row.certified.balanced !== false).length}` : ''}` : `lowest recoil ${count('max')}, Quick ${count('quick')}`}, ` +
     `everything ${rows.filter(row => Object.values(row.certified).every(Boolean)).length}; median ${times[times.length >> 1].toFixed(1)} s`);
   // It may have started meanwhile.
   if (!game && (game = gameRunning())) console.log(busy);

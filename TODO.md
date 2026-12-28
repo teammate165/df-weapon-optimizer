@@ -9,6 +9,7 @@ A source-model match and a client measurement establish different things. Code i
 
 Known gaps left by finished items:
 - Site, 30 s on one core: every weapon certifies, but M249 has little time to spare (30 s with preparation; 9 s less since 2026-12-27), so a slower computer can leave its alternates *Best found*. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
+- All-Round in Detonation, 30 s: Balanced is not settled on the M4A1, M16A4, K416 and SMG-45. Before release: `verify_rust`, the full `diff_rust` grids, `bench_wasm` in Operations with and without `--all-round`, `random_trades`.
 - Two-sided ±5% limits (only the recoil research script asks for them): 7 of the 18 M4A1 cases stay *Best found* at 10 s. Kick lower, kick higher, pattern V higher and pattern lower ([causes](docs/sweeps/rust_profile_stalls.md#2026-12-26-later-exact-shake-values-and-tied-tails)); closed by the user 2026-12-26.
 - Rust: gun kick then perceived recoil under an ADS limit is still slow (MP5 at 230 ms: *Best found* after 12 s; [cause](docs/sweeps/rust_profile_stalls.md#2026-12-26-the-open-slowdowns-six-causes)).
 - The Desert Eagle's visible firing animation (gun up and left, 2° camera roll) is a baked clip our exporter cannot read, so its kick score leaves it out ([recordings](docs/recoil/random_recoil.md#desert-eagle-recordings-2026-12-26)).
@@ -17,6 +18,8 @@ Known gaps left by finished items:
 ## Next
 
 - [ ] **Update the attachment meta analysis** once the solver update in progress ships (user, 2026-12-27). Rerun the builds in `.scratch/meta-20261227/` (local only) with the new solver, plus prices from the saved history. Done when every table, pick rate, price verdict and written claim on the page is rechecked and the artifact is updated.
+- [ ] **Make the site workflow more intuitive** (user, 2026-12-28). Not designed yet: which steps confuse people, from picking a weapon to building the result in game. Done when the user approves a design and finds the new flow clearer in a local preview.
+- [ ] **Site in another language** (user, 2026-12-28; a future update). Which language is not chosen yet. Covers the page's own text and the weapon and part names, with names taken from the game client where it has them. Done when a visitor can switch language, the choice is remembered, and no English is left over on the main screens.
 
 ## Client validation (Global/Garena)
 
@@ -26,6 +29,8 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **All-Round at different prices in Detonation** (user, 2026-12-28; not released): Min and Balanced beside Max; Min is never slower than the stock weapon. [Rules](docs/optimization/category_rules.md#all-round-in-detonation-2026-12-28), [numbers](docs/research/2026-12-27-one-search.md#cheaper-builds-in-detonation-2026-12-28)
+- [x] **Effective range as a sub stat** (user, 2026-12-28; not released): a limit and a Custom goal, `effectiveRange` in `builder/detailed-stats.mjs`.
 - [x] **Suppressed only switch** (user, 2026-12-28): every build carries a suppressor; the three switches now share a Part rules list. [Design](docs/superpowers/specs/2026-12-28-suppressed-only-design.md)
 - [x] Full-auto first shot reads the full-auto pattern, not the single-shot value (M14, 2026-12-28). [Evidence](docs/mechanics/game_client_weapon_mechanics.md#m14-first-shot-check-2026-12-28)
 - [x] **No lasers switch** (user, 2026-12-27): off by default because lasers give tactical aiming. It bans the six devices with an enabled laser bonus; kept slots stay.

@@ -1795,6 +1795,15 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - *Order:* the branch with the most room first (`Priced::room`), reopened ones last. A core like one that ran out of tuning budget waits with it. Speed only.
 - *Check:* `ACCEL_CHECK_TREE=1` asks every question the tree proves empty again from the root. It catches a copy that skips closed branches under any question, and one that does not record the choices a question closes.
 
+**All-Round by price** (`trade_tiers`, Detonation, 2026-12-28). Every price is a whole multiple of `step`, so prices are counted in levels; without exact levels it claims nothing.
+- *Min, claim:* no build within the limits and Min's own speed limit (`quick.tiers`) is cheaper. If Max breaks that limit, a search with Max's money comes first; if it ends empty there is no Min, so no line and no Balanced. *Proof:* a search for any build with the money for one level less ends empty. Less money allows fewer builds, so halving the price range is sound.
+- *Balanced:* the line runs from the best trade at Min's price within Min's limits to the best at Max's. A build's merit is how far its goal lies below the line at its price; only a merit above 0 counts.
+- *Claim:* no build priced between Min and Max has more merit than the one found, even with a goal 3% (`TIER_PRECISION`) worse than its own.
+- *Proof:* for the levels `first..last`, let `k` be the goal that equals the best merit so far at `first`. The line falls with the price, so at every dearer level a build needs a goal below `k` too. A search with `last`'s money that finds no goal below `k / 1.03` therefore settles the whole span. Merit only rises during the search, so a settled span stays settled. The certificate needs every level settled.
+- *Free choices:* the first build, the width of a span and the order change only the time. The foot from Max's price holds for less money.
+- *The build shown* is what the preset picks with that price as its budget: within 3% of the best trade there, then the steadiest. If time runs out it is the best trade found there, and the tie-break is reported open.
+- *Check:* `native_oracle.mjs --trade` compares both with brute force on the Detonation fixtures.
+
 **Evidence** (from just before the last change, which only took a shortcut out of plain searches): `native_oracle.mjs --trade` against brute force on every fixture; random parts, budgets and caps on real guns against the solver of 3c9ab84: 121 agree, none wrong, 47 of them on conversion kits; `rust_bounds` 69 of 69 weapons with a pace limit; five weapons with a raised target.
 
 ## Rust solver: tight limits and price shaving (2026-12-23)

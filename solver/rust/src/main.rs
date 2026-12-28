@@ -90,6 +90,9 @@ struct QuickSpec {
     /// With `trade`: then the steadiest build that trades nearly as well (`steadiest`).
     #[serde(default)]
     steady: Option<Steady>,
+    /// With `trade`: then Min and Balanced, by price (`trade_tiers`). The highest value of `stat` a Min may have.
+    #[serde(default)]
+    tiers: Option<f64>,
     /// Also find up to two alternates (`quick_alternates`).
     #[serde(default)]
     alternates: Option<QuickAlternates>,
@@ -640,13 +643,20 @@ fn solve(args: &[String]) -> Result<i32, String> {
             let own = Options { seconds: opts.seconds * if quick_alternates.is_some() { 0.75 } else { 1.0 }, ..opts.clone() };
             let begun = std::time::Instant::now();
             let mut steady = None;
-            let (out, limit, below) = if q.trade {
+            let any = bounder.eval.limits.stats.iter().find(|s| s.id == q.stat).map(|s| s.limit);
+            let (mut out, limit, below) = if q.trade {
                 trade_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget, &mut steady)?
             } else if q.single {
                 single_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget)?
             } else {
                 quick_search(&prepared, &mut bounder, &legality, own, q)?
             };
+            if let (true, Some(any), true) = (q.trade && q.tiers.is_some(), any, out.proven[0]) {
+                let seconds = if opts.seconds > 0.0 { (opts.seconds - begun.elapsed().as_secs_f64()).max(0.01) } else { 0.0 };
+                steady = Some(trade_tiers(&prepared, &mut bounder, &legality, Options { seconds, ..opts.clone() }, q, &evaluator, (any, below), &mut out)? && steady == Some(true));
+            } else if q.trade && q.tiers.is_some() {
+                out.proven = [false; 3];
+            }
             limits = bounder.eval.limits.clone();
             if let (Some(a), Some(max)) = (quick_alternates, &out.max) {
                 let seconds = if opts.seconds > 0.0 { (opts.seconds - begun.elapsed().as_secs_f64()).max(0.01) } else { 0.0 };
@@ -884,6 +894,8 @@ const STEADY_STEP: f64 = 0.99;
 const STEADY_PRECISION: f64 = 1.002;
 /// `climb` looks for goals lower by at least this factor: speed only.
 const CLIMB_PRECISION: f64 = 1.002;
+/// Balanced is certified when no price between Min's and Max's has a build that does better by over 3% of its trade.
+const TIER_PRECISION: f64 = 1.03;
 
 /// The build with the least felt recoil times `q.stat` within the limits, then the least recoil (exact at `q.precision` 1):
 /// a first build, a local search from it (`climb`), then searches over all recoils from a proven foot to the cap, each for a
@@ -1071,6 +1083,187 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     b.eval.set_limit(i, value);
     out.max = Some(best);
     Ok((out, value, below))
+}
+
+/// All-Round's Min and Balanced (Detonation), added to the proven `out.max`; proof in `pruning_proofs.md`, "All-Round by price".
+/// Min: what the preset picks at the lowest price any build within the limits and `q.tiers` has. Balanced: what it picks at the price
+/// between Min's and Max's where the best trade is furthest below the straight line between them, trades compared to
+/// `TIER_PRECISION`. Returns whether every tie-break is proven.
+#[allow(clippy::too_many_arguments)]
+fn trade_tiers(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options, q: &QuickSpec,
+    evaluator: &dyn Fn(Limits, solver::objective::Objective) -> Result<Evaluator, String>, (any, max_below): (f64, f64), out: &mut solver::search::Outcome) -> Result<bool, String> {
+    let started = std::time::Instant::now();
+    let left = || if opts.seconds > 0.0 { (opts.seconds - started.elapsed().as_secs_f64()).max(0.01) } else { 0.0 };
+    let over = || STOP_ASKED.load(AtomicOrdering::SeqCst) || opts.seconds > 0.0 && started.elapsed().as_secs_f64() >= opts.seconds;
+    let i = b.eval.limits.stats.iter().position(|s| s.id == q.stat && !s.minimum).ok_or("quick needs a stat limit on its stat")?;
+    let show = |label: &str, row: &solver::tune::Row| if opts.hook_every > 0.0 {
+        // `held`: finished, so a stop keeps it (builder/wasm-solver.mjs).
+        println!("{}", json!({"found": solver::search::row_json(row), "label": label, "held": true}));
+    };
+    let max = out.max.clone().ok_or("tiers need Max")?;
+    show("Max", &max);
+    b.eval.set_limit(i, any);
+    out.proven = [true, false, false];
+    out.interrupted = true;
+    let limits = b.eval.limits.clone();
+    // Rounded prices would skip some; Detonation's never are (`Levels`).
+    if !b.levels.exact {
+        return Ok(false);
+    }
+    let step = b.levels.step;
+    // Min's own limit on the stat.
+    let most = q.tiers.unwrap_or(any).min(any);
+    let mut fast = limits.clone();
+    fast.stats[i].limit = most;
+    let at = |price: f64, limits: &Limits| Bounder::new(p, legality, evaluator(limits.clone(), solver::objective::Objective::recoil())?, price);
+    // The best trade for this money: (outcome, its goal, the goal nothing is below, tie-break proven).
+    let trade = QuickSpec { stat: q.stat.clone(), precision: q.precision, pairs: q.pairs, single: false, trade: true, steady: None, tiers: None, alternates: None };
+    let mut nodes = 0;
+    let mut solve = |price: f64, limits: &Limits, q: &QuickSpec| -> Result<_, String> {
+        let mut steady = None;
+        clear_own_stop(&opts);
+        let (o, value, below) = trade_search(p, &mut at(price, limits)?, legality, Options { seconds: left(), ..opts.clone() }, q, evaluator, price, &mut steady)?;
+        clear_own_stop(&opts);
+        nodes += o.total_nodes;
+        let goal = o.max.as_ref().map_or(f64::INFINITY, |r| r.loss.sqrt() * value);
+        Ok((o, goal, below, steady == Some(true)))
+    };
+    // Any build Min may be, for this money.
+    let any_min = |price: f64| -> Result<_, String> {
+        clear_own_stop(&opts);
+        let o = Search::new(p, &at(price, &fast)?, legality, Options { first: true, dive_depth: 0, seconds: left(), ..opts.clone() }).run()?;
+        clear_own_stop(&opts);
+        Ok(o)
+    };
+    // Min's price: `none` has no such build, `min` is one.
+    let (mut none, mut min) = (-step, max.clone());
+    if limited_value(p, b, i, &max)? > most {
+        let o = any_min(max.cost)?;
+        match o.max {
+            Some(row) => min = row,
+            None => {
+                // Without a Min there is no line for Balanced either.
+                out.proven = [true, o.proven[0], o.proven[0]];
+                out.interrupted = !o.proven[0];
+                return Ok(o.proven[0]);
+            }
+        }
+    }
+    while min.cost - none > step * 1.5 {
+        if over() {
+            if min.cost < max.cost { out.min = Some(min) }
+            return Ok(false);
+        }
+        let price = none + ((min.cost - none) / step / 2.0).floor() * step;
+        let o = any_min(price)?;
+        match o.max {
+            Some(row) => min = row,
+            None if o.proven[0] => none = price,
+            None => continue,
+        }
+    }
+    eprintln!("tiers: Min costs {} {:.1} s", min.cost, started.elapsed().as_secs_f64());
+    if min.cost >= max.cost {
+        out.proven = [true; 3];
+        out.interrupted = false;
+        return Ok(true);
+    }
+    let (o, picked, min_below, mut steady) = solve(min.cost, &fast, q)?;
+    out.proven[1] = o.proven[0];
+    let min = o.max.unwrap_or(min);
+    show("Min", &min);
+    let from = min.cost;
+    out.min = Some(min);
+    if !out.proven[1] {
+        return Ok(false);
+    }
+    // Balanced: the line runs between the best trades, not the tie-breaks' picks. `merit` is how far a trade lies below it.
+    let (min_goal, max_goal) = (min_below * q.precision, max_below * q.precision);
+    let slope = (min_goal - max_goal) / (max.cost - from);
+    let merit = |goal: f64, price: f64| min_goal - goal - slope * (price - from);
+    let levels = ((max.cost - from) / step).round() as usize;
+    let price = |level: usize| from + level as f64 * step;
+    let mut best: Option<(f64, solver::tune::Row)> = None;
+    // Spans of price levels that may still hold a better build, each with the most levels to ask about at once.
+    let mut spans: Vec<(usize, usize, usize)> = Vec::new();
+    if slope > 0.0 && levels > 1 {
+        // A strong first build, so most questions end at once: the trade falls about as one over the price.
+        let near = ((((from * max.cost).sqrt() - from) / step).round() as usize).clamp(1, levels - 1);
+        spans = vec![(1, near, levels), (near + 1, levels - 1, levels)];
+        let (o, goal, _, _) = solve(price(near), &limits, &trade)?;
+        best = o.max.map(|r| (merit(goal, r.cost), r)).filter(|(own, r)| r.cost > from && *own > 0.0);
+    }
+    // A recoil no build is below, at Max's price or any lower one.
+    let foot = out.max_lower;
+    let specs = [format!("trade:{}", q.stat), "perceivedRecoil".into()].map(|stat| solver::objective::TermSpec { stat, direction: "lower".into() });
+    let objective = solver::objective::Objective::parse(p, &specs)?;
+    let mut asked = 0;
+    loop {
+        spans.retain(|s| s.0 <= s.1);
+        // The span nearest the best build first: it most likely holds a better one.
+        let near = best.as_ref().map_or(levels / 2, |b| ((b.1.cost - from) / step).round() as usize);
+        let Some(k) = (0..spans.len()).min_by_key(|&k| near.saturating_sub(spans[k].1).max(spans[k].0.saturating_sub(near))) else { break };
+        if over() {
+            break;
+        }
+        let (first, end, most) = spans[k];
+        // The goal that wins at the first price; a dearer build needs a better one.
+        let beaten = best.as_ref().map_or(0.0, |b| b.0);
+        let goal = (min_goal - slope * (price(first) - from) - beaten) / TIER_PRECISION;
+        if !(goal > 0.0) {
+            spans.swap_remove(k);
+            continue;
+        }
+        // Up to the price whose trade, on the lines from Min to the best build to Max, still misses that goal clearly: a close
+        // question is slow. (Any width is sound.)
+        let expected = |level: usize| {
+            let share = if level <= near { level as f64 / near.max(1) as f64 } else { (levels - level) as f64 / (levels - near).max(1) as f64 };
+            min_goal - slope * (price(level) - from) - beaten * share
+        };
+        let mut last = first;
+        while last < end && last + 1 - first < most && expected(last + 1) >= goal * TIER_PRECISION {
+            last += 1;
+        }
+        let mut eval = evaluator(limits.clone(), objective.clone())?;
+        eval.best_so_far = Some(solver::boxeval::BestSoFar { stat: i, goal: Arc::new(std::sync::atomic::AtomicU64::new(goal.to_bits())), loss_floor: Some(foot), precision: 1.0 });
+        let o = Search::new(p, &Bounder::new(p, legality, eval, price(last))?, legality, Options { first: true, seconds: left(), ..opts.clone() }).run()?;
+        clear_own_stop(&opts);
+        asked += o.total_nodes;
+        eprintln!("tiers: {} to {} below {goal:.3}: {:?} {:.1} s", price(first), price(last), o.max.as_ref().map(|r| (r.cost, r.tail.values()[0])), started.elapsed().as_secs_f64());
+        match o.max {
+            Some(row) => {
+                let own = merit(row.tail.values()[0], row.cost);
+                if row.cost > from && own > beaten {
+                    best = Some((own, row));
+                } else if first == last {
+                    break; // It would be asked again; the span stays open, so nothing is claimed.
+                }
+                spans[k].2 = ((last + 1 - first) / 2).max(1);
+            }
+            None if o.proven[0] => spans[k] = (last + 1, end, levels),
+            None => break,
+        }
+    }
+    out.proven[2] = spans.is_empty();
+    if let Some((_, row)) = best {
+        // The preset's own pick at that price, unless its tie-break falls back to Min.
+        let (o, goal, _, own) = solve(row.cost, &limits, q)?;
+        let (row, own) = match o.max.filter(|r| o.proven[0] && r.cost > from && goal < picked) {
+            Some(r) => (r, own),
+            None => {
+                let (mounted, _) = p.graph.mount(&p.model.mounts, &row.config)?;
+                let (loss, tail) = b.exact_unlimited(p, &mounted, &row.tunes)?.ok_or("the found build cannot be scored")?;
+                (solver::tune::Row { loss, tail, ..row }, false)
+            }
+        };
+        steady &= own;
+        show("Balanced", &row);
+        out.balanced = Some(row);
+    }
+    out.total_nodes += nodes + asked;
+    out.interrupted = !out.proven[2];
+    eprintln!("tiers: proven {:?} {:.1} s", out.proven, started.elapsed().as_secs_f64());
+    Ok(steady)
 }
 
 /// A row's value of the `i`th limited stat.

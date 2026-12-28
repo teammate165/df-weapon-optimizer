@@ -38,6 +38,9 @@ assert.deepEqual(prepared.solverRequest, {weights, stat_limits: {adsTime: 400}, 
   pattern_max: 22.003624196456425});
 assert.deepEqual(prepared.patternConstraint, {reference: 24.44847132939603, maximum: 22.003624196456425, reduction_percent: 10,
   pattern_model: 'ads-chart-sideways-v3'});
+// A minimum typed as the page shows it keeps its build (the M4A1's long barrel: 28.749999999999996 m).
+const {effectiveRange} = prepareSolve({pack, mode: 'bd', weights, modules, request: {stat_limits: {effectiveRange: 28.75}}}).limits;
+assert(effectiveRange <= 28.749999999999996 && effectiveRange > 28.7499);
 assert.throws(() => prepareSolve({pack, mode: 'bd', weights, modules, request: {search_method_unknown: 1}}),
   /does not model request keys: search_method_unknown/);
 assert.throws(() => prepareSolve({pack, mode: 'bd', weights, modules, request: {preset: 'agility'}}), /Highest Agility was removed \(2026-12-21\); use Custom/);

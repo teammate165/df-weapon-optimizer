@@ -80,6 +80,14 @@ const cameraShake = (phase, axis, label) => ({label, unit: 'units', direction: '
 const kickStat = (label, path, kick) => ({label, unit: 'units', direction: 'max', path: ['recoil', path], value: kick,
   feeds: {control: 'higher'}});
 
+// Effective range in the calculator's order of operations. Every weapon has the same Range curve (client
+// `RangeMainAttributeCurveType4`: a line from 0 to 50,000 cm at 500 points; tests/detailed_stat_registry.mjs fails if one
+// changes). Parts' direct range writes go to `GBullet_Range`, which the curve overwrites the start of, and alike to
+// `GBullet_OnlyRange`, which gives their factor alone.
+const validDistance = read('bullet', 'validDistanceCm');
+const rangePoints = read('weapon', 'attributes', 'mainAttrValues', '2');
+const rangeCurve = points => ['mul', num(50000), ['div', points, num(500)]];
+
 export const detailedStats = {
   adsTime: {label: 'ADS time', unit: 'ms', direction: 'max', path: ['handling', 'adsTimeMs'],
     value: ['floor', ['mul', ['fround', value('GAiming_ADSTime', read('aiming', 'adsOnTimeSeconds'))], num(1000)]],
@@ -105,6 +113,12 @@ export const detailedStats = {
   velocity: {label: 'Muzzle velocity', unit: 'm/s', direction: 'min', path: ['weaponStats', 'muzzleVelocityMps'],
     value: ['div', ['mul', value('GBullet_Velocity', read('bullet', 'initialSpeedCmPerSecond')),
       ['overrideProduct', 'muzzleVelocity']], num(100)],
+    feeds: {range: 'higher'}},
+  // Full damage up to here: the bullet's valid distance times the Range points' curve against stock points (some barrels
+  // bring their own bullet row), times the parts' own range factor.
+  effectiveRange: {label: 'Effective range', unit: 'm', direction: 'min', path: ['weaponStats', 'validDamageRangeMeters'],
+    value: ['mul', ['div', validDistance, num(100)], ['div', ['mul', ['mul', rangeCurve(value('WeaponMainAttribute.MainAttrValues.2', rangePoints)),
+      ['div', validDistance, rangeCurve(rangePoints)]], value('GBullet_OnlyRange', num(1))], ['or', validDistance, num(1)]]],
     feeds: {range: 'higher'}},
   horizontal: {label: '20-shot horizontal recoil', unit: 'units', direction: 'max', path: ['recoil', 'adsHorizontalSpan'],
     value: ['recoilSpan', 'x', value('GRecoil_H', num(1))], feeds: {control: 'higher'}},
@@ -166,12 +180,12 @@ export const statFamilies = {
   stability: ['breath', 'movementSway', 'hitCameraSway', 'adsCameraShakeVertical', 'adsCameraShakeHorizontal',
     'hipCameraShakeVertical', 'hipCameraShakeHorizontal', 'hitGunSway'],
   accuracy: ['hipMaxSpread'],
-  range: ['velocity', 'adsSpread'],
+  range: ['effectiveRange', 'velocity', 'adsSpread'],
   weapon: ['fireRate'],
 };
 // Within a main stat's family, every stat moved the family's benefit way on 95–100% of measured part moves
-// (2026-12-21), so a Custom list asking one better and another worse is refused. Range is left out (velocity is its
-// only curved stat), and so is hit gun sway, which Stability points do not move.
+// (2026-12-21), so a Custom list asking one better and another worse is refused. Range is left out (measured
+// with velocity alone), and so is hit gun sway, which Stability points do not move.
 const independentStats = new Set([...statFamilies.range, ...statFamilies.weapon, 'hitGunSway']);
 const objectiveFamily = stat => Object.hasOwn(statFamilies, stat) ? stat : independentStats.has(stat) ? undefined
   : Object.keys(statFamilies).find(f => statFamilies[f].includes(stat));

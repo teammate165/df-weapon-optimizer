@@ -212,7 +212,7 @@ const fixtures = [
   // One fixture per registered detailed stat (builder/detailed-stats.mjs), so a new stat is covered automatically.
   ...Object.keys(detailedStats)
     .map(metric => {
-      const [slotPath, itemId] = ['velocity', 'adsSpeed'].includes(metric) ? ['2', '13020000347']
+      const [slotPath, itemId] = ['velocity', 'effectiveRange', 'adsSpeed'].includes(metric) ? ['2', '13020000347']
         : metric === 'movementSway' ? ['1', '13030000109'] : ['3', '13040000104'];
       const {id, budget} = statWeapon(metric);
       return {id, mode: 'bd', budget, sockets: [[slotPath, itemId]],
@@ -460,7 +460,7 @@ const report = [];
 // --one-search: only the one-search question (`QuickSpec::single`), on every fixture; --trade: the same for percent for
 // percent (`QuickSpec::trade`); --binary=<exe> to test another build.
 const trade = options.includes('--trade'), oneSearch = trade || options.includes('--one-search');
-let oneSearchCases = 0;
+let oneSearchCases = 0, tierCases = 0, balancedCases = 0;
 const rustBinary = optionValue('binary') ?? fileURLToPath(new URL('../solver/target/release/solver' +
   (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
 let rustCase = 0;
@@ -596,6 +596,7 @@ const customObjectives = [
   { objective: [{ stat: 'hipMaxSpread', direction: 'lower' }] },
   { objective: [{ stat: 'accuracy', direction: 'higher' }, { stat: 'adsTime', direction: 'lower' }] },
   { objective: [{ stat: 'velocity', direction: 'higher' }] },
+  { objective: [{ stat: 'effectiveRange', direction: 'higher' }, { stat: 'perceivedRecoil', direction: 'lower' }] },
   { objective: [{ stat: 'control', direction: 'lower' }] },
   { objective: [{ stat: 'hipMaxSpread', direction: 'lower' }], limitMedian: 'hipMaxSpread' },
   // 2026-12-21: perceived recoil first and as a tie-break (its inputs are then tie-break inputs), and a camera-shake
@@ -674,7 +675,7 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
       if (!values.every(Number.isFinite)) continue;
       const keys = objective.map((term, i) => key(term, values[i]));
       const loss = !valid ? keys[0] : objective[0].direction === 'higher' ? 200 - 100 * values[0] / stock : 100 * values[0] / stock;
-      rows.push({ cost: b.cost, configKey: b.configKey, breath: b.stats.breath, loss, tail: keys, gain: valid ? 100 - loss : 0 });
+      rows.push({ cost: b.cost, configKey: b.configKey, breath: b.stats.breath, pace: b.stats.snapPace, loss, tail: keys, gain: valid ? 100 - loss : 0 });
     }
     const lex = (a, b) => {
       if (a.loss !== b.loss) return a.loss - b.loss;
@@ -704,6 +705,28 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
         assert.deepEqual([got?.status, got?.detailedValues.snapPace * (trade ? Math.sqrt(got.loss) : 1), got?.loss, got?.cost], ['certified', best.tail[0], best.tail[1], best.cost], 'one search ' + context);
         const tied = allowed.filter(other => lex(other, best) === 0).map(other => other.configKey).sort();
         assert.equal(ordinaryConfigKey(got.config), tied[0], 'one search did not take the canonical tied build ' + context);
+        // All-Round's Min and Balanced (`trade_tiers`): the best trade at the lowest price that has a build no slower than
+        // `most`, and no build between that is worth more even with a trade 3% worse than its own.
+        const paces = allowed.map(row => row.pace).sort((a, b) => a - b);
+        if (trade && mode === 'bd') for (const most of new Set([1e6, paces[Math.floor(paces.length / 2)], paces[0]])) {
+          const solved = spawnSync(rustBinary, ['solve', '--model', file, '--threads', threads, '--seconds', '0', '--request', JSON.stringify({ weights: mixedWeights, max_only: true,
+            stat_limits: { ...stat_limits, ...(breath !== null && { breath }), snapPace: stat_limits.snapPace ?? 1e6 }, minimum_stats: minimums, recoil_max: cap,
+            ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}), quick: { stat: 'snapPace', precision: 1, pairs: true, trade: true, tiers: most } })], { encoding: 'utf8', maxBuffer: 1 << 28 });
+          const about = `${context} most ${most}`;
+          assert.equal(solved.status, 0, `tiers: exit ${solved.status} ${solved.stderr.slice(-400)} ${about}`);
+          const byLabel = Object.fromEntries(JSON.parse(solved.stdout).results.map(row => [row.label, row])), goalOf = row => Math.sqrt(row.loss) * row.detailedValues.snapPace;
+          const fast = allowed.filter(row => row.pace <= most), least = Math.min(...fast.map(row => row.cost)), cheapest = fast.filter(row => row.cost === least).sort(lex)[0];
+          assert.equal(byLabel.Max.cost, best.cost, 'tiers changed Max ' + about);
+          tierCases++;
+          if (least >= best.cost) { assert(!byLabel.Min && !byLabel.Balanced, 'tiers without a cheaper build ' + about); continue; }
+          assert.deepEqual([byLabel.Min?.cost, byLabel.Min?.loss], [least, cheapest.tail[1]], 'tiers: Min ' + about);
+          assert(byLabel.Min.detailedValues.snapPace <= most, 'tiers: a slow Min ' + about);
+          const slope = (cheapest.tail[0] - best.tail[0]) / (best.cost - least), merit = (goal, cost) => cheapest.tail[0] - goal - slope * (cost - least);
+          const own = byLabel.Balanced ? merit(goalOf(byLabel.Balanced), byLabel.Balanced.cost) : 0;
+          if (byLabel.Balanced) { balancedCases++; assert(byLabel.Balanced.cost > least && byLabel.Balanced.cost < best.cost && own > 0, 'tiers: Balanced ' + about); }
+          const better = allowed.find(row => row.cost > least && row.cost < best.cost && merit(row.tail[0] * 1.03, row.cost) > own + 1e-6);
+          assert(!better, 'tiers: a better Balanced ' + JSON.stringify(better) + about);
+        }
       }
       checked.push({ one_search: asks.length, builds: rows.length });
       continue;
@@ -936,7 +959,7 @@ for (const index of skipFixtures ? [] : order) {
   const row = await verifyFixture(fixture);
   report.push({ ...row, fixture_ms: Math.round(performance.now() - started) });
 }
-if (oneSearch) console.log(`one search: ${oneSearchCases} questions match brute force`);
+if (oneSearch) console.log(`one search: ${oneSearchCases} questions match brute force${trade ? `; Min and Balanced: ${tierCases}, ${balancedCases} with a Balanced` : ''}`);
 else if (!fixtureFilter && !skipFixtures) {
   // Known failure: camera at weight 0 vs weighted. Dropping the camera term must change some certificate.
   if (!claims) assert(rustCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');

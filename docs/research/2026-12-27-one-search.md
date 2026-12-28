@@ -136,7 +136,7 @@ This weakens the sideways-travel idea: the Vector (2.92) is manageable, which le
 - The client tables searched for the animation switch (movement, animation and character tables) do not hold it; it needs an in-game test.
 - Dropping sprint to fire alone (`aimPace`) speeds up ADS on eight of twelve guns by 5 to 40 ms, but takes the M4A1 from 3.35 to 2.85 m/s and the SKS from 3.09 to 2.95. The movement step has to come with it: with 3 m/s required, ten of the twelve have a build under the ceiling, and the AKM and M1014 have none (proven).
 
-**Built** (`tools/all_round.mjs`, branch `one-search`): All-Round first asks for at least 3 m/s while aiming (`MOVE_GOAL`, a placeholder). Builds that fit are scored by ADS time 80, movement 10, sprint to fire 10 (`strafePace`); when none fits, ADS time 45, movement 45, sprint to fire 10 (`snapPace`). The weights are a first guess, not measured. Checks: brute force on 1,394 questions with `snapPace`; on real guns with `strafePace` 11 random cases agree, 0 wrong, 26 ran out of time.
+**Built** (`tools/all_round.mjs`, in `source` since 2026-12-28): All-Round first asks for at least 3 m/s while aiming (`MOVE_GOAL`, a placeholder). Builds that fit are scored by ADS time 80, movement 10, sprint to fire 10 (`strafePace`); when none fits, ADS time 45, movement 45, sprint to fire 10 (`snapPace`). The weights are a first guess, not measured. Checks: brute force on 1,394 questions with `snapPace`; on real guns with `strafePace` 11 random cases agree, 0 wrong, 26 ran out of time.
 
 | Gun (Holographic Sight, Operations) | Felt recoil | ADS | ADS movement |
 |---|---:|---:|---:|
@@ -401,3 +401,23 @@ WebAssembly, All-Round: 104 of 104, total 367 to 348 s, worst 24.4 to 22.1 s. Sl
 **Checks:** `verify_rust` 35 of 35; `diff_rust` against `52a3f34`: 0 different, 0 lost (one lost under load, identical alone); `random_trades` 0 wrong in 5 seeds; `rust_bounds` 69 of 69 in both modes; 42 tree questions rechecked, 0 violations; 496 trade claims against the old solver's builds, 0 wrong.
 
 **WebAssembly** (one thread, 30 s, game closed): All-Round in Operations 104 of 104 certified, 318 to 278 s in all, the slowest 15.6 to 13.9 s; the standing baseline is updated. Quick 69 of 69. Detonation, timed there for the first time, on four slow guns: M16A4 20.2 s, M4A1 18.0 s, SMG-45 10.6 s, CAR-15 8.5 s, all certified.
+
+## Cheaper builds in Detonation (2026-12-28)
+
+All-Round now returns Min and Balanced in Detonation ([rules](../optimization/category_rules.md#all-round-in-detonation-2026-12-28), `trade_tiers` in `solver/rust/src/main.rs`).
+
+**Min at stock speed or faster** (user, 2026-12-28): the first version's Min had no speed limit, and 76 of its 81 Mins were slower than the stock weapon by `snapPace` (M4A1: 473 ms to aim, 302 stock). With the limit Min costs a median 80 points more (M4A1 240 to 320, SCAR-H 260 to 340, MP5 280 to 400).
+
+**Site settings** (WebAssembly, one thread, 30 s, four at once, game closed): of the 83 cases All-Round covers, all settle Min and 79 settle Balanced (certified, or proven that there is none); 78 show a Min, 72 a Balanced. No Min exists for the M14, RM277, S12K, QBZ95-1 and Bizon. Balanced stays open on the M4A1, M16A4, K416 and SMG-45, and is slower than stock on 3 guns. Max is the same build as before on all 120 cases.
+
+**Tried** (native, one thread, whole search):
+
+| Way to find Balanced | M4A1 | SCAR-H | AKM | SMG-45 | M249 | SR-25 |
+|---|---:|---:|---:|---:|---:|---:|
+| The solver's own Min and Balanced phases on the trade | open at 58 s | open | 40.8 s | open | open | open |
+| Best trade at each middle price | 49.0 s | 20.2 s | 5.9 s | 39.1 s | 14.2 s | 37.1 s |
+| One question per span of prices (kept) | 46.4 s | 8.8 s | 5.9 s | 25.7 s | 9.6 s | 24.5 s |
+
+The times are from the version without Min's speed limit.
+
+**Checks:** brute force on 2,678 Min and Balanced questions, 360 with a Balanced; `tests/all_round.mjs`; the affected tests and the browser suite; 39 ordinary searches identical to the old solver. Not run: the release checks listed in TODO.md. Not played.
