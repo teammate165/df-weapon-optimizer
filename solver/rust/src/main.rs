@@ -344,6 +344,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         weights = solver::scorer::default_weights(&prepared.model.perceived);
     }
     let mut legality = Legality::new(&prepared.model.mounts)?;
+    legality.settle();
     let m = &prepared.model;
     let gather = |key: &str| -> Vec<String> {
         let mut v: Vec<String> = m.references.get(key).cloned().flatten().into_iter().collect();
@@ -419,7 +420,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         // Influence sees neither: a locked slot counts as possibly empty until it is decided (SG552, locked magazine
         // under an ADS limit: bound 22.5 to 26.6), and an open firing schedule counts as the slowest one (QJB 201 gas
         // block: 1.6 to 5.3). So locked slots go first, then those that change a schedule the score reads (2026-12-26).
-        let first: Vec<(bool, bool)> = (0..n).map(|g| (legality.locked(g), bounder.decision_times(g))).collect();
+        let first: Vec<(bool, bool)> = (0..n).map(|g| (legality.groups[g].filled, bounder.decision_times(g))).collect();
         let mut placed = vec![false; n];
         let mut order = Vec::with_capacity(n);
         let under = |g: usize, host: usize| -> bool {
@@ -660,7 +661,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
             let mut steady = None;
             let any = bounder.eval.limits.stats.iter().find(|s| s.id == q.stat).map(|s| s.limit);
             let (mut out, limit, below) = if q.trade {
-                trade_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget, &mut steady)?
+                trade_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget, None, &mut steady)?
             } else if q.single {
                 single_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget)?
             } else {
@@ -877,7 +878,7 @@ fn single_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Optio
     let goal = solver::objective::Objective::parse(p, &[list[1].clone(), list[0].clone()])?;
     let stock = goal.stock_primary;
     let mut eval = evaluator(b.eval.limits.clone(), goal)?;
-    eval.best_so_far = Some(solver::boxeval::BestSoFar { stat: i, goal: Arc::new(std::sync::atomic::AtomicU64::new(value.to_bits())), loss_floor: None, precision: 1.0 });
+    eval.best_so_far = Some(solver::boxeval::BestSoFar { stat: i, goal: Arc::new(std::sync::atomic::AtomicU64::new(value.to_bits())), loss_floor: None, precision: 1.0, line: None });
     let one = Bounder::new(p, legality, eval, budget)?;
     let mut out = Search::new(p, &one, legality, Options { first: false, seconds: left(), ..opts.clone() }).run()?;
     // The least goal value of any node still open; rounded down past the scaling to a loss.
@@ -915,10 +916,11 @@ const TIER_PRECISION: f64 = 1.03;
 /// The build with the least felt recoil times `q.stat` within the limits, then the least recoil (exact at `q.precision` 1):
 /// a first build, a local search from it (`climb`), then searches over all recoils from a proven foot to the cap, each for a
 /// build at one goal, until the best build and the proof are within the precision. With `q.steady`, the tie-break after it.
+/// `known`: a proven trade with at least this budget whose build costs no more than it, to start from.
 /// Returns the outcome, that build's stat and the greatest goal value proven to have no build below it. The row carries
 /// Lowest Recoil's loss and handling.
 fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options, q: &QuickSpec,
-    evaluator: &dyn Fn(Limits, solver::objective::Objective) -> Result<Evaluator, String>, budget: f64, steady: &mut Option<bool>) -> Result<(solver::search::Outcome, f64, f64), String> {
+    evaluator: &dyn Fn(Limits, solver::objective::Objective) -> Result<Evaluator, String>, budget: f64, known: Option<(solver::search::Outcome, f64, f64)>, steady: &mut Option<bool>) -> Result<(solver::search::Outcome, f64, f64), String> {
     let i = b.eval.limits.stats.iter().position(|s| s.id == q.stat && !s.minimum).ok_or("quick needs a stat limit on its stat, lower is better")?;
     let cap = b.eval.limits.recoil_max.ok_or("a trade needs a recoil cap")?;
     if !(q.precision >= 1.0) || !opts.max_only || opts.resume.is_some() || q.alternates.is_some() || b.eval.weights != solver::scorer::default_weights(&p.model.perceived) {
@@ -929,22 +931,25 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     let over = || STOP_ASKED.load(AtomicOrdering::SeqCst) || opts.seconds > 0.0 && started.elapsed().as_secs_f64() >= opts.seconds;
     let any = b.eval.limits.stats[i].limit;
     // A first build, and a recoil no build is below: the foot.
-    let mut out = Search::new(p, b, legality, Options { first: true, dive_depth: 0, seconds: left(), ..opts.clone() }).run()?;
+    let (mut out, begun) = match known {
+        Some((o, value, below)) => (o, Some((value, below))),
+        None => (Search::new(p, b, legality, Options { first: true, dive_depth: 0, seconds: left(), ..opts.clone() }).run()?, None),
+    };
     clear_own_stop(&opts);
     let Some(mut best) = out.max.take() else {
         let below = if out.proven[0] { any } else { 0.0 };
         out.proven[0] = false;
         return Ok((out, any, below));
     };
-    let mut value = limited_value(p, b, i, &best)?;
+    let mut value = match begun { Some((value, _)) => value, None => limited_value(p, b, i, &best)? };
     let goal_of = |loss: f64, pace: f64| loss.sqrt() * pace;
     let specs = [format!("trade:{}", q.stat), "perceivedRecoil".into()].map(|stat| solver::objective::TermSpec { stat, direction: "lower".into() });
     let goal = Arc::new(std::sync::atomic::AtomicU64::new(goal_of(best.loss, value).to_bits()));
     let mut eval = evaluator(b.eval.limits.clone(), solver::objective::Objective::parse(p, &specs)?)?;
     let stock = eval.objective.stock_primary;
     let foot_of = |o: &solver::search::Outcome, row: f64| if o.proven[0] { row } else { o.open_bound[0].unwrap_or(0.0).min(row) };
-    let mut foot = foot_of(&out, best.loss);
-    if foot < cap * 1e-3 {
+    let mut foot = if begun.is_some() { out.max_lower } else { foot_of(&out, best.loss) };
+    if begun.is_none() && foot < cap * 1e-3 {
         // The first bound says little, so find the least recoil itself.
         let least = Search::new(p, b, legality, Options { seconds: left(), ..opts.clone() }).run()?;
         clear_own_stop(&opts);
@@ -952,7 +957,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     }
     if !(foot > 0.0) { return Err("a trade needs a least recoil above 0".into()); }
     let foot = foot.min(cap);
-    eval.best_so_far = Some(solver::boxeval::BestSoFar { stat: i, goal: goal.clone(), loss_floor: Some(foot), precision: CLIMB_PRECISION });
+    eval.best_so_far = Some(solver::boxeval::BestSoFar { stat: i, goal: goal.clone(), loss_floor: Some(foot), precision: CLIMB_PRECISION, line: None });
     let mut one = Bounder::new(p, legality, eval, budget)?;
     eprintln!("trade: least recoil at least {foot:.4}, first goal {:.4} {:.1} s", goal_of(best.loss, value), started.elapsed().as_secs_f64());
     // A found build with Lowest Recoil's own loss and handling, and its stat.
@@ -1000,12 +1005,12 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     };
     // Ask for a build at a step below the best goal until there is provably none.
     let mut nodes = out.total_nodes;
-    let mut none = 0.0f64;
+    let mut none = begun.map_or(0.0, |x| x.1);
     let wide = q.precision.max(TRADE_STEP);
     // Once: after it a search finds the next build from the tree for less than another climb (K416: 0.3 s, not 2).
     one.eval.best_so_far.as_mut().unwrap().precision = CLIMB_PRECISION;
     goal.store(goal_of(best.loss, value).to_bits(), AtomicOrdering::Relaxed);
-    if let Some(r) = solver::search::climb(p, &one, legality, &best, &over)? {
+    if let Some(r) = if begun.is_none() { solver::search::climb(p, &one, legality, &best, &over)? } else { None } {
         (best, value) = rescored(b, r)?;
     }
     eprintln!("trade: climbed to {:.4} {:.1} s", goal_of(best.loss, value), started.elapsed().as_secs_f64());
@@ -1134,14 +1139,14 @@ fn trade_tiers(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options
     // The best trade for this money: (outcome, its goal, the goal nothing is below, tie-break proven).
     let trade = QuickSpec { stat: q.stat.clone(), precision: q.precision, pairs: q.pairs, single: false, trade: true, steady: None, tiers: None, alternates: None };
     let mut nodes = 0;
-    let mut solve = |price: f64, limits: &Limits, q: &QuickSpec| -> Result<_, String> {
+    let mut solve = |price: f64, limits: &Limits, q: &QuickSpec, known: Option<(solver::search::Outcome, f64, f64)>| -> Result<_, String> {
         let mut steady = None;
         clear_own_stop(&opts);
-        let (o, value, below) = trade_search(p, &mut at(price, limits)?, legality, Options { seconds: left(), ..opts.clone() }, q, evaluator, price, &mut steady)?;
+        let (o, value, below) = trade_search(p, &mut at(price, limits)?, legality, Options { seconds: left(), ..opts.clone() }, q, evaluator, price, known, &mut steady)?;
         clear_own_stop(&opts);
         nodes += o.total_nodes;
         let goal = o.max.as_ref().map_or(f64::INFINITY, |r| r.loss.sqrt() * value);
-        Ok((o, goal, below, steady == Some(true)))
+        Ok((o, goal, (value, below), steady == Some(true)))
     };
     // Any build Min may be, for this money.
     let any_min = |price: f64| -> Result<_, String> {
@@ -1183,7 +1188,7 @@ fn trade_tiers(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options
         out.interrupted = false;
         return Ok(true);
     }
-    let (o, picked, min_below, mut steady) = solve(min.cost, &fast, q)?;
+    let (o, picked, (_, min_below), mut steady) = solve(min.cost, &fast, q, None)?;
     out.proven[1] = o.proven[0];
     let min = o.max.unwrap_or(min);
     show("Min", &min);
@@ -1199,70 +1204,56 @@ fn trade_tiers(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options
     let levels = ((max.cost - from) / step).round() as usize;
     let price = |level: usize| from + level as f64 * step;
     let mut best: Option<(f64, solver::tune::Row)> = None;
-    // Spans of price levels that may still hold a better build, each with the most levels to ask about at once.
-    let mut spans: Vec<(usize, usize, usize)> = Vec::new();
-    if slope > 0.0 && levels > 1 {
+    let open = slope > 0.0 && levels > 1;
+    // The first build's proof, while it is the best: it holds for less money too.
+    let mut first = None;
+    if open {
         // A strong first build, so most questions end at once: the trade falls about as one over the price.
         let near = ((((from * max.cost).sqrt() - from) / step).round() as usize).clamp(1, levels - 1);
-        spans = vec![(1, near, levels), (near + 1, levels - 1, levels)];
-        let (o, goal, _, _) = solve(price(near), &limits, &trade)?;
-        best = o.max.map(|r| (merit(goal, r.cost), r)).filter(|(own, r)| r.cost > from && *own > 0.0);
+        let (o, goal, (value, below), _) = solve(price(near), &limits, &trade, None)?;
+        best = o.max.clone().map(|r| (merit(goal, r.cost), r)).filter(|(own, r)| r.cost > from && *own > 0.0);
+        first = best.as_ref().filter(|_| o.proven[0]).map(|_| (o, value, below));
     }
     // A recoil no build is below, at Max's price or any lower one.
     let foot = out.max_lower;
     let specs = [format!("trade:{}", q.stat), "perceivedRecoil".into()].map(|stat| solver::objective::TermSpec { stat, direction: "lower".into() });
-    let objective = solver::objective::Objective::parse(p, &specs)?;
+    // Every price at once: a dearer build needs a goal lower by the line's slope.
+    let goal = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let mut eval = evaluator(limits.clone(), solver::objective::Objective::parse(p, &specs)?)?;
+    eval.best_so_far = Some(solver::boxeval::BestSoFar { stat: i, goal: goal.clone(), loss_floor: Some(foot), precision: 1.0, line: Some((price(1), slope / TIER_PRECISION)) });
+    let one = Bounder::new(p, legality, eval, price(levels.max(2) - 1))?;
+    let mut tree = solver::search::Tree::default();
+    tree.tell(0.0, 0.0, (vec![Search::root(legality)], Vec::new()));
     let mut asked = 0;
-    loop {
-        spans.retain(|s| s.0 <= s.1);
-        // The span nearest the best build first: it most likely holds a better one.
-        let near = best.as_ref().map_or(levels / 2, |b| ((b.1.cost - from) / step).round() as usize);
-        let Some(k) = (0..spans.len()).min_by_key(|&k| near.saturating_sub(spans[k].1).max(spans[k].0.saturating_sub(near))) else { break };
-        if over() {
-            break;
-        }
-        let (first, end, most) = spans[k];
-        // The goal that wins at the first price; a dearer build needs a better one.
+    let mut settled = !open;
+    while !settled && !over() {
         let beaten = best.as_ref().map_or(0.0, |b| b.0);
-        let goal = (min_goal - slope * (price(first) - from) - beaten) / TIER_PRECISION;
-        if !(goal > 0.0) {
-            spans.swap_remove(k);
-            continue;
-        }
-        // Up to the price whose trade, on the lines from Min to the best build to Max, still misses that goal clearly: a close
-        // question is slow. (Any width is sound.)
-        let expected = |level: usize| {
-            let share = if level <= near { level as f64 / near.max(1) as f64 } else { (levels - level) as f64 / (levels - near).max(1) as f64 };
-            min_goal - slope * (price(level) - from) - beaten * share
-        };
-        let mut last = first;
-        while last < end && last + 1 - first < most && expected(last + 1) >= goal * TIER_PRECISION {
-            last += 1;
-        }
-        let mut eval = evaluator(limits.clone(), objective.clone())?;
-        eval.best_so_far = Some(solver::boxeval::BestSoFar { stat: i, goal: Arc::new(std::sync::atomic::AtomicU64::new(goal.to_bits())), loss_floor: Some(foot), precision: 1.0 });
-        let o = Search::new(p, &Bounder::new(p, legality, eval, price(last))?, legality, Options { first: true, seconds: left(), ..opts.clone() }).run()?;
+        // The goal that wins at the first price.
+        let own = (min_goal - slope * step - beaten) / TIER_PRECISION;
+        goal.store(own.to_bits(), AtomicOrdering::Relaxed);
+        let cap = limits.recoil_max.ok_or("a trade needs a recoil cap")?;
+        let mut o = Search::new(p, &one, legality, Options { first: true, seconds: left(), open: Some(tree.ask(cap, own)), ..opts.clone() }).run()?;
         clear_own_stop(&opts);
         asked += o.total_nodes;
-        eprintln!("tiers: {} to {} below {goal:.3}: {:?} {:.1} s", price(first), price(last), o.max.as_ref().map(|r| (r.cost, r.tail.values()[0])), started.elapsed().as_secs_f64());
+        tree.tell(cap, own, std::mem::take(&mut o.branches));
+        eprintln!("tiers: over {beaten:.3} of merit: {:?} {:.1} s", o.max.as_ref().map(|r| (r.cost, r.tail.values()[0])), started.elapsed().as_secs_f64());
         match o.max {
             Some(row) => {
                 let own = merit(row.tail.values()[0], row.cost);
-                if row.cost > from && own > beaten {
-                    best = Some((own, row));
-                } else if first == last {
-                    break; // It would be asked again; the span stays open, so nothing is claimed.
+                if !(row.cost > from && own > beaten) {
+                    break; // It would be asked again, so nothing is claimed.
                 }
-                spans[k].2 = ((last + 1 - first) / 2).max(1);
+                (best, first) = (Some((own, row)), None);
             }
-            None if o.proven[0] => spans[k] = (last + 1, end, levels),
+            None if o.proven[0] => settled = true,
             None => break,
         }
     }
-    out.proven[2] = spans.is_empty();
+    out.proven[2] = settled;
+    eprintln!("tiers: line {min_goal} from {from} falls {slope} a point; best {:?}", best.as_ref().map(|b| (b.1.cost, b.0)));
     if let Some((_, row)) = best {
         // The preset's own pick at that price, unless its tie-break falls back to Min.
-        let (o, goal, _, own) = solve(row.cost, &limits, q)?;
+        let (o, goal, _, own) = solve(row.cost, &limits, q, first)?;
         let (row, own) = match o.max.filter(|r| o.proven[0] && r.cost > from && goal < picked) {
             Some(r) => (r, own),
             None => {

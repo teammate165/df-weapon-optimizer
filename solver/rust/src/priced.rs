@@ -591,7 +591,7 @@ impl Priced {
         for g in (0..t.len()).rev() {
             firsts[g].push(vec![0.0; size]);
             for s in &t[g] {
-                let own: Vec<(f64, usize)> = s.items.iter().map(|&(n, _)| (self.own(n, a, sure), if s.open { (self.cost[n] / step).round() as usize } else { 0 })).collect();
+                let own: Vec<(f64, usize)> = s.items.iter().map(|&(n, _)| (self.own(n, a, sure), if s.open { (self.cost[n] / step).round() as usize } else { 0 })).map(|(v, c)| (v + a[COST] * c as f64 * step, c)).collect();
                 let mut table = vec![if s.optional { 0.0 } else { f64::INFINITY }; size];
                 for (&(_, child), &(v, c)) in s.items.iter().zip(&own) {
                     let inner = child.map(|c| firsts[c].last().unwrap());
@@ -782,9 +782,22 @@ impl Priced {
         let paid = self.step > 0.0 && levels < WHOLE_LEVELS;
         // What is left of a level buys nothing.
         let levels = (levels + 1e-9).max(0.0) as usize;
-        let full = |mut e: Eval| { if paid { e.value[own - 1] = -1e6; } for (n, &(q, a, r, b, c0)) in sums.iter().enumerate() { e.value[own + n] = c0 + a * e.value[q] + b * e.value[r]; } e };
+        // What a dearer mix is further from its goal by, in ln, and that per point: convex, as the goal falls by a line
+        // (`BestSoFar::line`). It goes on straight where hardly any goal is left.
+        let dearer = |cost: f64| -> (f64, f64) {
+            let Some((t, (from, slope))) = trade.and_then(|t| Some((t, t.line?))) else { return (0.0, 0.0) };
+            let (goal, slope) = (t.goal(), slope / t.precision);
+            let x = goal - slope * (selected + cost - from).max(0.0);
+            let least = 0.01 * goal;
+            let ln = |x: f64| -(x / goal).ln();
+            if x >= goal { (0.0, 0.0) } else if x >= least { (ln(x), slope / x) } else { (ln(least) + (least - x) / least, slope / least) }
+        };
+        let full = |mut e: Eval, cost: f64| { if paid { e.value[own - 1] = -1e6; } let far = dearer(cost).0; for (n, &(q, a, r, b, c0)) in sums.iter().enumerate() { e.value[own + n] = c0 + far + a * e.value[q] + b * e.value[r]; } e };
         // The sums' weights as weights of their parts.
         let spread = |mut w: [f64; MF]| { for (n, &(q, a, r, b, _)) in sums.iter().enumerate() { let x = w[own + n]; w[q] += a * x; w[r] += b * x; } w };
+        let remaining = (b.budget - selected).max(1.0);
+        // The price of a point.
+        let money = |w: &[f64; MF], cost: f64| w[own - 1] / remaining + w[own..nf].iter().sum::<f64>() * dearer(cost).1;
         if nv > MV || nf > MF || fams.iter().map(|f| f.0.len()).sum::<usize>() > MT || bx.mains.len() > MAX_MAINS { return None; }
         // One sign per variable and inequality, or the chord or tangent would be on the wrong side.
         for f in &fams { for v in 0..nv {
@@ -802,7 +815,6 @@ impl Priced {
         for (v, x) in vars.iter().enumerate() { if let Some((main, y)) = &x.curve { curves.push((v, *main, y.clone())); } }
         if curves.iter().any(|c| c.2.iter().any(|x| !x.is_finite())) { return None; }
         let lasers = b.weapon.plus(&acc).lasers;
-        let remaining = (b.budget - selected).max(1.0);
         // Each variable's other factors as one, e^y with y their ln: its range.
         let other: Vec<(f64, f64)> = vars.iter().enumerate().map(|(v, x)| {
             let m = bx.targets[x.slot].mult_c;
@@ -912,7 +924,7 @@ impl Priced {
                 let mut cur = curved(&totals(&at), &hulls);
                 // The best mix of the choices so far: move share from the worst to the best one.
                 if columns.len() > 1 {
-                    let mut e = full(mix.eval(&at, &cur));
+                    let mut e = full(mix.eval(&at, &cur), at.cost);
                     for _ in 0..STEPS {
                         let (w, now) = weigh(&e.value[..nf], beta);
                         let w = spread(w);
@@ -921,7 +933,7 @@ impl Priced {
                         let total = totals(&at);
                         for c in &curves { gt[c.1] += gy[c.0] * segment(&hulls[c.1], c.1, total[c.1]).iter().map(|&(i, _, d)| c.2[i] * d).sum::<f64>(); }
                         let worth = |q: &Point| (0..nv).map(|v| gx[v] * q.x[v] + if vars[v].one_plus.is_none() { gy[v] * q.y[v] } else { 0.0 }).sum::<f64>()
-                            + (0..mains).map(|k| gt[k] * (q.total[k] + count(k, at.laser[k]).1 * q.laser[k])).sum::<f64>() + w[own - 1] / remaining * q.cost;
+                            + (0..mains).map(|k| gt[k] * (q.total[k] + count(k, at.laser[k]).1 * q.laser[k])).sum::<f64>() + money(&w, at.cost) * q.cost;
                         let (mut to, mut from) = ((f64::INFINITY, 0), (f64::NEG_INFINITY, 0));
                         for (i, (q, share)) in columns.iter().enumerate() {
                             let x = worth(q);
@@ -934,7 +946,7 @@ impl Priced {
                         for _ in 0..12 {
                             let q = at.moved(&columns[to.1].0, &columns[from.1].0, step, nv);
                             let cv = curved(&totals(&q), &hulls);
-                            let f = full(mix.eval(&q, &cv));
+                            let f = full(mix.eval(&q, &cv), q.cost);
                             let (then, drop) = (weigh(&f.value[..nf], beta).1, step * (from.0 - to.0));
                             if then < now - 0.1 * drop {
                                 (at, cur, e) = (q, cv, f);
@@ -949,7 +961,7 @@ impl Priced {
                         if !moved { break; }
                     }
                 }
-                let e = full(mix.eval(&at, &cur));
+                let e = full(mix.eval(&at, &cur), at.cost);
                 let (w, _) = weigh(&e.value[..nf], beta);
                 let top = e.value[..nf].iter().copied().fold(f64::NEG_INFINITY, f64::max);
                 // The weighted tangents: a constant, and one price per coordinate.
@@ -961,7 +973,7 @@ impl Priced {
                     bound -= gx[v] * at.x[v] + gy[v] * cur[v];
                     if x.one_plus.is_some() { a[ADD + x.slot] += gx[v]; } else { a[x.slot] += gx[v]; a[SCORED + x.slot] += gy[v]; bound -= gy[v] * at.y[v]; }
                 }
-                a[COST] = w[own - 1] / remaining;
+                a[COST] = money(&w, at.cost);
                 bound -= a[COST] * at.cost;
                 // Each main's priced curves, against the line through its lower hull at the mix.
                 let total = totals(&at);
@@ -1040,7 +1052,7 @@ impl Priced {
             // What holds for the first piece, all completions, holds for the node.
             if pieces == 1 { ban.copy_from_slice(&held); }
             let (own_values, price, cut) = last?;
-            let goal = match (sums.first(), traded) { (Some(s), Some((f, _, _))) => s.4 + 0.5 * own_values[0] + own_values[f], _ => f64::NEG_INFINITY };
+            let goal = match (sums.first(), traded) { (Some(s), Some((f, _, _))) => s.4 + dearer(at.cost).0 + 0.5 * own_values[0] + own_values[f], _ => f64::NEG_INFINITY };
             let worst = own_values[..fams.len()].iter().copied().fold(goal.max(price), f64::max);
             // The mix itself breaks nothing: no cut refutes this piece.
             let Some((v, x)) = cut.filter(|_| worst > gap && pieces + open.len() < most) else {

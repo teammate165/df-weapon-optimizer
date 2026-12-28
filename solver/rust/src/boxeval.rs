@@ -204,9 +204,15 @@ pub struct BestSoFar {
     pub loss_floor: Option<f64>,
     /// Builds below the best goal by less than this factor may be cut; 1 is exact.
     pub precision: f64,
+    /// (price, slope): past this price a build's goal must be lower by `slope` per point (All-Round's Balanced).
+    pub line: Option<(f64, f64)>,
 }
 
 impl BestSoFar {
+    /// The goal a build at this price has to reach.
+    pub fn wanted(&self, price: f64) -> f64 {
+        f64::from_bits(self.goal.load(std::sync::atomic::Ordering::Relaxed)) - self.line.map_or(0.0, |(from, slope)| slope * (price - from).max(0.0))
+    }
     /// Nothing cut here is below this.
     pub fn goal(&self) -> f64 {
         f64::from_bits(self.goal.load(std::sync::atomic::Ordering::Relaxed)) / self.precision

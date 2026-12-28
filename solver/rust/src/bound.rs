@@ -1004,13 +1004,13 @@ impl Bounder {
         walk(root, &slots, &nodes, &mut rank, &mut counter, &mut visited);
 
         // Purchase costs and availability per node.
-        let forced_zero = legality.forced_zero();
         let player_cost: HashMap<(&str, &str), Option<f64>> = mounts
             .players
             .iter()
-            .map(|pl| {
+            .zip(&legality.player_choice)
+            .map(|(pl, choice)| {
                 let available = match &pl.var {
-                    Ref::Var(name) => !forced_zero.contains(name.as_str()),
+                    Ref::Var(_) => choice.is_some(),
                     Ref::Const(v) => *v != 0.0,
                 };
                 ((pl.path.as_str(), pl.item.as_str()), if available { pl.cost } else { None })

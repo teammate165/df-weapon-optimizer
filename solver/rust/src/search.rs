@@ -1569,7 +1569,7 @@ impl<'a> Worker<'a> {
         let over = || opts.stop.load(AtomicOrdering::Relaxed) || deadline.is_some_and(|d| Instant::now() >= d);
         let out = priced.split(p, b, &mut self.s, selected_cost, Some(cap), None, &ban, tests, &over, &mut |mix| {
             let Some((config, mounted, cost)) = &layout else { return false };
-            found = crate::tune::polish(p, b, config, mounted, *cost, mix, f64::from_bits(best.goal.load(AtomicOrdering::Relaxed)), cap).ok().flatten();
+            found = crate::tune::polish(p, b, config, mounted, *cost, mix, best.wanted(*cost), cap).ok().flatten();
             found.is_some()
         });
         self.priced = Some(priced);
@@ -1649,6 +1649,10 @@ impl<'a> Worker<'a> {
         if self.opts.apart.as_ref().is_some_and(|a| !a.holds(&row.config)) {
             return;
         }
+        // A trade's side searches (`improve`, `propose`) may bring one that misses the question's goal at its price.
+        if self.b.eval.best_so_far.as_ref().is_some_and(|b| b.line.is_some() && row.tail.values()[0] > b.wanted(row.cost)) {
+            return;
+        }
         let mut g = locked(self.shared);
         g.offer(row);
         self.pool.version.fetch_add(1, AtomicOrdering::SeqCst);
@@ -1718,8 +1722,8 @@ impl<'a> Worker<'a> {
             self.to_push.push(n.clone());
         }
         // A trade asks for a build at its goal; this layout has none (or, cut short, none yet).
-        let goal = self.b.eval.best_so_far.as_ref().filter(|b| self.opts.first && b.loss_floor.is_some()).map(|b| f64::from_bits(b.goal.load(AtomicOrdering::Relaxed)));
-        if let Some(row) = tuned.filter(|r| goal.is_none_or(|g| r.tail.values()[0] <= g)) {
+        let goal = self.b.eval.best_so_far.as_ref().filter(|b| self.opts.first && b.loss_floor.is_some());
+        if let Some(row) = tuned.filter(|r| goal.is_none_or(|g| r.tail.values()[0] <= g.wanted(r.cost))) {
             if self.opts.first && !self.tune.stopped {
                 // Under a tighter limit another tuning of this layout may still fit.
                 self.to_push.push(n.clone());
@@ -2391,8 +2395,7 @@ impl<'a> Climb<'a> {
         let config = config_from(legality, at);
         let Ok((mounted, _)) = self.p.graph.mount(&self.p.model.mounts, &config) else { return Ok(None) };
         self.tunings += 1;
-        let best = &b.eval.best_so_far.as_ref().unwrap().goal;
-        let goal = f64::from_bits(best.load(AtomicOrdering::Relaxed));
+        let goal = b.eval.best_so_far.as_ref().unwrap().wanted(cost);
         if let Some(cap) = b.eval.limits.recoil_max {
             if let Some(r) = crate::tune::polish(self.p, b, &config, &mounted, cost, &self.priced.sliders, goal * (1.0 - CLIMB_STEP), cap)? {
                 return Ok(Some((at.to_vec(), r)));

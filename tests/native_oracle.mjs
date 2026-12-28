@@ -517,8 +517,9 @@ function verifyRust(fixture, pack, request, sockets) {
     if (fixture.verifyPatchPackages) {
       // Patch packages (pruning_proofs.md#patch-packages): they cut, and the certificates are the same without them,
       // without dominance (layer 1 only) and without symmetry.
-      const cuts = out.stats.package_cuts + out.stats.package_leaf_cuts;
-      if (fixture.verifyPatchPackages === true) assert(cuts > 0 && out.stats.patch_packages?.layer3 > 0, 'Rust patch packages did not cut ' + JSON.stringify(out.stats));
+      // Symmetry drops the same twins where both apply, so whether packages cut is asked without it.
+      const alone = solve('--no-symmetry').stats, cuts = alone.package_cuts + alone.package_leaf_cuts;
+      if (fixture.verifyPatchPackages === true) assert(cuts > 0 && alone.patch_packages?.layer3 > 0, 'Rust patch packages did not cut ' + JSON.stringify(alone));
       for (const flags of [['--no-packages'], ['--no-dominance'], ['--no-packages', '--no-symmetry']]) {
         assert.equal(rowsKey(solve(...flags)), rowsKey(out), `Rust certificates changed with ${flags}`);
       }

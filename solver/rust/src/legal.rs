@@ -55,6 +55,8 @@ pub struct Choice {
 pub struct Group {
     pub path: String,
     pub choices: Vec<Choice>,
+    /// No legal build leaves the slot empty: a lock, on the part itself or on one it carries (`Legality::settle`).
+    pub filled: bool,
 }
 
 pub struct Legality {
@@ -126,7 +128,7 @@ impl Legality {
                 choices.push(Choice { player: pi, var: v, item: p.item.clone(), cost });
                 player_choice[pi] = Some((g, c + 1));
             }
-            groups.push(Group { path, choices });
+            groups.push(Group { path, choices, filled: false });
         }
         let mut names_sorted: Vec<&String> = mounts.booleans.keys().collect();
         names_sorted.sort();
@@ -190,13 +192,82 @@ impl Legality {
         Ok(legality)
     }
 
-    /// Rule out the marked choices (per group and domain index).
+    /// Take the marked choices (per group and domain index) out, then every choice no legal build holds.
     pub fn forbid<T>(&mut self, gone: &[Vec<Option<T>>]) {
-        for (i, v) in self.vars.iter().enumerate() {
-            if v.kind == Kind::Decision && gone[v.group as usize][v.choice as usize].is_some() {
-                self.rows.push(Row { terms: vec![(i as u32, 1.0)], constant: 0.0, sense: Sense::Eq, bound: 0.0 });
+        self.remove(&|g, c| gone[g][c].is_some());
+        self.settle();
+    }
+
+    /// Take out every choice that alone breaks a row, with the slots left without one and the rows that then always hold:
+    /// the search would try each at every node, to find the same (M700 with the Whirlwind frame: 21 of 35 slots).
+    /// Slots with one choice possible count as decided meanwhile, so a locked part takes out what it switches off.
+    pub fn settle(&mut self) {
+        let mut sure = vec![UNDECIDED; self.groups.len()];
+        let mut gone: Vec<Vec<bool>> = self.groups.iter().map(|g| vec![false; g.choices.len() + 1]).collect();
+        loop {
+            let mut s = self.session();
+            s.set(&sure);
+            if !s.possible() {
+                return; // No legal build: the search says so.
+            }
+            let before = sure.clone();
+            let mut found = false;
+            for g in 0..gone.len() {
+                for c in 0..gone[g].len() {
+                    if gone[g][c] || sure[g] != UNDECIDED {
+                        continue;
+                    }
+                    let mut one = sure.clone();
+                    one[g] = c as u16;
+                    s.set(&one);
+                    if !s.possible() {
+                        gone[g][c] = true;
+                        found = true;
+                    }
+                }
+                let mut left = (0..gone[g].len()).filter(|&c| !gone[g][c]);
+                if let (Some(c), None) = (left.next(), left.next()) {
+                    sure[g] = c as u16;
+                }
+            }
+            if !found && sure == before {
+                break;
             }
         }
+        self.remove(&|g, c| gone[g][c]);
+    }
+
+    /// Choices that never happen become constants, and rows that always hold go. "None" stays in every domain left.
+    fn remove(&mut self, gone: &dyn Fn(usize, usize) -> bool) {
+        let mut at: Vec<Vec<Option<usize>>> = Vec::new();
+        let mut groups = Vec::new();
+        let mut index = Vec::new();
+        for (g, group) in std::mem::take(&mut self.groups).into_iter().enumerate() {
+            let mut next = 0;
+            at.push((0..=group.choices.len()).map(|c| (c > 0 && !gone(g, c)).then(|| { next += 1; next })).collect());
+            index.push(groups.len());
+            if next > 0 {
+                let choices = group.choices.into_iter().enumerate().filter(|(c, _)| !gone(g, c + 1)).map(|(_, x)| x).collect();
+                groups.push(Group { path: group.path, choices, filled: group.filled || gone(g, 0) });
+            }
+        }
+        self.groups = groups;
+        for v in self.vars.iter_mut().filter(|v| v.kind == Kind::Decision) {
+            match at[v.group as usize][v.choice as usize] {
+                Some(c) => (v.group, v.choice) = (index[v.group as usize] as u32, c as u32),
+                None => (v.kind, v.group) = (Kind::Or, u32::MAX), // An empty "or": false.
+            }
+        }
+        for pc in &mut self.player_choice {
+            *pc = pc.and_then(|(g, c)| at[g][c].map(|c| (index[g], c)));
+        }
+        let mut s = self.session();
+        let open: Vec<bool> = self.rows.iter().map(|r| {
+            let (lower, upper) = s.range(r);
+            r.sense != Sense::Le && lower < r.bound - 1e-8 || r.sense != Sense::Ge && upper > r.bound + 1e-8
+        }).collect();
+        let mut open = open.into_iter();
+        self.rows.retain(|_| open.next().unwrap());
         self.row_groups = self.compute_row_groups();
     }
 
@@ -279,41 +350,6 @@ impl Legality {
             pc.0 = inverse[pc.0];
         }
         self.row_groups = self.compute_row_groups();
-    }
-
-    /// Purchase variables a single-variable row fixes at zero (policy exclusions, forbidden items).
-    pub fn forced_zero(&self) -> std::collections::HashSet<&str> {
-        let mut out = std::collections::HashSet::new();
-        for r in &self.rows {
-            if let [(i, a)] = r.terms[..] {
-                let v = &self.vars[i as usize];
-                let zero = match r.sense {
-                    Sense::Eq => r.bound == 0.0,
-                    Sense::Le => a > 0.0 && r.bound < a,
-                    Sense::Ge => a < 0.0 && r.bound > a,
-                };
-                if zero && v.kind == Kind::Decision {
-                    if let Some((name, _)) = self.names.iter().find(|(_, j)| **j == i) {
-                        out.insert(name.as_str());
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    /// Does a single-variable row fix one of group `g`'s choices as bought (a lock)?
-    pub fn locked(&self, g: usize) -> bool {
-        self.rows.iter().any(|r| {
-            let [(i, a)] = r.terms[..] else { return false };
-            let v = &self.vars[i as usize];
-            let one = match r.sense {
-                Sense::Eq => r.bound == a,
-                Sense::Ge => a > 0.0 && r.bound > 0.0,
-                Sense::Le => a < 0.0 && r.bound < 0.0,
-            };
-            one && v.kind == Kind::Decision && v.group as usize == g
-        })
     }
 
     pub fn atom(&self, r: &Ref) -> Atom {
@@ -413,6 +449,18 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// The least and most a row's sum can reach.
+    fn range(&mut self, r: &Row) -> (f64, f64) {
+        let (mut lower, mut upper) = (r.constant, r.constant);
+        for &(i, a) in &r.terms {
+            let (lo, hi) = self.bounds(i);
+            let (lo, hi) = (lo as f64, hi as f64);
+            lower += a * if a < 0.0 { hi } else { lo };
+            upper += a * if a < 0.0 { lo } else { hi };
+        }
+        (lower, upper)
+    }
+
     /// Can the current partial assignment still be completed legally, as far as interval reasoning shows?
     /// (Exact on complete assignments.)
     pub fn possible(&mut self) -> bool {
@@ -428,13 +476,7 @@ impl<'a> Session<'a> {
             if groups & changed == 0 {
                 continue;
             }
-            let (mut lower, mut upper) = (r.constant, r.constant);
-            for &(i, a) in &r.terms {
-                let (lo, hi) = self.bounds(i);
-                let (lo, hi) = (lo as f64, hi as f64);
-                lower += a * if a < 0.0 { hi } else { lo };
-                upper += a * if a < 0.0 { lo } else { hi };
-            }
+            let (lower, upper) = self.range(r);
             if r.sense != Sense::Le && upper < r.bound - 1e-8 || r.sense != Sense::Ge && lower > r.bound + 1e-8 {
                 return false;
             }

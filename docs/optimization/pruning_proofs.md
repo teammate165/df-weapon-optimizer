@@ -1789,10 +1789,12 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - *Min, claim:* no build within the limits and Min's own speed limit (`quick.tiers`) is cheaper. If Max breaks that limit, a search with Max's money comes first; if it ends empty there is no Min, so no line and no Balanced. *Proof:* a search for any build with the money for one level less ends empty. Less money allows fewer builds, so halving the price range is sound.
 - *Balanced:* the line runs from the best trade at Min's price within Min's limits to the best at Max's. A build's merit is how far its goal lies below the line at its price; only a merit above 0 counts.
 - *Claim:* no build priced between Min and Max has more merit than the one found, even with a goal 3% (`TIER_PRECISION`) worse than its own.
-- *Proof:* for the levels `first..last`, let `k` be the goal that equals the best merit so far at `first`. The line falls with the price, so at every dearer level a build needs a goal below `k` too. A search with `last`'s money that finds no goal below `k / 1.03` therefore settles the whole span. Merit only rises during the search, so a settled span stays settled. The certificate needs every level settled.
-- *Free choices:* the first build, the width of a span and the order change only the time. The foot from Max's price holds for less money.
+- *Proof:* with best merit `m` so far, a build at price `c` needs a goal below `w(c) = (line(c) - m) / 1.03`. One search asks this for every price at once (`BestSoFar::line`, 2026-12-29). In `Priced::refutes` the trade's inequality becomes `½·ln loss + ln pace − ln w(c) ≤ 0`. `w` is a constant up to the first price and falls by a line after it, so it is concave, and `−ln w` is convex: its tangent at any price is a lower bound like the others, with the price as one more linear coordinate. Below 1% of the goal it goes on along its own tangent, which is still convex. `Priced::whole` adds the same price per point to each part. Every other test reads `w` at the first price, its greatest value.
+- *One tree:* the line stays and only `m` rises, so `w` falls at every price. A branch closed under one `m` stays closed under a greater one, as with any goal.
+- *Max's proof handed on (`known`):* the first build's trade is proven for at least the money it is asked again with, and it costs no more, so the proof holds and only the tie-break is searched.
+- *Free choices:* the first build changes only the time. The foot from Max's price holds for less money.
 - *The build shown* is what the preset picks with that price as its budget: within 3% of the best trade there, then the steadiest. If time runs out it is the best trade found there, and the tie-break is reported open.
-- *Check:* `native_oracle.mjs --trade` compares both with brute force on the Detonation fixtures.
+- *Check:* `native_oracle.mjs --trade` compares both with brute force on the Detonation fixtures; a copy whose line falls 1.5 times as fast fails there. On 50 guns no build found by the older method (one search per span of prices) breaks this one's claims, or the other way round.
 
 **Evidence** (from just before the last change, which only took a shortcut out of plain searches): `native_oracle.mjs --trade` against brute force on every fixture; random parts, budgets and caps on real guns against the solver of 3c9ab84: 121 agree, none wrong, 47 of them on conversion kits; `rust_bounds` 69 of 69 weapons with a pace limit; five weapons with a raised target.
 
@@ -1820,6 +1822,14 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - **Certificates against the solver before it:** 692 `diff_rust` cases (all guns in all modes, other weights, ADS limits, the Custom grid, Quick): 0 different, 0 lost, 25 newly proven. `random_trades`: 0 wrong.
 
 **A fault found on the way.** `item_swap` looked for a row named `attachment_budget`, but the export numbers its rows (`attachment_budget_3415`). The exemption never applied, so patches of different prices were not exchanged in the node cut either: a lost speed-up, never a wrong result.
+
+## Rust solver: impossible choices leave the problem (2026-12-29)
+
+`Legality::settle` (`legal.rs`), before the first bounds are built and again after the dominated choices go.
+- *Claim:* a choice it takes out is in no legal build, and a row it takes out holds in every build left.
+- *Proof:* `possible()` false means that some row fails for every completion. A choice goes when it alone, with the slots that have one choice left set to it, is not possible; those slots hold that choice in every legal build, by induction over the rounds. A row goes when its least and greatest sums over all assignments left both satisfy it, with no slot set.
+- *Filled slots (`Group::filled`):* "none" is not possible there. Such a slot is decided first. Before, only a lock on the weapon's own slots was seen, not one on a slot that a part carries.
+- *Other reductions:* symmetry compares the slots' remaining choices, so two slots are swapped only when the same ones are left.
 
 ## Rust solver: tight limits and price shaving (2026-12-23)
 

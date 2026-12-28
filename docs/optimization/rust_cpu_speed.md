@@ -189,6 +189,25 @@ Native: plain searches ×0.85, Custom goals ×0.77. SMG-45 Detonation (all three
 
 Dropped in the same study: listing all builds that pass a node's price vectors instead of branching (Carlyle, Royset and Wood 2008) would save at most 2%.
 
+## Locked parts on parts, and Balanced in one search (2026-12-29)
+
+- **Impossible choices go first** (`Legality::settle`, [proof](pruning_proofs.md#rust-solver-impossible-choices-leave-the-problem-2026-12-29)). The M700 with the Whirlwind frame goes from 35 slots to 18, and preparation takes half the time.
+- **A lock on a part's own slot is now seen.** The Whirlwind's gas block replaces the recoil profile, but it sits on the frame, so it was decided 11th and every bound before it allowed for both profiles. Now it goes first: 45 s to 0.6 s. The same holds for the gas blocks of the CI-19 and QJB201.
+- **Balanced is one search over all prices** ([proof](pruning_proofs.md#rust-solver-all-round-trades-2026-12-28), "All-Round by price"), not about 25, one per span of prices.
+
+| Website engine, one thread | before | after |
+|---|---:|---:|
+| All-Round Operations, 121 cases: total | 310 s | 198 s |
+| the slowest | 30.6 s | 11.1 s |
+| Quick, 69 guns: total | 177 s | 149 s |
+
+| Detonation, all three prices, native, one thread | before | after |
+|---|---:|---:|
+| K416 | 45.5 s | 12.8 s |
+| SMG-45 | 48.6 s | 10.8 s |
+| M4A1 | 42.6 s | 26.5 s |
+| 50 guns, total (before the handed-on proof) | 440 s | 282 s |
+
 ## Commands
 
 ```sh
