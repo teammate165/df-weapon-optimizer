@@ -7,7 +7,7 @@ Status: waiting for the user's approval (2026-12-28). Nothing in `builder/` has 
 People using the site said: too much information, no clear place to start, buttons easy to miss, some clicks on attachments do nothing, nothing asks for a fire rate before the search, and cards hide changes to magazine size, range, fire rate and velocity. Most visitors come to **get a good build quickly** (user).
 
 **Goals:** a first-time visitor gets a build from one panel, top to bottom, with one green button; a regular can press that button at once.
-**Non-goals:** solver, scoring or saved-build changes; new stats; deployment; languages beyond English and Vietnamese (the site is made ready for them).
+**Non-goals:** solver, scoring or saved-build changes; new stats; deployment; languages beyond English, Chinese and Vietnamese (the site is made ready for them).
 **Would be a failure:** an extra screen or "Next" buttons, or a result without its *certified* or *Best found* label.
 
 ## Approaches
@@ -82,14 +82,15 @@ Each card shows its total and two rows. "Show all stats" shows the rest, and the
 
 ## Languages
 
-English and Vietnamese now; another language later is two data files and one line in the menu, with no code change (user).
+English, Simplified Chinese and Vietnamese now (user); another language later is two data files and one line in the menu, with no code change (user).
 
-- **Menu** in the site bar: each language under its own name ("English", "Tiếng Việt"). The first visit follows the browser's language, else English. The choice is remembered, and changing it keeps the gun, the build and the tab.
+- **Menu** in the site bar: each language under its own name ("English", "Tiếng Việt", "简体中文"). The first visit follows the browser's language, else English. The choice is remembered, and changing it keeps the gun, the build and the tab.
 - **Site text:** one file per language, keyed by the English text, with named gaps for numbers and names, so word order can differ. A missing text shows in English. Numbers and the page's `lang` follow the language.
-- **Game text:** guns, parts, slots, stats and modes use the game client's own words in that language where it has them (user: part names in Vietnamese). It has 1,104 of our 1,163 names in Vietnamese, and ships 15 languages. A missing name shows in English.
+- **Game text:** guns, parts, slots, stats and modes use the game client's own words in that language where it has them (user: part names in the chosen language). It has 1,104 of our 1,163 names in both; the other 59 are unnamed internal parts, shown in English. It ships 15 languages.
 - **Search** finds a part by its name in the chosen language, with or without accents, and by its English name.
 - **Logic never reads a translated name.** Rules that test English names today (such as finding risers) use part ids. Saved builds and build codes hold ids, so they work in every language.
-- Our own Vietnamese text is a draft until a Vietnamese speaker has read it.
+- **Fonts:** the site's fonts have the Vietnamese letters but no Chinese characters, so Chinese uses the visitor's system font.
+- Our own Vietnamese and Chinese texts are drafts until a speaker of each has read them.
 - Right-to-left layout (Arabic) is not prepared.
 
 ## Changes to the 2026-12-22 decisions
@@ -109,12 +110,12 @@ English and Vietnamese now; another language later is two data files and one lin
 
 ## Outside `builder/`
 
-The magazine rule goes into the shared model and checks in `tools/` (asked 2026-12-28); the Rust solver should not change. The page also needs each fire-rate part's slot, required parent, fire rate and firing mode. The cleanest source is a new field in the `evaluate` answer (`tools/builder_model.mjs`), also the coordinator's (asked). Both were approved and are built. The game names per language come from the client's own text files, through `tools/import_client_names.py` and the site export (asked 2026-12-28).
+The magazine rule goes into the shared model and checks in `tools/` (asked 2026-12-28); the Rust solver should not change. The page also needs each fire-rate part's slot, required parent, fire rate and firing mode. The cleanest source is a new field in the `evaluate` answer (`tools/builder_model.mjs`), also the coordinator's (asked). Both were approved and are built. The game names per language come from the client's own text files, through `tools/import_client_names.py` and the site export (approved and built).
 
 ## Checks
 
-- Browser tests, written first: a press on a card's stat text selects the part; changing the gun on either tab stays there, and every gun's name fits on one line; fire-rate picks combine, swap and bring a required part (CI-19, QCQ171, M700, SVCH); a picked part is in the result; hidden rows on the Compound Bow; card changes for barrels and magazines; a chosen magazine size gives the same best build as trying each magazine of that size; the gun bar keeps its height with a preview; the checklist matches the result; one primary button at a time; every text the page shows has a Vietnamese entry; switching language keeps the build; search finds a part by either name.
-- Layout at 1920, 1440, 1366, 1024 and 390 px wide, in both languages: nothing clipped, no sideways scroll.
+- Browser tests, written first: a press on a card's stat text selects the part; changing the gun on either tab stays there, and every gun's name fits on one line; fire-rate picks combine, swap and bring a required part (CI-19, QCQ171, M700, SVCH); a picked part is in the result; hidden rows on the Compound Bow; card changes for barrels and magazines; a chosen magazine size gives the same best build as trying each magazine of that size; the gun bar keeps its height with a preview; the checklist matches the result; one primary button at a time; every text the page shows has an entry in each language; switching language keeps the build; search finds a part by either name.
+- Layout at 1920, 1440, 1366, 1024 and 390 px wide, in every language: nothing clipped, no sideways scroll.
 - `python tools/run_tests.py --changed` and `--browser`.
 - The user tries it in a local preview.
 
