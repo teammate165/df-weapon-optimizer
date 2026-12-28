@@ -18,7 +18,6 @@ Known gaps left by finished items:
 
 ## Next
 
-- [ ] **Update the attachment meta analysis** once the solver update in progress ships (user, 2026-12-27). Rerun the builds in `.scratch/meta-20261227/` (local only) with the new solver, plus prices from the saved history. Done when every table, pick rate, price verdict and written claim on the page is rechecked and the artifact is updated.
 - [ ] **Make the site workflow more intuitive** (user, 2026-12-28; live since 2026-12-29). Left: a speaker's review of the Vietnamese and Chinese page texts (59 items have no client name in them); check in game that tier colours match.
 
 ## Client validation (Global/Garena)
@@ -29,6 +28,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Attachment meta analysis updated** (2026-12-29): all 2,092 results certified, prices of that morning. Detonation income, kill pay and kill classes are carried over from the same client version. Local: `.scratch/meta-20261229/report.md`.
 - [x] **Faster solver: every idea of the handoff has a verdict** (2026-12-29, not deployed): cheaper memory takes All-Round in Detonation on the site engine from 533 to 259 s, worst gun 25.7 to 16.2 s, same proofs. Two halves and dead ends do not pay. [Numbers](docs/optimization/rust_cpu_speed.md#cheap-memory-2026-12-29)
 - [x] **Stock part named on its row, `app.js` split** (2026-12-29, not deployed): results and saved builds are in `builder/results.js` and `builder/saved-builds-window.js`.
 - [x] **Site in Vietnamese and Chinese** (2026-12-29): the choice is remembered; names come from the game client.

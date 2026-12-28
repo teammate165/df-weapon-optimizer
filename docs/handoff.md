@@ -14,7 +14,7 @@ Ask the user to approve the push of `source` and the release, then follow the [d
 
 ## Then
 
-- **Meta page:** see its item in [TODO.md](../TODO.md); the new build is in `.scratch/meta-20261229/` (local only).
+- **Meta page:** updated 2026-12-29 from `.scratch/meta-20261229/` (local only; keep it). Its builds use Low Recoil, not All-Round.
 - **Price Worker:** close its TODO item once a full day of `node cloudflare/logs.mjs --runs --minutes 1440 --limit 2000` shows refreshes under 10 ms and no `exceededCpu`.
 - **Solver:** every idea of the last handoff has a verdict. Do not retry: joining two halves of the gun, learning from dead ends by testing which choices matter, starting a bound from its neighbours' mixes, stopping it once a mix breaks no limit, approximate exp and ln, the next slot chosen by prices, more or fewer cuts per node.
 
