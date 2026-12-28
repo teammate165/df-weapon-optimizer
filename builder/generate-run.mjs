@@ -6,21 +6,16 @@ export function slotState(build,slotPath){
  return {slotPath,itemId:part?.itemId??'',...(part?.source==='equipped'?{}:{keepDefault:true})};
 }
 
-/** How far over the budget an Operations build may go: prices moved too much this season (user, 2026-12-29). 1 takes it out. */
-const BUDGET_BUFFER = 1.05;
-
-/** Operations: what is left of a total budget, buffer included, for attachments once the weapon is paid for. */
+/** Operations: what is left of a total budget for attachments once the weapon is paid for. */
 export function attachmentBudget(total, weapon) {
-  const most = Math.floor(total * BUDGET_BUFFER);
   if (!Number.isFinite(weapon.price)) throw Error(t("{gun} has no Operations price, so a total budget can't be checked.", {gun: weapon.name}));
-  if (weapon.price > most) throw Error(t('The gun alone costs {price}, which is over your budget of {budget}.', {price: fmt(weapon.price, 0), budget: fmt(total, 0)}));
-  return most - weapon.price;
+  if (weapon.price > total) throw Error(t('The gun alone costs {price}, which is over your budget of {budget}.', {price: fmt(weapon.price, 0), budget: fmt(total, 0)}));
+  return total - weapon.price;
 }
 
-/** How full a budget is: `free`, `near` (over 80%) or `over`. Over is allowed up to the buffer, so it is no error. */
+/** How full a budget is: `free`, `near` (over 80%) or `over`. */
 export const budgetLevel = (paid, limit) => paid > limit ? 'over' : paid > 0.8 * limit ? 'near' : 'free';
 export const budgetBar = (paid, limit) => `<i class="${budgetLevel(paid, limit)}" style="--used:${Math.min(100, 100 * paid / limit)}%"></i>`;
-export const overBudget = (paid, limit) => paid > limit ? t('{percent}% over budget', {percent: fmt(100 * (paid / limit - 1), 1)}) : '';
 
 function prepareRequest(input, {build, locks, forbiddenParts, switchedOffParts = [], costs, name}) {
   const locked_slots = [...locks];

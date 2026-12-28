@@ -409,7 +409,7 @@ const tileLayout = () => {
     ops.on('pageerror', e => errors.push(e.message));
     await ops.goto(url, {waitUntil: 'domcontentloaded'}); await ready(ops);
     await pickMode(ops, 'sol');
-    assert.match(await ops.innerText('#price-note'), /daily at 5:30 AM \(UTC\+7\)/);
+    assert.match(await ops.innerText('#price-note'), /last hour, updated every 5 minutes/);
     const pick = async (id, name) => {
       await ops.click('#choose-weapon'); await ops.click(`[data-weapon="${id}"]`);
       await ops.waitForFunction(name => document.querySelector('[data-weapon-name]').textContent.startsWith(name), name); await ready(ops);
@@ -419,7 +419,7 @@ const tileLayout = () => {
     await pickGoal(ops, 'recoil');
     assert.equal(await ops.textContent('label[for="budget-0"]'), 'Budget');
     assert.equal(await ops.inputValue('#budget-0'), '500000');
-    assert.equal(await ops.textContent('#budget-help'), 'Includes the weapon. Builds may go 5% over, as prices move.');
+    assert.equal(await ops.textContent('#budget-help'), 'Includes the weapon');
     await ops.click('#generate');
     await ops.waitForSelector('.result-picker', {timeout: 60000});
     assert.deepEqual(await ops.$$eval('.result-picker button', b => b.map(x => x.firstChild.textContent)), ['Max', 'Alternate 1', 'Alternate 2']);
@@ -428,9 +428,8 @@ const tileLayout = () => {
       await ops.click(`[data-result="${index}"]`);
       const total = number(await ops.textContent(`[data-result="${index}"] small`));
       const [weapon, parts] = await ops.$$eval('#result-price b', all => all.map(b => Number(b.textContent.replace(/,/g, ''))));
-      assert(weapon > 0 && weapon + parts === total && total <= 525000, `${weapon} + ${parts} = ${total}`);
+      assert(weapon > 0 && weapon + parts === total && total <= 500000, `${weapon} + ${parts} = ${total}`);
       assert.equal(await ops.textContent('#result-price strong'), `${total.toLocaleString('en-US')} / 500,000`);
-      assert.equal(/% over budget/.test(await ops.textContent('#result-price')), total > 500000);
       const versus = await ops.$('#alternate-result');
       assert.equal(Boolean(versus), index > 0);
       const quick = await ops.$('#quick-result');
@@ -444,19 +443,6 @@ const tileLayout = () => {
     await ops.click('[data-result="1"]');
     assert(await ops.isVisible('#build-parts li'));
     await ops.setViewportSize(wide);
-    // A build in the 5% above the typed budget says so, and does not look like an error.
-    await ops.click('[data-result="0"]');
-    const dear = number(await ops.textContent('[data-result="0"] small'));
-    await openSettings(ops);
-    const typed = Math.ceil(dear / 1.02);
-    await ops.fill('#budget-0', String(typed));
-    await ops.click('#generate');
-    await ops.waitForFunction(limit => document.querySelector('#result-price strong')?.textContent.endsWith('/ ' + limit), typed.toLocaleString('en-US'), {timeout: 60000});
-    const spent = number((await ops.textContent('#result-price strong')).split('/')[0]), over = 100 * (spent / typed - 1);
-    assert(over <= 5, `${spent} against ${typed}`);
-    assert.equal(/[\d.]+% over budget$/.test(await ops.textContent('#result-price small')), over > 0);
-    assert.equal(await ops.$eval('#result-price i', bar => bar.className), over > 0 ? 'over' : 'near');
-    assert.equal(await ops.$eval('#result-price strong', p => p.classList.contains('negative')), false);
     await openSettings(ops);
     assert(await ops.isVisible('.solution-for'), 'under open settings the result still names its gun and mode');
     await ops.fill('#budget-0', '500000');

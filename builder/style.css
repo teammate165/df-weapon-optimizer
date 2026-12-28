@@ -1922,12 +1922,6 @@ main {
   color: var(--ink);
   font-weight: 600;
 }
-.result-price em {
-  margin-left: auto;
-  color: var(--over);
-  font-style: normal;
-  font-weight: 600;
-}
 #results .result-price strong {
   text-align: right;
 }

@@ -1,4 +1,4 @@
-import {attachmentBudget, budgetBar, createGenerateRun, overBudget, slotState} from './generate-run.mjs';
+import {attachmentBudget, budgetBar, createGenerateRun, slotState} from './generate-run.mjs';
 import {createClient} from './deployment.js';
 import {createFindBuild} from './find-build.js';
 import {createGunWindow} from './gun-window.js';
@@ -801,10 +801,10 @@ function renderResults(){
  const score=found?`<p class="helper relative-score">${esc(t('Relative score'))} <strong>${fmt(solutionScore(run,row))}</strong> <button type="button" class="optimizer-score-info result-score-info" aria-label="${esc(t('What relative score means'))}" aria-expanded="false">i</button></p>`:'';
  const details=`<details class="search-details"><summary>${esc(t('Search details, {time} s',{time:fmt(run.elapsed_ms/1000,1)}))}</summary>${score}${round?.level?allRound:''}${versus}${quick}${pattern}${solver}</details>`;
  const reason=t(row.reason??'');
- // Operations: the typed budget, which a build may pass a little (attachmentBudget). Detonation: the gun's mod budget.
+ // Operations: the typed budget. Detonation: the gun's mod budget.
  const limit=total?run.total_budget:weapon?.tier?.gunsmithLimit,paid=total?row.cost+weapon.price:row.cost;
- const known=Number.isFinite(row.cost)&&Number.isFinite(limit),share=known?overBudget(paid,limit):'';
- const under=[...total&&found?[[t('Gun'),weapon.price],[t('Attachments'),row.cost]].map(([label,value])=>`<span>${esc(label)} <b>${fmt(value,0)}</b></span>`):[],share&&`<em>${esc(share)}</em>`].filter(Boolean).join('');
+ const known=Number.isFinite(row.cost)&&Number.isFinite(limit);
+ const under=[...total&&found?[[t('Gun'),weapon.price],[t('Attachments'),row.cost]].map(([label,value])=>`<span>${esc(label)} <b>${fmt(value,0)}</b></span>`):[]].join('');
  const paidMarkup=!price(row)?'':`<div id="result-price" class="budget result-price"><span>${esc(t('Price'))}</span><strong>${price(row)}${known?` / ${fmt(limit,0)}`:''}</strong>${known?budgetBar(paid,limit):''}${under?`<small>${under}</small>`:''}</div>`;
  const gains=`<h3>${esc(t('Compared with the stock gun'))}</h3><ul id="result-gains" class="result-gains"></ul>`;
  // The tiles already show the parts, except on a phone, where they are on another screen.
