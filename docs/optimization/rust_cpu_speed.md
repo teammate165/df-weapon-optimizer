@@ -208,9 +208,32 @@ Dropped in the same study: listing all builds that pass a node's price vectors i
 | M4A1 | 42.6 s | 26.5 s |
 | 50 guns, total (before the handed-on proof) | 440 s | 282 s |
 
+## Bold goals, and a cheaper priced bound (2026-12-29)
+
+Proofs that no build exists were cheap; finding the build was dear. All-Round climbed by local search to a mediocre build, then asked for 1% better again and again (M4A1 in Detonation: 11 s for the first answer).
+
+- **Bold goals first** (`trade_search`). It asks for a build halfway between the best one and half of it, for at most 500 nodes, then halves what is left. A goal far out of reach is refuted at once, and one in reach skips the builds between. The local search is gone.
+- **Which slots may stay empty** (`Session::may_be_empty`) reads only the rows an empty slot can break.
+- **`Priced::whole` keeps its tables in one buffer.** They hold 9-12 levels each, so allocating over 100 of them per call cost more than filling them.
+
+The last two leave every node count as it was. All 249 All-Round questions, native, one thread, both builds side by side:
+
+| | before | after |
+|---|---:|---:|
+| Detonation, all three prices: total | 534 s | 405 s |
+| Operations: total | 185 s | 161 s |
+| the slowest | 31.5 s | 21.0 s |
+| proven within 30 s | 248 | 249 |
+
+The website engine (one thread, 30 s limit), on a busy machine: Detonation 833 to 685 s in total and 118 to 120 of 120 cases fully certified; Operations 311 to 273 s, all certified.
+
+- **Slower:** the SMG-45 and the SVCH in Operations, by up to 4 s: after a bold question without an answer it goes down in single steps. Doubling the stride after each find fixes those and costs as much in Detonation.
+- **Rejected:** choosing the next slot at each node by the bound's prices (10-30% slower than the fixed order), more or fewer cuts per node (no effect).
+
 ## Commands
 
 ```sh
+node tools/replay_questions.mjs --control <old exe> --binary <new exe>[,...] [--hard 16]   # recorded questions: all, or a side-by-side race on the slowest
 node tools/bench_rust.mjs --runs 3 --data <data> --reference <dir> --baseline <m5-summary.json>
 node tools/bench_rust.mjs --runs 1 --threads 1 --data <data> --binary <m5.exe> --out m5-1.json
 ACCEL_PROFILE=1 solver/target/release/solver solve --model <model> --request '<json>' --threads 1

@@ -17,6 +17,7 @@
 // Exit codes: 0 = every phase certified, 2 = Best found, 1 = error or replay mismatch.
 import {spawn} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {dirname, join, resolve as resolvePath} from 'node:path';
 import {exportModel} from './export_rust_model.mjs';
 import {exactOrdinaryResult, prepareSolve, replayRow, solveAndCheck} from './rust_core.mjs';
@@ -30,9 +31,18 @@ const usage = 'node tools/rust_solve.mjs --weapon <id> [--mode bd] [--weights <j
   '[--binary <exe>] [--progress]';
 export const DEFAULT_BINARY = join(REPO, 'solver/target/release', process.platform === 'win32' ? 'solver.exe' : 'solver');
 
+/** With RECORD_QUESTIONS=<directory>: keep what a solver is asked, for `tools/replay_questions.mjs`. */
+function record(directory, {model, request}) {
+  const name = text => createHash('sha256').update(text).digest('hex').slice(0, 20), at = name(model);
+  mkdirSync(join(directory, 'models'), {recursive: true});
+  if (!existsSync(join(directory, 'models', at + '.json'))) writeFileSync(join(directory, 'models', at + '.json'), model);
+  writeFileSync(join(directory, name(model + request) + '.json'), JSON.stringify({model: at, request: JSON.parse(request)}));
+}
+
 /** Run `solver solve --stdin`: progress lines go to onProgress as they arrive, the last line is the result.
  * With stopOnSigint, the first SIGINT asks the solver to stop (it answers with Best found results), a second kills it. */
 export function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false, signal} = {}) {
+  if (process.env.RECORD_QUESTIONS) record(process.env.RECORD_QUESTIONS, input);
   return new Promise((resolve, reject) => {
     const child = spawn(binary, args, {stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true});
     let pending = '', result, stderr = '', interrupts = 0;

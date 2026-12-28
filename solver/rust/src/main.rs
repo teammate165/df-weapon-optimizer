@@ -908,13 +908,16 @@ const STEADY_STEP: f64 = 0.99;
 /// It leaves out steadier builds whose trade misses the slack by less than this factor: a proof up to the exact threshold
 /// tunes builds that miss it by a hair for a minute (M16A4 with a sight).
 const STEADY_PRECISION: f64 = 1.002;
-/// `climb` looks for goals lower by at least this factor: speed only.
-const CLIMB_PRECISION: f64 = 1.002;
+/// Within a question for one build, goals count as lower from this factor on: speed only.
+const GOAL_PRECISION: f64 = 1.002;
+/// The first bold goal is halfway (in ln) to this share of the first build's, and the nodes one may take: speed only.
+const BOLDEST: f64 = 0.5;
+const BOLD_NODES: u64 = 500;
 /// Balanced is certified when no price between Min's and Max's has a build that does better by over 3% of its trade.
 const TIER_PRECISION: f64 = 1.03;
 
 /// The build with the least felt recoil times `q.stat` within the limits, then the least recoil (exact at `q.precision` 1):
-/// a first build, a local search from it (`climb`), then searches over all recoils from a proven foot to the cap, each for a
+/// a first build, then searches over all recoils from a proven foot to the cap, each for a
 /// build at one goal, until the best build and the proof are within the precision. With `q.steady`, the tie-break after it.
 /// `known`: a proven trade with at least this budget whose build costs no more than it, to start from.
 /// Returns the outcome, that build's stat and the greatest goal value proven to have no build below it. The row carries
@@ -957,7 +960,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     }
     if !(foot > 0.0) { return Err("a trade needs a least recoil above 0".into()); }
     let foot = foot.min(cap);
-    eval.best_so_far = Some(solver::boxeval::BestSoFar { stat: i, goal: goal.clone(), loss_floor: Some(foot), precision: CLIMB_PRECISION, line: None });
+    eval.best_so_far = Some(solver::boxeval::BestSoFar { stat: i, goal: goal.clone(), loss_floor: Some(foot), precision: GOAL_PRECISION, line: None });
     let mut one = Bounder::new(p, legality, eval, budget)?;
     eprintln!("trade: least recoil at least {foot:.4}, first goal {:.4} {:.1} s", goal_of(best.loss, value), started.elapsed().as_secs_f64());
     // A found build with Lowest Recoil's own loss and handling, and its stat.
@@ -971,8 +974,8 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     // What every question so far has shown, so none is asked twice.
     let mut tree = solver::search::Tree::default();
     // Builds at or below a goal: `first` ends at the first one, else the search ends with the best. The outcome is the
-    // search's own, None when a leap found the build.
-    let mut search = |one: &mut Bounder, cap: f64, from: f64, precision: f64, first: bool, seconds: f64| {
+    // search's own, None when a leap found the build. `most`: give up after so many nodes.
+    let mut search = |one: &mut Bounder, cap: f64, from: f64, precision: f64, first: bool, seconds: f64, most: Option<u64>| {
         clear_own_stop(&opts);
         one.eval.limits.recoil_max = Some(cap);
         let shared = one.eval.best_so_far.as_mut().unwrap();
@@ -991,7 +994,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         // A search for the best lowers its goal as it goes, so it leaves the tree as it was. An exact one starts from the root:
         // the others may close a build that ties to the last bit (`Bounder::alike`).
         let open = if first { Some(tree.ask(cap, cutoff)) } else if precision > 1.0 { Some(tree.clone().ask(cap, cutoff)) } else { None };
-        let mut o = Search::new(p, one, legality, Options { first, seconds, open, ..opts.clone() }).run()?;
+        let mut o = Search::new(p, one, legality, Options { first, seconds, open, stop_after: most.map(|n| (0, n)).or(opts.stop_after), ..opts.clone() }).run()?;
         // Diagnostic (`ACCEL_CHECK_TREE`): what the tree proves empty, a search from the root must find empty too.
         if first && o.proven[0] && o.max.is_none() && std::env::var_os("ACCEL_CHECK_TREE").is_some() {
             let again = Search::new(p, one, legality, Options { first, seconds: 0.0, ..opts.clone() }).run()?;
@@ -1003,23 +1006,21 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         }
         Ok::<_, String>((o.max.take(), Some(o)))
     };
-    // Ask for a build at a step below the best goal until there is provably none.
+    // Ask for a build at a lower goal until there is provably none a step below the best. Bold goals first, by halving what
+    // is left down to `low`: one far out of reach is refuted at once, and one in reach skips the builds between.
     let mut nodes = out.total_nodes;
     let mut none = begun.map_or(0.0, |x| x.1);
     let wide = q.precision.max(TRADE_STEP);
-    // Once: after it a search finds the next build from the tree for less than another climb (K416: 0.3 s, not 2).
-    one.eval.best_so_far.as_mut().unwrap().precision = CLIMB_PRECISION;
-    goal.store(goal_of(best.loss, value).to_bits(), AtomicOrdering::Relaxed);
-    if let Some(r) = if begun.is_none() { solver::search::climb(p, &one, legality, &best, &over)? } else { None } {
-        (best, value) = rescored(b, r)?;
-    }
-    eprintln!("trade: climbed to {:.4} {:.1} s", goal_of(best.loss, value), started.elapsed().as_secs_f64());
+    let mut low = goal_of(best.loss, value) * if begun.is_none() { BOLDEST } else { 1.0 };
     while !over() {
-        let aim = goal_of(best.loss, value) / wide;
-        if none >= aim * (1.0 - 1e-12) {
+        let high = goal_of(best.loss, value);
+        if none >= high / wide * (1.0 - 1e-12) {
             break;
         }
-        let (found, o) = search(&mut one, cap, aim * CLIMB_PRECISION, CLIMB_PRECISION, true, left())?;
+        let bold = low * wide * wide < high;
+        let aim = if bold { (low * high).sqrt() } else { high / wide };
+        let (found, o) = search(&mut one, cap, aim * GOAL_PRECISION, GOAL_PRECISION, true, left(), bold.then_some(BOLD_NODES))?;
+        let empty = o.as_ref().is_some_and(|o| o.proven[0]);
         if let Some(o) = o {
             nodes += o.total_nodes;
             out = o;
@@ -1027,17 +1028,15 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         let result = if let Some(r) = found {
             (best, value) = rescored(b, r)?;
             "found"
-        } else if out.proven[0] {
-            none = aim;
-            "none"
         } else {
-            "open"
+            low = low.max(aim);
+            if empty { none = none.max(aim); "none" } else { "open" }
         };
-        eprintln!("trade: at most {aim:.3}: {result} {:.1} s", started.elapsed().as_secs_f64());
+        eprintln!("trade: at most {aim:.3}: {result} {nodes} nodes {:.1} s", started.elapsed().as_secs_f64());
     }
     if q.precision < wide && !over() {
         let own = goal_of(best.loss, value);
-        let (found, o) = search(&mut one, cap, own, q.precision, false, left())?;
+        let (found, o) = search(&mut one, cap, own, q.precision, false, left(), None)?;
         out = o.expect("only a first build leaps");
         nodes += out.total_nodes;
         if let Some(r) = found {
@@ -1075,7 +1074,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
             }
             // Each cap is tighter than the last, so what one closes stays closed.
             let cap = best.loss * STEADY_STEP * STEADY_STEP;
-            let (found, o) = search(&mut one, cap, most, STEADY_PRECISION, true, left())?;
+            let (found, o) = search(&mut one, cap, most, STEADY_PRECISION, true, left(), None)?;
             let result = if let Some(r) = found {
                 (best, value) = rescored(b, r)?;
                 "found"
@@ -1092,7 +1091,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         // The first build found there is any that trades well enough: the best trade no less steady.
         if !over() {
             let own = goal_of(best.loss, value);
-            if let Some(r) = search(&mut one, best.loss, own, q.precision, false, left())?.0 {
+            if let Some(r) = search(&mut one, best.loss, own, q.precision, false, left(), None)?.0 {
                 (best, value) = rescored(b, r)?;
             }
         }

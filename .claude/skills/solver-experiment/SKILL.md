@@ -28,6 +28,13 @@ Standing rules: the Rust solver's certificates are the reference for certificati
 5. **Record.** Fill the note's measurements (tables) and verdict with confidence; add one line to `.scratch/solver-rebuild/map.md` "Decisions so far" pointing at it. A kept change also gets a section in `docs/optimization/rust_cpu_speed.md` (or the topic's doc). Commit on the experiment branch; merge into `source` and push only when the user says so. Done when the note, the map line and the commit exist.
 6. **Live site.** The site runs this same crate as WebAssembly (`builder/wasm-solver.mjs`; Node Exact ordinary was retired 2026-12-21), so a kept change ships with the next export. Run `node tools/bench_wasm.mjs`, then again with `--all-round`: no weapon may lose a certificate. If it changes the model schema or the WASI calls, run `tests/wasm_solver.mjs` and `tests/wasm_solver_browser.cjs`. Done when the report names any WebAssembly check it needed.
 
+## Fast check
+
+`tools/replay_questions.mjs` replays about 1,160 recorded questions of every kind without JavaScript in between; its header has the flags. Use it between edits, before step 4's suites, which stay as they are.
+- **Race ideas:** `--hard 16 --kind tiers --binary <a.exe>,<b.exe>` (1-2 min) runs all builds side by side. Compare only times from one such run: the load of the machine moves them by up to 2 times. Node counts do not move.
+- **Screen a build:** without `--hard` (3-6 min, `--kind tiers` about 1 min): no `different`, no `lost`.
+- **Record again** after a new export or model schema: `RECORD_QUESTIONS=<dir>` on the `diff_rust` grids of step 4 and `--record <export>/data`.
+
 ## Background mode
 
 For a long experiment, run it in an Orca worker:

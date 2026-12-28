@@ -40,6 +40,14 @@ pub type Effort = (usize, f64, usize);
 
 type Part = Vec<(usize, f64, f64)>;
 
+/// Per part, under one round's prices: its own least value, and with all it carries (NaN: not yet known).
+struct Memo {
+    own: Vec<f64>,
+    all: Vec<f64>,
+    /// `whole`'s buffer.
+    tables: Vec<f64>,
+}
+
 pub struct Priced {
     /// Of the last node not refuted: (group, choice, share) of the mix that breaks its limits the least. A build close to it
     /// is a good one to try first.
@@ -536,15 +544,16 @@ impl Priced {
             + (0..MAX_MAINS).map(|k| a[LASER + k] * self.laser(n, k, a, sure)).sum::<f64>()
     }
 
-    fn item(&self, n: usize, child: Option<usize>, open: bool, a: &[f64; NF], t: &[Vec<Slot>], memo: &mut [f64], sure: &[(i64, i64); MAX_MAINS]) -> f64 {
-        if memo[n].is_nan() {
-            memo[n] = self.own(n, a, sure) + if open { a[COST] * self.cost[n] } else { 0.0 }
+    fn item(&self, n: usize, child: Option<usize>, open: bool, a: &[f64; NF], t: &[Vec<Slot>], memo: &mut Memo, sure: &[(i64, i64); MAX_MAINS]) -> f64 {
+        if memo.all[n].is_nan() {
+            memo.own[n] = self.own(n, a, sure);
+            memo.all[n] = memo.own[n] + if open { a[COST] * self.cost[n] } else { 0.0 }
                 + child.map_or(0.0, |c| self.least(c, a, t, memo, None, sure));
         }
-        memo[n]
+        memo.all[n]
     }
 
-    fn least(&self, g: usize, a: &[f64; NF], t: &[Vec<Slot>], memo: &mut [f64], mut z: Option<(&mut [f64; NF], &mut Picks)>, sure: &[(i64, i64); MAX_MAINS]) -> f64 {
+    fn least(&self, g: usize, a: &[f64; NF], t: &[Vec<Slot>], memo: &mut Memo, mut z: Option<(&mut [f64; NF], &mut Picks)>, sure: &[(i64, i64); MAX_MAINS]) -> f64 {
         let mut sum = 0.0;
         for s in &t[g] {
             let mut best = if s.optional { (0.0, None) } else { (f64::INFINITY, None) };
@@ -578,45 +587,57 @@ impl Priced {
     /// The least total over whole choices that `most` price levels pay for, those choices, and per open choice the least total
     /// with it held. A price per point instead buys shares of parts: the M16A4 in Detonation took 80,000 nodes at 600 points
     /// and 16,000 at 1,000.
-    fn whole(&self, t: &[Vec<Slot>], a: &[f64; NF], sure: &[(i64, i64); MAX_MAINS], most: usize, step: f64) -> (f64, [f64; NF], Picks, Vec<(usize, usize, f64)>) {
+    fn whole(&self, t: &[Vec<Slot>], a: &[f64; NF], memo: &mut Memo, sure: &[(i64, i64); MAX_MAINS], most: usize, step: f64) -> (f64, [f64; NF], Picks, Vec<(usize, usize, f64)>) {
         let size = most + 1;
-        // Tables by levels spent at most. Of two parts that share the levels, the least sum.
-        let join = |x: &[f64], y: &[f64]| -> Vec<f64> { (0..size).map(|l| (0..=l).map(|k| x[k] + y[l - k]).fold(f64::INFINITY, f64::min)).collect() };
-        // Per host's group: the tables of its first slots, and of each slot; per slot's item: its own value and levels.
-        let mut firsts: Vec<Vec<Vec<f64>>> = vec![Vec::new(); t.len()];
-        let mut slots: Vec<Vec<Vec<f64>>> = vec![Vec::new(); t.len()];
-        let mut items: Vec<Vec<Vec<(f64, usize)>>> = vec![Vec::new(); t.len()];
-        let with = |v: f64, c: usize, inner: Option<&Vec<f64>>, l: usize| if l < c { f64::INFINITY } else { v + inner.map_or(0.0, |x| x[l - c]) };
+        // Tables by levels spent at most, all in one buffer, each named by where it starts; the first is all 0.
+        let mut w = std::mem::take(&mut memo.tables);
+        w.clear();
+        w.resize(size, 0.0);
+        // Of two parts that share the levels, the least sum. A table never rises, so with nothing beside it it stays.
+        let join = |w: &mut Vec<f64>, x: usize, y: usize| -> usize {
+            if x == 0 || y == 0 { return x + y; }
+            let at = w.len();
+            w.resize(at + size, f64::INFINITY);
+            let (w, out) = w.split_at_mut(at);
+            for k in 0..size { for (o, y) in out[k..].iter_mut().zip(&w[y..y + size]) { *o = o.min(w[x + k] + y); } }
+            at
+        };
+        // A part's own value with its price, and its levels.
+        let part = |s: &Slot, n: usize| { let c = if s.open { (self.cost[n] / step).round() as usize } else { 0 }; (memo.own[n] + a[COST] * c as f64 * step, c) };
+        // Per host's group: the tables of its first slots, and of each slot.
+        let mut firsts: Vec<Vec<usize>> = vec![Vec::new(); t.len()];
+        let mut slots: Vec<Vec<usize>> = vec![Vec::new(); t.len()];
+        // Of an item with `l` levels, what it carries included.
+        let with = |w: &[f64], firsts: &[Vec<usize>], (v, c): (f64, usize), child: Option<usize>, l: usize| if l < c { f64::INFINITY } else { v + child.map_or(0.0, |g| w[firsts[g].last().unwrap() + l - c]) };
         // Hosts come before what they carry.
         for g in (0..t.len()).rev() {
-            firsts[g].push(vec![0.0; size]);
+            firsts[g].push(0);
             for s in &t[g] {
-                let own: Vec<(f64, usize)> = s.items.iter().map(|&(n, _)| (self.own(n, a, sure), if s.open { (self.cost[n] / step).round() as usize } else { 0 })).map(|(v, c)| (v + a[COST] * c as f64 * step, c)).collect();
-                let mut table = vec![if s.optional { 0.0 } else { f64::INFINITY }; size];
-                for (&(_, child), &(v, c)) in s.items.iter().zip(&own) {
-                    let inner = child.map(|c| firsts[c].last().unwrap());
-                    for (l, x) in table.iter_mut().enumerate() { *x = x.min(with(v, c, inner, l)); }
+                let table = w.len();
+                w.resize(table + size, if s.optional { 0.0 } else { f64::INFINITY });
+                for &(n, child) in &s.items {
+                    let own = part(s, n);
+                    for l in own.1..size { w[table + l] = w[table + l].min(with(&w, &firsts, own, child, l)); }
                 }
-                let next = join(firsts[g].last().unwrap(), &table);
+                let next = join(&mut w, *firsts[g].last().unwrap(), table);
                 firsts[g].push(next);
                 slots[g].push(table);
-                items[g].push(own);
             }
         }
         let (mut z, mut picks, mut held) = ([0.0; NF], Picks::default(), Vec::new());
-        let total = firsts[0].last().unwrap()[most];
-        if !total.is_finite() { return (total, z, picks, held); }
-        let mut todo = vec![(0, most)];
+        let total = w[firsts[0].last().unwrap() + most];
+        let mut todo = if total.is_finite() { vec![(0, most)] } else { Vec::new() };
         while let Some((g, mut l)) = todo.pop() {
             for (i, s) in t[g].iter().enumerate().rev() {
-                let (before, table) = (&firsts[g][i], &slots[g][i]);
-                let k = (0..=l).min_by(|&x, &y| (before[x] + table[l - x]).total_cmp(&(before[y] + table[l - y]))).unwrap();
+                let (before, table) = (firsts[g][i], slots[g][i]);
+                let k = (0..=l).min_by(|&x, &y| (w[before + x] + w[table + l - x]).total_cmp(&(w[before + y] + w[table + l - y]))).unwrap();
                 let spent = l - k;
                 l = k;
                 let mut best = if s.optional { (0.0, None) } else { (f64::INFINITY, None) };
-                for (&(n, child), &(v, c)) in s.items.iter().zip(&items[g][i]) {
-                    let x = with(v, c, child.map(|c| firsts[c].last().unwrap()), spent);
-                    if x < best.0 { best = (x, Some((n, child, c))); }
+                for &(n, child) in &s.items {
+                    let own = part(s, n);
+                    let x = with(&w, &firsts, own, child, spent);
+                    if x < best.0 { best = (x, Some((n, child, own.1))); }
                 }
                 if let Some((n, child, c)) = best.1 {
                     self.pick(s, n, a, &mut z, &mut picks, sure);
@@ -625,27 +646,31 @@ impl Priced {
             }
         }
         // Per group: the least total of all that is not below it.
-        let mut outside: Vec<Option<Vec<f64>>> = vec![None; t.len()];
-        outside[0] = Some(vec![0.0; size]);
+        let mut outside: Vec<Option<usize>> = vec![None; t.len()];
+        if total.is_finite() { outside[0] = Some(0); }
         for g in 0..t.len() {
-            let Some(mut left) = outside[g].take() else { continue };
-            let mut after = vec![vec![0.0; size]];
-            for table in slots[g].iter().skip(1).rev() { after.push(join(after.last().unwrap(), table)); }
-            for (i, s) in t[g].iter().enumerate() {
-                let rest = join(&left, &after.pop().unwrap());
-                if s.open { held.push((s.decision, 0, if s.sure { rest[most] } else { total })); }
-                for (&(n, child), &(v, c)) in s.items.iter().zip(&items[g][i]) {
-                    let inner = child.map(|c| firsts[c].last().unwrap());
+            let Some(mut left) = outside[g] else { continue };
+            let mut after = vec![0];
+            for &table in slots[g].iter().skip(1).rev() { let next = join(&mut w, *after.last().unwrap(), table); after.push(next); }
+            for (s, &table) in t[g].iter().zip(&slots[g]) {
+                let rest = join(&mut w, left, after.pop().unwrap());
+                if s.open { held.push((s.decision, 0, if s.sure { w[rest + most] } else { total })); }
+                for &(n, child) in &s.items {
+                    let own = part(s, n);
                     if s.open {
-                        let x = (0..size).map(|l| rest[most - l] + with(v, c, inner, l)).fold(f64::INFINITY, f64::min);
+                        let x = (own.1..size).map(|l| w[rest + most - l] + with(&w, &firsts, own, child, l)).fold(f64::INFINITY, f64::min);
                         held.push((s.decision, self.choice[n], x));
                         if self.stock[n] { held.push((s.decision, 0, x)); }
                     }
-                    if let Some(child) = child { outside[child] = Some((0..size).map(|l| if l < c { f64::INFINITY } else { rest[l - c] + v }).collect()); }
+                    if let Some(child) = child {
+                        outside[child] = Some(w.len());
+                        for l in 0..size { w.push(if l < own.1 { f64::INFINITY } else { w[rest + l - own.1] + own.0 }); }
+                    }
                 }
-                left = join(&left, &slots[g][i]);
+                left = join(&mut w, left, table);
             }
         }
+        memo.tables = w;
         (total, z, picks, held)
     }
 
@@ -838,7 +863,7 @@ impl Priced {
                 if !at.y[v].is_finite() { at.y[v] = middle.y[v]; }
             }
         }
-        let mut memo = vec![f64::NAN; b.nodes.len()];
+        let mut memo = Memo { own: vec![0.0; b.nodes.len()], all: vec![f64::NAN; b.nodes.len()], tables: Vec::new() };
         // Corners of each main's lower hull of its priced curves, and the segment a total lies in.
         let hulls: Vec<Hull> = bx.mains.iter().map(|m| Hull { at: (0..=(m.1 - m.0) as usize).collect(), flat: [true; 2] }).collect();
         // As three corners' shares of the value and of the slope. Rounded off around a corner: a mix that is best right at
@@ -900,7 +925,7 @@ impl Priced {
             if s.assignment[g] != UNDECIDED { continue; }
             s.assignment[g] = 0;
             s.touch();
-            must[g] = !s.possible_after(s.legality.group_bit(g));
+            must[g] = !s.may_be_empty(g);
             s.assignment[g] = UNDECIDED;
         }
         s.touch();
@@ -999,14 +1024,14 @@ impl Priced {
                     bound += phi.iter().enumerate().map(|(i, y)| y - slope * (lo + i as i64) as f64).fold(f64::INFINITY, f64::min)
                         + slope * lasers[k].0 as f64 + (slope.min(0.0) * (1.0 - share)) * (lasers[k].1 - lasers[k].0) as f64;
                 }
-                memo.iter_mut().for_each(|x| *x = f64::NAN);
+                memo.all.iter_mut().for_each(|x| *x = f64::NAN);
                 let mut y = [0.0; NF];
                 let mut picks = Picks::default();
                 bound += score(&self.weapon, &a);
                 let mut least = self.least(root, &a, &t, &mut memo, Some((&mut y, &mut picks)), &lasers);
                 let mut totals = None;
                 if paid && y[COST] > b.budget - selected {
-                    let (x, z, chosen, held) = self.whole(&t, &a, &lasers, levels, self.step);
+                    let (x, z, chosen, held) = self.whole(&t, &a, &mut memo, &lasers, levels, self.step);
                     (least, y, picks, totals) = (x, z, chosen, Some(held));
                 }
                 let known = bound;
@@ -1023,13 +1048,13 @@ impl Priced {
                     if known + x > MARGIN { out[d] |= 1 << c } else { kept[d] |= 1 << c }
                 }
                 for s in t.iter().flatten().filter(|s| s.open && totals.is_none()) {
-                    let low = s.items.iter().map(|i| memo[i.0]).fold(if s.optional { 0.0 } else { f64::INFINITY }, f64::min);
+                    let low = s.items.iter().map(|i| memo.all[i.0]).fold(if s.optional { 0.0 } else { f64::INFINITY }, f64::min);
                     let mut put = |c: usize, x: f64| if c < 64 { if bound + (x - low) > MARGIN { out[s.decision] |= 1 << c } else { kept[s.decision] |= 1 << c } };
                     // Without its host, an empty slot costs nothing.
                     put(0, if s.sure { 0.0 } else { low });
                     for &(n, _) in &s.items {
-                        put(self.choice[n], memo[n]);
-                        if self.stock[n] { put(0, memo[n]); }
+                        put(self.choice[n], memo.all[n]);
+                        if self.stock[n] { put(0, memo.all[n]); }
                     }
                 }
                 for (b, (o, k)) in held.iter_mut().zip(out.iter().zip(&kept)) { *b |= o & !k; }

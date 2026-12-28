@@ -66,6 +66,8 @@ pub struct Legality {
     /// Per row: the decision groups its value depends on (through the Boolean network), as a bit mask; every bit
     /// when there are more than 64 groups. Recomputed by `reorder`.
     row_groups: Vec<u64>,
+    /// Per row: those of them that can break it by staying empty (`Session::may_be_empty`).
+    row_empties: Vec<u64>,
     pub groups: Vec<Group>,
     /// For each player (model order): its group and domain index, if it is a decision.
     pub player_choice: Vec<Option<(usize, usize)>>,
@@ -187,8 +189,8 @@ impl Legality {
             }
             rows.push(Row { terms, constant: 0.0, sense, bound: c.bound });
         }
-        let mut legality = Legality { vars, names, rows, groups, player_choice, row_groups: Vec::new() };
-        legality.row_groups = legality.compute_row_groups();
+        let mut legality = Legality { vars, names, rows, groups, player_choice, row_groups: Vec::new(), row_empties: Vec::new() };
+        legality.index_rows();
         Ok(legality)
     }
 
@@ -268,7 +270,43 @@ impl Legality {
         }).collect();
         let mut open = open.into_iter();
         self.rows.retain(|_| open.next().unwrap());
+        self.index_rows();
+    }
+
+    fn index_rows(&mut self) {
         self.row_groups = self.compute_row_groups();
+        self.row_empties = self.compute_row_empties();
+    }
+
+    /// See `row_empties`. An empty slot only lowers the upper ends of its choices, so a variable's upper end can fall by the
+    /// slots read through an even number of "not"s, and its lower end rise by the others.
+    fn compute_row_empties(&self) -> Vec<u64> {
+        if self.groups.len() > 64 {
+            return vec![u64::MAX; self.rows.len()];
+        }
+        // Per variable: the slots that can (lower its upper end, raise its lower end).
+        fn ends(l: &Legality, i: usize, memo: &mut [Option<(u64, u64)>]) -> (u64, u64) {
+            if let Some(m) = memo[i] {
+                return m;
+            }
+            let v = &l.vars[i];
+            let m = match v.kind {
+                Kind::Decision => (if v.group == u32::MAX { 0 } else { 1 << v.group }, 0),
+                _ => v.args.iter().fold((0, 0), |m, a| match a {
+                    Atom::Const(_) => m,
+                    Atom::Var(j) => { let (fall, rise) = ends(l, *j as usize, memo); if v.kind == Kind::Not { (m.0 | rise, m.1 | fall) } else { (m.0 | fall, m.1 | rise) } }
+                }),
+            };
+            memo[i] = Some(m);
+            m
+        }
+        let mut memo = vec![None; self.vars.len()];
+        self.rows.iter().map(|r| r.terms.iter().fold(0, |m, &(i, a)| {
+            let (fall, rise) = ends(self, i as usize, &mut memo);
+            // The row's upper end falls with that of a positive term, and with the lower end of a negative one.
+            let (upper, lower) = if a >= 0.0 { (fall, rise) } else { (rise, fall) };
+            m | if r.sense == Sense::Le { 0 } else { upper } | if r.sense == Sense::Ge { 0 } else { lower }
+        })).collect()
     }
 
     /// The decision groups each row depends on (see `row_groups`).
@@ -349,7 +387,7 @@ impl Legality {
         for pc in self.player_choice.iter_mut().flatten() {
             pc.0 = inverse[pc.0];
         }
-        self.row_groups = self.compute_row_groups();
+        self.index_rows();
     }
 
     pub fn atom(&self, r: &Ref) -> Atom {
@@ -471,8 +509,18 @@ impl<'a> Session<'a> {
     /// one already known to be possible: a row that depends on none of those groups has the same bounds as there,
     /// so only the other rows are checked. `u64::MAX` checks every row.
     pub fn possible_after(&mut self, changed: u64) -> bool {
-        let l = self.legality;
-        for (r, &groups) in l.rows.iter().zip(&l.row_groups) {
+        self.rows_hold(&self.legality.row_groups, changed)
+    }
+
+    /// `possible_after` for one slot that went from undecided to empty.
+    pub fn may_be_empty(&mut self, g: usize) -> bool {
+        let out = self.rows_hold(&self.legality.row_empties, self.legality.group_bit(g));
+        debug_assert_eq!(out, self.possible_after(self.legality.group_bit(g)));
+        out
+    }
+
+    fn rows_hold(&mut self, reads: &[u64], changed: u64) -> bool {
+        for (r, &groups) in self.legality.rows.iter().zip(reads) {
             if groups & changed == 0 {
                 continue;
             }

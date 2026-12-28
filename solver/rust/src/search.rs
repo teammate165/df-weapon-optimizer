@@ -1039,7 +1039,7 @@ impl Shared {
 struct Worker<'a> {
     goal_floors: HashMap<Vec<usize>, Option<(f64, f64)>>,
     priced: Option<crate::priced::Priced>,
-    climb: Option<Climb<'a>>,
+    finder: Option<Finder<'a>>,
     /// `Node::ban` of the node being expanded; none banned otherwise.
     ban: Arc<Vec<u64>>,
     no_ban: Arc<Vec<u64>>,
@@ -1542,10 +1542,10 @@ impl<'a> Worker<'a> {
             return false;
         }
         let over = || false;
-        let mut climb = self.climb.take().unwrap_or_else(|| Climb::new(self.p, self.b, self.legality));
-        climb.left = IMPROVE_NODES;
-        let found = climb.better(&mut assign.to_vec(), &self.ban.to_vec(), &over).ok().flatten();
-        self.climb = Some(climb);
+        let mut finder = self.finder.take().unwrap_or_else(|| Finder::new(self.p, self.b, self.legality));
+        finder.left = IMPROVE_NODES;
+        let found = finder.better(&mut assign.to_vec(), &self.ban.to_vec(), &over).ok().flatten();
+        self.finder = Some(finder);
         let Some((_, row)) = found else { return false };
         self.offer(row);
         true
@@ -2336,22 +2336,20 @@ pub fn quicken(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: &Option
     Ok((row, value))
 }
 
-/// Local search on a trade (`b`'s goal: `BestSoFar` over the whole recoil range).
-struct Climb<'a> {
+/// Looks for a build on a trade (`b`'s goal: `BestSoFar` over the whole recoil range).
+struct Finder<'a> {
     p: &'a Prepared,
     b: &'a Bounder,
     legality: &'a Legality,
     priced: crate::priced::Priced,
     s: Session<'a>,
-    /// Partial builds one round may still look at.
+    /// Partial builds it may still look at.
     left: u64,
-    tried: u64,
-    tunings: u64,
 }
 
-impl<'a> Climb<'a> {
-    fn new(p: &'a Prepared, b: &'a Bounder, legality: &'a Legality) -> Climb<'a> {
-        Climb { p, b, legality, priced: crate::priced::Priced::new(p, b, legality), s: legality.session(), left: 0, tried: 0, tunings: 0 }
+impl<'a> Finder<'a> {
+    fn new(p: &'a Prepared, b: &'a Bounder, legality: &'a Legality) -> Finder<'a> {
+        Finder { p, b, legality, priced: crate::priced::Priced::new(p, b, legality), s: legality.session(), left: 0 }
     }
 
     /// The first better build found among the completions of `at` (undecided slots free). `Priced::refutes` skips what
@@ -2367,7 +2365,7 @@ impl<'a> Climb<'a> {
         if !self.s.possible() {
             return Ok(None);
         }
-        (self.left, self.tried) = (self.left - 1, self.tried + 1);
+        self.left -= 1;
         let mut ban = ban.to_vec();
         if self.priced.refutes(self.p, b, &mut self.s, cost, b.eval.limits.recoil_max, None, &mut ban, if at.contains(&UNDECIDED) { NODE } else { LOOK }) == Some(true) {
             return Ok(None);
@@ -2394,10 +2392,9 @@ impl<'a> Climb<'a> {
         }
         let config = config_from(legality, at);
         let Ok((mounted, _)) = self.p.graph.mount(&self.p.model.mounts, &config) else { return Ok(None) };
-        self.tunings += 1;
         let goal = b.eval.best_so_far.as_ref().unwrap().wanted(cost);
         if let Some(cap) = b.eval.limits.recoil_max {
-            if let Some(r) = crate::tune::polish(self.p, b, &config, &mounted, cost, &self.priced.sliders, goal * (1.0 - CLIMB_STEP), cap)? {
+            if let Some(r) = crate::tune::polish(self.p, b, &config, &mounted, cost, &self.priced.sliders, goal * (1.0 - FIND_STEP), cap)? {
                 return Ok(Some((at.to_vec(), r)));
             }
         }
@@ -2405,74 +2402,16 @@ impl<'a> Climb<'a> {
     }
 }
 
-/// From `row`: one slot at a time, then up to two families of slots (a host and all it carries), as long as the goal falls. Only finds builds: every row is scored exactly.
-pub fn climb(p: &Prepared, b: &Bounder, legality: &Legality, row: &Row, over: &dyn Fn() -> bool) -> Result<Option<Row>, String> {
-    let mut c = Climb::new(p, b, legality);
-    let none = vec![0u64; legality.groups.len()];
-    let mut at = assignment_of(legality, &row.config);
-    let mut out = None;
-    let family = |g: usize| legality.groups[g].path.split('/').next().unwrap();
-    let mut families: Vec<&str> = (0..none.len()).map(family).collect();
-    families.sort_unstable();
-    families.dedup();
-    let mut sets: Vec<Vec<usize>> = (0..none.len()).map(|g| vec![g]).collect();
-    sets.extend((0..families.len()).flat_map(|i| (i..families.len()).map(move |j| (i, j)))
-        .map(|(i, j)| (0..none.len()).filter(|&g| [families[i], families[j]].contains(&family(g))).collect::<Vec<_>>()));
-    let goal = &b.eval.best_so_far.as_ref().unwrap().goal;
-    let reached = |r: &Row| goal.store(r.tail.values()[0].to_bits(), AtomicOrdering::Relaxed);
-    loop {
-        // Since the last better build: `quiet`, sets tried; `since`, the tunings before it.
-        let (mut k, mut quiet, mut since) = (0, 0, c.tunings);
-        while quiet < sets.len() && c.tunings - since < CLIMB_TUNINGS && !over() {
-            c.left = CLIMB_NODES;
-            let mut next = at.clone();
-            sets[k].iter().for_each(|&g| next[g] = UNDECIDED);
-            if let Some((found, r)) = c.better(&mut next, &none, over)? {
-                reached(&r);
-                (at, out, quiet, since) = (found, Some(r), 0, c.tunings);
-                if sets[k].len() > 1 { k = 0; }
-                continue;
-            }
-            (k, quiet) = ((k + 1) % sets.len(), quiet + 1);
-        }
-        // Stuck: any build that is better by a lot, the boldest goal first. Near what is possible the bound's mix is close
-        // to a build, and out of reach it ends at once.
-        let own = goal.load(AtomicOrdering::Relaxed);
-        let mut jumped = false;
-        for share in LEAPS {
-            goal.store((f64::from_bits(own) * share).to_bits(), AtomicOrdering::Relaxed);
-            c.left = CLIMB_LEAP_NODES;
-            if let Some((found, r)) = c.better(&mut vec![UNDECIDED; none.len()], &none, over)? {
-                reached(&r);
-                (at, out, jumped) = (found, Some(r), true);
-                break;
-            }
-        }
-        if !jumped {
-            goal.store(own, AtomicOrdering::Relaxed);
-            break;
-        }
-    }
-    eprintln!("climb: goal {:.4}, {} partial builds, {} tunings", f64::from_bits(b.eval.best_so_far.as_ref().unwrap().goal.load(AtomicOrdering::Relaxed)), c.tried, c.tunings);
-    Ok(out)
-}
-
 /// A build at or below `b`'s goal, sought from an empty weapon along the bound's mix; none found says nothing.
 pub fn leap(p: &Prepared, b: &Bounder, legality: &Legality, over: &dyn Fn() -> bool) -> Result<Option<Row>, String> {
-    let mut c = Climb::new(p, b, legality);
+    let mut c = Finder::new(p, b, legality);
     c.left = LEAP_NODES;
     let groups = legality.groups.len();
     Ok(c.better(&mut vec![UNDECIDED; groups], &vec![0; groups], over)?.map(|x| x.1))
 }
 
-/// `climb`, speed only: partial builds per set of slots, the least relative gain a tuning looks for, and the
-/// tunings in a row without a better build that end the search (CI-19 spent 7 s on 800).
-const CLIMB_NODES: u64 = 400;
-const CLIMB_STEP: f64 = 0.001;
-const CLIMB_TUNINGS: u64 = 100;
-/// Its leaps from an empty weapon: the goals as shares of its own, and partial builds per leap.
-const LEAPS: [f64; 8] = [0.8, 0.84, 0.88, 0.91, 0.94, 0.96, 0.98, 0.99];
-const CLIMB_LEAP_NODES: u64 = 100;
+/// The least relative gain `Finder` tunes for: speed only.
+const FIND_STEP: f64 = 0.001;
 /// Partial builds of `leap`.
 const LEAP_NODES: u64 = 300;
 /// Tuning bounds spent on a core per test of `Priced::split`: it costs little where it does not help (S12K).
@@ -2696,7 +2635,7 @@ impl<'a> Search<'a> {
                 pool: &pool,
                 goal_floors: HashMap::new(),
                 priced: None,
-                climb: None,
+                finder: None,
                 ban: no_ban.clone(),
                 no_ban: no_ban.clone(),
                 pinned: &pinned,
