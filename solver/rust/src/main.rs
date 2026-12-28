@@ -4,6 +4,9 @@
 //!    "weights": [["pattern", 0.5], ["camera", 0], ["kick", 0.5]]}
 //! stdout: one result per request: {"id", "ok": true, "loss", "handling", "cost", "components", "mounted"}
 //! or {"id", "ok": false, "error"}. Logs go to stderr. Exit 1 on a model error.
+#[global_allocator]
+static LISTS: solver::alloc::Lists = solver::alloc::Lists;
+
 use solver::bound::{Bounder, Contrib};
 use solver::tune::{best_tuning, loss_ties, Row, TuneStats};
 use solver::boxeval::{Evaluator, Limits};

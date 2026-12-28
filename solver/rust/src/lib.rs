@@ -1,5 +1,6 @@
 //! Rust solver core (spec: .scratch/solver-rebuild/spec.md). Milestone 1: the scoring core that
 //! reproduces the JavaScript calculator bit for bit from an exported model.
+pub mod alloc;
 pub mod bound;
 pub mod boxeval;
 pub mod chart;

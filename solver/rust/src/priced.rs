@@ -39,6 +39,8 @@ const SPLIT: Effort = (24, 2e-5, 40);
 pub type Effort = (usize, f64, usize);
 
 type Part = Vec<(usize, f64, f64)>;
+/// Per node its fixed part, and per control its positions' grid values and parts (`corners`).
+pub type Parts = (Vec<Part>, Vec<Vec<Vec<(f64, Part)>>>);
 
 /// Per part, under one round's prices: its own least value, and with all it carries (NaN: not yet known).
 struct Memo {
@@ -486,6 +488,28 @@ fn tree(q: &Priced, ban: &[u64], must: &[bool], b: &Bounder, s: &mut Session, g:
     me
 }
 
+/// `whole`'s tables per host's group: of its first slots together, and of each slot.
+struct Tables { firsts: Vec<Vec<usize>>, slots: Vec<Vec<usize>> }
+
+/// Of two parts that share the levels, the least sum. A table never rises, so with nothing beside it it stays.
+fn join(w: &mut Vec<f64>, size: usize, x: usize, y: usize) -> usize {
+    if x == 0 || y == 0 { return x + y; }
+    let at = w.len();
+    w.resize(at + size, f64::INFINITY);
+    let (w, out) = w.split_at_mut(at);
+    let y = &w[y..y + size];
+    for (k, &x) in w[x..x + size].iter().enumerate() {
+        if x == f64::INFINITY { continue; }
+        for (o, y) in out[k..].iter_mut().zip(y) { let s = x + y; if s < *o { *o = s; } }
+    }
+    at
+}
+
+/// Of an item with `l` levels, what it carries included.
+fn with(w: &[f64], firsts: &[Vec<usize>], (v, c): (f64, usize), child: Option<usize>, l: usize) -> f64 {
+    if l < c { f64::INFINITY } else { v + child.map_or(0.0, |g| w[firsts[g].last().unwrap() + l - c]) }
+}
+
 fn end(a: f64, lo: f64, hi: f64) -> f64 { if a >= 0.0 { lo } else { hi } }
 fn score(x: &Part, a: &[f64; NF]) -> f64 { x.iter().filter(|q| a[q.0] != 0.0).map(|&(i, lo, hi)| a[i] * end(a[i], lo, hi)).sum() }
 fn take(x: &Part, a: &[f64; NF], z: &mut [f64; NF]) { for &(i, lo, hi) in x { z[i] += end(a[i], lo, hi); } }
@@ -497,6 +521,8 @@ impl Priced {
         let whole = costs.values().all(|c| *c >= 0.0 && c.fract() == 0.0);
         let gcd = |mut a: u64, mut b: u64| { while b > 0 { (a, b) = (b, a % b); } a };
         let step = if whole { costs.values().fold(0, |s, &c| gcd(s, c as u64)) as f64 } else { 0.0 };
+        let (fixed, controls) = b.priced_parts.get_or_init(|| (b.nodes.iter().map(|n| part(&n.fixed)).collect(),
+            b.nodes.iter().map(|n| n.controls.iter().map(|c| corners(c.distinct.iter().map(|&k| (c.grid[k], part(&c.points[k]))).collect())).collect()).collect())).clone();
         Priced {
             step,
             lean: Vec::new(),
@@ -504,8 +530,8 @@ impl Priced {
             sliders: Vec::new(),
             held: Vec::new(),
             warm: Default::default(),
-            fixed: b.nodes.iter().map(|n| part(&n.fixed)).collect(),
-            controls: b.nodes.iter().map(|n| n.controls.iter().map(|c| corners(c.distinct.iter().map(|&k| (c.grid[k], part(&c.points[k]))).collect())).collect()).collect(),
+            fixed,
+            controls,
             cost: p.model.mounts.nodes.iter().map(|n| if matches!(n.default_mounted, crate::model::Ref::Const(v) if v == 0.0) { costs.get(&(n.path.as_str(), n.item.as_str())).copied().unwrap_or(0.0) } else { 0.0 }).collect(),
             choice: p.model.mounts.nodes.iter().map(|n| legality.groups.iter().find(|g| g.path == n.path).and_then(|g| g.choices.iter().position(|c| c.item == n.item)).map_or(0, |c| c + 1)).collect(),
             stock: p.model.mounts.nodes.iter().map(|n| !matches!(n.default_mounted, crate::model::Ref::Const(v) if v == 0.0)).collect(),
@@ -587,28 +613,16 @@ impl Priced {
     /// The least total over whole choices that `most` price levels pay for, those choices, and per open choice the least total
     /// with it held. A price per point instead buys shares of parts: the M16A4 in Detonation took 80,000 nodes at 600 points
     /// and 16,000 at 1,000.
-    fn whole(&self, t: &[Vec<Slot>], a: &[f64; NF], memo: &mut Memo, sure: &[(i64, i64); MAX_MAINS], most: usize, step: f64) -> (f64, [f64; NF], Picks, Vec<(usize, usize, f64)>) {
+    fn whole(&self, t: &[Vec<Slot>], a: &[f64; NF], memo: &mut Memo, sure: &[(i64, i64); MAX_MAINS], most: usize) -> (f64, [f64; NF], Picks, Tables) {
         let size = most + 1;
         // Tables by levels spent at most, all in one buffer, each named by where it starts; the first is all 0.
         let mut w = std::mem::take(&mut memo.tables);
         w.clear();
         w.resize(size, 0.0);
-        // Of two parts that share the levels, the least sum. A table never rises, so with nothing beside it it stays.
-        let join = |w: &mut Vec<f64>, x: usize, y: usize| -> usize {
-            if x == 0 || y == 0 { return x + y; }
-            let at = w.len();
-            w.resize(at + size, f64::INFINITY);
-            let (w, out) = w.split_at_mut(at);
-            for k in 0..size { for (o, y) in out[k..].iter_mut().zip(&w[y..y + size]) { *o = o.min(w[x + k] + y); } }
-            at
-        };
-        // A part's own value with its price, and its levels.
-        let part = |s: &Slot, n: usize| { let c = if s.open { (self.cost[n] / step).round() as usize } else { 0 }; (memo.own[n] + a[COST] * c as f64 * step, c) };
+        let part = |s: &Slot, n: usize| self.priced_part(s, n, a, &memo.own);
         // Per host's group: the tables of its first slots, and of each slot.
         let mut firsts: Vec<Vec<usize>> = vec![Vec::new(); t.len()];
         let mut slots: Vec<Vec<usize>> = vec![Vec::new(); t.len()];
-        // Of an item with `l` levels, what it carries included.
-        let with = |w: &[f64], firsts: &[Vec<usize>], (v, c): (f64, usize), child: Option<usize>, l: usize| if l < c { f64::INFINITY } else { v + child.map_or(0.0, |g| w[firsts[g].last().unwrap() + l - c]) };
         // Hosts come before what they carry.
         for g in (0..t.len()).rev() {
             firsts[g].push(0);
@@ -619,12 +633,12 @@ impl Priced {
                     let own = part(s, n);
                     for l in own.1..size { w[table + l] = w[table + l].min(with(&w, &firsts, own, child, l)); }
                 }
-                let next = join(&mut w, *firsts[g].last().unwrap(), table);
+                let next = join(&mut w, size, *firsts[g].last().unwrap(), table);
                 firsts[g].push(next);
                 slots[g].push(table);
             }
         }
-        let (mut z, mut picks, mut held) = ([0.0; NF], Picks::default(), Vec::new());
+        let (mut z, mut picks) = ([0.0; NF], Picks::default());
         let total = w[firsts[0].last().unwrap() + most];
         let mut todo = if total.is_finite() { vec![(0, most)] } else { Vec::new() };
         while let Some((g, mut l)) = todo.pop() {
@@ -645,20 +659,36 @@ impl Priced {
                 }
             }
         }
+        memo.tables = w;
+        (total, z, picks, Tables { firsts, slots })
+    }
+
+    /// A part's own value with its price, and its levels.
+    fn priced_part(&self, s: &Slot, n: usize, a: &[f64; NF], own: &[f64]) -> (f64, usize) {
+        let c = if s.open { (self.cost[n] / self.step).round() as usize } else { 0 };
+        (own[n] + a[COST] * c as f64 * self.step, c)
+    }
+
+    /// After `whole`: per open choice the least total with it held.
+    fn held_totals(&self, t: &[Vec<Slot>], a: &[f64; NF], memo: &mut Memo, most: usize, total: f64, Tables { firsts, slots }: &Tables) -> Vec<(usize, usize, f64)> {
+        let size = most + 1;
+        let mut w = std::mem::take(&mut memo.tables);
+        let part = |s: &Slot, n: usize| self.priced_part(s, n, a, &memo.own);
+        let mut held = Vec::new();
         // Per group: the least total of all that is not below it.
         let mut outside: Vec<Option<usize>> = vec![None; t.len()];
         if total.is_finite() { outside[0] = Some(0); }
         for g in 0..t.len() {
             let Some(mut left) = outside[g] else { continue };
             let mut after = vec![0];
-            for &table in slots[g].iter().skip(1).rev() { let next = join(&mut w, *after.last().unwrap(), table); after.push(next); }
+            for &table in slots[g].iter().skip(1).rev() { let next = join(&mut w, size, *after.last().unwrap(), table); after.push(next); }
             for (s, &table) in t[g].iter().zip(&slots[g]) {
-                let rest = join(&mut w, left, after.pop().unwrap());
+                let rest = join(&mut w, size, left, after.pop().unwrap());
                 if s.open { held.push((s.decision, 0, if s.sure { w[rest + most] } else { total })); }
                 for &(n, child) in &s.items {
                     let own = part(s, n);
                     if s.open {
-                        let x = (own.1..size).map(|l| w[rest + most - l] + with(&w, &firsts, own, child, l)).fold(f64::INFINITY, f64::min);
+                        let x = (own.1..size).map(|l| w[rest + most - l] + with(&w, firsts, own, child, l)).fold(f64::INFINITY, f64::min);
                         held.push((s.decision, self.choice[n], x));
                         if self.stock[n] { held.push((s.decision, 0, x)); }
                     }
@@ -667,11 +697,11 @@ impl Priced {
                         for l in 0..size { w.push(if l < own.1 { f64::INFINITY } else { w[rest + l - own.1] + own.0 }); }
                     }
                 }
-                left = join(&mut w, left, table);
+                left = join(&mut w, size, left, table);
             }
         }
         memo.tables = w;
-        (total, z, picks, held)
+        held
     }
 
     /// `refutes` for a node whose sliders the mix sets at several positions at once: each such slider's range is cut there and
@@ -956,7 +986,9 @@ impl Priced {
                         let (gx, gy) = mix.prices(&e, &w);
                         let mut gt = [0.0; MAX_MAINS];
                         let total = totals(&at);
-                        for c in &curves { gt[c.1] += gy[c.0] * segment(&hulls[c.1], c.1, total[c.1]).iter().map(|&(i, _, d)| c.2[i] * d).sum::<f64>(); }
+                        let mut seg = [[(0, 0.0, 0.0); 3]; MAX_MAINS];
+                        for k in 0..mains { seg[k] = segment(&hulls[k], k, total[k]); }
+                        for c in &curves { gt[c.1] += gy[c.0] * seg[c.1].iter().map(|&(i, _, d)| c.2[i] * d).sum::<f64>(); }
                         let worth = |q: &Point| (0..nv).map(|v| gx[v] * q.x[v] + if vars[v].one_plus.is_none() { gy[v] * q.y[v] } else { 0.0 }).sum::<f64>()
                             + (0..mains).map(|k| gt[k] * (q.total[k] + count(k, at.laser[k]).1 * q.laser[k])).sum::<f64>() + money(&w, at.cost) * q.cost;
                         let (mut to, mut from) = ((f64::INFINITY, 0), (f64::NEG_INFINITY, 0));
@@ -1029,10 +1061,10 @@ impl Priced {
                 let mut picks = Picks::default();
                 bound += score(&self.weapon, &a);
                 let mut least = self.least(root, &a, &t, &mut memo, Some((&mut y, &mut picks)), &lasers);
-                let mut totals = None;
+                let mut tables = None;
                 if paid && y[COST] > b.budget - selected {
-                    let (x, z, chosen, held) = self.whole(&t, &a, &mut memo, &lasers, levels, self.step);
-                    (least, y, picks, totals) = (x, z, chosen, Some(held));
+                    let (x, z, chosen, made) = self.whole(&t, &a, &mut memo, &lasers, levels);
+                    (least, y, picks, tables) = (x, z, chosen, Some(made));
                 }
                 let known = bound;
                 bound += least;
@@ -1042,6 +1074,7 @@ impl Priced {
                     self.warm = (slots.clone(), at);
                     continue 'piece;
                 }
+                let totals = tables.map(|x| self.held_totals(&t, &a, &mut memo, levels, least, &x));
                 // The same total with one choice held: above 0, no completion has it. `kept`: another host's copy may stay.
                 let (mut out, mut kept) = (vec![0u64; ban.len()], vec![0u64; ban.len()]);
                 for &(d, c, x) in totals.iter().flatten().filter(|x| x.1 < 64) {

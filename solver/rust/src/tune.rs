@@ -971,7 +971,8 @@ fn key_text(v: f64) -> String {
 /// Grid indices with distinct contributions: of each set of identical contributions, the index whose key text
 /// sorts first, in grid order of first occurrence.
 pub fn distinct_positions(grid: &[f64], points: &[Contrib]) -> Vec<usize> {
-    let mut seen: HashMap<Vec<u64>, usize> = HashMap::new();
+    // Ordered, not hashed: most positions differ in the first few numbers of hundreds.
+    let mut seen: std::collections::BTreeMap<Vec<u64>, usize> = Default::default();
     let mut groups: Vec<usize> = Vec::new();
     for k in 0..grid.len() {
         let bits = points[k].bits();

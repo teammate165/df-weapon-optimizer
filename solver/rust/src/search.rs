@@ -2722,7 +2722,7 @@ impl<'a> Search<'a> {
                 }
                 // WebAssembly has no threads: one worker bounds them here.
                 let bounded: Vec<Vec<(Node, bool)>> = if threads == 1 { vec![again(&mut workers[0], &todo)] } else { std::thread::scope(|scope| {
-                    let jobs: Vec<_> = workers.iter_mut().zip(todo.chunks(chunk)).map(|(w, part)| scope.spawn(move || again(w, part))).collect();
+                    let jobs: Vec<_> = workers.iter_mut().zip(todo.chunks(chunk)).map(|(w, part)| scope.spawn(move || { let out = again(w, part); crate::alloc::give_back(); out })).collect();
                     // A lost part would be missing from the proof.
                     jobs.into_iter().map(|j| j.join().expect("bounding the saved nodes")).collect()
                 }) };
@@ -2771,9 +2771,11 @@ impl<'a> Search<'a> {
             if workers.len() == 1 {
                 workers[0].work();
             } else {
+                // What the last search's threads left on this one.
+                crate::alloc::give_back();
                 std::thread::scope(|scope| {
                     for w in workers.iter_mut() {
-                        scope.spawn(move || w.work());
+                        scope.spawn(move || { w.work(); crate::alloc::give_back(); });
                     }
                 });
             }

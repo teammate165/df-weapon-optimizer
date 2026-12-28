@@ -656,6 +656,8 @@ pub struct Bounder {
     /// the loss unchanged wherever every loss mapping is constant over the main's range (`Bounder::node`).
     node_main_only: Vec<bool>,
     table_main_only: Vec<Vec<bool>>,
+    /// `Priced`'s form of the parts and slider positions, made once for all of its searches.
+    pub(crate) priced_parts: std::sync::OnceLock<crate::priced::Parts>,
 }
 
 /// The fold fields a model operation writes, mapped to scored targets and relevant mains.
@@ -1041,6 +1043,7 @@ impl Bounder {
             relevant_mains: router.mains.len(),
             weapon,
             root_table: None,
+            priced_parts: Default::default(),
             goal_values: None,
             skip: None,
             per_slot_only: false,
