@@ -328,6 +328,23 @@ const checks = {
     assert.deepEqual(await picks(), before);
   },
 
+  async 'a quick reload does not flash the page'({open}) {
+    const page = await open();
+    await settled(page);
+    await page.click('#builder-tab');
+    await page.click('[data-slot="5"]');
+    await page.waitForSelector('#parts-list [data-part]');
+    const frames = await page.evaluate(async () => {
+      const seen = [], look = () => seen.push([document.body.getAttribute('aria-busy'), getComputedStyle(document.querySelector('#reset')).opacity, document.querySelector('#status').textContent]);
+      document.querySelector('#allow-legacy').click();
+      look();
+      while (document.body.getAttribute('aria-busy') === 'true') { await new Promise(requestAnimationFrame); look(); }
+      return seen;
+    });
+    assert.equal(frames[0][0], 'true', 'the build reloads');
+    assert.deepEqual(frames.filter(([, opacity, status]) => opacity !== '1' || status), []);
+  },
+
   async 'fields a gun has no use for are hidden'({open}) {
     const page = await open();
     await gun(page, 'Compound Bow');

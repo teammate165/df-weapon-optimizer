@@ -138,8 +138,7 @@ button {
 input {
   background: var(--field);
 }
-input[type=range],
-input[type=checkbox] {
+input[type=range] {
   padding: 0;
   accent-color: var(--accent);
   cursor: pointer;
@@ -159,6 +158,29 @@ button[aria-pressed=true] {
 :is(button,input,select):disabled {
   opacity: .45;
   cursor: default;
+}
+/* Every control is off while the page loads something. Fade them only when that takes a while, so quick loads do not flash. */
+[aria-busy=true] :is(button,input,select):disabled {
+  transition: opacity .15s .3s;
+}
+/* A checkbox is the same box as a fire-rate row's. */
+input[type=checkbox] {
+  appearance: none;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--control-line);
+  border-radius: 3px;
+  background: var(--field);
+  cursor: pointer;
+}
+input[type=checkbox]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 3px var(--accent-tint);
 }
 button.primary {
   border-color: var(--accent);
@@ -490,12 +512,6 @@ main {
   color: var(--muted);
   font-size: 12px;
   cursor: pointer;
-}
-.legacy-toggle input {
-  width: 15px;
-  min-height: 0;
-  height: 15px;
-  margin: 0;
 }
 .browse-list {
   flex: 1;
@@ -1591,13 +1607,6 @@ main {
   gap: 7px;
   margin: 4px 0;
   cursor: pointer;
-}
-.check-row input {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  min-height: 0;
-  margin: 0;
 }
 .optimizer-weight {
   display: grid;

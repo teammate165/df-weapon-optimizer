@@ -95,9 +95,11 @@ document.addEventListener('error',event=>{if(event.target.tagName==='IMG')event.
 async function evaluate({reset=false}={}){
  cancelLiveCalibration();
  clearPreview();if(reset){state.appliedObjective=null;state.config=[];state.tunes={};state.locks.clear();forbiddenParts.clear();state.slot=null;}
- setBusy(true);status(t('Loading the build…'));
- try{const model=await api('evaluate',equippedRequest());adopt(model);status('');}
- catch(error){if(state.model){state.config=structuredClone(state.model.build.config);state.tunes=structuredClone(state.model.tunes);$('mode').value=state.model.stats.mode;$('weapon').value=state.model.stats.weaponId;$('shots').value=state.model.stats.current.recoil.adsTrajectory.length;render();}status(t(error.message),true);}
+ // A quick load says nothing, so the page does not flicker.
+ const slow=setTimeout(()=>status(t('Loading the build…')),300);
+ setBusy(true);status('');
+ try{const model=await api('evaluate',equippedRequest());clearTimeout(slow);adopt(model);status('');}
+ catch(error){clearTimeout(slow);if(state.model){state.config=structuredClone(state.model.build.config);state.tunes=structuredClone(state.model.tunes);$('mode').value=state.model.stats.mode;$('weapon').value=state.model.stats.weaponId;$('shots').value=state.model.stats.current.recoil.adsTrajectory.length;render();}status(t(error.message),true);}
  finally{setBusy(false);}
 }
 function adopt(model){
