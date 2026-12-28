@@ -36,9 +36,9 @@ From top to bottom:
 
 The "Keep the fire rate" switch goes (user). The search never adds a fire-rate part by itself; it uses those the player picked.
 
-**How picks work.** A pick equips the part and keeps its slot, so the panel shows the build's own state and nothing is stored twice. Un-picking restores the stock part and releases the slot.
+**How picks work.** A fire-rate part or a sight equips the part and keeps its slot, so the panel shows the build's own state and nothing is stored twice. Un-picking restores the stock part and releases the slot.
 
-**Magazines of one size.** 17 guns have several. For the stock size, the other sizes are excluded and the search chooses. For any other size with several magazines, a second row asks which one, with their stat changes, because the search cannot yet be told "any 60-round magazine".
+**Magazines of one size.** 17 guns have several. A size means any magazine of that size: the search chooses between them (user). This needs a new search rule, "mount exactly one of these parts", beside the one behind Suppressed only. A size therefore equips nothing until the result is applied.
 
 ## Results
 
@@ -61,7 +61,7 @@ The "Keep the fire rate" switch goes (user). The search never adds a fire-rate p
 ## Top bars
 
 - **Site bar:** name, the two tabs, then Import code, Saved builds and About as plain buttons.
-- **Gun bar**, over the gun: five equal columns (damage, fire rate, velocity, magazine, range), the budget with a fill bar (red when over; the price in Operations; "No limit" in Warfare), Weapon / Recoil, and "Reset build". It is the same on both tabs.
+- **Gun bar**, over the gun: five equal columns (damage, fire rate, velocity, magazine, range), the budget with a fill bar (red when over; the price in Operations; "No limit" in Warfare), Weapon / Recoil, and "Reset build". It is the same on both tabs and never changes height: the preview message and errors sit under the gun, not in the bar.
 
 ## Performance
 
@@ -97,11 +97,11 @@ Each card shows its total and two rows. "Show all stats" shows the rest, and the
 
 ## Outside `builder/`
 
-The page needs each fire-rate part's slot, required parent, fire rate and firing mode. The cleanest source is a new field in the `evaluate` answer (`tools/builder_model.mjs`), which belongs to the coordinator: ask first.
+The magazine rule goes into the shared model and checks in `tools/` (asked 2026-12-28); the Rust solver should not change. The page also needs each fire-rate part's slot, required parent, fire rate and firing mode. The cleanest source is a new field in the `evaluate` answer (`tools/builder_model.mjs`), also the coordinator's (asked).
 
 ## Checks
 
-- Browser tests, written first: a press on a card's stat text selects the part; changing the gun on either tab stays there, and every gun's name fits on one line; fire-rate picks combine, swap and bring a required part (CI-19, QCQ171, M700, SVCH); a picked part is in the result; hidden rows on the Compound Bow; card changes for barrels and magazines; the checklist matches the result; one primary button at a time.
+- Browser tests, written first: a press on a card's stat text selects the part; changing the gun on either tab stays there, and every gun's name fits on one line; fire-rate picks combine, swap and bring a required part (CI-19, QCQ171, M700, SVCH); a picked part is in the result; hidden rows on the Compound Bow; card changes for barrels and magazines; a chosen magazine size gives the same best build as trying each magazine of that size; the gun bar keeps its height with a preview; the checklist matches the result; one primary button at a time.
 - Layout at 1920, 1440, 1366, 1024 and 390 px wide: nothing clipped, no sideways scroll.
 - `python tools/run_tests.py --changed` and `--browser`.
 - The user tries it in a local preview.
