@@ -1863,6 +1863,35 @@ main {
 .solution-price {
   margin-top: 8px;
 }
+/* Under open settings a result still says which gun and mode it is for; folded, the line above says it. */
+.solution-for {
+  display: block;
+}
+#find-done:not([hidden])~#results .solution-for {
+  display: none;
+}
+.result-gains {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.result-gains li {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto 40px;
+  gap: 9px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.result-gains em {
+  font-style: normal;
+  text-align: right;
+}
+.build-list {
+  margin-top: 12px;
+}
+.build-list>summary {
+  cursor: pointer;
+}
 /* The build as a list to follow in the game. */
 .build-parts {
   display: grid;
@@ -1903,6 +1932,7 @@ main {
 }
 .solution-actions {
   display: flex;
+  margin-top: 12px;
   gap: 8px;
 }
 .solution-actions>button {

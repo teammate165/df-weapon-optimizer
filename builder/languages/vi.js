@@ -1,6 +1,10 @@
 // Vietnamese: each English text of the page and its translation. Guns, parts and the game's own words come from
 // data/client_names_vi.json instead. Keep the {gaps}; tests/languages.mjs lists missing and unused texts.
 export default {
+  'Compared with the stock gun': 'So với súng gốc',
+  'Price {price} of {limit}': 'Giá {price} trên {limit}',
+  'Price {price}, {percent}% over your budget of {limit}': 'Giá {price}, vượt {percent}% ngân sách {limit}',
+  'Parts list ({n}), to follow in the game': 'Danh sách phụ kiện ({n}), để lắp trong game',
   'Tier {tier}, mod budget {price}': 'Bậc {tier}, điểm cải tạo {price}',
   'Largest': 'Tối đa',
   'per shot': 'mỗi phát',
@@ -140,7 +144,6 @@ export default {
   'Gun {gun} + attachments {parts}': 'Súng {gun} + phụ kiện {parts}',
   'Apply build': 'Áp dụng',
   'Save build': 'Lưu cấu hình',
-  'Parts of this build': 'Phụ kiện của cấu hình này',
   'No other build': 'Không có cấu hình khác',
   'The search did not finish': 'Tìm kiếm chưa xong',
   'No matching build': 'Không có cấu hình phù hợp',

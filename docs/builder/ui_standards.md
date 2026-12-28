@@ -64,7 +64,7 @@ The design and its reasons: [intuitive workflow](../superpowers/specs/2026-12-28
 - **Folding:** `foldSettings(false)` runs when results arrive: the settings become `#find-picks` and **Change**. `clearResults()` reopens them.
 - **Generate and Cancel** live in `.opt-footer`, fixed to the bottom of the panel.
 - **Progress** renders as `.search-progress`: a headline, a `<progress>` bar and the detailed counters. An exact search fills the bar against its time budget. Coordinate passes can stop early, so their bar is indeterminate.
-- **Results:** price and proof first, then the part list to follow in the game (`#build-parts`). Totals are under Performance only; scores and solver facts go in **Search details**.
+- **Results** say what the tiles do not: the proof, what the build gains and gives up against the stock gun (`#result-gains`, the points Performance displays), the price against the budget (up to 5% over is allowed, so it is never shown as an error), then Apply. The part list to follow in the game is folded, open on phones; scores and solver facts go in **Search details**.
 - **Solution preview:** on Find a build, the selected result fills the workbench tiles (`solutionModel()`), changed tiles are outlined, `#solution-badge` says the build is not equipped, and the budget in the gun bar is the previewed one. Edit by hand always shows the equipped build.
 - **Wording:** the search *keeps* slots (blue, `--keep`) and *excludes* parts (red). Do not use "lock" in UI text.
 

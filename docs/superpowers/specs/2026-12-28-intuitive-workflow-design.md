@@ -45,9 +45,9 @@ The "Keep the fire rate" switch goes (user). The search never adds a fire-rate p
 - The settings fold to the gun, the picks and "Change".
 - Up to three builds in Detonation, as buttons with their price: Max, Balanced, Min.
 - The proof label, with a short explanation. Mode names in words, not "BD".
-- **Part checklist**: one line per part, in slot order, with its tuning values, to follow while building in the game.
+- **Part checklist**: one line per part, in slot order, with its tuning values, to follow while building in the game. Folded except on phones: the tiles show the same parts (user, 2026-12-29).
 - Apply build, Save build. Relative score and search figures move into "Search details".
-- The four stat totals leave this card. They were *effective* points while Performance shows the points the game *displays*, so one build read Control 69 and 73. Performance already previews the build.
+- The four stat totals are the points Performance *displays*, each against the stock gun (user, 2026-12-29). The old card showed *effective* points, so one build read Control 69 and 73.
 
 ## Edit by hand (the second tab, today's Builder)
 

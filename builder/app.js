@@ -629,7 +629,7 @@ function updateOptimizerSummaries(){
  const mode=$('mode').value,budget=mode==='sol'?[t('Budget {price}',{price:fmt(Number($('budget-0').value),0)})]:[];
  $('find-picks').textContent=[modeName(mode),goalName(),...budget,...short].join(', ');
 }
-function foldSettings(open){$('find-settings').hidden=!open;$('find-done').hidden=open;if(open)findBuild.render();$('optimizer-panel').scrollTop=0;}
+function foldSettings(open){$('find-settings').hidden=!open;$('find-done').hidden=open;$('search-says').hidden=!open;if(open)findBuild.render();$('optimizer-panel').scrollTop=0;}
 $('change-settings').onclick=()=>{foldSettings(true);$('choose-weapon').focus();};
 function conflictText(list){
  const second=list.find((_,i)=>familyConflict(list.slice(0,i+1)));if(!second)return '';
@@ -723,7 +723,7 @@ $('generate').onclick=async()=>{
   }
   // Low Recoil's Max is the quick build; the lowest recoil itself is Custom's Perceived recoil (user, 2026-12-26).
   const results=result.results.some(row=>row.label==='Quick')?result.results.filter(row=>row.label!=='Max').map(row=>row.label==='Quick'?{...row,label:'Max'}:row):result.results;
-  state.results={...result,results,request:r,elapsed_ms:Date.now()-started};state.resultIndex=0;
+  state.results={...result,results,request:r,total_budget:Number($('budget-0').value),elapsed_ms:Date.now()-started};state.resultIndex=0;
   clearInterval(progress);renderResults();foldSettings(false);
   const incomplete=result.solver?.exhausted===false;
   status(r.stat_limits&&!match?noMatch:t(result.solver?.interrupted?'Search stopped. These are the best builds found so far.':incomplete?'Time ran out. These are the best builds found so far.':'Search complete.'));
@@ -778,7 +778,7 @@ function renderResults(){
  const picker=rows.length>1?`<div class="result-picker strip">${ordered.map(({r,i})=>`<button type="button" data-result="${i}" aria-pressed="${state.resultIndex===i}">${esc(t(solutionName(r)))}<small>${esc(price(r))}</small></button>`).join('')}</div>`:'';
  const gap=row.proof==='Best found'&&Number.isFinite(row.gap)?` (${t('gap {gap}',{gap:fmt(row.gap,row.label==='Min'?0:4)})})`:'';
  const meaning=row.proof==='Proven optimal'?'Every legal build was checked: none does better.':row.proof?.startsWith('Certified')?'Every legal build was checked.':'The best build found before the search ended. A better one may exist.';
- const context=`<p class="solution-context">${esc(name(run.weapon_id))}, ${esc(modeName(run.mode))}, ${esc(t(solutionName(row)))}${row.proof?`<br><strong>${esc(t(row.proof)+gap)}</strong> <span>${esc(t(meaning))}</span>`:''}</p>`;
+ const context=`<p class="solution-context"><span class="solution-for">${esc(name(run.weapon_id))}, ${esc(modeName(run.mode))}</span>${row.proof?`<strong>${esc(t(row.proof)+gap)}</strong> <span>${esc(t(meaning))}</span>`:''}</p>`;
  const cap=run.pattern_constraint;
  const pattern=cap?`<p class="helper" id="pattern-constraint-result">${row.status==='best_found'?`${fmt(row.components.pattern)} / `:''}${fmt(cap.maximum)}</p>`:'';
  // Custom: each priority-list entry's exact value, in list order.
@@ -796,7 +796,14 @@ function renderResults(){
  const details=`<details class="search-details"><summary>${esc(t('Search details, {time} s',{time:fmt(run.elapsed_ms/1000,1)}))}</summary>${score}${round?.level?allRound:''}${versus}${quick}${pattern}${solver}</details>`;
  const split=total&&found?`<p class="helper">${esc(t('Gun {gun} + attachments {parts}',{gun:fmt(weapon.price,0),parts:fmt(row.cost,0)}))}</p>`:'';
  const reason=t(row.reason??'');
- $('results').innerHTML=picker+context+(round&&!round.level?allRound:'')+note+(found?`<div class="solution-actions"><button type="button" class="primary" data-apply="${state.resultIndex}">${esc(t('Apply build'))}</button><button type="button" class="solution-save" id="save-result-build">${esc(t('Save build'))}</button></div>${rows.length>1?'':`<p class="solution-price">${price(row)&&esc(t('Price {price}',{price:price(row)}))}</p>`}${split}${custom}${renderedDetailedLimits(row,run.stat_limits)}<ol id="build-parts" class="build-parts" aria-label="${esc(t('Parts of this build'))}"></ol>`:`<h3>${esc(t(row.status==='unavailable'?'No other build':row.status==='unresolved'?'The search did not finish':'No matching build'))}</h3><p class="helper">${esc(reason)}</p>`)+details;
+ // Operations: the typed budget, which a build may pass a little (attachmentBudget). Detonation: the gun's mod budget.
+ const limit=total?run.total_budget:weapon?.tier?.gunsmithLimit,paid=total?row.cost+weapon.price:row.cost,over=100*(paid/limit-1);
+ const priceText=!price(row)?'':!Number.isFinite(row.cost)||!Number.isFinite(limit)?t('Price {price}',{price:price(row)}):over>0?t('Price {price}, {percent}% over your budget of {limit}',{price:price(row),percent:fmt(over,1),limit:fmt(limit,0)}):t('Price {price} of {limit}',{price:price(row),limit:fmt(limit,0)});
+ const gains=`<h3>${esc(t('Compared with the stock gun'))}</h3><ul id="result-gains" class="result-gains"></ul>`;
+ // The tiles already show the parts, except on a phone, where they are on another screen.
+ const parts=`<details id="build-list" class="build-list" ${state.partsOpen??matchMedia('(max-width:760px)').matches?'open':''}><summary>${esc(t('Parts list ({n}), to follow in the game',{n:row.config?.length??0}))}</summary><ol id="build-parts" class="build-parts"></ol></details>`;
+ $('results').innerHTML=picker+context+(round&&!round.level?allRound:'')+note+(found?`${gains}${rows.length>1&&!total?'':`<p class="solution-price">${esc(priceText)}</p>`}${split}${custom}${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button type="button" class="primary" data-apply="${state.resultIndex}">${esc(t('Apply build'))}</button><button type="button" class="solution-save" id="save-result-build">${esc(t('Save build'))}</button></div>${parts}`:`<h3>${esc(t(row.status==='unavailable'?'No other build':row.status==='unresolved'?'The search did not finish':'No matching build'))}</h3><p class="helper">${esc(reason)}</p>`)+details;
+ if(found){$('build-list').ontoggle=event=>{state.partsOpen=event.target.open;};}
  document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);renderResults();});
  const apply=$('results').querySelector('[data-apply]');setGenerateAction(Boolean(apply));
  if(apply)apply.onclick=()=>{
@@ -811,12 +818,21 @@ function renderResults(){
  if(scoreButton){const explain=()=>scoreInfo.show(scoreButton,`<strong>${esc(t('Relative score'))}</strong><p>${esc(t('How much better this build does at {goal} than the stock gun, which scores 0. Higher is better. It is not one of the game\'s stats.',{goal:goalName()}))}</p>`);
   scoreButton.onmouseenter=explain;scoreButton.onfocus=explain;scoreButton.onclick=explain;scoreButton.onmouseleave=hideAccuracyInfo;scoreButton.onblur=hideAccuracyInfo;}
  if(state.tab==='optimizer')previewSolution(run,row);
+ renderGains();
  if($('save-result-build'))$('save-result-build').onclick=()=>showSavedBuilds({weapon_id:run.weapon_id,mode:run.mode,config:structuredClone(row.config),tunes:structuredClone(row.tunes),shot_count:run.request?.shot_count??20,locked_slots:run.request?.locked_slots??(run.request?.fixed??[]).map(f=>f.slotPath),...objectiveRequest(run.request??run)},solutionName(row));
 }
 
+// What the build gains and gives up: Performance's points. The rows are there before the numbers, so nothing below them moves.
+function renderGains(){
+ const list=$('result-gains'),stats=state.solutionPreview?.model.stats;if(!list)return;
+ list.innerHTML=majorStatGroups.map(({title,key})=>{
+  const from=stats?.base.panel[key],to=stats?.current.panel[key],change=to-from;
+  return `<li><span>${esc(t(title))}</span><span>${stats?`${fmt(from,0)} → ${fmt(to,0)}`:'…'}</span><em class="${change<0?'loss':change>0?'benefit':''}">${stats?(change>0?'+':'')+fmt(change,0):''}</em></li>`;
+ }).join('');
+}
 // The result as a list to follow in the game: one line per part, a part before what mounts on it, with its tuning.
 function renderChecklist(){
- const list=$('build-parts'),model=state.solutionPreview?.model;if(!list||!model)return;
+ const list=$('build-parts'),model=state.solutionPreview?.model;renderGains();if(!list||!model)return;
  const slots=new Map(model.build.slots.map(slot=>[slot.slotPath,slot]));
  const rank=path=>path.split('/').map((_,i,parts)=>{const slot=slots.get(parts.slice(0,i+1).join('/'));return slotRank(slot?displaySocket(slot):0);});
  const parts=model.build.mounted.filter(part=>part.source==='equipped').map(part=>({...part,rank:rank(part.slotPath)}))

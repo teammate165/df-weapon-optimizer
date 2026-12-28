@@ -1,6 +1,10 @@
 // Simplified Chinese: each English text of the page and its translation. Guns, parts and the game's own words come from
 // data/client_names_zh-Hans.json instead. Keep the {gaps}; tests/languages.mjs lists missing and unused texts.
 export default {
+  'Compared with the stock gun': '与原枪相比',
+  'Price {price} of {limit}': '价格 {price} / {limit}',
+  'Price {price}, {percent}% over your budget of {limit}': '价格 {price}，超出预算 {limit} 的 {percent}%',
+  'Parts list ({n}), to follow in the game': '配件清单（{n}），供游戏内照装',
   'Tier {tier}, mod budget {price}': '{tier}级，改装点数 {price}',
   'Largest': '最大',
   'per shot': '每发',
@@ -138,7 +142,6 @@ export default {
   'Gun {gun} + attachments {parts}': '枪 {gun} + 配件 {parts}',
   'Apply build': '应用配装',
   'Save build': '保存配装',
-  'Parts of this build': '此配装的配件',
   'No other build': '没有其他配装',
   'The search did not finish': '搜索未完成',
   'No matching build': '没有符合的配装',

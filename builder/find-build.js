@@ -210,6 +210,7 @@ export function createFindBuild(page) {
     says() {
       const chosen = sight(), long = [], short = [];
       if (offer?.fire.length) long.push(t('Keeps {rate} rpm.', {rate: fmt(page.build().rpm, 0)}));
+      if (offer?.fire.length) short.push(t('{rate} rpm', {rate: fmt(page.build().rpm, 0)}));
       short.push(...picks().map(option => page.names.short(option.itemId)));
       const kept = offer?.sizeSlots.some(path => page.build().locks.has(path));
       if (sizes().length > 1) long.push(size !== null ? t('{n} rounds.', {n: size}) : kept ? t('Keeps your magazine.') : t('Any magazine.'));

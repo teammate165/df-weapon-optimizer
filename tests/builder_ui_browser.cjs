@@ -323,8 +323,21 @@ const tileLayout = () => {
     assert.equal(await page.$eval('.search-details', d => d.open), false);
     assert.match(await page.textContent('.search-details summary'), /^Search details, [\d.]+ s$/);
     assert.match(await page.textContent('.solution-context'), /Proven optimal|Best found/);
-    await page.waitForSelector('#build-parts li');
-    assert.equal(await page.$('#results .stat-overview, #results dl'), null, 'the totals are under Performance only');
+    // What the build gains and gives up: the points Performance shows, against the stock gun. The top line names the picks once.
+    await page.waitForSelector('#build-parts li', {state: 'attached'});
+    const gains = await page.$$eval('#result-gains li', rows => rows.map(row => [...row.children].map(e => e.textContent)));
+    const performance = await page.$$eval('#stats .stat-overview', cards => cards.map(card => [card.querySelector('h3').textContent, card.querySelector('.overview-title>strong').firstChild.textContent, card.querySelector('.delta').textContent]));
+    assert.deepEqual(gains.map(([label, points, change]) => [label, points.split(' → ')[1], change]), performance);
+    assert.deepEqual(gains.map(([, points, change]) => points.split(' → ').map(Number).reduce((from, to) => Math.abs(to - from - Number(change)) <= 1)), [true, true, true, true]);
+    assert.deepEqual([await page.isVisible('#search-says'), await page.isVisible('.solution-for')], [false, false], 'nothing said twice');
+    assert.match(await page.textContent('#find-picks'), /\d+ rpm/);
+    // The parts are on the tiles; the list to follow in the game is one press away, and stays open for the next build.
+    assert.equal(await page.isVisible('#build-parts'), false);
+    await page.click('#build-list summary');
+    assert.equal(await page.$$eval('#build-parts li', rows => rows.length), Number((await page.textContent('#build-list summary')).match(/\d+/)[0]));
+    if (await page.$('[data-result][aria-pressed=false]')) await page.click('[data-result][aria-pressed=false]');
+    assert(await page.isVisible('#build-parts'));
+    await page.click('#build-list summary');
     await page.waitForFunction(() => document.querySelector('#gun-canvas').classList.contains('solution-preview'));
     assert(await page.$$eval('#gun-canvas .slot-tile.changed', tiles => tiles.length) > 0, 'previewed attachments shown on tiles');
     // A full build adds sockets (the stock's cheek rest) that the default build lacks.
@@ -403,7 +416,7 @@ const tileLayout = () => {
     await pickGoal(ops, 'recoil');
     assert.equal(await ops.textContent('label[for="budget-0"]'), 'Budget');
     assert.equal(await ops.inputValue('#budget-0'), '500000');
-    assert.equal(await ops.textContent('#budget-help'), 'Includes the weapon');
+    assert.equal(await ops.textContent('#budget-help'), 'Includes the weapon. Builds may go 5% over, as prices move.');
     await ops.click('#generate');
     await ops.waitForSelector('.result-picker', {timeout: 60000});
     assert.deepEqual(await ops.$$eval('.result-picker button', b => b.map(x => x.firstChild.textContent)), ['Max', 'Alternate 1', 'Alternate 2']);
@@ -413,12 +426,32 @@ const tileLayout = () => {
       const total = number(await ops.textContent(`[data-result="${index}"] small`));
       const [weapon, parts] = (await ops.$$eval('#results > .helper', all => all.map(p => p.textContent).find(text => text.startsWith('Gun ')))).split('+').map(number);
       assert(weapon > 0 && weapon + parts === total && total <= 500000, `${weapon} + ${parts} = ${total}`);
+      assert.equal(await ops.textContent('.solution-price'), `Price ${total.toLocaleString('en-US')} of 500,000`);
       const versus = await ops.$('#alternate-result');
       assert.equal(Boolean(versus), index > 0);
       const quick = await ops.$('#quick-result');
       assert.match(await quick.textContent(), /^Recoil feels -?[\d.]+% stronger than the lowest possible\. In return, ADS time goes from \d+ to \d+ ms and ADS movement from [\d.]+ to [\d.]+ m\/s\.$/);
       if (versus) assert(parseInt(await versus.textContent(), 10) >= 3);
     }
+    // On a phone the tiles are on another screen, so the parts list starts open.
+    assert.equal(await ops.isVisible('#build-parts'), false);
+    const wide = ops.viewportSize();
+    await ops.setViewportSize({width: 390, height: 844});
+    await ops.click('[data-result="1"]');
+    assert(await ops.isVisible('#build-parts li'));
+    await ops.setViewportSize(wide);
+    // A build in the 5% above the typed budget says so, and does not look like an error.
+    await ops.click('[data-result="0"]');
+    const dear = number(await ops.textContent('[data-result="0"] small'));
+    await openSettings(ops);
+    await ops.fill('#budget-0', String(Math.ceil(dear / 1.02)));
+    await ops.click('#generate');
+    await ops.waitForFunction(() => /over your budget/.test(document.querySelector('.solution-price')?.textContent), null, {timeout: 60000});
+    assert.match(await ops.textContent('.solution-price'), /^Price [\d,]+, 2% over your budget of [\d,]+$/);
+    assert.equal(await ops.$eval('.solution-price', p => getComputedStyle(p).color === getComputedStyle(document.body).color), true);
+    await openSettings(ops);
+    assert(await ops.isVisible('.solution-for'), 'under open settings the result still names its gun and mode');
+    await ops.fill('#budget-0', '500000');
     // A sight kept by hand is a sight pick too; a kept riser alone is not.
     const keep = async item => {
       await ops.click('#builder-tab'); await ops.click('[data-slot="11"]'); await ops.click(`[data-part="${item}"]`);
