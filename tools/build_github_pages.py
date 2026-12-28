@@ -150,6 +150,8 @@ def build(destination, local=False):
     def dump(path, value):
         path.write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':')), 'utf-8')
     dump(data_dir / 'catalog.json', data)
+    for names in (ROOT / 'data').glob('client_names_*.json'):  # Loaded only when the page's language is chosen.
+        shutil.copyfile(names, data_dir / names.name)
     shutil.copyfile(ROOT / 'data/deltaforceapi_map.json', data_dir / 'deltaforceapi_map.json')  # Build-code import.
     for weapon in data['weapons']:
         dump(data_dir / 'weapons' / f"{weapon['id']}.json", pack(weapon['id']))
