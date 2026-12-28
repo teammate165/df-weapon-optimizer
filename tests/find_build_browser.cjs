@@ -280,6 +280,54 @@ const checks = {
     assert.equal(await page.evaluate(() => window.early), true);
   },
 
+  async 'blocked storage, a gone gun or a missing language still opens the page'({open}) {
+    const blocked = await open({prepare: page => page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('blocked', 'SecurityError'); }});
+    })});
+    await settled(blocked);
+    assert.equal(await blocked.textContent('#generate'), 'Find best build');
+    const old = await open({prepare: page => page.addInitScript(() => {
+      localStorage.setItem('df-weapon-optimizer.last', JSON.stringify({weapon: 'gone', mode: 'gone'}));
+      localStorage.setItem('df-weapon-optimizer.language', '"xx"');
+    })});
+    await settled(old);
+    assert(await old.isVisible('[data-mode=bd][aria-pressed=true]'));
+    assert.equal(await old.textContent('[data-weapon-name]'), 'M4A1 Assault Rifle');
+    const lost = await open({prepare: async page => {
+      await page.addInitScript(() => localStorage.setItem('df-weapon-optimizer.language', '"vi"'));
+      await page.route('**/languages/vi.js*', route => route.abort());
+      await page.route('**/client_names_vi.json*', route => route.abort());
+    }});
+    await settled(lost);
+    assert.equal(await lost.textContent('#generate'), 'Find best build');
+  },
+
+  async 'a saved build comes back with its picks'({open}) {
+    const page = await open();
+    await gun(page, 'M4A1');
+    await firePart(page, 'Silent Suppressor').click();
+    await settled(page);
+    await page.click('#choose-sight');
+    await page.click('#sight-list [data-part]');
+    await page.waitForSelector('#choose-sight[aria-pressed=true]');
+    await settled(page);
+    const picks = () => page.$$eval('#find-musts [aria-pressed=true]', all => all.map(e => e.textContent));
+    const before = await picks();
+    await page.click('#open-saved-builds');
+    await page.click('#save-build');
+    await page.waitForSelector('[data-load-build]');
+    await page.keyboard.press('Escape');
+    await page.click('#reset');
+    await settled(page);
+    assert.deepEqual(await picked(page), ['Stock parts']);
+    await page.click('#open-saved-builds');
+    await page.click('[data-load-build]');
+    await page.waitForFunction(() => !document.querySelector('#saved-builds-dialog').open);
+    await page.click('#optimizer-tab');
+    await settled(page);
+    assert.deepEqual(await picks(), before);
+  },
+
   async 'fields a gun has no use for are hidden'({open}) {
     const page = await open();
     await gun(page, 'Compound Bow');
