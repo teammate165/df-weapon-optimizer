@@ -1,4 +1,4 @@
-# Handoff: All-Round waits for approval (2026-12-28)
+# Handoff: All-Round approved, optimizing continues (2026-12-28)
 
 ## State
 
@@ -9,7 +9,7 @@
 
 ## Next action
 
-Get the user's answer to the [design doc](superpowers/specs/2026-12-28-all-round-design.md). The design itself is settled in game; do not reopen it.
+Keep optimizing on this branch, starting with the guns under Open. The [design](superpowers/specs/2026-12-28-all-round-design.md) is approved (user, 2026-12-28); do not reopen it.
 
 ## Open
 
