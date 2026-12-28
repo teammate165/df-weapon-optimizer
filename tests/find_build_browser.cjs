@@ -228,9 +228,11 @@ const checks = {
     };
     const all = await listed(), start = await box();
     // The comparison numbers arrive in place: a button redrawn while it is pressed would lose the click.
-    await page.click('#sight-mount button');
-    await page.$$eval('#sight-dialog :is([data-mount], [data-part])', buttons => buttons.forEach(button => { button.dataset.seen = 1; }));
-    assert.match(await page.textContent('#sight-list'), /Comparing/);
+    assert.match(await page.evaluate(() => {
+      document.querySelector('#sight-mount button').click();
+      for (const button of document.querySelectorAll('#sight-dialog :is([data-mount], [data-part])')) button.dataset.seen = 1;
+      return document.querySelector('#sight-list').textContent;
+    }), /Comparing/);
     await page.waitForFunction(() => !/Comparing/.test(document.querySelector('#sight-list').textContent));
     assert.equal(await page.$$eval('#sight-dialog :is([data-mount], [data-part]):not([data-seen])', buttons => buttons.length), 0);
     // Closing changes nothing.
