@@ -1191,11 +1191,16 @@ impl<'a> Worker<'a> {
             let claim = self.pinned.claim(&core, reuse);
             // Most tunings of a Quick proof only showed that nothing fits; the priced bound often shows it for far less.
             let mine = matches!(claim, Claim::Mine(_));
+            // The budget its last tuning ran out of.
+            let again = if let Claim::Mine(b) = claim { b } else { None };
             let mut dead = mine && self.limits_refute(selected_cost, &mut self.ban.to_vec(), TUNING);
             if mine && !dead && self.improve(assign) {
                 self.s.assignment.copy_from_slice(assign);
                 self.s.touch();
                 dead = self.limits_refute(selected_cost, &mut self.ban.to_vec(), TUNING);
+            }
+            if let Some(b) = again.filter(|_| !dead) {
+                dead = self.split_sliders(assign, depth, selected_cost, b / SPLIT_SHARE);
             }
             if dead {
                 if let Some(k) = self.view.loss_cutoff(assign, selected_cost) {
@@ -1541,13 +1546,42 @@ impl<'a> Worker<'a> {
             return false;
         }
         let over = || false;
-        let mut climb = self.climb.take().unwrap_or_else(|| Climb::new(self.p, self.b, self.legality, &self.opts));
+        let mut climb = self.climb.take().unwrap_or_else(|| Climb::new(self.p, self.b, self.legality));
         climb.left = IMPROVE_NODES;
         let found = climb.better(&mut assign.to_vec(), &self.ban.to_vec(), &over).ok().flatten();
         self.climb = Some(climb);
         let Some((_, row)) = found else { return false };
         self.offer(row);
         true
+    }
+
+    /// Before a trade's core is tuned again: does `Priced::split` leave no tuning of it? A build it finds is offered.
+    fn split_sliders(&mut self, assign: &[u16], depth: usize, selected_cost: f64, tests: u64) -> bool {
+        let (Some(best), Some(cap)) = (self.b.eval.best_so_far.as_ref().filter(|b| b.loss_floor.is_some()), self.b.eval.limits.recoil_max) else { return false };
+        // The core as a whole weapon, to score tunings on.
+        let (mut full, mut cost, mut steps) = (assign.to_vec(), selected_cost, PROPOSE_STEPS);
+        let layout = if self.complete(&mut full, depth, &mut cost, &mut steps, &[]) {
+            let config = self.config_of(&full);
+            self.p.graph.mount(&self.p.model.mounts, &config).ok().map(|(mounted, cost)| (config, mounted, cost))
+        } else { None };
+        self.s.assignment.copy_from_slice(assign);
+        self.s.touch();
+        let (t, ban) = (Instant::now(), self.ban.clone());
+        let Some(mut priced) = self.priced.take() else { return false };
+        let mut found = None;
+        let (p, b, opts, deadline) = (self.p, self.b, self.opts, self.deadline);
+        let over = || opts.stop.load(AtomicOrdering::Relaxed) || deadline.is_some_and(|d| Instant::now() >= d);
+        let out = priced.split(p, b, &mut self.s, selected_cost, Some(cap), None, &ban, tests, &over, &mut |mix| {
+            let Some((config, mounted, cost)) = &layout else { return false };
+            found = crate::tune::polish(p, b, config, mounted, *cost, mix, f64::from_bits(best.goal.load(AtomicOrdering::Relaxed)), cap).ok().flatten();
+            found.is_some()
+        });
+        self.priced = Some(priced);
+        self.prof[8] += t.elapsed().as_secs_f64();
+        if let Some(row) = found {
+            self.offer(row);
+        }
+        out == Some(true)
     }
 
     fn pinned_loss(&mut self, assign: &[u16]) -> Pin {
@@ -2309,7 +2343,6 @@ struct Climb<'a> {
     legality: &'a Legality,
     priced: crate::priced::Priced,
     s: Session<'a>,
-    tuning: TuneStats,
     /// Partial builds one round may still look at.
     left: u64,
     tried: u64,
@@ -2317,9 +2350,8 @@ struct Climb<'a> {
 }
 
 impl<'a> Climb<'a> {
-    fn new(p: &'a Prepared, b: &'a Bounder, legality: &'a Legality, opts: &Options) -> Climb<'a> {
-        let tuning = TuneStats { stop: Some(opts.stop.clone()), loss_only: true, ..TuneStats::default() };
-        Climb { p, b, legality, priced: crate::priced::Priced::new(p, b, legality), s: legality.session(), tuning, left: 0, tried: 0, tunings: 0 }
+    fn new(p: &'a Prepared, b: &'a Bounder, legality: &'a Legality) -> Climb<'a> {
+        Climb { p, b, legality, priced: crate::priced::Priced::new(p, b, legality), s: legality.session(), left: 0, tried: 0, tunings: 0 }
     }
 
     /// The first better build found among the completions of `at` (undecided slots free). `Priced::refutes` skips what
@@ -2370,18 +2402,13 @@ impl<'a> Climb<'a> {
                 return Ok(Some((at.to_vec(), r)));
             }
         }
-        self.tuning.cutoff = Some(b.eval.objective.primary_loss(goal * (1.0 - CLIMB_STEP)));
-        self.tuning.budget = Some(self.tuning.bounds + CLIMB_BUDGET);
-        self.tuning.over_budget = false;
-        let found = best_tuning(self.p, b, &config, &mounted, cost, &mut self.tuning, None)?.filter(|r| r.tail.values()[0] < goal);
-        Ok(found.map(|r| (at.to_vec(), r)))
+        Ok(None)
     }
 }
 
-/// From `row`: one slot at a time, then up to two families of slots (a host and all it carries), then two slots, as long as
-/// the goal falls. Only finds builds: every row is scored exactly.
-pub fn climb(p: &Prepared, b: &Bounder, legality: &Legality, opts: &Options, row: &Row, over: &dyn Fn() -> bool) -> Result<Option<Row>, String> {
-    let mut c = Climb::new(p, b, legality, opts);
+/// From `row`: one slot at a time, then up to two families of slots (a host and all it carries), as long as the goal falls. Only finds builds: every row is scored exactly.
+pub fn climb(p: &Prepared, b: &Bounder, legality: &Legality, row: &Row, over: &dyn Fn() -> bool) -> Result<Option<Row>, String> {
+    let mut c = Climb::new(p, b, legality);
     let none = vec![0u64; legality.groups.len()];
     let mut at = assignment_of(legality, &row.config);
     let mut out = None;
@@ -2392,7 +2419,6 @@ pub fn climb(p: &Prepared, b: &Bounder, legality: &Legality, opts: &Options, row
     let mut sets: Vec<Vec<usize>> = (0..none.len()).map(|g| vec![g]).collect();
     sets.extend((0..families.len()).flat_map(|i| (i..families.len()).map(move |j| (i, j)))
         .map(|(i, j)| (0..none.len()).filter(|&g| [families[i], families[j]].contains(&family(g))).collect::<Vec<_>>()));
-    sets.extend((0..none.len()).flat_map(|g| (g + 1..none.len()).map(move |h| vec![g, h])));
     let goal = &b.eval.best_so_far.as_ref().unwrap().goal;
     let reached = |r: &Row| goal.store(r.tail.values()[0].to_bits(), AtomicOrdering::Relaxed);
     loop {
@@ -2416,7 +2442,7 @@ pub fn climb(p: &Prepared, b: &Bounder, legality: &Legality, opts: &Options, row
         let mut jumped = false;
         for share in LEAPS {
             goal.store((f64::from_bits(own) * share).to_bits(), AtomicOrdering::Relaxed);
-            c.left = LEAP_NODES;
+            c.left = CLIMB_LEAP_NODES;
             if let Some((found, r)) = c.better(&mut vec![UNDECIDED; none.len()], &none, over)? {
                 reached(&r);
                 (at, out, jumped) = (found, Some(r), true);
@@ -2433,22 +2459,25 @@ pub fn climb(p: &Prepared, b: &Bounder, legality: &Legality, opts: &Options, row
 }
 
 /// A build at or below `b`'s goal, sought from an empty weapon along the bound's mix; none found says nothing.
-pub fn leap(p: &Prepared, b: &Bounder, legality: &Legality, opts: &Options, over: &dyn Fn() -> bool) -> Result<Option<Row>, String> {
-    let mut c = Climb::new(p, b, legality, opts);
+pub fn leap(p: &Prepared, b: &Bounder, legality: &Legality, over: &dyn Fn() -> bool) -> Result<Option<Row>, String> {
+    let mut c = Climb::new(p, b, legality);
     c.left = LEAP_NODES;
     let groups = legality.groups.len();
     Ok(c.better(&mut vec![UNDECIDED; groups], &vec![0; groups], over)?.map(|x| x.1))
 }
 
-/// `climb`, speed only: partial builds per set of slots, the least relative gain a tuning looks for, its bounds, and the
+/// `climb`, speed only: partial builds per set of slots, the least relative gain a tuning looks for, and the
 /// tunings in a row without a better build that end the search (CI-19 spent 7 s on 800).
 const CLIMB_NODES: u64 = 400;
 const CLIMB_STEP: f64 = 0.001;
-const CLIMB_BUDGET: u64 = 1_000;
 const CLIMB_TUNINGS: u64 = 100;
 /// Its leaps from an empty weapon: the goals as shares of its own, and partial builds per leap.
 const LEAPS: [f64; 8] = [0.8, 0.84, 0.88, 0.91, 0.94, 0.96, 0.98, 0.99];
+const CLIMB_LEAP_NODES: u64 = 100;
+/// Partial builds of `leap`.
 const LEAP_NODES: u64 = 300;
+/// Tuning bounds spent on a core per test of `Priced::split`: it costs little where it does not help (S12K).
+const SPLIT_SHARE: u64 = 80;
 /// `Worker::improve`: partial builds per core.
 const IMPROVE_NODES: u64 = 60;
 

@@ -1761,6 +1761,11 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - *Bans:* the same total with one choice held, from the table of everything else. Above 0, no completion has it.
 - *Checks:* `rust_bounds.mjs --mode bd` gives each sampled build no more to spend than it costs. A copy that is one step short fails with 237 to 427 violations on three guns.
 
+**Cutting slider ranges** (`Priced::split`, 2026-12-28; before a trade's core is tuned again). The mix can hold one slider at two positions at once. The range is cut there and each part is tested alone.
+- *Claim:* true means no tuning of the core is within the cap, the limits and the goal.
+- *Proof:* the two parts of a cut hold every position of the slider's grid between them, so every tuning lies in some part. A part's box adds the hull of the positions left (`held`), and its prices use only those, so `refutes` is sound for the tunings in it. True needs every part refuted; running out of tests or time gives no answer.
+- *Checks:* `--check-bound` cuts every sampled build under its own values as limits; one part must survive. A copy that loses one position per cut fails on two of three guns.
+
 **Laser points.** Lasers do not add up: the strongest counts (`Priced::lasers`).
 - With a price that wants more of a main, each open laser is credited with its points over the one sure to be mounted. The sum is at least the strongest's, so the total is only lower.
 - With a price that wants less, only the sure laser counts, which every completion has at least.

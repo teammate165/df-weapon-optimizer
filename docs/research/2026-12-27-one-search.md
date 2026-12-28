@@ -375,3 +375,29 @@ WebAssembly, All-Round: 104 of 104, total 367 to 348 s, worst 24.4 to 22.1 s. Sl
 **Tried, dropped:** going down to a whole build before the next branch: the M16A4's first find fell from 10 to 2.4 s, but the K416 took twice as long.
 
 **Checks:** all 306 cases certified (0 uncertified, counted by status); `verify_rust` 35 of 35; `diff_rust` against `70e2a11`: 0 different, 0 lost; `random_trades` 0 wrong in 5 seeds, 4 in Detonation; `rust_bounds` 69 of 69 in both modes; `ACCEL_CHECK_TREE` 42 questions, 0 violations. WebAssembly not run yet.
+
+## Half the time went to the local search (2026-12-28, evening)
+
+**Trend:** summed over all cases, the local search took 51% of the time in every mode and the last "none" 12 to 18%. No single gun showed it, as every gun paid.
+
+- *Leaner local search.* It no longer tries every pair of slots or fully tunes what a quick polish missed, and its leaps look at 100 partial builds, not 300. All 306 cases: 1,111 to 941 s.
+- *Cutting slider ranges* (`Priced::split`, [proof](../optimization/pruning_proofs.md#rust-solver-all-round-trades-2026-12-28)). The leaner search left the K416 in Operations open: one layout at the edge of its limits took over 4 million tuning bounds. When a core's tuning has run out of budget, its sliders' ranges are now cut where the bound's mix disagrees with itself, one test per 80 bounds already spent. K416: open to 14.0 s. AK-12, Warfare: 9.3 to 5.3 s. S12K, Warfare: 7.8 to 8.9 s.
+
+| Native, one thread, 20 at once | `52a3f34` | Now |
+|---|---:|---:|
+| All 306 cases | 1,063 s | 956 s |
+| Certified | 306 | 306 |
+| Over 10 s | 15 | 12 |
+
+"Now" ran with the game open, so the real gain is a little larger.
+
+**Tried, dropped** (side-by-side runs, same load):
+- *Asking from below* (an impossible goal first, then rising): M4A1 in Operations 21 to 10 s, but K416, S12K and SMG-45 slower; 8 guns 179 to 184 s at best, 204 at worst.
+- *A faster priced bound.* It takes 80 to 95% of a slow gun's time. Scoring each distinct part once (569 parts, 87 distinct), cheaper table joins, remembering which slots must be filled, link-time optimization, fewer mixing steps, fewer range cuts: each within 5% over 8 guns. Its cost is spread evenly, so the next gain needs fewer nodes, not faster ones.
+- *Splitting on every core*, or with a fixed 2,000 tests: the S12K took 27 to 68 s.
+
+**Method:** timings taken while the game runs are worthless alone (the same binary: 941 and 1,297 s). Run old and new at the same moment on the same gun.
+
+**Checks:** `verify_rust` 35 of 35; `diff_rust` against `52a3f34`: 0 different, 0 lost (one lost under load, identical alone); `random_trades` 0 wrong in 5 seeds; `rust_bounds` 69 of 69 in both modes; 42 tree questions rechecked, 0 violations; 496 trade claims against the old solver's builds, 0 wrong.
+
+**WebAssembly** (one thread, 30 s, game closed): All-Round in Operations 104 of 104 certified, 318 to 278 s in all, the slowest 15.6 to 13.9 s; the standing baseline is updated. Quick 69 of 69. Detonation, timed there for the first time, on four slow guns: M16A4 20.2 s, M4A1 18.0 s, SMG-45 10.6 s, CAR-15 8.5 s, all certified.

@@ -34,6 +34,8 @@ pub const NODE: Effort = (24, 1e-3, ROUNDS);
 pub const TUNING: Effort = (400, 2e-5, 40);
 /// And before one that only looks for a build (M1014: 13 s with the one above).
 pub const LOOK: Effort = (60, 2e-5, ROUNDS);
+/// And for each part of `Priced::split`.
+const SPLIT: Effort = (24, 2e-5, 40);
 pub type Effort = (usize, f64, usize);
 
 type Part = Vec<(usize, f64, f64)>;
@@ -52,6 +54,8 @@ pub struct Priced {
     fixed: Vec<Part>,
     /// Per node and control: its positions' grid values and parts.
     controls: Vec<Vec<Vec<(f64, Part)>>>,
+    /// While `split` runs: the controls held to a part of their range, with the hull of the positions left.
+    held: Vec<(usize, usize, Contrib)>,
     cost: Vec<f64>,
     /// The largest step all prices are whole multiples of; 0: there is none.
     step: f64,
@@ -490,6 +494,7 @@ impl Priced {
             lean: Vec::new(),
             room: 0.0,
             sliders: Vec::new(),
+            held: Vec::new(),
             warm: Default::default(),
             fixed: b.nodes.iter().map(|n| part(&n.fixed)).collect(),
             controls: b.nodes.iter().map(|n| n.controls.iter().map(|c| corners(c.distinct.iter().map(|&k| (c.grid[k], part(&c.points[k]))).collect())).collect()).collect(),
@@ -644,12 +649,75 @@ impl Priced {
         (total, z, picks, held)
     }
 
+    /// `refutes` for a node whose sliders the mix sets at several positions at once: each such slider's range is cut there and
+    /// both parts are tested, until none is left (true), `near` takes a mix (false), or `tests` are spent (None). The
+    /// tuning takes one slider at a time and spent over 3 million bounds on one K416 layout at the edge of its limits.
+    pub fn split(&mut self, p: &Prepared, b: &Bounder, s: &mut Session, selected: f64, cap: Option<f64>, tight: Option<&[f64]>, ban: &[u64], tests: u64, over: &dyn Fn() -> bool, near: &mut dyn FnMut(&[(usize, usize, f64, f64)]) -> bool) -> Option<bool> {
+        let mut kept: Vec<(usize, usize, Vec<(f64, Part)>)> = Vec::new();
+        let mut open: Vec<Vec<(usize, usize, f64, f64)>> = vec![Vec::new()];
+        let mut out = Some(true);
+        for tried in 0.. {
+            let Some(spans) = open.pop() else { break };
+            if tried == tests || over() { out = None; break; }
+            for (n, i, x) in kept.drain(..) { self.controls[n][i] = x; }
+            self.held.clear();
+            for &(n, i, lo, hi) in &spans {
+                let c = &b.nodes[n].controls[i];
+                let left: Vec<usize> = c.distinct.iter().copied().filter(|&k| (lo..=hi).contains(&c.grid[k])).collect();
+                let hull = left.iter().skip(1).fold(c.points[left[0]], |h, &k| h.hull(&c.points[k]));
+                self.held.push((n, i, hull));
+                kept.push((n, i, std::mem::replace(&mut self.controls[n][i], corners(left.iter().map(|&k| (c.grid[k], part(&c.points[k]))).collect()))));
+            }
+            match self.refutes(p, b, s, selected, cap, tight, &mut ban.to_vec(), SPLIT) {
+                Some(true) => continue,
+                None => { out = None; break; }
+                Some(false) => {}
+            }
+            // Per slider of the mix its average, and how many positions its picks lie apart.
+            let mut at: Vec<(usize, usize, f64, f64, f64, f64)> = Vec::new();
+            for &(n, i, x, share) in &self.sliders {
+                if let Some(a) = at.iter_mut().find(|a| (a.0, a.1) == (n, i)) {
+                    (a.2, a.3, a.4, a.5) = (a.2 + x * share, a.3 + share, a.4.min(x), a.5.max(x));
+                } else { at.push((n, i, x * share, share, x, x)); }
+            }
+            // The positions of a slider still open, by grid value.
+            let line = |n: usize, i: usize| {
+                let (lo, hi) = spans.iter().find(|x| (x.0, x.1) == (n, i)).map_or((f64::NEG_INFINITY, f64::INFINITY), |x| (x.2, x.3));
+                let c = &b.nodes[n].controls[i];
+                let mut l: Vec<f64> = c.distinct.iter().map(|&k| c.grid[k]).filter(|g| (lo..=hi).contains(g)).collect();
+                l.sort_by(f64::total_cmp);
+                l
+            };
+            let apart = |a: &(usize, usize, f64, f64, f64, f64)| line(a.0, a.1).iter().filter(|&&g| g > a.4 && g <= a.5).count();
+            let widest = at.iter().map(|a| (apart(a), a)).max_by_key(|x| x.0);
+            if tried == 0 || widest.is_none_or(|w| w.0 <= 2) {
+                if near(&self.sliders) { out = Some(false); break; }
+            }
+            // Where the mix agrees with itself, the slider with the most positions left.
+            let cut = widest.filter(|w| w.0 > 0).map(|w| w.1).or_else(|| at.iter().max_by_key(|a| line(a.0, a.1).len()));
+            let Some(&(n, i, sum, share, ..)) = cut else { out = None; break };
+            let l = line(n, i);
+            if l.len() < 2 { out = None; break; }
+            let k = l.partition_point(|&g| g <= sum / share).clamp(1, l.len() - 1);
+            for (lo, hi) in [(l[0], l[k - 1]), (l[k], l[l.len() - 1])] {
+                let mut next: Vec<_> = spans.iter().copied().filter(|x| (x.0, x.1) != (n, i)).collect();
+                next.push((n, i, lo, hi));
+                open.push(next);
+            }
+        }
+        for (n, i, x) in kept.drain(..) { self.controls[n][i] = x; }
+        self.held.clear();
+        if open.is_empty() || out != Some(true) { out } else { None }
+    }
+
     /// Is no build left below this node? None: the test does not apply. `cap`: the recoil cap to use.
     /// `ban`: per group, the choices already ruled out as bits; those ruled out here are added.
     pub fn refutes(&mut self, p: &Prepared, b: &Bounder, s: &mut Session, selected: f64, cap: Option<f64>, tight: Option<&[f64]>, ban: &mut [u64], effort: Effort) -> Option<bool> {
         let (most, gap, rounds) = effort;
         let (mut acc, timing, items) = b.open_part(p, s, selected)?;
-        for &n in &items { for c in &b.nodes[n].controls { acc = acc.plus(&c.hull); } }
+        for &n in &items { for (i, c) in b.nodes[n].controls.iter().enumerate() {
+            acc = acc.plus(self.held.iter().find(|h| (h.0, h.1) == (n, i)).map_or(&c.hull, |h| &h.2));
+        } }
         let bx = acc.to_box(&b.weapon, timing, b.relevant_mains);
         let ev = &b.eval;
         let mut tb = ev.mapped(&bx)?;

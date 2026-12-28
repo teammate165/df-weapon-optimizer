@@ -950,7 +950,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         if tree.is_empty() {
             // Once the tree has branches, the one with the most room finds a build sooner than a leap from an empty weapon.
             if first {
-                if let Some(r) = solver::search::leap(p, one, legality, &opts, &over)? {
+                if let Some(r) = solver::search::leap(p, one, legality, &over)? {
                     return Ok((Some(r), None));
                 }
             }
@@ -978,7 +978,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     // Once: after it a search finds the next build from the tree for less than another climb (K416: 0.3 s, not 2).
     one.eval.best_so_far.as_mut().unwrap().precision = CLIMB_PRECISION;
     goal.store(goal_of(best.loss, value).to_bits(), AtomicOrdering::Relaxed);
-    if let Some(r) = solver::search::climb(p, &one, legality, &opts, &best, &over)? {
+    if let Some(r) = solver::search::climb(p, &one, legality, &best, &over)? {
         (best, value) = rescored(b, r)?;
     }
     eprintln!("trade: climbed to {:.4} {:.1} s", goal_of(best.loss, value), started.elapsed().as_secs_f64());
@@ -1293,6 +1293,11 @@ fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, samples: usize) -
                         eprintln!("BAN VIOLATION depth {cut} {}={} {:?}", legality.groups[g].path, assign[g], config);
                     },
                 }
+            }
+            // Cut into parts of its sliders' ranges, one part must keep the build's own positions.
+            if priced.split(p, b, &mut s, cost + spare, Some(loss), Some(&own), &vec![0; groups], 100, &|| false, &mut |_| false) == Some(true) {
+                violations += 1;
+                eprintln!("SPLIT VIOLATION exact {loss} own {own:?} {:?}", config);
             }
             }
             s.set(&prefix);
