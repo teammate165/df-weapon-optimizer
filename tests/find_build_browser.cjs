@@ -7,7 +7,229 @@ const assert = require('node:assert/strict');
 
 const url = process.env.STATIC_SITE_URL || 'http://127.0.0.1:8770/find-build/';
 
+const widths = [[1920, 1080], [1440, 900], [1366, 768], [1024, 768], [390, 844]];
+// The panel has measured the gun, and nothing is running.
+const settled = page => page.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false' &&
+  document.querySelector('#find-musts').getAttribute('aria-busy') === 'false', null, {timeout: 60000});
+const gun = async (page, name) => {
+  await page.click('[data-choose-weapon]:visible');
+  await page.fill('#weapon-search', name);
+  await page.click('#weapon-list [data-weapon]');
+  await page.waitForFunction(wanted => document.querySelector('[data-weapon-name]').textContent.startsWith(wanted), name);
+  await settled(page);
+};
+const texts = (page, selector) => page.$$eval(selector, all => all.filter(e => e.offsetParent).map(e => e.textContent.trim()));
+const firePart = (page, name) => page.locator('#fire-rows button', {hasText: name});
+const picked = page => page.$$eval('#fire-rows [aria-pressed=true]', all => all.map(row => row.querySelector('span').firstChild.textContent));
+// What the next search asks for, without running it.
+const nextSearch = async page => {
+  await page.evaluate(() => {
+    if (window.posted) return;
+    window.posted = [];
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, ...rest) { if (message?.weights || message?.request?.fixed || message?.action === 'optimize') window.posted.push(message); return post.call(this, message, ...rest); };
+  });
+  await page.evaluate(() => { window.posted.length = 0; });
+  await page.click('#generate');
+  await page.waitForFunction(() => window.posted.length || document.querySelector('.search-feedback.error'));
+  const request = await page.evaluate(() => { const find = value => value && typeof value === 'object' ? value.fixed && value.weapon_id ? value : Object.values(value).map(find).find(Boolean) : undefined; return find(window.posted) ?? null; });
+  const error = await page.evaluate(() => document.querySelector('.search-feedback.error')?.textContent);
+  while (await page.isVisible('#cancel-generate')) { await page.click('#cancel-generate').catch(() => {}); await page.waitForTimeout(100); }
+  if (await page.isVisible('#change-settings')) await page.click('#change-settings');
+  return {request, error};
+};
+const clipped = page => page.evaluate(() => ({
+  sideways: [...document.querySelectorAll('html, body, .panel, #optimizer-panel, #builder-panel, .gun-canvas, dialog[open], .browse-list')].filter(e => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1).map(e => e.id || e.className || e.tagName),
+  cut: [...document.querySelectorAll('button, legend, h2, h3, h4, dt, dd, .weapon-facts span, .weapon-facts strong, .budget *, .slot-tile strong, .slot-tile small, .gun-button strong')]
+    .filter(e => e.checkVisibility() && getComputedStyle(e).display !== 'inline' && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 3)).map(e => `${e.id || e.className || e.tagName}: ${e.textContent.trim().slice(0, 40)}`),
+}));
+
 const checks = {
+  async 'opens on Find a build; changing the gun keeps the tab'({open}) {
+    const page = await open();
+    await settled(page);
+    assert.equal(await page.getAttribute('#optimizer-tab', 'aria-selected'), 'true');
+    assert(await page.isVisible('#generate'));
+    assert.deepEqual(await texts(page, 'button.primary'), ['Find best build']);
+    await gun(page, 'AKM');
+    assert.equal(await page.getAttribute('#optimizer-tab', 'aria-selected'), 'true');
+    await page.click('#builder-tab');
+    await gun(page, 'MP5');
+    assert.equal(await page.getAttribute('#builder-tab', 'aria-selected'), 'true');
+    // The next visit starts where this one ended.
+    await page.reload();
+    await ready(page);
+    assert.match(await page.textContent('[data-weapon-name]'), /^MP5/);
+  },
+
+  async 'every gun name fits on one line'({open}) {
+    for (const [width, height] of [[1920, 1080], [1024, 768], [390, 844]]) {
+      const page = await open({viewport: {width, height}});
+      await settled(page);
+      const long = await page.evaluate(async () => {
+        const {weapons} = await (await fetch('data/catalog.json')).json(), label = document.querySelector('#choose-weapon strong');
+        return weapons.map(w => w.name).filter(name => { label.textContent = name; return label.scrollWidth > label.clientWidth + 1 || label.getClientRects()[0].height > 34; });
+      });
+      assert.deepEqual(long, [], `${width}px`);
+    }
+  },
+
+  async 'the gun bar never changes height'({open}) {
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      const page = await open({viewport: {width, height}});
+      await settled(page);
+      const bar = async () => { if (width < 761) await page.click('[data-pane=weapon]'); return page.$eval('.gun-bar', b => b.offsetHeight); };
+      const before = await bar();
+      await page.click('#builder-tab');
+      assert.equal(await bar(), before, 'on Edit by hand');
+      await page.click('[data-slot="2"]');
+      await page.waitForFunction(() => document.querySelectorAll('[data-part-changes] .loss, [data-part-changes] .benefit').length > 3);
+      await page.click('#parts-list [data-part]:nth-of-type(3)');
+      await page.waitForSelector('#equip:not([hidden]):not([disabled])');
+      assert.equal(await bar(), before, `with a preview at ${width}px`);
+      assert.match(await page.textContent('#status'), /^Trying /);
+      const message = await page.$eval('#status', s => s.scrollWidth <= s.clientWidth + 1 && s.scrollHeight <= s.clientHeight + 1);
+      assert(message, 'the message is not cut');
+      assert.deepEqual((await clipped(page)).cut.filter(text => /^(STRONG|SPAN|budget)/.test(text)), [], `the bar's numbers at ${width}px`);
+    }
+  },
+
+  async 'nothing is cut or scrolls sideways'({open}) {
+    for (const [width, height] of widths) {
+      const page = await open({viewport: {width, height}});
+      for (const name of ['M4A1', 'QCQ171']) {
+        await gun(page, name);
+        for (const pane of width < 761 ? ['parts', 'weapon', 'stats'] : [null]) {
+          if (pane) await page.click(`[data-pane=${pane}]`);
+          assert.deepEqual(await clipped(page), {sideways: [], cut: []}, `${name} at ${width}px ${pane ?? ''}`);
+        }
+        if (width < 761) await page.click('[data-pane=parts]');
+      }
+    }
+  },
+
+  async 'fire-rate picks combine, swap and bring the part they need'({open}) {
+    const page = await open();
+    const fire = async name => { await gun(page, name); return texts(page, '#fire-rows button > span:first-child'); };
+    for (const name of ['CI-19', 'QCQ171', 'M700', 'SVCH']) {
+      const rows = await fire(name);
+      assert(rows.length > 1, name);
+      const count = rows.length - 1, stock = await page.textContent('#fire-rate');
+      for (let i = 1; i <= count; i++) {
+        const row = page.locator('#fire-rows button').nth(i), before = await picked(page);
+        const alone = (await row.locator('span').last().textContent()).trim();
+        await row.click();
+        await settled(page);
+        const now = await picked(page), own = await row.locator('span').first().evaluate(span => span.firstChild.textContent);
+        assert(now.includes(own), `${name}: ${own} is on`);
+        if (before[0] === 'Stock parts') assert.equal(await page.textContent('#fire-rate'), alone, `${name}: ${own} alone`);
+        assert.deepEqual(await page.$$eval('.slot-tile.locked', tiles => tiles.length > 0), true, 'its slot is kept');
+      }
+      await page.click('#fire-rows [data-fire=""]');
+      await settled(page);
+      assert.deepEqual(await picked(page), ['Stock parts'], name);
+      assert.equal(await page.textContent('#fire-rate'), stock, name);
+      assert.equal(await page.$$eval('.slot-tile.locked, .slot-tile.mounted', tiles => tiles.length), 0, `${name}: nothing left behind`);
+    }
+  },
+
+  async 'the search is told the picks'({open}) {
+    const page = await open();
+    await gun(page, 'M4A1');
+    const plain = (await nextSearch(page)).request;
+    assert.equal(plain.one_of, undefined);
+    assert(plain.forbidden_item_ids.length, 'fire-rate parts are left out until they are picked');
+    await firePart(page, 'Silent Suppressor').click();
+    await settled(page);
+    await page.click('#size-options [data-size="60"]');
+    assert.match(await page.textContent('#search-says'), /^Keeps 696 rpm\. 60 rounds\. Any sight/);
+    const {request} = await nextSearch(page);
+    assert.equal(request.fixed.length, 1);
+    assert.equal(request.one_of.length, 2, 'either 60-round magazine');
+    assert(!request.forbidden_item_ids?.includes(request.fixed[0].itemId));
+    // The stock size has no part of its own on some guns, so the other sizes are left out instead.
+    await page.click('#size-options [data-size="30"]');
+    const stock = (await nextSearch(page)).request;
+    assert.equal(stock.one_of, undefined);
+    assert(request.one_of.every(id => stock.forbidden_item_ids.includes(id)));
+    // Another gun or mode starts without the old picks.
+    await page.click('[data-mode=mp]');
+    await settled(page);
+    assert.deepEqual(await texts(page, '#size-options [aria-pressed=true]'), ['Any']);
+    assert.deepEqual(await picked(page), ['Stock parts']);
+    assert.equal((await nextSearch(page)).request.fixed.length, 0);
+  },
+
+  async 'a kept magazine of another size is explained'({open}) {
+    const page = await open();
+    await gun(page, 'M4A1');
+    await page.click('[data-slot="5"]');
+    await page.waitForFunction(() => /rounds/.test(document.querySelector('#parts-list').textContent));
+    await page.locator('#parts-list [data-part]', {hasText: '45'}).first().dblclick();
+    await page.waitForSelector('[data-slot="5"].mounted');
+    await ready(page);
+    await page.click('#keep-slot');
+    await page.click('#optimizer-tab');
+    assert.match(await page.textContent('#search-says'), /Keeps your magazine/);
+    await page.click('#size-options [data-size="60"]');
+    const {request, error} = await nextSearch(page);
+    assert.equal(request, null);
+    assert.match(error, /holds 45 rounds, but you asked for 60/);
+    assert(await page.isVisible('#size-options'), 'the size can be changed right there');
+  },
+
+  async 'a sight and its risers are picked, kept and cleared together'({open}) {
+    const page = await open();
+    await gun(page, 'M4A1');
+    const locked = () => page.$$eval('.slot-tile.locked', tiles => tiles.map(tile => tile.dataset.slot).sort());
+    const box = () => page.$eval('#sight-dialog', d => { const {x, y, width, height} = d.getBoundingClientRect(); return [x, y, width, height].map(Math.round).join(); });
+    await page.click('#choose-sight');
+    const listed = async (atMost = Infinity) => {
+      await page.waitForFunction(most => { const n = document.querySelectorAll('#sight-list [data-part]').length; return document.querySelector('#sight-dialog').open && n && n < most; }, atMost, {timeout: 5000});
+      return (await texts(page, '#sight-list [data-part]')).length;
+    };
+    const all = await listed(), start = await box();
+    // Closing changes nothing.
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval('#sight-dialog', d => d.open), false);
+    assert.deepEqual(await texts(page, '#sight-field [aria-pressed=true]'), ['Any, or none']);
+    await page.click('#choose-sight');
+    await listed();
+    await page.locator('#sight-mount button', {hasText: 'Multi-Purpose'}).click();
+    await page.waitForSelector('#sight-stack:not([hidden])');
+    const one = await listed(all);
+    await page.locator('#sight-stack button').nth(1).click();
+    const few = await listed(one);
+    assert(few < one && one < all, `${few} of ${all} sights fit on two risers`);
+    assert.equal(await box(), start, 'the window keeps its place and size');
+    await page.fill('#sight-search', 'zzz');
+    assert.equal(await box(), start);
+    await page.fill('#sight-search', '');
+    await page.click('#sight-list [data-part]');
+    await page.waitForFunction(() => document.querySelectorAll('.slot-tile.locked').length === 3);
+    assert.match(await page.textContent('#choose-sight'), /on Multi-Purpose Tactical Riser \+ /);
+    // Another sight on the gun itself replaces all three.
+    await page.click('#choose-sight');
+    await page.locator('#sight-mount button').first().click();
+    await page.click('#sight-list [data-part]');
+    await page.waitForFunction(() => document.querySelectorAll('.slot-tile.locked').length === 1);
+    assert.deepEqual(await locked(), ['11']);
+    await ready(page);
+    await page.click('#any-sight');
+    await page.waitForFunction(() => !document.querySelector('.slot-tile.locked, .slot-tile.mounted'));
+    assert.deepEqual(await texts(page, '#sight-field [aria-pressed=true]'), ['Any, or none']);
+  },
+
+  async 'fields a gun has no use for are hidden'({open}) {
+    const page = await open();
+    await gun(page, 'Compound Bow');
+    for (const id of ['size-field', 'suppressor-field', 'laser-field']) assert.equal(await page.isVisible('#' + id), false, id);
+    await gun(page, 'QBZ95-1');
+    assert(await page.isVisible('#choose-sight'), 'its sight needs another part first');
+    await page.click('#choose-sight');
+    await page.waitForSelector('#sight-list [data-part]');
+  },
+
   // Pressing a card focuses it, which repaints its stat text; the click must still land.
   async 'a press on the stat text of a card selects the part'({open}) {
     const page = await open();
@@ -45,7 +267,7 @@ const checks = {
       console.log('ok  ', name);
     } catch (error) {
       failed++;
-      console.log('FAIL', name, '\n    ', error.stack.split('\n').slice(0, 14).join('\n     '));
+      console.log('FAIL', name, '\n    ', [...error.stack.split('\n').slice(0, 14), ...errors.flat()].join('\n     '));
     }
     for (const context of contexts) await context.close();
   };

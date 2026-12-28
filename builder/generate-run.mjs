@@ -1,3 +1,6 @@
+import {fmt} from './ui/format.js';
+import {t} from './ui/i18n.js';
+
 export function slotState(build,slotPath){
  const part=build.mounted.find(m=>m.slotPath===slotPath);
  return {slotPath,itemId:part?.itemId??'',...(part?.source==='equipped'?{}:{keepDefault:true})};
@@ -5,9 +8,8 @@ export function slotState(build,slotPath){
 
 /** Operations: what is left of a total budget for attachments once the weapon is paid for. */
 export function attachmentBudget(total, weapon) {
-  if (!Number.isFinite(weapon.price)) throw Error(`${weapon.name} has no Operations price, so a total budget can't be checked.`);
-  const show = value => value.toLocaleString('en-US');
-  if (weapon.price > total) throw Error(`The weapon alone costs ${show(weapon.price)}, which is over your budget of ${show(total)}.`);
+  if (!Number.isFinite(weapon.price)) throw Error(t("{gun} has no Operations price, so a total budget can't be checked.", {gun: weapon.name}));
+  if (weapon.price > total) throw Error(t('The gun alone costs {price}, which is over your budget of {budget}.', {price: fmt(weapon.price, 0), budget: fmt(total, 0)}));
   return total - weapon.price;
 }
 
@@ -20,17 +22,16 @@ function prepareRequest(input, {build, locks, forbiddenParts, switchedOffParts =
   }
   const forbiddenLock = fixed.find(row => !row.keepDefault && forbiddenParts.has(row.itemId));
   if (forbiddenLock) {
-    throw Error(`${name(forbiddenLock.itemId)} is both locked and excluded. Unlock it or remove the exclusion.`);
+    throw Error(t('{part} is both kept and excluded. Change one of them.', {part: name(forbiddenLock.itemId)}));
   }
-  // The fire-rate and laser checkboxes limit what the optimizer may pick, so a part the user locked stays.
+  // The fire-rate, magazine and laser rules limit what the optimizer may pick, so a part the user keeps stays.
   const lockedParts = new Set(fixed.filter(row => !row.keepDefault).map(row => row.itemId));
   const forbidden = new Set([...forbiddenParts, ...switchedOffParts.filter(id => !lockedParts.has(id))]);
   if (input.mode === 'bd' || input.mode === 'sol') {
     const unpriced = fixed.find(({itemId, keepDefault}) =>
       itemId && !keepDefault && (!Number.isFinite(costs[itemId]) || costs[itemId] < 0));
     if (unpriced) {
-      const costLabel = input.mode === 'bd' ? 'Detonation mod cost' : 'Operations price';
-      throw Error(`${name(unpriced.itemId)} is locked and has no ${costLabel} in the catalog. Unlock it to search within the budget.`);
+      throw Error(t('{part} is kept but has no known price. Release its slot to search within the budget.', {part: name(unpriced.itemId)}));
     }
   }
   return structuredClone({...input, fixed, locked_slots,
@@ -52,7 +53,7 @@ export function createGenerateRun(optimize) {
       const result = await optimize(request, {signal, onProgress});
       signal.throwIfAborted();
       if (!Array.isArray(result.results) || !result.results.length) {
-        throw Error('Search returned no builds. Try different constraints or another weapon.');
+        throw Error('The search returned no builds. Try other settings or another gun.');
       }
       return {result, request};
     },

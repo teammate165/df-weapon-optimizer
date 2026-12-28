@@ -1,4 +1,5 @@
 // Socket-aware composition from DFTTK's public layer catalogs. Images stay remote.
+import {t} from './ui/i18n.js';
 const stockParts=['13040000104','13040000105','13040000106','13040000108','13040000109','13040000112','13040000113','13040000224','13040000225'];
 const stockRoutes={
  '18010000023':{parts:stockParts,adapter:'12220000019',choice:'adapter'},
@@ -176,9 +177,9 @@ export function createWeaponImage({canvas,fallback,caption}) {
    canvas.width=result.width;canvas.height=result.height;canvas.getContext('2d').drawImage(result,0,0);
    canvas.hidden=false;fallback.hidden=true;canvas.dataset.status='ready';canvas.dataset.assemblyKey=next;
    canvas.setAttribute('aria-label',`${weaponName} current attachment configuration`);
-   caption.textContent='CURRENT BUILD';caption.title='Attachment layout; calibration positions are not represented.';
+   caption.textContent='';
   }catch(error) {
-   if(current!==serial)return;canvas.dataset.status='fallback';fallback.hidden=false;caption.textContent='BASE REFERENCE · CLICK TO RETRY BUILD PREVIEW';caption.title=error.message;
+   if(current!==serial)return;canvas.dataset.status='fallback';fallback.hidden=false;caption.textContent=t('Picture of the stock gun. Click to try again.');caption.title=error.message;
    caption.tabIndex=0;caption.setAttribute('role','button');
   }finally{if(current===serial)canvas.parentElement.classList.remove('assembly-loading');}
  }

@@ -3,6 +3,7 @@
 // target (docs/recoil/mannequin_scale.md). Colours: .chart-* classes in style.css.
 import {esc} from './ui/dom.js';
 import {fmt} from './ui/format.js';
+import {t} from './ui/i18n.js';
 
 const WIDTH = 440, HEIGHT = 270;
 const MANNEQUIN_URL = 'https://dfttk.com/static/mannequin-C_1H_1qE.png';
@@ -99,7 +100,7 @@ export function createRecoilChart({svg, distanceInput, distanceOutput}) {
     position = bounded(position?.x ?? size.width / 2, position?.y ?? HEIGHT / 2);
     const line = (points, className) => `<polyline class="${className}" points="${[{x: 0, y: 0}, ...points].map(p => `${x(p.x)},${y(p.y)}`).join(' ')}"/>`;
     const verticalSpan = points => Math.max(0, ...points.map(p => p.y)) - Math.min(0, ...points.map(p => p.y));
-    const summary = `${current.length} shots · Vertical span ${fmt(verticalSpan(reference), 2)} → ${fmt(verticalSpan(current), 2)} units`;
+    const summary = t('{n} shots. Height {before} → {after} units', {n: current.length, before: fmt(verticalSpan(reference), 2), after: fmt(verticalSpan(current), 2)});
     const gridX = Array.from({length: 9}, (_, i) => x((Math.floor(centerX / 10) - 4 + i) * 10));
     const gridY = Array.from({length: 5}, (_, i) => y((Math.floor(centerY / 10) - 2 + i) * 10));
     svg.innerHTML =

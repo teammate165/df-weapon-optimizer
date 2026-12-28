@@ -3,6 +3,7 @@ exports.requireSite = async url => {
   let problem;
   try {
     const response = await fetch(url, {signal: AbortSignal.timeout(5000)});
+    await response.body?.cancel();  // An unread body can crash Node when the server closes the connection.
     if (response.ok) return;
     problem = `HTTP ${response.status}`;
   } catch (error) { problem = error.cause?.code ?? error.message; }
