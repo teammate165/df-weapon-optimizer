@@ -147,11 +147,25 @@ async function run() {
       const {page, errors} = await open();
       await workshopReady(page);
       await selectWeapon(page, '18020000001', 'sol'); // MP5
-      const out = await runSearch(page, {preset: 'allround', seconds: 30});
+      const out = await runSearch(page, {seconds: 30});  // the page's default goal
       assert.match(out.context, /Certified: within 3% of the best trade/);
       assert.match(await page.textContent('#all-round-result'), /felt recoil [\d.]+% of a stock AKM's \(limit 35%\)/);
       assert.deepEqual(errors, []);
-      console.log('All-Round: MP5 Operations certified through the page');
+      // A saved All-Round build loads with its goal.
+      await page.click('#save-result-build');
+      await page.click('#save-build-form button[type=submit]');
+      await page.waitForSelector('[data-load-build]');
+      await page.evaluate(() => { document.querySelector('#optimizer-preset').value = 'recoil'; });
+      await page.click('[data-load-build]');
+      await page.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false' && !document.querySelector('#saved-builds-dialog').open);
+      assert.equal(await page.inputValue('#optimizer-preset'), 'allround');
+      // A weapon the preset leaves out gets the Low Recoil result, with the reason.
+      await selectWeapon(page, await page.evaluate(() => [...document.querySelector('#weapon').options].find(o => o.textContent.startsWith('AWM')).value), 'sol');
+      await page.click('#optimizer-tab');
+      await page.evaluate(() => { const b = document.querySelector('#budget-0'); b.value = '1500000'; b.dispatchEvent(new Event('input', {bubbles: true})); });
+      await runSearch(page, {seconds: 30});
+      assert.match(await page.textContent('#all-round-result'), /leaves out bolt actions/);
+      console.log('All-Round: MP5 Operations certified through the page, saved and loaded; the AWM falls back to Low Recoil');
       await page.close();
     }
     // stop keeps proven phases: a stop in Balanced leaves the proven Max and Min rows Proven optimal

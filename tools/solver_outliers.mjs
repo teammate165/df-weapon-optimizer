@@ -45,10 +45,8 @@ async function baseline(entry) {
   const {config: _, ...base} = entry.request, request = {...base, max_only: true}, {mode} = entry;
   const {pack} = loadWeapon(flags.data, entry.id), {model, shop, prices} = await exportModel({weapon: entry.id, mode, data: flags.data, request});
   let last;
-  try {
-    await solveAndCheck({allRound: true, seconds, pack, mode, weights, modules, shop, prices, ...prepareSolve({pack, mode, weights, request, modules}),
-      solve: async (ask, left) => { const {out, run} = await solve(model, ask, left); last = {...entry, model, ask, ...run}; return out; }});
-  } catch (error) { if (!/^All-Round leaves out/.test(error.message)) throw error; }
+  await solveAndCheck({allRound: true, seconds, pack, mode, weights, modules, shop, prices, ...prepareSolve({pack, mode, weights, request, modules}),
+    solve: async (ask, left) => { const {out, run} = await solve(model, ask, left); last = {...entry, model, ask, ...run}; return out; }});
   return last;
 }
 
@@ -58,7 +56,7 @@ async function pool(items, work) {
   return out;
 }
 
-// Low Recoil, where no All-Round build exists, is another search.
+// Low Recoil, where no All-Round build exists or the preset leaves the gun out, is another search.
 const rows = (await pool(cases, baseline)).filter(row => row?.ask.quick?.trade);
 const median = Object.fromEntries([...new Set(rows.map(r => r.mode))].map(mode => {
   const nodes = rows.filter(r => r.mode === mode).map(r => r.nodes).sort((a, b) => a - b);

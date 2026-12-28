@@ -13,7 +13,7 @@ import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validate
 // The request keys the Rust solver models: Lowest Recoil with every constraint Exact ordinary accepts
 // (user ruling 2026-12-05). Anything else would change the question.
 export const SUPPORTED_REQUEST_KEYS = Object.freeze(['fixed', 'forbidden_item_ids', 'stat_limits', 'minimum_stats',
-  'pattern_reduction_percent', 'config', 'tunes', 'locked_slots', 'weights', 'budget', 'preset', 'objective', 'max_only']);
+  'pattern_reduction_percent', 'config', 'tunes', 'locked_slots', 'weights', 'budget', 'preset', 'objective', 'max_only', 'suppressed']);
 
 /** Validate a constraint request and map it to the solver's request line: weights, stat limits, minimums as pairs and
  * the pattern cap (`pattern_reduction_percent` below the pattern of the request's own build, as Exact ordinary computes
@@ -201,7 +201,8 @@ async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, pr
   return out;
 }
 
-/** All-Round: the best trade at the first recoil limit a build can meet, or Low Recoil's result when none can.
+/** All-Round: the best trade at the first recoil limit a build can meet, or Low Recoil's result when none can or the
+ * preset leaves the weapon out (bolt actions, the bow; no `tried`).
  * `out.all_round`: {base, level, felt, steadiest (proven)}, `level` null for that fallback. */
 async function solveAllRound({solve, seconds, signal, ...context}) {
   const {pack, mode, weights, modules} = context, started = performance.now();
@@ -222,7 +223,7 @@ async function solveAllRound({solve, seconds, signal, ...context}) {
     return out;
   }
   const out = await solveAndCheck({...context, solve, signal, quick: true, seconds: left()});
-  out.all_round = {base: tries[0].base, level: null, tried: tries.at(-1).level};
+  out.all_round = {level: null, ...(tries.length && {base: tries[0].base, tried: tries.at(-1).level})};
   return out;
 }
 

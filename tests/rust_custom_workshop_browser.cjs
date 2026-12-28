@@ -54,6 +54,7 @@ async function run() {
 
     // Custom runs on either exact search. Coordinate passes cannot solve it, so choosing Custom moves off it to WASM.
     const method = page.locator('#optimizer-search-method');
+    await page.locator('#optimizer-preset').selectOption('recoil');
     await method.selectOption('coordinate_passes');
     await page.locator('#optimizer-preset').selectOption('custom');
     assert.equal(await method.inputValue(), 'exact_ordinary_staged');

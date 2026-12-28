@@ -6,7 +6,7 @@
 // Both builds are replayed through the same native scorer and legality checks.
 import {generate} from './optimizer_engine.mjs';
 import {outsideAutomaticSearch} from './choice_groups.mjs';
-import {retainsFixedSlots} from './optimizer_mounts.mjs';
+import {isSuppressor, retainsFixedSlots} from './optimizer_mounts.mjs';
 import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs';
 import {createDetailedStatEvaluator} from './detailed_stat_values.mjs';
 import {presets} from './optimizer_presets.mjs';
@@ -36,6 +36,7 @@ export function replayOrdinaryBuild({pack, request, shop, prices}, modules, {con
   if (cost !== null && !(Number.isFinite(cost) && cost <= budget + 1e-8)) problems.push('over budget or unpriced');
   if (mode === 'bd' && equipped.some(row => shop.hiddenItemIds.includes(row.itemId))) problems.push('hidden item');
   if (equipped.some(row => request.forbidden_item_ids?.includes(row.itemId))) problems.push('forbidden item');
+  if (request.suppressed && !build.mounted.some(row => isSuppressor(pack, row.itemId, mode))) problems.push('not suppressed');
   const laserLimit = Math.max(1, fixed.filter(row => kernel.l(pack, row.itemId, mode)).length);
   if (build.mounted.filter(row => kernel.l(pack, row.itemId, mode)).length > laserLimit) problems.push('laser limit');
   for (const [path, values] of Object.entries(tunes)) {

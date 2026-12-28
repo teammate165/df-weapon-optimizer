@@ -22,6 +22,10 @@ const fs=require('node:fs/promises');
   // Gun Stability is hidden everywhere (2026-12-07): not in the stats pane, the summary or the weight labels.
   assert.doesNotMatch(await page.locator('body').innerText(),/Gun Stability/);
   await page.click('#optimizer-tab');
+  // All-Round is the default (user, 2026-12-28); the weights belong to Low Recoil.
+  assert.equal(await page.locator('#optimizer-preset').inputValue(),'allround');
+  assert(await page.locator('#optimizer-weights').isHidden());
+  await page.selectOption('#optimizer-preset','recoil');
   await page.locator('#optimizer-weights summary').click();
   assert.match(await page.locator('#optimizer-weights').innerText(),/^Kick$/m);
   assert.doesNotMatch(await page.locator('body').innerText(),/Gun Stability/);

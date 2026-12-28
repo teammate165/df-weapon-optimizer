@@ -37,6 +37,7 @@ const tileLayout = () => {
       assert(layout.count >= 17, `${width}x${height} shows every M4A1 socket (${layout.count})`);
       // Side panels never scroll sideways, in either search method.
       await page.click('#optimizer-tab');
+      await page.selectOption('#optimizer-preset', 'recoil');
       for (const method of ['coordinate_passes', 'exact_ordinary_staged']) {
         await page.selectOption('#optimizer-search-method', method);
         const sideways = await page.$$eval('.side-pane, #optimizer-panel, #builder-panel', panes => panes.filter(p => p.offsetParent && p.scrollWidth > p.clientWidth + 1).map(p => p.id || p.className));
@@ -253,6 +254,13 @@ const tileLayout = () => {
     await page.check('#exclude-lasers');
     assert.equal(await page.textContent('#requirements-summary'), '1 kept · Fire rate kept · No lasers');
     await page.uncheck('#exclude-lasers');
+    // Part rules: each i button shows the parts its switch covers; Suppressed only is off by default.
+    assert(!await page.isChecked('#require-suppressor'));
+    await page.click('[data-rule-info=suppressor-help]');
+    assert.match(await page.textContent('#optimizer-score-tooltip'), /Whisper Tactical Suppressor/);
+    await page.click('label[for=require-suppressor]');
+    assert.equal(await page.textContent('#requirements-summary'), '1 kept · Fire rate kept · Suppressed');
+    await page.uncheck('#require-suppressor');
     await page.click('#clear-optimizer-constraints');
     assert.equal(await page.textContent('#kept-count'), '0 slots kept');
     assert(await page.$eval('#clear-optimizer-constraints', b => b.hidden));
@@ -380,6 +388,7 @@ const tileLayout = () => {
       await ops.click('#optimizer-tab');
     };
     await pick('18020000003', 'Vector');
+    await ops.selectOption('#optimizer-preset', 'recoil');
     assert.equal(await ops.textContent('label[for="budget-0"]'), 'Budget');
     assert.equal(await ops.inputValue('#budget-0'), '500000');
     assert.equal(await ops.textContent('#budget-help'), 'Includes the weapon');

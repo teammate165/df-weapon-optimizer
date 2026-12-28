@@ -46,11 +46,8 @@ async function question() {
   const {shop, prices} = exported, text = JSON.stringify(exported.model);
   const scorer = presets.recoil.create({pack: exported.pack, request: {mode, weights}, ...modules, mode, resolve: config => modules.curves.o(exported.pack, config, mode)});
   const {solverRequest} = prepareSolve({pack: exported.pack, mode, weights, request, modules});
-  let attempt;
-  try { [attempt] = allRoundTries({pack: exported.pack, scorer, solverRequest}); } catch (error) {
-    if (/leaves out/.test(error.message)) return 'none';
-    throw error;
-  }
+  const [attempt] = allRoundTries({pack: exported.pack, scorer, solverRequest});
+  if (!attempt) return 'none';
   const {limits, request: {quick: {steady: _steady, ...quick}, recoil_max: _cap, ...plain}} = attempt;
   const low = await run(control, text, {...plain, stat_limits: QUICK_SWAY});
   if (low.stopped) return 'open';

@@ -66,6 +66,7 @@ async function run() {
     await page.locator('#mode').selectOption('bd');
     await idle();
     await page.locator('#optimizer-tab').click();
+    await page.locator('#optimizer-preset').selectOption('recoil');
     await page.locator('#optimizer-search-method').selectOption('rust');
     assert.match(await page.locator('#optimizer-search-note').innerText(), /Rust \(local\)/);
     const rust = await generate({method: 'rust'});

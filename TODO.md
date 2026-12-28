@@ -20,14 +20,15 @@ Known gaps left by finished items:
 
 ## Client validation (Global/Garena)
 
-- [ ] **All-Round preset** (merged into `source` 2026-12-28, not deployed): the best trade of felt recoil for speed, and of the near-best builds the steadiest. The design is settled in game (user, 2026-12-28; [results](docs/research/2026-12-27-one-search.md), [earlier tests](docs/research/2026-12-27-acceptable-recoil.md)). The 12 test guns prove the trade and the steadiest build in WebAssembly in 30 s on one thread, and the release checks pass. The [design](docs/superpowers/specs/2026-12-28-all-round-design.md) is approved (user, 2026-12-28). All 306 cases in the three modes prove both natively in 30 s, and all 104 Operations cases in WebAssembly (2026-12-28). Next: the SCAR-H in Warfare with a locked sight, and Warfare in WebAssembly ([handoff](docs/handoff.md)). Deploy only when the user asks.
+- [ ] **All-Round preset** (the default goal since 2026-12-28, user): the best trade of felt recoil for speed, and of the near-best builds the steadiest ([design](docs/superpowers/specs/2026-12-28-all-round-design.md), [results](docs/research/2026-12-27-one-search.md), [earlier tests](docs/research/2026-12-27-acceptable-recoil.md)). Bolt actions and the bow get the Low Recoil result. Every gun it covers proves the trade and the tie-break in WebAssembly in 30 s in all three modes. Left: the SCAR-H in Warfare with a locked sight ([handoff](docs/handoff.md)).
 
 ## Done
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Suppressed only switch** (user, 2026-12-28): every build carries a suppressor; the three switches now share a Part rules list. [Design](docs/superpowers/specs/2026-12-28-suppressed-only-design.md)
 - [x] Full-auto first shot reads the full-auto pattern, not the single-shot value (M14, 2026-12-28). [Evidence](docs/mechanics/game_client_weapon_mechanics.md#m14-first-shot-check-2026-12-28)
-- [x] **Exclude lasers switch** (user, 2026-12-27): under the fire-rate checkbox in the optimizer, off by default because lasers give tactical aiming. It bans the six devices with an enabled laser bonus; kept slots stay. Not deployed.
+- [x] **No lasers switch** (user, 2026-12-27): off by default because lasers give tactical aiming. It bans the six devices with an enabled laser bonus; kept slots stay.
 - [x] **Sideways kick counts double in Low Recoil** (2026-12-27): two fair AKM tests agree, and the new best AKM and Thompson builds feel better in game; 13 of 69 best builds change. [Tests and limits](docs/optimization/recoil_generator.md#horizontal-kick-test-2026-12-27)
 - [x] **Price history** (2026-12-27): the price Worker fetches at 07:00 and 19:00 UTC+7 and keeps each day's trade prices for a year ([how](docs/mechanics/catalog_sync_and_prices.md)).
 - [x] **Detonation money in game** (user, 2026-12-27): win and first-loss income, armour prices, part points = money, savings and kill pay all match the client files ([values](docs/mechanics/game_client_weapon_mechanics.md)).

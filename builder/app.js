@@ -259,9 +259,11 @@ function updateActions(){
  $('selection-info').textContent=state.preview?(state.preview.id?name(state.preview.id):'Restore default')+' · '+costText(state.preview.id):part?.source==='equipped'?name(part.itemId):'Default / empty slot. Select a part to compare.';
  $('kept-count').textContent=`${plural(state.locks.size,'slot')} kept`;
  const timing=state.model?.fire_timing_parts??[];
- $('fire-timing-help').textContent=timing.length?`Also covers fire modes and firing schedules. Parts in kept slots stay. On this weapon: ${timing.map(name).join(', ')}.`:'No part changes the fire rate of this weapon.';
+ $('fire-timing-help').textContent=timing.length?`Leaves out parts that change the fire rate, fire modes or firing schedule. Parts in kept slots stay. On this weapon: ${timing.map(name).join(', ')}.`:'No part changes the fire rate of this weapon.';
  const lasers=state.model?.laser_parts??[];
- $('lasers-help').textContent=lasers.length?`Lasers give tactical aiming. Parts in kept slots stay. On this weapon: ${lasers.map(name).join(', ')}.`:'This weapon takes no laser.';
+ $('lasers-help').textContent=lasers.length?`Leaves out lasers, which give tactical aiming. Parts in kept slots stay. On this weapon: ${lasers.map(name).join(', ')}.`:'This weapon takes no laser.';
+ const suppressors=state.model?.suppressor_parts??[];
+ $('suppressor-help').textContent=suppressors.length?`Every build carries a suppressor or an integrally suppressed barrel. If kept slots, the budget or a limit rule that out, there is no build. On this weapon: ${suppressors.map(name).join(', ')}.`:'No suppressor fits this weapon, so this switch does nothing.';
  $('excluded-count').textContent=`${plural(forbiddenParts.size,'part')} excluded`;
  $('excluded-count').title=[...forbiddenParts].map(name).join(', ');
  updateKeepReminder();
@@ -297,7 +299,9 @@ function updateKeepReminder(){
   row('magazine-reminder',{free:'any size',offered:magazines,chosen:equipped,kept:magazines.some(s=>state.locks.has(s.slotPath))})];
  $('keep-reminder').hidden=!shown.some(Boolean);
 }
-$('exclude-fire-timing').onchange=$('exclude-lasers').onchange=updateOptimizerSummaries;
+$('exclude-fire-timing').onchange=$('exclude-lasers').onchange=$('require-suppressor').onchange=updateOptimizerSummaries;
+// Asked for only where a suppressor fits, so the switch can stay on across weapons.
+const suppressedOnly=()=>$('require-suppressor').checked&&state.model?.suppressor_parts.length>0;
 $('forbid-part').onclick=()=>{
  const itemId=state.preview?.id??equippedId();
  if(!itemId||state.busy||state.previewLoading)return;
@@ -439,7 +443,7 @@ function drawGraph(){
 const presetTemplates={
  recoil:{title:'Low Recoil',summary:'The fastest aiming build within 2% of the lowest felt recoil. For the lowest itself, use Custom with Perceived recoil.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // The Low Recoil score at its default weights, traded for speed under a limit (tools/all_round.mjs).
- allround:{title:'All-Round',summary:'The best trade of recoil for speed: at least 2.15 m/s while aiming where a build can, then ADS time and ADS movement speed equally, and sprint to fire a little. It gives up 1% more felt recoil only for over 1% more speed, prefers the steadiest of the builds that trade nearly as well (down to 28% of a stock AKM\'s recoil), and never passes 35% of a stock AKM\'s felt recoil. Burst and single fire: at most 55% of the weapon\'s own stock recoil. A weapon that can\'t reach its limit gets the Low Recoil build.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
+ allround:{title:'All-Round',summary:'The best trade of recoil for speed: at least 2.15 m/s while aiming where a build can, then ADS time and ADS movement speed equally, and sprint to fire a little. It gives up 1% more felt recoil only for over 1% more speed, prefers the steadiest of the builds that trade nearly as well (down to 28% of a stock AKM\'s recoil), and never passes 35% of a stock AKM\'s felt recoil. Burst and single fire: at most 55% of the weapon\'s own stock recoil. Bolt actions, the bow and weapons that can\'t reach the limit get the Low Recoil build.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // No weights: the priority list (custom-objective.js) is the objective.
  custom:{title:'Custom',defaults:{},labels:{},field:'objective'}
 };
@@ -453,13 +457,13 @@ function objectiveRequest(r){
  const preset=r.preset??'recoil',template=presetTemplates[preset];
  // Custom has no Coordinate passes: only the two exact searches solve it.
  if(preset==='custom')return {preset,objective:structuredClone(r.objective??[]),...(r.search_method?{search_method:['rust','accelerated'].includes(r.search_method)?'rust':'exact_ordinary_staged'}:{})};
- return {preset,[template.field]:{...(r[template.field]??template.defaults)},
+ return {preset,[template.field]:{...(r[template.field]??template.defaults)},...(r.all_round?{all_round:true}:{}),
   ...(r.firing?{firing:r.firing}:{}),
   ...(r.search_method?{search_method:['exact_ordinary','exact_ordinary_staged'].includes(r.search_method)?'exact_ordinary_staged':['rust','accelerated'].includes(r.search_method)?'rust':'coordinate_passes',
    ...(r.search_method==='coordinate_passes'?{passes:r.passes}:{})}:{})};
 }
 const currentObjective=()=>selectedPreset()==='custom'?objectiveRequest({preset:'custom',objective:customObjective.value()})
- :selectedPreset()==='allround'?{...objectiveRequest({preset:'recoil'}),all_round:true}
+ :selectedPreset()==='allround'?objectiveRequest({preset:'recoil',all_round:true})
  :objectiveRequest({preset:selectedPreset(),[presetTemplates[selectedPreset()].field]:weightSelections[selectedPreset()]});
 let redistribution;
 function editWeight(key,metric,points){
@@ -551,7 +555,7 @@ function updateOptimizerSummaries(){
  $('goal-summary').textContent=[optionText($('optimizer-preset')),...list].join(' · ');
  const minimums=['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').length,limits=$('limit-rows').children.length;
  const budget=$('mode').value==='sol'?[`Budget ${fmt(Number($('budget-0').value),0)}`]:[];
- $('requirements-summary').textContent=[...budget,minimums&&plural(minimums,'minimum'),limits&&plural(limits,'limit'),state.locks.size&&`${state.locks.size} kept`,forbiddenParts.size&&`${forbiddenParts.size} excluded`,$('exclude-fire-timing').checked&&'Fire rate kept',$('exclude-lasers').checked&&'No lasers'].filter(Boolean).join(' · ')||'None';
+ $('requirements-summary').textContent=[...budget,minimums&&plural(minimums,'minimum'),limits&&plural(limits,'limit'),state.locks.size&&`${state.locks.size} kept`,forbiddenParts.size&&`${forbiddenParts.size} excluded`,$('exclude-fire-timing').checked&&'Fire rate kept',$('exclude-lasers').checked&&'No lasers',suppressedOnly()&&'Suppressed'].filter(Boolean).join(' · ')||'None';
  const effort=coordinatePasses()?`${$('optimizer-passes').value} passes`:optionText($('solver-time-limit')).replace(/ · .*/,'');
  $('search-summary').textContent=`${optionText($('optimizer-search-method'))} · ${effort}`;
 }
@@ -623,6 +627,7 @@ $('generate').onclick=async()=>{
    }),
    minimum_stats:Object.fromEntries(['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').map(k=>[k,Number($('minimum-'+k).value)])),
   };
+  if(suppressedOnly())input.suppressed=true;
   if(detailedLimits.active())input.stat_limits=detailedLimits.values();
   if(input.mode==='sol')input.budget=attachmentBudget(Number($('budget-0').value),state.catalog.weapons.find(w=>w.id===input.weapon_id));
   const costs=input.mode==='bd'?state.catalog.shop.partCosts:state.catalog.prices;
@@ -709,7 +714,7 @@ function renderResults(){
  const change=row.versus_max;
  const quick=change?`<p class="helper" id="quick-result">Recoil feels ${fmt(100*(change.felt_recoil-1),1)}% stronger than the lowest possible &middot; ADS time ${fmt(change.ads_time[0],0)} &rarr; ${fmt(change.ads_time[1],0)} ms &middot; ADS movement ${fmt(change.ads_speed[0],2)} &rarr; ${fmt(change.ads_speed[1],2)} m/s</p>`:run.quick_note?`<p class="helper" id="quick-note">${esc(run.quick_note)}</p>`:'';
  const round=run.all_round,whose=round?.base==='AKM'?'a stock AKM\'s':'its own stock';
- const allRound=!round?'':`<p class="helper" id="all-round-result">${round.level?`All-Round &middot; felt recoil ${fmt(100*round.felt,1)}% of ${whose} (limit ${fmt(100*round.level,0)}%) &middot; ${round.moveGoal?`moves at least ${fmt(round.moveGoal,2)} m/s while aiming`:`no build that fits moves 2.15 m/s while aiming`}`:`No build that sways little enough gets down to ${fmt(100*round.tried,0)}% of ${whose} recoil, so this is the Low Recoil result.`}</p>`;
+ const allRound=!round?'':`<p class="helper" id="all-round-result">${round.level?`All-Round &middot; felt recoil ${fmt(100*round.felt,1)}% of ${whose} (limit ${fmt(100*round.level,0)}%) &middot; ${round.moveGoal?`moves at least ${fmt(round.moveGoal,2)} m/s while aiming`:`no build that fits moves 2.15 m/s while aiming`}`:!round.tried?'All-Round leaves out bolt actions and the bow, so this is the Low Recoil result.':`No build that sways little enough gets down to ${fmt(100*round.tried,0)}% of ${whose} recoil, so this is the Low Recoil result.`}</p>`;
  const note=run.alternates_note?`<p class="helper" id="alternates-note">${esc(run.alternates_note)}</p>`:'';
  const total=run.mode==='sol'&&row.cost!==null&&Number.isFinite(weapon?.price);
  const cost=row.cost===null?'Unpriced':fmt(total?row.cost+weapon.price:row.cost,0);
@@ -744,6 +749,10 @@ function showAccuracyInfo(button,objective){
  const total=Object.values(weights).reduce((sum,value)=>sum+value,0);
  const mix=total>0?Object.entries(template.labels).map(([key,label])=>`${label} ${fmt(100*weights[key]/total)}%`).join(' / '):'Set at least one weight above zero.';
  scoreInfo.show(button,`<strong>${template.title}</strong><p>${template.summary}</p><p>${mix}</p>${objective.preset==='recoil'?'<p>Each term is squared against a fixed reference scale (the stock AKM), so cutting a large term earns more than cutting a small one. The pattern includes the aim recovering between shots, and kick fades between shots, so slower fire lowers both. Firing faster than the weapon\'s stock rate makes it count more.</p>':''}<p>Relative score measures weighted improvement over the default build. Higher is better. Handling breaks equal-recoil ties.</p>`);
+}
+for(const info of document.querySelectorAll('[data-rule-info]')){
+ const help=$(info.dataset.ruleInfo),explain=()=>scoreInfo.show(info,`<strong>${esc(info.previousElementSibling.textContent)}</strong><p>${esc(help.textContent)}</p>`);
+ info.onmouseenter=info.onfocus=info.onclick=explain;info.onmouseleave=info.onblur=hideAccuracyInfo;info.onkeydown=e=>{if(e.key==='Escape')hideAccuracyInfo();};
 }
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.optimizer-score-info'))hideAccuracyInfo();});
 window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('scroll',hideAccuracyInfo,true);
@@ -801,14 +810,14 @@ async function applyBuild(build,mismatch){
   // A Highest Agility save (preset removed 2026-12-21) loads its build only.
   state.appliedObjective=build.preset&&build.preset!=='agility'?objectiveRequest(build):null;
   if(state.appliedObjective){
-   const {preset}=state.appliedObjective,field=presetTemplates[preset].field;
-   $('optimizer-preset').value=preset;
+   const {preset,all_round}=state.appliedObjective,field=presetTemplates[preset].field;
+   $('optimizer-preset').value=all_round?'allround':preset;
    if(preset==='custom')customObjective.set(state.appliedObjective.objective);
    $('optimizer-search-method').value=state.appliedObjective.search_method??'exact_ordinary_staged';
    if(build.search_method==='coordinate_passes'&&['6','12','20'].includes(String(build.passes)))$('optimizer-passes').value=String(build.passes);
    syncSearchMethod();
    redistribution=undefined;
-   if(preset!=='custom')Object.assign(weightSelections[preset],state.appliedObjective[field]);
+   if(preset!=='custom'&&!all_round)Object.assign(weightSelections[preset],state.appliedObjective[field]);
    if(weightLimit.checked)normalizeWeights(weightSelections[preset]);
    updatePreset();
    foldSettings(true);

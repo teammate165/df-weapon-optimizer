@@ -46,5 +46,9 @@ const [fallback, low] = [await solve('G18', {allRound: true}), await solve('G18'
 assert.equal(fallback.all_round.level, null);
 assert.equal(fallback.exit, 0);
 assert.deepEqual(fallback.results.map(row => [row.label, row.config]), low.results.map(row => [row.label, row.config]));
-for (const name of ['AWM', 'Compound Bow']) await assert.rejects(solve(name, {allRound: true}), /leaves out/);
+for (const name of ['AWM', 'Compound Bow']) {
+  const [out, plain] = [await solve(name, {allRound: true}), await solve(name, {quick: true})];
+  assert.deepEqual(out.all_round, {level: null}, name);
+  assert.deepEqual(out.results.map(row => [row.label, row.config]), plain.results.map(row => [row.label, row.config]), name);
+}
 console.log('PASS');
