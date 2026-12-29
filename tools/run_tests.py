@@ -210,7 +210,7 @@ def run(args, default_data):
 
 def is_current(binary):
     """Built since the last solver edit? A locked solver.exe once kept its old build through a day of edits."""
-    sources = [*(ROOT / 'solver/rust/src').rglob('*.rs'), ROOT / 'solver/Cargo.lock']
+    sources = [*(ROOT / 'solver/lean/src').rglob('*.rs'), ROOT / 'solver/Cargo.lock']
     return binary.exists() and binary.stat().st_mtime >= max(path.stat().st_mtime for path in sources)
 
 

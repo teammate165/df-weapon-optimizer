@@ -56,8 +56,8 @@ cargo build --release --manifest-path solver/Cargo.toml   # Rust solver (Rust); 
 node tools/build_solver.mjs <name> [--wasm]   # build and keep a named copy in .scratch/rust/ for comparisons; a failed build leaves none
 node tools/export_rust_model.mjs --weapon <id> [--mode bd] [--data <dir>]   # model JSON into .scratch/rust/models/
 node tests/rust_scoring.mjs [--weapons a,b] [--count 3000]   # JS vs Rust scores, bit for bit
-node tools/rust_solve.mjs --weapon <id> [--weights <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--out <json>] [--progress]   # solve + native JS replay; Ctrl+C stops with Best found; exit 0 = all certified
-node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <dir>] [--request <json>] [--seconds 0] [--threads N] [--checkpoint <f>] [--resume <f>] [--progress <file>] [--out <json>]   # one whole proof; compare_proofs.mjs reads --out
+node tools/rust_solve.mjs --weapon <id> [--weights <json>] [--seconds 0] [--threads N] [--out <json>] [--progress]   # solve + native JS replay; Ctrl+C stops with Best found; exit 0 = all certified
+node tools/prove_weapon.mjs --weapon <id> [--mode bd] [--code <dir>] [--request <json>] [--seconds 0] [--threads N] [--progress <file>] [--out <json>]   # one whole proof; compare_proofs.mjs reads --out
 node tools/bench_rust.mjs --quick [--only <weapon,...>]   # the site's Quick search, native on one thread: seconds and nodes per step
 node tools/bench_rust.mjs [--only <name,...>] [--runs N] [--baseline <json>] [--out <json>]   # benchmark cases (data/rust_benchmarks.json) with replay; --runs adds a min/max/SD spread line; waits for other proofs
 node tools/verify_rust.mjs [--data <dir>] [--accept]   # build + every Rust check in parallel, printing each as it finishes and flagging slow ones; certificates vs the standing baseline; --accept takes deliberate certificate changes, at once when the last run already checked the same code and data
@@ -68,7 +68,7 @@ node tools/bench_wasm.mjs [--weapons all|<id,...>] [--accept] [--out <json>] [--
 ACCEL_TEST_NODE_DELAY_US=1000   # solver env for tests: sleep per node, so a stop lands mid-search on any weapon
 python tools/run_sweep.py new <name> [--threads N] ...           # sweep on the Rust solver (binary frozen into the snapshot)
 node tests/rust_workshop_browser.cjs          # local Workshop: Rust (local) MP5 certified, stopped CI-19 (starts its own server)
-node tests/rust_interface.mjs [--data <dir>]   # stdin protocol, progress lines, stop, pause/resume in every phase, refusals
+node tests/rust_interface.mjs [--data <dir>]   # stdin protocol, progress lines, stop
 node tests/native_oracle.mjs <export>/data [--claims=<empty folder>]   # Rust vs brute-force fixtures + known failures (verify_rust runs 8 processes on one queue)
 solver/target/release/solver solve --model <json> --check-bound 3000   # bound soundness: random layouts, prefixes, pinned loss and tie sets; slow; verify_rust runs 400 on each `bounds` entry of data/rust_benchmarks.json (tests/rust_bounds.mjs)
 node tests/rust_bounds.mjs --weapon all --limit adsTime=100% --samples 100 [--mode bd]   # the same sampling on every weapon under a limit; after a bound change; bd also reaches the whole-part budget

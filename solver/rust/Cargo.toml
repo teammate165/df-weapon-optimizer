@@ -3,7 +3,11 @@ name = "solver"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Rust solver for Exact ordinary (Lowest Recoil): native scoring core"
+description = "The solver before solver/lean, kept as its control"
+
+[[bin]]
+name = "solver-old"
+path = "src/main.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

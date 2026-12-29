@@ -15,7 +15,7 @@ detail belongs in .claude/reference/, reached by a pointer line.
 
 Two more guardrails:
 - Per-weapon special cases: maintained tools/ JS may not name a weapon id (an 11-digit '18...' literal), nor
-  the Rust solver (solver/rust/src), nor tools/ Python compare against one,
+  the Rust solver (solver/lean/src), nor tools/ Python compare against one,
   because fixes are global (AGENTS.md). Builder UI art (builder/) is exempt. KNOWN_WEAPON_CASES lists the
   cases that mirror the pinned calculator's own weapon-id rules; never add our own.
 - TODO.md budget: at most TODO_BUDGET bytes. While it is over budget, a commit may not make it larger.
@@ -125,10 +125,10 @@ def weapon_case_errors(names, staged):
                 errors.append(f'{name}:{number}: names a weapon id; derive the condition from pack data '
                               '(fixes are global, AGENTS.md)')
     # The Rust solver's files are not in `names` (JavaScript and Python only).
-    rust = subprocess.run(['git', 'grep', '-nE', *(['--cached'] if staged else []), r'"18[0-9]{9}"', '--', 'solver/rust/src'],
+    rust = subprocess.run(['git', 'grep', '-nE', *(['--cached'] if staged else []), r'"18[0-9]{9}"', '--', 'solver/lean/src'],
                           cwd=ROOT, capture_output=True, text=True, encoding='utf-8', errors='replace')
     if rust.returncode > 1:
-        errors.append(f'solver/rust/src weapon id check failed: {rust.stderr.strip()}')
+        errors.append(f'solver/lean/src weapon id check failed: {rust.stderr.strip()}')
     errors += [':'.join(line.split(':', 2)[:2]) + ': names a weapon id; derive the condition from the model '
                '(fixes are global, AGENTS.md)' for line in rust.stdout.splitlines()]
     return errors
@@ -217,7 +217,7 @@ def doc_path_errors(lines, tracked):
 
 def missing_doc_paths(staged):
     found = subprocess.run(['git', 'grep', '-noE', *(['--cached'] if staged else []), DOC_PATH, '--', 'tools', 'tests', 'builder',
-                            'solver/rust/src', '.github', ':!tests/test_check_syntax.py'],
+                            'solver/lean/src', '.github', ':!tests/test_check_syntax.py'],
                            cwd=ROOT, capture_output=True, text=True, encoding='utf-8', errors='replace')
     if found.returncode > 1:
         return [f'doc path check failed: {found.stderr.strip()}']

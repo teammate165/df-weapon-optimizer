@@ -3,7 +3,11 @@ name = "lean"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Lean attachment solver: same model and request in, same result out as solver/rust"
+description = "The attachment solver (native and the site's WebAssembly): same model and request in, same result out as solver/rust"
+
+[[bin]]
+name = "solver"
+path = "src/main.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
