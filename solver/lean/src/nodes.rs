@@ -4,7 +4,7 @@ use crate::fold::{self, Tunes};
 use crate::legal::{Legality, Session, UNDECIDED};
 use crate::model::{Modifier, Ref};
 use crate::objective::{Tail, MAX_TERMS};
-use crate::rows::{Contrib, Rows, Sched, Timing};
+use crate::rows::{BoxIn, Contrib, Rows, Sched, Timing};
 use crate::scorer::{MountedNode, Prepared};
 use crate::tables::{Bits, Levels, Table};
 use std::collections::HashMap;
@@ -248,6 +248,9 @@ impl Bounder {
         // inputs are the same constant, and these choices write no other loss input.
         let main_open = v.uncertain_main || open.iter().any(|&(g, k)| !self.loss_free.slot[g][k]);
         let bx = acc.to_box(&self.weapon, timing.clone(), self.mains);
+        let mut bound = self.eval.bound_until(p, &bx, target);
+        let own = bound.as_ref().map_or(f64::INFINITY, |b| b.loss);
+        let mut plateau = None;
         let pinned = !v.uncertain
             && (matches!(timing.chart, Timing::Known(_)) || !self.eval.uses_timing())
             && open.iter().all(|&(g, k)| self.main_only.slot[g][k])
@@ -258,7 +261,12 @@ impl Bounder {
                     .collect();
                 // The constants join the pin cache key: a core shares its exact loss only with nodes whose mapped
                 // loss inputs are the same constants (another flat stretch of a curve has another value).
-                match self.eval.loss_mappings_flat(&range) {
+                let flat = self.eval.loss_mappings_flat(&range).or_else(|| {
+                    let (values, found) = self.plateau(p, &bx, &range, &alone, own)?;
+                    plateau = Some(found);
+                    Some(values)
+                });
+                match flat {
                     Some(values) => {
                         core.push(usize::MAX);
                         core.extend(values.iter().map(|v| v.to_bits() as usize));
@@ -267,7 +275,6 @@ impl Bounder {
                     None => false,
                 }
             });
-        let mut bound = self.eval.bound_until(p, &bx, target);
         if let (Some(dearest), Some(b), false) = (dearest, bound.as_mut(), pinned) {
             let mut top = r;
             for _ in 0..DEAREST_STEPS {
@@ -298,6 +305,7 @@ impl Bounder {
                 selected,
                 costs,
                 feasible: true,
+                plateau,
                 core: pinned.then(|| {
                     // Sort the items only; a flat-mapping suffix (after `usize::MAX`) keeps its order.
                     let items = core.iter().position(|&x| x == usize::MAX).unwrap_or(core.len());
@@ -306,6 +314,51 @@ impl Bounder {
                 }),
             },
         }
+    }
+
+    /// Plateau pin (`pruning_proofs.md`, "Plateau pins"): the open choices move only curve-mapped mains, and the loss mappings vary
+    /// over `range` but not over the largest box around the decided part alone (`alone`). Returns that box's mapped values, and the
+    /// box; None when the builds off it leave the node's bound at its `own`. M4A1 camera only: nodes whose rail patches push stability past the curve's clamp stayed open (2026-12-07); without it
+    /// such questions walk twice the nodes.
+    fn plateau(&self, p: &Prepared, bx: &BoxIn, range: &[(i64, i64)], alone: &Contrib, own: f64) -> Option<(Vec<f64>, Plateau)> {
+        let mut mains = range.to_vec();
+        for (k, &(lo, hi)) in range.iter().enumerate() {
+            let same = |t: i64| self.eval.loss_mappings_equal(k, t, t + 1);
+            let (mut a, mut z) = (alone.main(k).0.max(lo), alone.main(k).1.min(hi));
+            if a > z || !(a..z).all(same) {
+                return None;
+            }
+            while a > lo && same(a - 1) {
+                a -= 1;
+            }
+            while z < hi && same(z) {
+                z += 1;
+            }
+            mains[k] = (a, z);
+        }
+        let values = self.eval.loss_mappings_flat(&mains)?;
+        // The rest of the box: one slab per main and side, the others at their full range.
+        let mut off = f64::INFINITY;
+        for (k, &(a, z)) in mains.iter().enumerate() {
+            for (x, y) in [(bx.mains[k].0, a - 1), (z + 1, bx.mains[k].1)] {
+                if x <= y {
+                    let mut slab = bx.clone();
+                    slab.mains[k] = (x, y);
+                    off = off.min(self.eval.bound_until(p, &slab, own).map_or(f64::INFINITY, |b| b.loss));
+                    if off <= own {
+                        return None;
+                    }
+                }
+            }
+        }
+        Some((values, Plateau { mains, off }))
+    }
+
+    /// Do a layout's mains lie on the plateau under every tuning? `Bounder::plateau` can count an open slot's default part, which
+    /// the decided parts alone do not mount.
+    pub fn on_plateau(&self, mounted: &[MountedNode], plateau: &Plateau) -> bool {
+        let c = mounted.iter().fold(self.weapon, |a, m| a.plus(&self.nodes[m.node].contrib));
+        plateau.mains.iter().enumerate().all(|(k, &(lo, hi))| lo <= c.main(k).0 && c.main(k).1 <= hi)
     }
 
     /// Every (loss, first key) a build can have, ascending, when the first entry reads one target that only fixed Mult_C
@@ -523,10 +576,20 @@ pub struct NodeBound {
     /// When every completion has the same loss (nothing open can change a loss input): the mounted items that
     /// determine it.
     pub core: Option<Vec<usize>>,
+    /// Only the completions on this plateau do.
+    pub plateau: Option<Plateau>,
+}
+
+/// Where the loss mappings are flat around the decided parts.
+#[derive(Clone, Debug)]
+pub struct Plateau {
+    pub mains: Vec<(i64, i64)>,
+    /// No completion off it has less loss.
+    pub off: f64,
 }
 
 impl NodeBound {
     pub fn infeasible() -> NodeBound {
-        NodeBound { loss: f64::INFINITY, tail: Tail::infinite(MAX_TERMS as u8), selected: 0, costs: Bits::new(1), feasible: false, core: None }
+        NodeBound { loss: f64::INFINITY, tail: Tail::infinite(MAX_TERMS as u8), selected: 0, costs: Bits::new(1), feasible: false, core: None, plateau: None }
     }
 }

@@ -148,7 +148,18 @@ pub fn check_bound(p: &Prepared, legality: &Legality, b: &Bounder, dirs: &Direct
         }
         pinned_checks += 1;
         let mut t = Tuning { aim: Aim::Pin, ..Tuning::default() };
-        match (tuned(&config_of(&prefix), &mut t)?.1, best) {
+        let own = config_of(&prefix);
+        if let Some(x) = &node.plateau {
+            // It claims less: with the decided parts alone on the plateau, a layout has their loss or at least the bound off it.
+            let (pin, on) = (tuned(&own, &mut t)?.1, b.on_plateau(&p.graph.mount(&p.model.mounts, &own)?.0, x));
+            if let (true, Some(pin), Some(best)) = (on, pin, best) {
+                if pin.loss != best.loss && best.loss < x.off {
+                    wrong("PLATEAU", format!("depth {cut} {config:?}: pinned {} off it {} exact {}", pin.loss, x.off, best.loss));
+                }
+            }
+            continue;
+        }
+        match (tuned(&own, &mut t)?.1, best) {
             (Some(pin), Some(best)) if pin.loss != best.loss => wrong("PIN", format!("depth {cut} {config:?}: pinned {} exact {}", pin.loss, best.loss)),
             (Some(pin), Some(best)) if custom && t.first(pin.loss).is_some_and(|x| x > best.tail.values()[0]) =>
                 wrong("PIN", format!("depth {cut} {config:?}: pinned key {:?} exact {:?}", t.first(pin.loss), best.tail)),

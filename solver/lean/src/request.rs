@@ -1,10 +1,14 @@
 //! One question: a model, and what to ask of it.
 use crate::bounds::{Evaluator, Limits};
+use crate::legal::Legality;
 use crate::model::{Model, Modifier};
+use crate::nodes::Bounder;
 use crate::objective::{Objective, TermSpec};
 use crate::packages::request_directions;
 use crate::reduce::Directions;
+use crate::rows::Rows;
 use crate::scorer::{default_weights, Prepared};
+use crate::tune::Row;
 use crate::stats::{Floor, StatLimit, FLOOR_STATS};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -20,9 +24,6 @@ pub struct QuickSpec {
     /// room (All-Round), costs Low Recoil time (2026-12-27).
     #[serde(default)]
     pub pairs: bool,
-    /// Experiment: the stat is the goal and the recoil cap a budget, in one search to an exact proof (`single_search`).
-    #[serde(default)]
-    pub single: bool,
     /// Percent for percent: the least felt recoil times the stat, the recoil cap a ceiling (`trade_search`).
     #[serde(default)]
     pub trade: bool,
@@ -191,6 +192,28 @@ impl Question {
     pub fn evaluator(&self, limits: Limits, objective: Objective) -> Result<Evaluator, String> {
         let reachable = self.p.model.references.keys().map(|k| (k.clone(), self.reachable(k))).collect();
         Evaluator::new(&self.p, &self.weights, (-400, 400), self.reachable("adsRecoilProfileId"), &self.reachable("aimingProfileId"), limits, &reachable, objective)
+    }
+
+    /// The bounds over these decisions.
+    pub fn bounder(&self, legality: &Legality, limits: Limits, objective: Objective, budget: f64) -> Result<Bounder, String> {
+        let mut eval = self.evaluator(limits, objective)?;
+        let rows = Rows::new(&self.p, legality, &mut eval)?;
+        Bounder::new(&self.p, legality, rows, eval, budget)
+    }
+
+    /// The stat limit that a quick build tightens or trades against.
+    pub fn quick_stat(&self) -> Result<usize, String> {
+        let stat = &self.request.quick.as_ref().ok_or("not a quick question")?.stat;
+        self.limits.recoil_max.ok_or("a quick build needs a recoil cap")?;
+        self.limits.stats.iter().position(|s| s.id == *stat && !s.minimum).ok_or("quick needs a stat limit on its stat, lower is better".into())
+    }
+
+    /// A build's value of the i-th limited stat.
+    pub fn limited(&self, i: usize, r: &Row) -> Result<f64, String> {
+        let p = &self.p;
+        let (mounted, _) = p.graph.mount(&p.model.mounts, &r.config)?;
+        let state = crate::fold::evaluate(p, &mounted, &r.tunes)?;
+        Ok(crate::stats::value(p, &state, &p.model.detailed_stats[self.limits.stats[i].stat].value)?.num())
     }
 
     pub fn directions(&self, eval: &Evaluator) -> Directions {

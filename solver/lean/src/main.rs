@@ -8,13 +8,15 @@ use lean as solver;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use solver::fold::Tunes;
-use solver::legal::Legality;
 use solver::model::Model;
-use solver::nodes::Bounder;
 use solver::request::Question;
-use solver::rows::Rows;
 use solver::scorer::Prepared;
+use solver::search::Clock;
+use solver::solve::Options;
 use std::io::{self, BufRead, BufWriter, Write};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 #[derive(Deserialize)]
 struct ConfigRow {
@@ -96,28 +98,83 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
 }
 
+/// Set by a stop command on stdin, or by Ctrl+C: the search ends with its best builds as Best found.
+static STOP: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+
+/// The first Ctrl+C or Ctrl+Break asks the search to stop; the second ends the process.
+#[cfg(windows)]
+fn stop_on_ctrl_c() {
+    unsafe extern "system" fn handler(kind: u32) -> i32 {
+        i32::from(kind <= 1 && STOP.get().is_some_and(|stop| !stop.swap(true, Relaxed)))
+    }
+    unsafe extern "system" {
+        fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> i32>, add: i32) -> i32;
+    }
+    // SAFETY: registers a handler with the documented signature; it only touches an atomic.
+    unsafe {
+        SetConsoleCtrlHandler(Some(handler), 1);
+    }
+}
+
+#[cfg(not(windows))]
+fn stop_on_ctrl_c() {}
+
+/// Later stdin lines: `{"cmd":"stop"}`. WebAssembly has no threads: there the host ends the worker and keeps the last hook line.
+fn read_commands(stop: Arc<AtomicBool>) {
+    if cfg!(target_os = "wasi") {
+        return;
+    }
+    std::thread::spawn(move || for line in io::stdin().lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()) {
+        match serde_json::from_str::<Value>(&line).ok().as_ref().and_then(|v| v["cmd"].as_str()) {
+            Some("stop" | "pause") => stop.store(true, Relaxed),
+            _ => eprintln!("lean: ignored stdin line (expected {{\"cmd\":\"stop\"}})"),
+        }
+    });
+}
+
+/// `lean solve (--model <file> --request <json> | --stdin) [--seconds 0] [--progress [--progress-seconds 2]] [--hook-ms N]
+/// [--no-symmetry] [--no-packages] [--no-dominance] [--check-bound N [--raise <rule>:<factor>]]`
+///
+/// `--stdin`: the model is the first line and the request the second. The result is the last line of stdout. Exit 0: certified, 2: Best
+/// found, 1: error. `--threads` is accepted and ignored: a search has one thread.
 fn solve(args: &[String]) -> Result<i32, String> {
-    let (model, request) = if args.iter().any(|a| a == "--stdin") {
-        let mut lines = io::stdin().lock().lines();
-        let mut line = |what: &str| lines.next().ok_or(format!("--stdin: no {what} line"))?.map_err(|e| e.to_string());
+    let has = |name: &str| args.iter().any(|a| a == name);
+    let number = |name: &str, default: f64| flag(args, name).map_or(Ok(default), |v| v.parse::<f64>().map_err(|_| format!("{name} needs a number")));
+    if let Some(name) = ["--checkpoint", "--resume"].into_iter().find(|f| has(f)) {
+        return Err(format!("{name}: this solver keeps no checkpoints"));
+    }
+    let (model, request) = if has("--stdin") {
+        let line = |what: &str| {
+            let mut s = String::new();
+            match io::stdin().read_line(&mut s) {
+                Ok(0) => Err(format!("--stdin: no {what} line")),
+                Ok(_) => Ok(s),
+                Err(e) => Err(e.to_string()),
+            }
+        };
         (line("model")?, line("request")?)
     } else {
         let file = flag(args, "--model").ok_or("solve needs --model <file> or --stdin")?;
         (std::fs::read_to_string(file).map_err(|e| e.to_string())?, flag(args, "--request").ok_or("solve needs --request <json>")?.to_string())
     };
+    let (seconds, started) = (number("--seconds", 0.0)?, Instant::now());
     let q = Question::new(&model, &request)?;
-    let p = &q.p;
-    let mut legality = Legality::new(&p.model.mounts)?;
-    legality.settle();
-    let mut eval = q.evaluator(q.limits.clone(), q.objective.clone())?;
-    let mut dirs = q.directions(&eval);
-    let rows = Rows::new(p, &legality, &mut eval)?;
-    let samples: usize = flag(args, "--check-bound").ok_or("only --check-bound for now")?.parse().map_err(|_| "--check-bound needs a count")?;
-    // The sampling wants every build: no choice is dropped.
-    let mut b = Bounder::new(p, &legality, rows, eval, q.budget()?)?;
-    let order = solver::order::arrange(p, &legality, &mut b, false);
-    legality.reorder(&order);
-    b.bind(p, &legality);
+    if let Some(n) = flag(args, "--check-bound") {
+        return check_bound(&q, args, n.parse().map_err(|_| "--check-bound needs a count")?);
+    }
+    let stop = STOP.get_or_init(Default::default).clone();
+    read_commands(stop.clone());
+    stop_on_ctrl_c();
+    let clock = Clock { started, deadline: (seconds > 0.0).then(|| started + Duration::from_secs_f64(seconds)), stop };
+    let options = Options { progress: if has("--progress") { number("--progress-seconds", 2.0)? } else { 0.0 }, hook: number("--hook-ms", 0.0)? / 1e3,
+        symmetry: !has("--no-symmetry"), packages: !has("--no-packages"), dominance: !has("--no-dominance") };
+    Ok(if solver::solve::solve(&q, clock, &options)? { 0 } else { 2 })
+}
+
+/// `solver::check`, over every build: no choice is dropped.
+fn check_bound(q: &Question, args: &[String], samples: usize) -> Result<i32, String> {
+    let solver::solve::Prepared { legality, mut b, .. } = solver::solve::prepare(q, &q.limits, false, false)?;
+    let mut dirs = q.directions(&b.eval);
     // --raise <rule>:<factor> makes one rule unsound, to show that the sampling notices.
     match flag(args, "--raise").map(|v| v.split_once(':').and_then(|(rule, f)| Some((rule, f.parse::<f64>().ok()?))).ok_or("--raise needs <rule>:<factor>")).transpose()? {
         None => {}
@@ -125,7 +182,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         Some(("dominance", _)) => dirs.blind(),
         Some((rule, _)) => return Err(format!("--raise: unknown rule {rule}")),
     }
-    Ok(if solver::check::check_bound(p, &legality, &b, &dirs, samples)? { 0 } else { 1 })
+    Ok(if solver::check::check_bound(&q.p, &legality, &b, &dirs, samples)? { 0 } else { 1 })
 }
 
 fn main() {

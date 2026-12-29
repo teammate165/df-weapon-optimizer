@@ -591,6 +591,16 @@ impl Evaluator {
         Some(values)
     }
 
+    /// Do the loss mappings on main `k` map its offsets `a` and `b` (as `BoxIn::mains`) to the same values? False when either
+    /// leaves a table.
+    pub fn loss_mappings_equal(&self, k: usize, a: i64, b: i64) -> bool {
+        let targets = self.loss_targets();
+        self.mappings.iter().filter(|m| m.main == k && targets.contains(&m.target)).all(|map| {
+            let at = |x: i64| usize::try_from(self.main_bases[map.main] as i64 + x - map.lo).ok().and_then(|x| map.table.get(x)).map(|v| v.to_bits());
+            at(a).is_some() && at(a) == at(b)
+        })
+    }
+
     /// The `i`th stat limit as the bounds test it: the request's, or the best value found so far.
     pub(crate) fn limit_at(&self, i: usize) -> f64 {
         let own = self.stat_bounds[i].1;
