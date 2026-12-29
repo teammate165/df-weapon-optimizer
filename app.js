@@ -1,29 +1,29 @@
-import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded} from './generate-run.mjs?v=aecfabf2bb690b70';
-import {createClient} from './deployment.js?v=aecfabf2bb690b70';
-import {createFindBuild} from './find-build.js?v=aecfabf2bb690b70';
-import {createGunWindow} from './gun-window.js?v=aecfabf2bb690b70';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=aecfabf2bb690b70';
-import {createResults} from './results.js?v=aecfabf2bb690b70';
-import {createSavedBuildsWindow} from './saved-builds-window.js?v=aecfabf2bb690b70';
-import {decodeBuildCode,parseBuildCode} from './build-code.js?v=aecfabf2bb690b70';
-import {slotIcons} from './assets/slot-icons.js?v=aecfabf2bb690b70';
-import {portraits} from './assets/portraits.js?v=aecfabf2bb690b70';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=aecfabf2bb690b70';
-import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=aecfabf2bb690b70';
-import {createStatResponseView} from './stat-response-view.js?v=aecfabf2bb690b70';
-import {createRecoilChart} from './recoil-chart.js?v=aecfabf2bb690b70';
-import {createWeaponImage} from './weapon-layers.js?v=aecfabf2bb690b70';
-import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=aecfabf2bb690b70';
-import {familyConflict} from './detailed-stats.mjs?v=aecfabf2bb690b70';
-import {createDetailedLimits} from './detailed-limits.js?v=aecfabf2bb690b70';
-import {createCustomObjective,customStatLabel} from './custom-objective.js?v=aecfabf2bb690b70';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=aecfabf2bb690b70';
-import {fmt,plural,signed,rateRange} from './ui/format.js?v=aecfabf2bb690b70';
-import {firstLanguage,gameName,language,languages,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=aecfabf2bb690b70';
-import {recall,remember} from './ui/store.js?v=aecfabf2bb690b70';
-import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=aecfabf2bb690b70';
-import {initDialogs,openDialog} from './ui/dialog.js?v=aecfabf2bb690b70';
-import {createPopover} from './ui/popover.js?v=aecfabf2bb690b70';
+import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded} from './generate-run.mjs?v=4d83a5bb469486cd';
+import {createClient} from './deployment.js?v=4d83a5bb469486cd';
+import {createFindBuild} from './find-build.js?v=4d83a5bb469486cd';
+import {createGunWindow} from './gun-window.js?v=4d83a5bb469486cd';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=4d83a5bb469486cd';
+import {createResults} from './results.js?v=4d83a5bb469486cd';
+import {createSavedBuildsWindow} from './saved-builds-window.js?v=4d83a5bb469486cd';
+import {decodeBuildCode,parseBuildCode} from './build-code.js?v=4d83a5bb469486cd';
+import {slotIcons} from './assets/slot-icons.js?v=4d83a5bb469486cd';
+import {portraits} from './assets/portraits.js?v=4d83a5bb469486cd';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=4d83a5bb469486cd';
+import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=4d83a5bb469486cd';
+import {createStatResponseView} from './stat-response-view.js?v=4d83a5bb469486cd';
+import {createRecoilChart} from './recoil-chart.js?v=4d83a5bb469486cd';
+import {createWeaponImage} from './weapon-layers.js?v=4d83a5bb469486cd';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=4d83a5bb469486cd';
+import {familyConflict} from './detailed-stats.mjs?v=4d83a5bb469486cd';
+import {createDetailedLimits} from './detailed-limits.js?v=4d83a5bb469486cd';
+import {createCustomObjective,customStatLabel} from './custom-objective.js?v=4d83a5bb469486cd';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=4d83a5bb469486cd';
+import {fmt,plural,signed,rateRange} from './ui/format.js?v=4d83a5bb469486cd';
+import {firstLanguage,gameName,language,languages,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=4d83a5bb469486cd';
+import {recall,remember} from './ui/store.js?v=4d83a5bb469486cd';
+import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=4d83a5bb469486cd';
+import {initDialogs,openDialog} from './ui/dialog.js?v=4d83a5bb469486cd';
+import {createPopover} from './ui/popover.js?v=4d83a5bb469486cd';
 $('language').innerHTML=Object.entries(languages).map(([code,label])=>`<option value="${code}">${label}</option>`).join('');
 await setLanguage(firstLanguage(recall('language'),navigator.languages));
 translatePage();
@@ -146,7 +146,7 @@ function renderCap(){
 function defaultSlotIcon(socketId){
  const index=slotIcons.slots[socketId];if(index===undefined)return `<span class="slot-symbol">${slotIcon(sockets[socketId]??'Component')}</span>`;
  const x=index%slotIcons.columns*100/(slotIcons.columns-1),y=Math.floor(index/slotIcons.columns)*100/(slotIcons.rows-1);
- return `<span class="default-slot-icon" aria-hidden="true" style="--slot-x:${x}%;--slot-y:${y}%"></span>`;
+ return `<span class="default-slot-icon" aria-hidden="true" style="--slot-x:${x}%;--slot-y:${y}%;--slot-rows:${slotIcons.rows*100}%"></span>`;
 }
 // The Optimizer tab shows a previewed result on the workbench: its attachments
 // fill the tiles (changed ones marked) until the build is applied or cleared.
@@ -841,7 +841,7 @@ $('import-code-form').onsubmit=async event=>{
  event.preventDefault();setBusy(true);$('import-code-status').textContent=t('Reading the build code…');
  try{
   const {code,label,mode}=parseBuildCode($('import-code').value);
-  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=aecfabf2bb690b70',location.href)});
+  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=4d83a5bb469486cd',location.href)});
   await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},t('The Workshop could not mount every part of this build.'));
   $('import-code-dialog').close();$('import-code').value='';
   status(t('Imported {code} in {mode}.',{code,mode:modeName($('mode').value)})+(label&&!mode?' '+t('The mode "{mode}" is not known here, so the current one was kept.',{mode:label}):''));

@@ -1,6 +1,6 @@
-import {detailedStatData,detailedStats,detailedValue,limitChoiceIds,statFamilies} from './detailed-stats.mjs?v=aecfabf2bb690b70';
-import {esc} from './ui/dom.js?v=aecfabf2bb690b70';
-import {locale,t} from './ui/i18n.js?v=aecfabf2bb690b70';
+import {detailedStatData,detailedStats,detailedValue,limitChoiceIds,statFamilies} from './detailed-stats.mjs?v=4d83a5bb469486cd';
+import {esc} from './ui/dom.js?v=4d83a5bb469486cd';
+import {locale,t} from './ui/i18n.js?v=4d83a5bb469486cd';
 
 export function createDetailedLimits(root,onChange){
   const add=root.querySelector('#add-limit');
