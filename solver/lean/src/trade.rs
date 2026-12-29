@@ -110,6 +110,9 @@ struct Trade<'a> {
     /// Prints each better build under this label, for hosts that stop the search from outside.
     label: Option<&'static str>,
     ask: Option<Questions>,
+    /// `Request::most` and `hasty` of the next question.
+    most: Option<u64>,
+    hasty: bool,
     /// True of all these builds, so of any part of them: none has less recoil, none a lower goal, and these were found.
     foot: f64,
     none: f64,
@@ -136,7 +139,7 @@ impl<'a> Trade<'a> {
         let mut b = bases.recoil.with_budget(&q.p, space.legality, budget)?;
         b.eval.set_limits(limits);
         Ok(Trade { q, bases, precision: spec.precision, steady: spec.steady.as_ref(), space, report, i: q.quick_stat()?, b,
-            apart: None, label: None, ask: None, foot: 0.0, none: 0.0, seen: Vec::new(), out: Outcome::default() })
+            apart: None, label: None, ask: None, most: None, hasty: false, foot: 0.0, none: 0.0, seen: Vec::new(), out: Outcome::default() })
     }
 
     fn cap(&self) -> f64 {
@@ -189,7 +192,7 @@ impl<'a> Trade<'a> {
         while best.is_none() && !clock.over() && self.none < ceiling {
             let aim = (self.none * reach).min(ceiling);
             reach *= reach;
-            let x = self.seek(cap, aim * GOAL_PRECISION, GOAL_PRECISION, true, None, clock)?;
+            let x = self.seek(cap, aim * GOAL_PRECISION, GOAL_PRECISION, true, clock)?;
             if x.proven {
                 self.none = aim;
             }
@@ -202,18 +205,23 @@ impl<'a> Trade<'a> {
         // down to `low`: one far out of reach is refuted at once, and one in reach skips the builds between.
         let wide = self.precision.max(TRADE_STEP);
         let mut low = if carried { self.none } else { goal_of(best.loss, pace) * if fresh { BOLDEST } else { 1.0 } };
+        // Goals of the last step that got stuck (`Request::hasty`). Any goal from there up to the best build's proves as much.
+        let mut stuck = 0;
         while !clock.over() {
             let high = goal_of(best.loss, pace);
             if self.none >= high / wide * (1.0 - 1e-12) {
                 break;
             }
             let bold = low * wide * wide < high;
-            let aim = if bold { (low * high).sqrt() } else { high / wide };
-            let x = self.seek(cap, aim * GOAL_PRECISION, GOAL_PRECISION, true, bold.then_some(BOLD_NODES), clock)?;
+            let aim = if bold { (low * high).sqrt() } else if stuck == 1 { high / wide.sqrt() } else { high / wide };
+            (self.most, self.hasty) = (bold.then_some(BOLD_NODES), bold || stuck < 2);
+            let x = self.seek(cap, aim * GOAL_PRECISION, GOAL_PRECISION, true, clock)?;
             if let Some(r) = x.row {
                 (best, pace) = self.found(r)?;
+                stuck = 0;
             } else {
                 low = low.max(aim);
+                stuck += usize::from(!bold && !x.proven);
                 if x.proven {
                     self.none = self.none.max(aim);
                 }
@@ -221,7 +229,7 @@ impl<'a> Trade<'a> {
         }
         if self.precision < wide && !clock.over() {
             let own = goal_of(best.loss, pace);
-            let x = self.seek(cap, own, self.precision, false, None, clock)?;
+            let x = self.seek(cap, own, self.precision, false, clock)?;
             if let Some(r) = x.row {
                 let got = r.tail.values()[0];
                 let (r, own_pace) = self.rescored(r)?;
@@ -259,7 +267,7 @@ impl<'a> Trade<'a> {
                 break;
             }
             // Each cap is tighter than the last, so what one closes stays closed.
-            let x = self.seek(best.loss * STEADY_STEP * STEADY_STEP, most, STEADY_PRECISION, true, None, clock)?;
+            let x = self.seek(best.loss * STEADY_STEP * STEADY_STEP, most, STEADY_PRECISION, true, clock)?;
             match x.row {
                 Some(r) => (best, pace) = self.found(r)?,
                 None if x.proven => break,
@@ -267,7 +275,7 @@ impl<'a> Trade<'a> {
             }
         }
         if !clock.over() {
-            if let Some(r) = self.seek(best.loss, goal_of(best.loss, pace), self.precision, false, None, clock)?.row {
+            if let Some(r) = self.seek(best.loss, goal_of(best.loss, pace), self.precision, false, clock)?.row {
                 (best, pace) = self.rescored(r)?;
             }
         }
@@ -275,13 +283,14 @@ impl<'a> Trade<'a> {
     }
 
     /// Builds with recoil at most `cap` and a goal at or below `from`: the first one found, or the best.
-    fn seek(&mut self, cap: f64, from: f64, precision: f64, first: bool, most: Option<u64>, clock: &Clock) -> Result<Reply, String> {
+    fn seek(&mut self, cap: f64, from: f64, precision: f64, first: bool, clock: &Clock) -> Result<Reply, String> {
+        let (most, hasty) = (self.most.take(), std::mem::take(&mut self.hasty));
         let a = self.ask.as_mut().unwrap();
         a.one.eval.limits.recoil_max = Some(cap);
         let shared = a.one.eval.best_so_far.as_mut().unwrap();
         (shared.precision, shared.loss_floor) = (precision, Some(self.foot.min(cap)));
         a.goal.store(from.to_bits(), Relaxed);
-        a.seek(self.space, cap, first, self.apart.clone(), most, clock, self.report, &mut self.out)
+        a.seek(self.space, cap, first, self.apart.clone(), most, hasty, clock, self.report, &mut self.out)
     }
 
     /// The bounds of its questions; `line`: `BestSoFar::line`.
@@ -319,7 +328,7 @@ impl<'a> Trade<'a> {
 
 impl Questions {
     #[allow(clippy::too_many_arguments)]
-    fn seek(&mut self, space: &Space, cap: f64, first: bool, apart: Option<Arc<Apart>>, most: Option<u64>, clock: &Clock, report: Report, out: &mut Outcome) -> Result<Reply, String> {
+    fn seek(&mut self, space: &Space, cap: f64, first: bool, apart: Option<Arc<Apart>>, most: Option<u64>, hasty: bool, clock: &Clock, report: Report, out: &mut Outcome) -> Result<Reply, String> {
         let (cutoff, precision) = { let x = self.one.eval.best_so_far.as_ref().unwrap(); (x.goal(), x.precision) };
         if self.tree.0.is_empty() {
             // Once the tree has branches, the one with the most room finds a build sooner than a leap from an empty weapon.
@@ -335,7 +344,7 @@ impl Questions {
         // A search for the best lowers its goal as it goes, so it leaves the tree as it was. An exact one starts from the root: the
         // others may close a build that ties to the last bit (`Bounder::alike`).
         let open = if first { Some(self.tree.ask(cap, cutoff)) } else if precision > 1.0 { Some(self.tree.clone().ask(cap, cutoff)) } else { None };
-        let x = Request { first, apart, most, tree: open.is_some(), open, ..Request::new(clock) }.run(space, &self.one, report)?;
+        let x = Request { first, apart, most, hasty, tree: open.is_some(), open, ..Request::new(clock) }.run(space, &self.one, report)?;
         out.count(&x.counts);
         eprintln!("trade: recoil at most {cap:.3}, goal below {cutoff:.4}{}: {} {} nodes {} bounds {:.2} s", if first { "" } else { ", best" },
             if x.row.is_some() { "found" } else if x.proven { "none" } else { "open" }, x.counts.nodes, x.counts.tune_bounds, clock.started.elapsed().as_secs_f64());
@@ -533,7 +542,7 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
         let beaten = best.as_ref().map_or(0.0, |b| b.0);
         // The goal that wins at the first price.
         asked.goal.store(((min_goal - slope * step - beaten) / TIER_PRECISION).to_bits(), Relaxed);
-        let x = asked.seek(space, t.cap(), true, None, None, clock, report, out)?;
+        let x = asked.seek(space, t.cap(), true, None, None, false, clock, report, out)?;
         match x.row {
             Some(row) => {
                 let own = merit(row.tail.values()[0], row.cost);

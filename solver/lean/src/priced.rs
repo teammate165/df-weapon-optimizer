@@ -25,6 +25,9 @@ const MARGIN: f64 = 1e-6;
 /// Tangent points tried per node, and moves of the mix between two: speed only (fewer leave nodes open).
 const ROUNDS: usize = 8;
 const STEPS: usize = 5;
+/// Pieces after which a node is given up when, at the pace so far, its piece limit would not see it refuted. K416 spent half its time
+/// on nodes cut into many pieces in vain.
+const LOOKS: usize = 2;
 /// The most price levels left for which only whole choices are mixed: speed only.
 const WHOLE_LEVELS: f64 = 100.0;
 /// How far from a corner of a main's curve its slope is rounded off, in main points: speed only.
@@ -160,7 +163,8 @@ struct Hull { at: Vec<usize>, flat: [bool; 2] }
 type Picks = (Vec<(usize, usize)>, Vec<(usize, usize, f64)>);
 
 /// One part of a node's completions: those whose Mult_A sums lie in `tb`, and where its search for prices starts.
-struct Piece { tb: [TargetBox; SCORED], ban: Vec<u64>, at: Point, columns: Vec<(Point, f64)>, picks: Vec<Picks>, hulls: Vec<Hull> }
+/// `size`: its share of the node, halved by each cut.
+struct Piece { size: f64, tb: [TargetBox; SCORED], ban: Vec<u64>, at: Point, columns: Vec<(Point, f64)>, picks: Vec<Picks>, hulls: Vec<Hull> }
 
 /// Weights lean on the most violated limits; also the smooth maximum they are the slope of.
 fn weigh(value: &[f64], beta: f64) -> ([f64; MF], f64) {
@@ -987,9 +991,9 @@ impl Priced {
         let groups = &s.legality.groups;
         let stuck = |held: &[u64]| (0..must.len()).any(|g| undecided[g] && (must[g] as usize..=groups[g].choices.len()).all(|c| banned(held, g, c)));
         // Every kept build's sums lie in some piece, so the node is refuted once each piece is.
-        let mut open = vec![Piece { tb, ban: ban.to_vec(), at, columns: Vec::with_capacity(ROUNDS), picks: Vec::new(), hulls }];
+        let mut open = vec![Piece { size: 1.0, tb, ban: ban.to_vec(), at, columns: Vec::with_capacity(ROUNDS), picks: Vec::new(), hulls }];
         let mut pieces = 0;
-        'piece: while let Some(Piece { mut tb, ban: mut held, mut at, mut columns, picks: mut chosen, mut hulls }) = open.pop() {
+        'piece: while let Some(Piece { size, mut tb, ban: mut held, mut at, mut columns, picks: mut chosen, mut hulls }) = open.pop() {
             if pieces > 0 && !ev.narrow(&mut tb, &bx) { continue; }
             pieces += 1;
             if stuck(&held) { continue; }
@@ -1132,15 +1136,18 @@ impl Priced {
                 columns.push((q, if columns.is_empty() { 1.0 } else { 0.0 }));
                 chosen.push(picks);
             }
-            // What holds for the first piece, all completions, holds for the node.
-            if pieces == 1 { ban.copy_from_slice(&held); }
             let (own_values, price, cut) = last?;
             let goal = match (sums.first(), traded) { (Some(s), Some((f, _, _))) => s.4 + dearer(at.cost).0 + 0.5 * own_values[0] + own_values[f], _ => f64::NEG_INFINITY };
             let worst = own_values[..fams.len()].iter().copied().fold(goal.max(price), f64::max);
+            // Of the node, the share refuted so far.
+            let shut = 1.0 - size - open.iter().map(|o| o.size).sum::<f64>();
+            let hopeless = pieces >= LOOKS && shut * (most as f64) < pieces as f64;
             // The mix itself breaks nothing: no cut refutes this piece.
-            let Some((v, x)) = cut.filter(|_| worst > gap && pieces + open.len() < most) else {
+            let Some((v, x)) = cut.filter(|_| worst > gap && pieces + open.len() < most && !hopeless) else {
                 self.lean = columns.iter().zip(&chosen).filter(|c| c.0.1 > 0.0).flat_map(|(c, picks)| picks.0.iter().map(|&(g, i)| (g, i, c.1))).collect();
                 self.room = best;
+                // A choice banned in every piece left is banned in the node.
+                for (g, x) in ban.iter_mut().enumerate() { *x = open.iter().fold(held[g], |all, o| all & o.ban[g]); }
                 self.sliders = columns.iter().zip(&chosen).filter(|c| c.0.1 > 0.0).flat_map(|(c, picks)| picks.1.iter().map(|&(n, i, at)| (n, i, at, c.1))).collect();
                 return Some(false);
             };
@@ -1148,7 +1155,7 @@ impl Priced {
                 let mut part = tb;
                 let r = &mut part[vars[v].slot].mult_a;
                 *r = if upper { Iv::new(x, r.hi) } else { Iv::new(r.lo, x) };
-                open.push(Piece { tb: part, ban: held.clone(), at, columns: columns.clone(), picks: chosen.clone(), hulls: hulls.clone() });
+                open.push(Piece { size: 0.5 * size, tb: part, ban: held.clone(), at, columns: columns.clone(), picks: chosen.clone(), hulls: hulls.clone() });
             }
         }
         Some(true)

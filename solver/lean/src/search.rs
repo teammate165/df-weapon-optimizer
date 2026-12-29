@@ -29,6 +29,8 @@ const CREDIT: u32 = 64;
 const ASK_ANYWAY: u32 = 16;
 /// Bounds a pinned tuning may take before its node waits; four times the last after that.
 const TUNE_BUDGET: u64 = 8_000;
+/// `Request::hasty`: a core at the very edge of its goal takes tunings without end (8f2bce38: 12 times the question's usual time).
+const HASTE: u64 = 8_000;
 /// Tries of `complete`.
 const STEPS: u32 = 256;
 /// Tuning bounds spent on a core per test of `Priced::split`: it costs little where it does not help (S12K).
@@ -336,6 +338,8 @@ pub struct Request {
     pub tree: bool,
     /// Give up after so many nodes.
     pub most: Option<u64>,
+    /// Give up where only cores that spent `HASTE` bounds in vain are left: another goal is easier to settle.
+    pub hasty: bool,
 }
 
 pub struct Answer {
@@ -351,13 +355,13 @@ pub struct Answer {
 
 impl Request {
     pub fn new(clock: &Clock) -> Request {
-        Request { clock: clock.clone(), first: false, dive: None, apart: None, open: None, tree: false, most: None }
+        Request { clock: clock.clone(), first: false, dive: None, apart: None, open: None, tree: false, most: None, hasty: false }
     }
 
     pub fn run(self, space: &Space, b: &Bounder, report: Report) -> Result<Answer, String> {
         let later = if self.tree && self.first { Later::Trade } else { Later::Nothing };
         let mut s = Search::new(space, b, self.clock, later, None, report);
-        (s.first, s.apart, s.by_room, s.most) = (self.first, self.apart, self.tree, self.most);
+        (s.first, s.apart, s.by_room, s.most, s.hasty) = (self.first, self.apart, self.tree, self.most, self.hasty);
         s.dive = self.dive.unwrap_or(s.dive);
         s.start(self.open.unwrap_or_else(|| vec![Search::root(space.legality)]));
         let proven = s.run()?;
@@ -415,6 +419,7 @@ pub struct Search<'a> {
     done: bool,
     /// Give up after so many nodes.
     pub most: Option<u64>,
+    hasty: bool,
     pub counts: Counts,
     /// Priced bounds still to try when none closes a node, and those skipped without credit.
     credit: u32,
@@ -433,7 +438,7 @@ impl<'a> Search<'a> {
             s: space.legality.session(), pins: Default::default(), classes: Default::default(), floors: HashMap::new(),
             priced: Priced::new(space.p, b, space.legality), finder: None, ban: no_ban.clone(), no_ban,
             tune: Tuning { deadline: clock.deadline, stop: Some(clock.stop.clone()), ..Tuning::default() },
-            clock, report, dive: space.legality.groups.len() / 2, by_room: false, stopped: false, done: false, most: None, counts: Counts::default(), credit: CREDIT, skipped: 0, crew: None, synced: (0, 0),
+            clock, report, dive: space.legality.groups.len() / 2, by_room: false, stopped: false, done: false, most: None, hasty: false, counts: Counts::default(), credit: CREDIT, skipped: 0, crew: None, synced: (0, 0),
         }
     }
 
@@ -497,7 +502,7 @@ impl<'a> Search<'a> {
         let crew = Arc::new(Crew { open: (pool.open.len() + pool.waiting.len()).into(), pool: Mutex::new(pool), wake: Condvar::new(), idle: 0.into(), nodes: self.counts.nodes.into(),
             rows: Mutex::default(), news: 0.into(), stop: Arc::default(), held: (0..threads).map(|_| f64::INFINITY.to_bits().into()).collect() });
         let (space, b, clock, hook) = (self.space, self.b, &self.clock, self.report.hook);
-        let (goal, later, first, dive, by_room, most, horizon) = (self.goal, self.later, self.first, self.dive, self.by_room, self.most, self.horizon);
+        let (goal, later, first, dive, by_room, most, hasty, horizon) = (self.goal, self.later, self.first, self.dive, self.by_room, self.most, self.hasty, self.horizon);
         let (apart, differ, best, seen, pins, classes) = (&self.apart, &self.differ, &self.best, &self.seen, &self.pins, &self.classes);
         let known = (apart.clone(), differ.clone(), best.clone(), seen.clone(), pins.clone(), classes.clone(), clock.clone());
         let (mine, others) = std::thread::scope(|scope| {
@@ -506,7 +511,7 @@ impl<'a> Search<'a> {
                 scope.spawn(move || {
                     let mut s = Search::new(space, b, clock, later, differ, Report { watch: &silent, hook });
                     (s.goal, s.first, s.apart, s.best, s.seen, s.horizon) = (goal, first, apart, best, seen, horizon);
-                    (s.dive, s.by_room, s.most, s.pins, s.classes) = (dive, by_room, most, pins, classes);
+                    (s.dive, s.by_room, s.most, s.hasty, s.pins, s.classes) = (dive, by_room, most, hasty, pins, classes);
                     let done = s.work(id, crew);
                     let out = done.map(|()| (std::mem::take(&mut s.closed), s.overflow, s.stopped, std::mem::take(&mut s.counts)));
                     drop(s);
@@ -887,6 +892,11 @@ impl<'a> Search<'a> {
             }
             x => x,
         };
+        if self.hasty && again.is_some_and(|x| x >= HASTE) {
+            self.stopped = true;
+            n.deferred = true;
+            return true;
+        }
         let pin = match known {
             Some(pin) => pin,
             // The decided parts alone must lie on the plateau; those of a known pin did, with the same mapped values.
