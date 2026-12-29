@@ -1799,11 +1799,14 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 
 ### All-Round alternates (2026-12-29)
 
-Each alternate is a `trade_search` of its own with `apart`: the configurations of the better results. `Options::apart` then leaves only the builds that differ from each in at least 3 part families.
+One solver call (`quick.apart`, `trade_alternates`) finds Max, then each alternate with a `trade_search` that has `Options::apart`: only the builds that differ from each better result in at least 3 part families are allowed.
 - *Claim:* the certificate reads as Max's, over the allowed builds: none within the limits has a goal more than 3% better.
 - *Proof:* the set of allowed builds is fixed before the search, so every argument above holds with "build" read as "allowed build". Bounds, priced tests, slider cuts and class verdicts are over all completions, so also over the allowed ones. A node is dropped when `Differ::most`, an upper bound, is below 3 for one of the given builds.
 - *Rows:* `offer` counts each row again. `leap` hands its build back without `offer`, so `Finder::better` tests `reaches`, which is exact on a full build. Without that test it returned builds one part away from Max.
-- *One tree:* it lives for one search, so a closed branch never meets another set of given builds.
+- *What a search hands on (`Carry`):* Max may be any build, Alternate 1 any that differs enough from Max, Alternate 2 any of those that also differs enough from Alternate 1. Each set holds the next, so what is proven of all builds in one holds in the next: no build has less recoil than `foot`, and none a goal below `none`. The parts dominance leaves out of Max's search change neither: each has a stand-in at least as good on recoil and pace.
+- *Builds handed on (`seen`):* a build found earlier is a first build only if `Apart::takes` counts it far enough from every better result. It is legal and within the same limits, and it only changes the time.
+- *One tree for both alternates:* they have the same decisions, limits and tables, and a branch closed for Alternate 1 under a question holds no build of the smaller set either. So (1) and (2) of "One tree" stay true, and so do the bans an open branch keeps. Max's tree is not passed on: its search decides other slots in another order.
+- *No first build seen:* the goals climb from `none`. Every goal within the limits is below `ceiling`, so an empty answer there proves that no build differs enough.
 - *Reductions:* with `apart`, symmetry, packages and dominated choices only merge builds that count alike, as for the [plain alternates](#operations-alternates-2026-12-22). Max is searched without it, exactly as before.
 - *Given builds:* a counted part this search left out would be miscounted, so `known_signature` refuses it. It cannot happen: what is dominated among parts that count alike is dominated without that condition too, so Max never holds it.
 - *Forced differences (`Apart::bans`):* a choice of an undecided slot is banned when `most`, with that choice made, is below 3. *Proof:* `most` bounds every completion with the choice, so no allowed build under the node has it. The priced bound then prices the rest without the part.

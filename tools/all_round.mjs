@@ -23,7 +23,7 @@ export const STOCK_PACE = 100;
 // A pace every build beats.
 const ANY_PACE = 1000;
 
-/** Operations adds alternates (`addTradeAlternates`, rust_core.mjs): the same request with `apart`.
+/** Operations adds two alternates in the same call (`quick.apart`: `trade_alternates` in main.rs).
  * Detonation (user, 2026-12-28): Min and Balanced too, by price (`trade_tiers` in main.rs). Min is
  * at least as fast as the stock weapon.
  * The tries of an All-Round search: [{base, level, moveGoal, recoilMax, limits, request}]. `scorer`: the recoil preset's scorer
