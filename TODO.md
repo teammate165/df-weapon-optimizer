@@ -8,7 +8,7 @@ A source-model match and a client measurement establish different things. Code i
 ## Now
 
 Known gaps left by finished items:
-- Site, 30 s on one core: every weapon certifies. With the solver of 2026-12-29 (not deployed) the slowest is the M4A1 in Detonation, 16 s on this PC, so a computer half as fast can still leave it *Best found*. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
+- Site, 30 s on one core: every weapon certifies. With the solver released 2026-12-29 the slowest is the M4A1 in Detonation, 16 s on this PC, so a computer half as fast can still leave it *Best found*. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
 - **Price Worker, CPU time:** since 2026-12-29 each run asks a sixth of the items; refreshes took at most 9 ms of the free plan's 10 in the first 3 hours (was 10 to 20) ([numbers](docs/mechanics/catalog_sync_and_prices.md#price-worker-cpu-time-2026-12-29)). Left: the daily history save takes 9 to 27 ms a run, so its batches need to be smaller too. Done when a day of `node cloudflare/logs.mjs --runs --minutes 1440 --limit 2000` shows every run under 10 ms and no `exceededCpu`.
 - Restricted Zone and Resonant 2 Integral Stocks are held untunable for now (user, 2026-12-28): the game stopped calibrating them though its tables still allow it. After a game update, check in game. If it works again, undoing is one edit: drop them from `untunable` in `data/pack_extras.json`, then rebuild the export and `verify_rust --accept` (4 benchmark certificates move back). [Evidence](docs/mechanics/game_client_weapon_mechanics.md#integral-stocks-and-bow-sights-cannot-be-calibrated-2026-12-28)
 - Two-sided ±5% limits (only the recoil research script asks for them): 7 of the 18 M4A1 cases stay *Best found* at 10 s. Kick lower, kick higher, pattern V higher and pattern lower ([causes](docs/sweeps/rust_profile_stalls.md#2026-12-26-later-exact-shake-values-and-tied-tails)); closed by the user 2026-12-26.
@@ -29,8 +29,8 @@ Known gaps left by finished items:
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
 - [x] **Attachment meta analysis updated** (2026-12-29): all 2,092 results certified, prices of that morning. Detonation income, kill pay and kill classes are carried over from the same client version. Local: `.scratch/meta-20261229/report.md`.
-- [x] **Faster solver: every idea of the handoff has a verdict** (2026-12-29, not deployed): cheaper memory takes All-Round in Detonation on the site engine from 533 to 259 s, worst gun 25.7 to 16.2 s, same proofs. Two halves and dead ends do not pay. [Numbers](docs/optimization/rust_cpu_speed.md#cheap-memory-2026-12-29)
-- [x] **Stock part named on its row, `app.js` split** (2026-12-29, not deployed): results and saved builds are in `builder/results.js` and `builder/saved-builds-window.js`.
+- [x] **Faster solver: every idea of the handoff has a verdict** (released 2026-12-29): cheaper memory takes All-Round in Detonation on the site engine from 533 to 259 s, worst gun 25.7 to 16.2 s, same proofs. Two halves and dead ends do not pay. [Numbers](docs/optimization/rust_cpu_speed.md#cheap-memory-2026-12-29)
+- [x] **Stock part named on its row, `app.js` split** (released 2026-12-29): results and saved builds are in `builder/results.js` and `builder/saved-builds-window.js`.
 - [x] **Site in Vietnamese and Chinese** (2026-12-29): the choice is remembered; names come from the game client.
 - [x] **All-Round at different prices in Detonation** (user, 2026-12-28): Min and Balanced beside Max; Min is never slower than the stock weapon. [Rules](docs/optimization/category_rules.md#all-round-in-detonation-2026-12-28), [numbers](docs/research/2026-12-27-one-search.md#cheaper-builds-in-detonation-2026-12-28)
 - [x] **Effective range as a sub stat** (user, 2026-12-28): a limit and a Custom goal, `effectiveRange` in `builder/detailed-stats.mjs`.
