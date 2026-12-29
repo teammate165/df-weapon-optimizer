@@ -5,7 +5,7 @@
 // Gate: a weapon that certified its lowest recoil, Quick or alternates in the standing baseline
 // (.scratch/rust/site-baseline.json, this machine only) must still do so; a lost one is run again alone before it counts.
 // --all-round runs that preset instead, conversion kits included, against its own standing baseline (all-round-baseline.json):
-// a proven trade or tie-break must stay proven. Guns the preset leaves out count as Low Recoil.
+// a proven trade, tie-break or (Operations) set of alternates must stay proven. Guns the preset leaves out count as Low Recoil.
 // --out saves each weapon's time and builds; --baseline compares with such a file (time, builds that changed). Take both
 // with the same --jobs on a quiet machine: control first, then treatment.
 // With the game running, times and certificates lost to the clock mean nothing: it warns, marks --out and refuses --accept.
@@ -24,7 +24,7 @@ import {DEFAULT_DATA, fail, parseFlags, readJson, REPO, rustScratch} from './pro
 import {prepareSolve, solveAndCheck} from './rust_core.mjs';
 
 async function runCase(entry, {module, data, limit, allRound, mode}) {
-  const {config: _, ...base} = entry.request, request = allRound ? {...base, max_only: true} : base;
+  const {config: _, ...request} = entry.request;
   const {model: exported, pack, shop, prices, modules} = await exportModel({weapon: entry.id, mode, data, request});
   const model = JSON.stringify(exported), prepared = prepareSolve({pack, mode, weights, request, modules});
   const started = performance.now();
@@ -47,9 +47,9 @@ async function allRoundRow(entry, search, started) {
   const seconds = (performance.now() - started) / 1e3, [row] = out.results, round = out.all_round;
   const trade = row?.status === 'certified', low = round?.level === null;
   const claim = !row ? 'no build found' : low ? `Low Recoil ${row.status}` : `${(100 * round.felt).toFixed(1)}% of ${round.base}, trade ${row.status}, tie-break ${round.steadiest ? 'proven' : 'open'}` +
-    out.results.slice(1).map(row => ` | ${row.label} ${row.cost}: ${(100 * row.felt).toFixed(1)}% ${row.status}`).join('');
-  // Detonation's Min and Balanced; one that is proven not to exist counts.
-  const tiers = entry.mode !== 'bd' || low ? {} : {min: out.proven.minimum && trade, balanced: out.proven.balanced && trade};
+    out.results.slice(1).map(row => ` | ${row.label} ${row.cost}: ${(100 * row.felt).toFixed(1)}% ${row.status}`).join('') + (out.alternates_note ? ` | ${out.alternates_note}` : '');
+  // Detonation's Min and Balanced, Operations' alternates; one that is proven not to exist counts.
+  const tiers = low ? {} : entry.mode === 'sol' ? {alternates: round?.alternates === true} : entry.mode !== 'bd' ? {} : {min: out.proven.minimum && trade, balanced: out.proven.balanced && trade};
   return {id: entry.case, weapon: entry.weapon, seconds, replay_ok: out.replay_ok !== false,
     builds: out.results.map(({label, status, loss, cost, config, tunes}) => ({label, status, loss, cost, config, tunes})),
     // The Low Recoil fallback has no tie-break to prove.

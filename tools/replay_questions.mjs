@@ -38,7 +38,7 @@ if (flags.record) {
   const cases = JSON.parse(list.stdout);
   await pool(cases, Number(flags.jobs), async c => {
     const {config: _, ...request} = c.request;
-    await solveRust({weapon: c.id, mode: c.mode, weights, request: {...request, max_only: true}, seconds, threads: 1, data: flags.record,
+    await solveRust({weapon: c.id, mode: c.mode, weights, request, seconds, threads: 1, data: flags.record,
       binary: resolve(flags.control), allRound: true}).catch(error => console.log(`${c.case} ${c.mode}: ${error.message.slice(0, 200)}`));
   });
   console.log(`${cases.length} All-Round cases recorded in ${((performance.now() - started) / 1e3).toFixed(0)} s`);

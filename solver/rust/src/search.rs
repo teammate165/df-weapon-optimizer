@@ -1542,7 +1542,7 @@ impl<'a> Worker<'a> {
             return false;
         }
         let over = || false;
-        let mut finder = self.finder.take().unwrap_or_else(|| Finder::new(self.p, self.b, self.legality));
+        let mut finder = self.finder.take().unwrap_or_else(|| Finder::new(self.p, self.b, self.legality, self.opts.apart.clone()));
         finder.left = IMPROVE_NODES;
         let found = finder.better(&mut assign.to_vec(), &self.ban.to_vec(), &over).ok().flatten();
         self.finder = Some(finder);
@@ -1744,6 +1744,9 @@ impl<'a> Worker<'a> {
         let mut ban = n.ban.to_vec();
         if n.elsewhere != 0 {
             ban[n.depth] |= n.elsewhere;
+        }
+        if let Some(a) = &self.opts.apart {
+            a.bans(&n.assign, &mut ban);
         }
         if self.sliders_refute(n, &mut ban) {
             self.close(n.clone());
@@ -2341,6 +2344,8 @@ struct Finder<'a> {
     p: &'a Prepared,
     b: &'a Bounder,
     legality: &'a Legality,
+    /// `Options::apart`.
+    apart: Option<Arc<Apart>>,
     priced: crate::priced::Priced,
     s: Session<'a>,
     /// Partial builds it may still look at.
@@ -2348,8 +2353,8 @@ struct Finder<'a> {
 }
 
 impl<'a> Finder<'a> {
-    fn new(p: &'a Prepared, b: &'a Bounder, legality: &'a Legality) -> Finder<'a> {
-        Finder { p, b, legality, priced: crate::priced::Priced::new(p, b, legality), s: legality.session(), left: 0 }
+    fn new(p: &'a Prepared, b: &'a Bounder, legality: &'a Legality, apart: Option<Arc<Apart>>) -> Finder<'a> {
+        Finder { p, b, legality, apart, priced: crate::priced::Priced::new(p, b, legality), s: legality.session(), left: 0 }
     }
 
     /// The first better build found among the completions of `at` (undecided slots free). `Priced::refutes` skips what
@@ -2357,7 +2362,7 @@ impl<'a> Finder<'a> {
     fn better(&mut self, at: &mut [u16], ban: &[u64], over: &dyn Fn() -> bool) -> Result<Option<(Vec<u16>, Row)>, String> {
         let (b, legality) = (self.b, self.legality);
         let cost = at.iter().zip(&legality.groups).map(|(&c, g)| if c == 0 || c == UNDECIDED { 0.0 } else { g.choices[c as usize - 1].cost }).sum::<f64>();
-        if self.left == 0 || !(cost <= b.budget) || over() {
+        if self.left == 0 || !(cost <= b.budget) || over() || self.apart.as_ref().is_some_and(|a| !a.reaches(at)) {
             return Ok(None);
         }
         self.s.assignment.copy_from_slice(at);
@@ -2403,8 +2408,8 @@ impl<'a> Finder<'a> {
 }
 
 /// A build at or below `b`'s goal, sought from an empty weapon along the bound's mix; none found says nothing.
-pub fn leap(p: &Prepared, b: &Bounder, legality: &Legality, over: &dyn Fn() -> bool) -> Result<Option<Row>, String> {
-    let mut c = Finder::new(p, b, legality);
+pub fn leap(p: &Prepared, b: &Bounder, legality: &Legality, apart: Option<Arc<Apart>>, over: &dyn Fn() -> bool) -> Result<Option<Row>, String> {
+    let mut c = Finder::new(p, b, legality, apart);
     c.left = LEAP_NODES;
     let groups = legality.groups.len();
     Ok(c.better(&mut vec![UNDECIDED; groups], &vec![0; groups], over)?.map(|x| x.1))

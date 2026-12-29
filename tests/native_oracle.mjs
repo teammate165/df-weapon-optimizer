@@ -460,7 +460,7 @@ const report = [];
 // --one-search: only the one-search question (`QuickSpec::single`), on every fixture; --trade: the same for percent for
 // percent (`QuickSpec::trade`); --binary=<exe> to test another build.
 const trade = options.includes('--trade'), oneSearch = trade || options.includes('--one-search');
-let oneSearchCases = 0, tierCases = 0, balancedCases = 0;
+let apartCases = 0, apartFound = 0, oneSearchCases = 0, tierCases = 0, balancedCases = 0;
 const rustBinary = optionValue('binary') ?? fileURLToPath(new URL('../solver/target/release/solver' +
   (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
 let rustCase = 0;
@@ -706,6 +706,32 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
         assert.deepEqual([got?.status, got?.detailedValues.snapPace * (trade ? Math.sqrt(got.loss) : 1), got?.loss, got?.cost], ['certified', best.tail[0], best.tail[1], best.cost], 'one search ' + context);
         const tied = allowed.filter(other => lex(other, best) === 0).map(other => other.configKey).sort();
         assert.equal(ordinaryConfigKey(got.config), tied[0], 'one search did not take the canonical tied build ' + context);
+        // All-Round's alternates (`apart`): the best trade among the builds that differ enough from each better one.
+        if (trade) {
+          const difference = createDifference({ pack, mode, kernel, costs: mode === 'bd' ? shop.partCosts : prices });
+          const configOf = key => JSON.parse(key).map(([slotPath, itemId]) => ({ slotPath, itemId }));
+          const apart = [configOf(tied[0])];
+          let left = allowed;
+          while (apart.length < 3) {
+            left = left.filter(row => difference.count(configOf(row.configKey), apart.at(-1)) >= 3);
+            const next = left.slice().sort(lex)[0], about = `${context} apart ${JSON.stringify(apart)}`;
+            const solved = spawnSync(rustBinary, ['solve', '--model', file, '--threads', threads, '--seconds', '0', '--request', JSON.stringify({ weights: mixedWeights, max_only: true, apart,
+              stat_limits: { ...stat_limits, ...(breath !== null && { breath }), snapPace: stat_limits.snapPace ?? 1e6 }, minimum_stats: minimums, recoil_max: cap,
+              ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}), quick: { stat: 'snapPace', precision: 1, pairs: true, trade: true } })], { encoding: 'utf8', maxBuffer: 1 << 28 });
+            assert(solved.status === 0 || !next, `apart: exit ${solved.status} ${solved.stderr.slice(-400)} ${about}`);
+            const answer = JSON.parse(solved.stdout), [row] = answer.results;
+            apartCases++;
+            if (!next) {
+              assert(!row && answer.quick.none_below === (stat_limits.snapPace ?? 1e6), 'apart found or missed a proof of nothing ' + about);
+              break;
+            }
+            apartFound++;
+            const key = left.filter(other => lex(other, next) === 0).map(other => other.configKey).sort()[0];
+            assert.deepEqual([row?.status, row?.detailedValues.snapPace * Math.sqrt(row?.loss), row?.loss, row?.cost, row && ordinaryConfigKey(row.config)],
+              ['certified', next.tail[0], next.tail[1], next.cost, key], 'apart ' + about);
+            apart.push(configOf(key));
+          }
+        }
         // All-Round's Min and Balanced (`trade_tiers`): the best trade at the lowest price that has a build no slower than
         // `most`, and no build between that is worth more even with a trade 3% worse than its own.
         const paces = allowed.map(row => row.pace).sort((a, b) => a - b);
@@ -960,7 +986,7 @@ for (const index of skipFixtures ? [] : order) {
   const row = await verifyFixture(fixture);
   report.push({ ...row, fixture_ms: Math.round(performance.now() - started) });
 }
-if (oneSearch) console.log(`one search: ${oneSearchCases} questions match brute force${trade ? `; Min and Balanced: ${tierCases}, ${balancedCases} with a Balanced` : ''}`);
+if (oneSearch) console.log(`one search: ${oneSearchCases} questions match brute force${trade ? `; Min and Balanced: ${tierCases}, ${balancedCases} with a Balanced; alternates: ${apartCases}, ${apartFound} found` : ''}`);
 else if (!fixtureFilter && !skipFixtures) {
   // Known failure: camera at weight 0 vs weighted. Dropping the camera term must change some certificate.
   if (!claims) assert(rustCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');

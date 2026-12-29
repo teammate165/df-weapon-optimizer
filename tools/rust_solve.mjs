@@ -20,7 +20,7 @@ import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {dirname, join, resolve as resolvePath} from 'node:path';
 import {exportModel} from './export_rust_model.mjs';
-import {exactOrdinaryResult, prepareSolve, replayRow, solveAndCheck} from './rust_core.mjs';
+import {exactOrdinaryResult, phaseOf, prepareSolve, replayRow, solveAndCheck} from './rust_core.mjs';
 
 // Moved to the host-neutral core (2026-12-08); re-exported for existing callers.
 export {exactOrdinaryResult, replayRow};
@@ -132,7 +132,7 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
     // A checkpoint belongs to the first search.
     const own = isQuick ? args.filter((arg, i) => !['--checkpoint', '--resume'].some(flag => arg === flag || args[i - 1] === flag)) : args;
     const out = await runSolver(binary, own, {model, request: JSON.stringify(request)}, {onLog, stopOnSigint, signal,
-      onProgress: report && isQuick ? line => report({...line, ph: 'quick'}) : report});
+      onProgress: report && (line => report({...line, ...phaseOf(isQuick)}))});
     wallMs ??= Math.round(performance.now() - solveStarted);
     return out;
   };

@@ -41,6 +41,18 @@ All-Round returns Max, Balanced and Min too (user, 2026-12-28). They follow the 
 - **Certified:** Min has the lowest price, and its trade is within 3% of the best there. Balanced: no price between does better, even with a trade 3% worse than its own ([proof](pruning_proofs.md#rust-solver-all-round-trades-2026-12-28)).
 - Weapons that fall back to Low Recoil keep its Min and Balanced.
 
+## All-Round in Operations (2026-12-29)
+
+All-Round returns up to three builds in total: Max and two alternates (user, 2026-12-22 and 2026-12-29).
+
+- **Alternate 1 and 2:** what All-Round itself picks, tie-break included, among the builds that meet Max's limits (recoil, sway, 2.15 m/s if Max meets it, the user's own limits and budget) and differ in at least 3 main parts from every better result shown. The counting rules are [below](#operations-max-and-alternates-2026-12-22).
+- The limits are never loosened to fill a place: with fewer than two alternates the result says why.
+- **Certified:** no build that differs enough trades over 3% better, and every better result is certified too ([proof](pruning_proofs.md#all-round-alternates-2026-12-29)). Max's search ends first, so an alternate never costs Max its certificate.
+- Weapons that fall back to Low Recoil keep its alternates.
+- **Numbers** (site engine, 30 s, one thread, 121 cases, four at once): every result certified; total 433 s, worst 25.6 s (SVCH with two kits), against 129 s and 7.3 s for Max alone. Of the 86 cases with an All-Round build, 71 show three builds, 5 two and 10 one.
+
+**What the 3% means** (user, 2026-12-29): the best trade is proven to 1%. The build shown is within 3% of it: the steadiest of those that trade within 2% of the best one found, down to 28% of a stock AKM's felt recoil (44% of own stock). The page says this under the certificate, and says "found so far" when the tie-break is open.
+
 ## Operations: Max and alternates (2026-12-22)
 
 Operations no longer returns Balanced and Min: the player sets the price through the budget. It returns **Max** and up to two **alternates**, each the best build that differs from every better result in at least 3 main parts. Detonation keeps Max, Balanced and Min; Warfare keeps Max only.

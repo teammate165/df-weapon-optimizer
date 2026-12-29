@@ -7,7 +7,7 @@ import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_p
 import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs';
 import {timedRecoil} from './timed_recoil.mjs';
 import {detailedStats} from '../builder/detailed-stats.mjs';
-import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty, STOCK_PACE} from './all_round.mjs';
+import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty, STEADY_LEVELS, STOCK_PACE} from './all_round.mjs';
 import {firstRequest, solveQuick} from './quick_build.mjs';
 import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs';
 
@@ -204,11 +204,42 @@ async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, pr
   return out;
 }
 
+/** Operations: up to two alternates to All-Round's Max, each what All-Round itself picks under Max's limits among the builds that
+ * differ enough from every row before it. Max's search has ended, so they only take what is left of the time.
+ * A row's `trade_versus_max`: its felt recoil times pace against Max's. `out.all_round.alternates`: every place is proven. */
+async function addTradeAlternates(out, {solve, seconds, left, signal, request, limits, recoilMax, felt, ...context}) {
+  const {pack, mode, modules, shop, prices} = context, rows = out.results;
+  const difference = createDifference({pack, mode, kernel: modules.kernel, costs: mode === 'bd' ? shop.partCosts : prices});
+  const paceOf = createDetailedStatEvaluator(pack, mode, limits, modules);
+  const trade = row => Math.sqrt(row.loss) * paceOf(modules.curves.o(pack, row.config, mode), row.tunes ?? {}).detailedValues.snapPace;
+  let certified = rows[0].status === 'certified', missing = false;
+  while (rows.length < 3) {
+    const time = left();
+    if (signal?.aborted || seconds > 0 && time <= 0.01) { out.interrupted = true; break; }
+    // An open first alternate leaves the second open too, so the first gets most of the time.
+    const next = await solve({...request, apart: rows.map(({config}) => config)}, seconds > 0 && rows.length === 1 ? 0.8 * time : time, 'alternates');
+    const [row] = next.results;
+    out.interrupted ||= next.interrupted === true && !provenEmpty(next);
+    if (!row) { missing = provenEmpty(next); break; }
+    const {problems} = replayRow({...context, row, limits, patternMax: context.patternConstraint?.maximum ?? null, nativeValues: !next.stopped});
+    if (!(row.loss <= recoilMax)) problems.push(`loss ${row.loss} exceeds the cap ${recoilMax}`);
+    const differences = rows.map(other => difference.count(row.config, other.config));
+    if (differences.some(n => n < MIN_DIFFERENCE)) problems.push(`differs from a better result in only ${Math.min(...differences)} parts`);
+    certified &&= row.status === 'certified' && !next.stopped && !problems.length;
+    rows.push({...row, label: `Alternate ${rows.length}`, status: certified ? 'certified' : 'best_found', differences, felt: felt(row),
+      trade_versus_max: trade(row) / trade(rows[0]), steadiest: next.quick?.steadiest === true, replay: problems.length ? problems : 'identical'});
+    if (problems.length) { Object.assign(out, {replay_ok: false, exit: 1}); return; }
+  }
+  out.all_round.alternates = certified && (rows.length === 3 || missing);
+  if (rows.length < 3) out.alternates_note = alternatesNote(rows.length - 1, missing && certified);
+  if (!out.all_round.alternates) out.exit = 2;
+}
+
 /** All-Round: the best trade at the first recoil limit a build can meet, or Low Recoil's result when none can or the
  * preset leaves the weapon out (bolt actions, the bow; no `tried`).
- * Detonation adds Min and Balanced; every row has its own `felt`. Min is never slower than the stock weapon (user,
+ * Detonation adds Min and Balanced, Operations two alternates; every row has its own `felt`. Min is never slower than the stock weapon (user,
  * 2026-12-28).
- * `out.all_round` (Max's): {base, level, felt, steadiest (proven)}, `level` null for that fallback. */
+ * `out.all_round` (Max's): {base, level, felt, steadiest (proven), floor (felt recoil below which steadiness stops counting)}, `level` null for that fallback. */
 async function solveAllRound({solve, seconds, signal, ...context}) {
   const {pack, mode, weights, modules} = context, started = performance.now();
   const left = () => seconds > 0 ? Math.max(0.01, seconds - (performance.now() - started) / 1e3) : 0;
@@ -225,7 +256,8 @@ async function solveAllRound({solve, seconds, signal, ...context}) {
     const felt = ({loss}) => Math.sqrt(loss / recoilMax) * level;
     if (!out.results.every(({loss}) => loss <= recoilMax)) Object.assign(out, {replay_ok: false, exit: 1});
     for (const row of out.results) row.felt = felt(row);
-    out.all_round = {base, level, moveGoal, felt: felt(row), steadiest: out.quick?.steadiest === true};
+    out.all_round = {base, level, moveGoal, felt: felt(row), steadiest: out.quick?.steadiest === true, floor: STEADY_LEVELS[base]};
+    if (context.solverRequest.alternates && out.exit !== 1) await addTradeAlternates(out, {...context, solve, seconds, left, signal, request, limits, recoilMax, felt});
     const min = out.results.find(row => row.label === 'Min');
     if (min) {
       const {snapPace: pace} = createDetailedStatEvaluator(pack, mode, limits, modules)(
@@ -241,7 +273,7 @@ async function solveAllRound({solve, seconds, signal, ...context}) {
 
 /** One whole search, the same for the site, the local solver and tools/bench_wasm.mjs: solve, check every row, then with
  * `quick` the quick build in what is left of `seconds` (0: no limit). `solve(solverRequest, seconds, isQuick)` runs the
- * solver once; `context`: what `checkResult` takes, plus `solverRequest`. */
+ * solver once (`isQuick` 'alternates': for All-Round's alternates); `context`: what `checkResult` takes, plus `solverRequest`. */
 export async function solveAndCheck({solve, quick = false, allRound = false, seconds = 0, signal, ...context}) {
   if (allRound) return solveAllRound({solve, seconds, signal, ...context});
   const started = performance.now(), {solverRequest} = context;
@@ -287,8 +319,12 @@ const PHASES = {max: 'maximum', min: 'minimum', bal: 'balanced', top: 'alternate
 // What an All-Round certificate covers.
 const MARGIN = `${Math.round(100 * (ALL_ROUND_PRECISION - 1))}%`;
 const ALL_ROUND_CLAIMS = {Max: `within ${MARGIN} of the best trade`, Min: `the lowest price at stock speed or faster, within ${MARGIN} of the best trade there`,
-  Balanced: `within ${MARGIN} of the best value between Min and Max`};
+  Balanced: `within ${MARGIN} of the best value between Min and Max`,
+  ...Object.fromEntries(['Alternate 1', 'Alternate 2'].map(label => [label, `within ${MARGIN} of the best trade among builds that differ enough`]))};
 const PHASE_OF_LABEL = Object.fromEntries(Object.entries(PHASE_LABELS).map(([phase, label]) => [label, phase]));
+
+/** The `ph` of the progress lines of a solve with this `isQuick` (`solveAndCheck`), or nothing to keep the solver's own. */
+export const phaseOf = isQuick => isQuick && {ph: isQuick === 'alternates' ? 'top' : 'quick'};
 
 /** One solver progress line (`t ph inc lb|ub gap n nps fr pk act`) as a Workshop progress event. */
 export function workshopProgress(line) {
@@ -336,9 +372,9 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
       : {loss, handling, score: 100 - loss}),
       stats: Object.fromEntries(Object.entries(statIds).map(([key, id]) => [key, state.numeric.mainAttr[id]])),
       components, config: build.config, tunes, mounted: build.mounted,
-      ...(details && {detailedValues: details.detailedValues}), label: row.label, ...(row.differences && {differences: row.differences}), ...(row.versus_max && {versus_max: row.versus_max}), budget: budget ?? null,
+      ...(details && {detailedValues: details.detailedValues}), label: row.label, ...(row.differences && {differences: row.differences}), ...(row.versus_max && {versus_max: row.versus_max}), ...(row.trade_versus_max && {trade_versus_max: row.trade_versus_max}), budget: budget ?? null,
       status: 'best_found', certified: row.certified, gap,
-      ...(row.felt && {felt: row.felt}),
+      ...(row.felt && {felt: row.felt, steadiest: row.steadiest ?? out.all_round.steadiest}),
       proof: out.all_round?.level && row.certified ? `Certified: ${ALL_ROUND_CLAIMS[row.label]}` : row.proof,
       recoil_path: timedRecoil(pack, build, tunes, request, modules)};
   });

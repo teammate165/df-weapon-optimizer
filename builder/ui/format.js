@@ -3,7 +3,8 @@ import {locale, t} from './i18n.js';
 
 export function fmt(value, digits = 1) {
   if (!Number.isFinite(value)) return '—';
-  return (Math.abs(value) < 1e-12 ? 0 : value).toLocaleString(locale(), {maximumFractionDigits: digits});
+  // What rounds to 0 shows no sign.
+  return (+value.toFixed(digits) === 0 ? 0 : value).toLocaleString(locale(), {maximumFractionDigits: digits});
 }
 
 // Signed delta: "+2", "-0.5", "0".

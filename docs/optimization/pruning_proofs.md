@@ -1797,6 +1797,20 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - *The build shown* is what the preset picks with that price as its budget: within 3% of the best trade there, then the steadiest. If time runs out it is the best trade found there, and the tie-break is reported open.
 - *Check:* `native_oracle.mjs --trade` compares both with brute force on the Detonation fixtures; a copy whose line falls 1.5 times as fast fails there. On 50 guns no build found by the older method (one search per span of prices) breaks this one's claims, or the other way round.
 
+### All-Round alternates (2026-12-29)
+
+Each alternate is a `trade_search` of its own with `apart`: the configurations of the better results. `Options::apart` then leaves only the builds that differ from each in at least 3 part families.
+- *Claim:* the certificate reads as Max's, over the allowed builds: none within the limits has a goal more than 3% better.
+- *Proof:* the set of allowed builds is fixed before the search, so every argument above holds with "build" read as "allowed build". Bounds, priced tests, slider cuts and class verdicts are over all completions, so also over the allowed ones. A node is dropped when `Differ::most`, an upper bound, is below 3 for one of the given builds.
+- *Rows:* `offer` counts each row again. `leap` hands its build back without `offer`, so `Finder::better` tests `reaches`, which is exact on a full build. Without that test it returned builds one part away from Max.
+- *One tree:* it lives for one search, so a closed branch never meets another set of given builds.
+- *Reductions:* with `apart`, symmetry, packages and dominated choices only merge builds that count alike, as for the [plain alternates](#operations-alternates-2026-12-22). Max is searched without it, exactly as before.
+- *Given builds:* a counted part this search left out would be miscounted, so `known_signature` refuses it. It cannot happen: what is dominated among parts that count alike is dominated without that condition too, so Max never holds it.
+- *Forced differences (`Apart::bans`):* a choice of an undecided slot is banned when `most`, with that choice made, is below 3. *Proof:* `most` bounds every completion with the choice, so no allowed build under the node has it. The priced bound then prices the rest without the part.
+- *Labels:* an alternate is certified only when every better result is. A missing one is proven when the search ends empty at a pace every build beats.
+
+`native_oracle.mjs --trade` compares both alternates, and the proofs that there is none, with brute force. `random_trades.mjs` and `tests/all_round.mjs` find them again with plain searches that may not use Max's parts in three families.
+
 **Evidence** (from just before the last change, which only took a shortcut out of plain searches): `native_oracle.mjs --trade` against brute force on every fixture; random parts, budgets and caps on real guns against the solver of 3c9ab84: 121 agree, none wrong, 47 of them on conversion kits; `rust_bounds` 69 of 69 weapons with a pace limit; five weapons with a raised target.
 
 ## Rust solver: dominated choices (2026-12-29)

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {languages, firstLanguage, setLanguage, t, gameName, matches} from '../builder/ui/i18n.js';
-import {plural} from '../builder/ui/format.js';
+import {fmt, plural} from '../builder/ui/format.js';
 import {riserIds, sockets} from '../builder/part-labels.js';
 import {riserIds as solverRisers} from '../tools/optimizer_mounts.mjs';
 import {statDefinitions, cardSections, majorStatGroups} from '../builder/stat-definitions.js';
@@ -69,6 +69,9 @@ function pageTexts() {
   add(['Horizontal', 'Vertical', 'Other', 'Random and spring kick', 'Not measured']);
   // Results and curves (tools/).
   const core = read('tools/rust_core.mjs');
+  const labels = strings(core.match(/PHASE_LABELS = .*/)[0], new RegExp(`: ?(?:${literal})`, 'g'));
+  assert(labels.includes('Max') && labels.includes('Alternate 2'));
+  add(labels);
   const claims = strings(core.match(/ALL_ROUND_CLAIMS = [\s\S]*?;/)[0].replaceAll('${MARGIN}', '3%'), /`([^`]*)`/g);
   add(['Proven optimal', 'Best found', ...claims.map(claim => 'Certified: ' + claim)]);
   add(strings(core + read('tools/quick_build.mjs'), new RegExp(`(?:note|\\?|:)[ =:]*(?:${literal})`, 'g')).filter(text => /^Max is /.test(text)));
@@ -115,6 +118,8 @@ for (const code of Object.keys(languages).filter(code => code !== 'en')) {
   if (!missing.length) assert(plural(2, '{n} slot kept', '{n} slots kept').includes('2'));
 }
 await setLanguage('en');
+// What rounds to 0 shows no minus sign.
+assert.deepEqual([fmt(-0.04), fmt(-0.05, 0), fmt(-0.06), fmt(0.1 + 0.2), fmt(-1234.56)], ['0', '0', '-0.1', '0.3', '-1,234.6']);
 assert.equal(t('Keeps {rate} rpm.', {rate: 5}), 'Keeps 5 rpm.');
 if (bad) process.exit(1);
 console.log(`ok ${needed.size} texts in ${Object.keys(languages).length} languages`);

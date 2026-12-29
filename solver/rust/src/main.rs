@@ -148,6 +148,9 @@ struct SolveRequest {
     /// Operations: Max and up to two alternates that differ in enough parts, instead of Min and Balanced.
     #[serde(default)]
     alternates: bool,
+    /// Search only among the builds that differ in enough parts from each of these (All-Round's alternates).
+    #[serde(default)]
+    apart: Vec<Vec<ConfigRow>>,
 }
 
 /// The request's constraints (`tools/optimizer_policy.mjs` semantics), and the stat-limit ids ignored on this weapon
@@ -371,7 +374,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let mut block_spans: Vec<(usize, usize)> = Vec::new();
     let alternates = request.alternates && !request.max_only && !priceless;
     let quick_alternates = request.quick.as_ref().and_then(|q| q.alternates.as_ref());
-    let told_apart = alternates || quick_alternates.is_some();
+    let told_apart = alternates || quick_alternates.is_some() || !request.apart.is_empty();
     // Choices another one makes needless (`dominance.rs`). Only the parts' own numbers are read here, which know no budget:
     // at 0 the tables are one level deep. The sampling test wants every build, so there they stay.
     let mut dominated = 0;
@@ -651,7 +654,13 @@ fn solve(args: &[String]) -> Result<i32, String> {
         None => 0.0,
     };
     let differ = if alternates { Some(std::sync::Arc::new(solver::differ::Differ::new(&prepared.model.mounts, &legality)?)) } else { None };
-    let opts = Options { differ, apart: None, threads, seconds, dive_depth: dive, progress_every, stop, resume, open: None, stop_after, hook_every, block_end, symmetry, packages,
+    let apart = if request.apart.is_empty() { None } else {
+        let differ = solver::differ::Differ::new(&prepared.model.mounts, &legality)?;
+        let from = request.apart.iter().map(|rows| differ.known_signature(&prepared.model.mounts, &rows.iter().map(|r| (r.slot_path.clone(), r.item_id.clone())).collect::<Vec<_>>()))
+            .collect::<Result<_, _>>()?;
+        Some(Arc::new(solver::differ::Apart { differ, from }))
+    };
+    let opts = Options { differ, apart, threads, seconds, dive_depth: dive, progress_every, stop, resume, open: None, stop_after, hook_every, block_end, symmetry, packages,
         max_only: priceless || objective.max_only() || request.max_only, first: false, frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
         tune_budget: flag(args, "--tune-budget").map_or(Ok(8_000), |v| v.parse::<u64>().map_err(|_| "--tune-budget needs a count"))? };
     let mut quick_rows: (Vec<Value>, bool) = (Vec::new(), false);
@@ -664,7 +673,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
             let mut steady = None;
             let any = bounder.eval.limits.stats.iter().find(|s| s.id == q.stat).map(|s| s.limit);
             let (mut out, limit, below) = if q.trade {
-                trade_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget, None, &mut steady)?
+                trade_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget, None, &mut steady, true)?
             } else if q.single {
                 single_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget)?
             } else {
@@ -922,11 +931,12 @@ const TIER_PRECISION: f64 = 1.03;
 /// The build with the least felt recoil times `q.stat` within the limits, then the least recoil (exact at `q.precision` 1):
 /// a first build, then searches over all recoils from a proven foot to the cap, each for a
 /// build at one goal, until the best build and the proof are within the precision. With `q.steady`, the tie-break after it.
-/// `known`: a proven trade with at least this budget whose build costs no more than it, to start from.
+/// `known`: a proven trade with at least this budget whose build costs no more than it, to start from. `show`: print each
+/// better build, for hosts that stop the search from outside.
 /// Returns the outcome, that build's stat and the greatest goal value proven to have no build below it. The row carries
 /// Lowest Recoil's loss and handling.
 fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options, q: &QuickSpec,
-    evaluator: &dyn Fn(Limits, solver::objective::Objective) -> Result<Evaluator, String>, budget: f64, known: Option<(solver::search::Outcome, f64, f64)>, steady: &mut Option<bool>) -> Result<(solver::search::Outcome, f64, f64), String> {
+    evaluator: &dyn Fn(Limits, solver::objective::Objective) -> Result<Evaluator, String>, budget: f64, known: Option<(solver::search::Outcome, f64, f64)>, steady: &mut Option<bool>, show: bool) -> Result<(solver::search::Outcome, f64, f64), String> {
     let i = b.eval.limits.stats.iter().position(|s| s.id == q.stat && !s.minimum).ok_or("quick needs a stat limit on its stat, lower is better")?;
     let cap = b.eval.limits.recoil_max.ok_or("a trade needs a recoil cap")?;
     if !(q.precision >= 1.0) || !opts.max_only || opts.resume.is_some() || q.alternates.is_some() || b.eval.weights != solver::scorer::default_weights(&p.model.perceived) {
@@ -949,6 +959,10 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     };
     let mut value = match begun { Some((value, _)) => value, None => limited_value(p, b, i, &best)? };
     let goal_of = |loss: f64, pace: f64| loss.sqrt() * pace;
+    let found_line = |row: &solver::tune::Row| if show && opts.hook_every > 0.0 {
+        println!("{}", json!({"found": solver::search::row_json(row), "label": "Max"}));
+    };
+    found_line(&best);
     let specs = [format!("trade:{}", q.stat), "perceivedRecoil".into()].map(|stat| solver::objective::TermSpec { stat, direction: "lower".into() });
     let goal = Arc::new(std::sync::atomic::AtomicU64::new(goal_of(best.loss, value).to_bits()));
     let mut eval = evaluator(b.eval.limits.clone(), solver::objective::Objective::parse(p, &specs)?)?;
@@ -988,7 +1002,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         if tree.is_empty() {
             // Once the tree has branches, the one with the most room finds a build sooner than a leap from an empty weapon.
             if first {
-                if let Some(r) = solver::search::leap(p, one, legality, &over)? {
+                if let Some(r) = solver::search::leap(p, one, legality, opts.apart.clone(), &over)? {
                     return Ok((Some(r), None));
                 }
             }
@@ -1030,6 +1044,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         }
         let result = if let Some(r) = found {
             (best, value) = rescored(b, r)?;
+            found_line(&best);
             "found"
         } else {
             low = low.max(aim);
@@ -1080,6 +1095,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
             let (found, o) = search(&mut one, cap, most, STEADY_PRECISION, true, left(), None)?;
             let result = if let Some(r) = found {
                 (best, value) = rescored(b, r)?;
+                found_line(&best);
                 "found"
             } else if o.is_some_and(|o| o.proven[0]) {
                 "none"
@@ -1144,7 +1160,7 @@ fn trade_tiers(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options
     let mut solve = |price: f64, limits: &Limits, q: &QuickSpec, known: Option<(solver::search::Outcome, f64, f64)>| -> Result<_, String> {
         let mut steady = None;
         clear_own_stop(&opts);
-        let (o, value, below) = trade_search(p, &mut at(price, limits)?, legality, Options { seconds: left(), ..opts.clone() }, q, evaluator, price, known, &mut steady)?;
+        let (o, value, below) = trade_search(p, &mut at(price, limits)?, legality, Options { seconds: left(), ..opts.clone() }, q, evaluator, price, known, &mut steady, false)?;
         clear_own_stop(&opts);
         nodes += o.total_nodes;
         let goal = o.max.as_ref().map_or(f64::INFINITY, |r| r.loss.sqrt() * value);
