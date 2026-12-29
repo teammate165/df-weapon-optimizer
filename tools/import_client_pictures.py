@@ -168,17 +168,7 @@ def build(content, version, work):
         name = f'{item}-{turn}' if turn else item
         jobs.append({'name': name, 'path': model[item], 'view': turns.all[turn]})
         views[item].append((turn, name))
-    (work / 'jobs.json').write_text(json.dumps({'scale': SCALE, 'jobs': jobs}), encoding='utf-8')
-    run('render', work / 'jobs.json', work / 'pictures')
-    boxes = json.loads((work / 'pictures/index.json').read_text('utf-8'))
-    for item, own in views.items():
-        items[item]['views'] = [[turn, *(int(x) for x in boxes[name][:4]), *(round(x, 5) for x in boxes[name][4:])] if name in boxes else [turn]
-                                for turn, name in own]
-    (work / 'dummy.json').write_text(json.dumps({'scale': 5, 'jobs': [{'name': 'mannequin', 'path': MANNEQUIN, 'view': FACING}]}), encoding='utf-8')
-    run('render', work / 'dummy.json', work / 'dummy')
-    items = {i: items[i] for i in sorted(views)}
-    print(f'{len(items)} parts, {len(boxes)} pictures, {len(turns.all)} angles; without a model: {len(wanted - set(model))}, '
-          f'never shown: {len(set(model) - set(items))}')
+    # The quick steps come first: a mistake in one then shows in seconds, not after minutes of drawing.
     icons = {str(r['SocketId']): r['SocketPartIcon']['AssetPathName'].split('.')[0].replace('/Game/', 'DeltaForce/Content/')
              for r in merged(paths, 'PartSocketsTable', 'SocketId').values() if (icon := r['SocketPartIcon']['AssetPathName'].split('_WeaponPart_Icon_'))[1:] and icon[1].split('.')[0] not in NO_ICON}
     sheet = sorted(set(icons.values()))
@@ -201,6 +191,17 @@ def build(content, version, work):
                                             slot: sheet.index(icon) for slot, icon in icons.items()}}) + ';\n'
                                         '// The parts whose card shows weapon-pictures/icon-<part>.webp.\n'
                                         'export const partIcons = new Set(' + json.dumps(sorted([*cards, *bare])) + ');\n', encoding='utf-8', newline='\n')
+    (work / 'dummy.json').write_text(json.dumps({'scale': 5, 'jobs': [{'name': 'mannequin', 'path': MANNEQUIN, 'view': FACING}]}), encoding='utf-8')
+    run('render', work / 'dummy.json', work / 'dummy')
+    (work / 'jobs.json').write_text(json.dumps({'scale': SCALE, 'jobs': jobs}), encoding='utf-8')
+    run('render', work / 'jobs.json', work / 'pictures')
+    boxes = json.loads((work / 'pictures/index.json').read_text('utf-8'))
+    for item, own in views.items():
+        items[item]['views'] = [[turn, *(int(x) for x in boxes[name][:4]), *(round(x, 5) for x in boxes[name][4:])] if name in boxes else [turn]
+                                for turn, name in own]
+    items = {i: items[i] for i in sorted(views)}
+    print(f'{len(items)} parts, {len(boxes)} pictures, {len(turns.all)} angles; without a model: {len(wanted - set(model))}, '
+          f'never shown: {len(set(model) - set(items))}')
     return {'client': version, 'scale': SCALE, 'turns': turns.all, 'slots': slots, 'items': items, 'hidden': hidden,
             'rules': {gun: [one for one in own if one['itemId'] in items] for gun, own in rules.items()}}, boxes
 

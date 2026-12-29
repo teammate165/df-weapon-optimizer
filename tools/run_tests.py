@@ -6,6 +6,7 @@
     python tools/run_tests.py rust kick     # only tests whose name contains one of these
     python tools/run_tests.py --portable      # only tests that need no gitignored input (CI)
     python tools/run_tests.py --browser       # browser tests (*.cjs) on a fresh export (~2 min)
+    python tools/run_tests.py --browser --site <export>   # the same on an export already built: a release
     python tools/run_tests.py --status        # which runs passed on this exact code, and what changed since the others
     python tools/run_tests.py --all           # --data and --browser together on one fresh export (~4 min)
 
@@ -92,14 +93,15 @@ def picked(name, filters):
     return not filters or any(text in name for text in filters)
 
 
-def browser_jobs(filters):
-    """Build and serve a fresh export; return (chains of jobs, env, server) for the browser tests."""
-    subprocess.run([sys.executable, 'tools/build_github_pages.py', '--output', f'.scratch/{BROWSER_EXPORT}'],
-                   cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+def browser_jobs(filters, site=None):
+    """Serve `site`, or a fresh export; return (chains of jobs, env, server) for the browser tests."""
+    export = Path(site).resolve() if site else ROOT / '.scratch' / BROWSER_EXPORT
+    if not site:
+        subprocess.run([sys.executable, 'tools/build_github_pages.py', '--output', str(export)], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         port = probe.getsockname()[1]
-    server = subprocess.Popen([sys.executable, 'tools/serve_github_pages_preview.py', '--directory', '.scratch',
+    server = subprocess.Popen([sys.executable, 'tools/serve_github_pages_preview.py', '--directory', str(export.parent),
                                '--port', str(port)], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(100):
         try:
@@ -107,8 +109,7 @@ def browser_jobs(filters):
             break
         except OSError:
             time.sleep(0.1)
-    env = dict(os.environ, STATIC_SITE_URL=f'http://127.0.0.1:{port}/{BROWSER_EXPORT}/',
-               RUST_DATA=f'.scratch/{BROWSER_EXPORT}/data')
+    env = dict(os.environ, STATIC_SITE_URL=f'http://127.0.0.1:{port}/{export.name}/', RUST_DATA=str(export / 'data'))
     chains = [[(name, ['node', f'tests/{name}.cjs']) for name in chain if picked(name, filters)] for chain in BROWSER]
     return chains, env, server
 
@@ -130,10 +131,13 @@ def main():
     parser.add_argument('--known', action='store_true', help='print the known failures and exit')
     parser.add_argument('--portable', action='store_true', help='run only the tests that need no gitignored input')
     parser.add_argument('--browser', action='store_true', help='run the browser tests on a fresh export instead')
+    parser.add_argument('--site', metavar='EXPORT', help='with --browser: test this export instead of building one')
     parser.add_argument('--all', action='store_true', help='run the --data and the browser tests together on one fresh export')
     args = parser.parse_args()
     if args.all and (args.data or args.changed or args.portable or args.browser):
         parser.error('--all already picks the tests: use it alone or with a name filter')
+    if args.site and not (args.browser and (Path(args.site) / 'index.html').is_file()):
+        parser.error('--site needs --browser and the folder of a built export')
     if args.known:
         for name, (failure, notes) in KNOWN_FAILING.items():
             print(f'{name}: {failure}. {notes}')
@@ -155,10 +159,11 @@ def run(args, default_data):
         # The default export is never refreshed by anything else and goes stale; rebuilding takes ~15 s.
         subprocess.run([sys.executable, 'tools/build_github_pages.py'], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     if args.browser:
-        stamp = green_stamp(['browser', *args.filter], None)
-        if stamp_hit(stamp, args.force):
+        # A given export may differ from this tree, so its run neither uses nor leaves a stamp.
+        stamp = None if args.site else green_stamp(['browser', *args.filter], None)
+        if stamp and stamp_hit(stamp, args.force):
             return
-        chains, env, server = browser_jobs(args.filter)
+        chains, env, server = browser_jobs(args.filter, args.site)
         try:
             run_jobs([], args.timeout, browser=True, stamp=stamp, chains=chains, chain_env=env, allow_slow=args.allow_slow)
         finally:

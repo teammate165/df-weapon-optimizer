@@ -3,6 +3,7 @@
 //   node cloudflare/logs.mjs [--minutes 60] [--name dfwo-api] [--account <id>] [--limit 100] [--runs]
 //
 // --runs: only the scheduled runs, for their CPU time; page requests fill most of a day's events.
+// --kv: instead, the KV reads and writes of each of the last 7 UTC days (the free plan allows 100,000 and 1,000).
 // Needs CLOUDFLARE_API_TOKEN with Account: Workers Observability Read, from the environment or (Windows) the user
 // environment. The last price run is also public at https://<worker>/status.json.
 import {execFileSync} from 'node:child_process';
@@ -33,6 +34,15 @@ const account = arg('--account') ? accounts.find(a => a.id === arg('--account'))
 if (!account) throw Error(`Choose an account with --account: ${accounts.map(a => `${a.id} (${a.name})`).join(', ')}`);
 
 const now = Date.now();
+if (process.argv.includes('--kv')) {
+  const query = `{viewer{accounts(filter:{accountTag:"${account.id}"}){kvOperationsAdaptiveGroups(limit:1000,orderBy:[date_ASC],filter:{date_geq:"${
+    new Date(now - 6 * 864e5).toISOString().slice(0, 10)}"}){sum{requests} dimensions{date actionType}}}}}`;
+  const reply = await (await fetch('https://api.cloudflare.com/client/v4/graphql', {method: 'POST',
+    headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'}, body: JSON.stringify({query})})).json();
+  if (reply.errors?.length) throw Error(reply.errors.map(e => e.message).join('; '));
+  for (const {sum, dimensions} of reply.data.viewer.accounts[0].kvOperationsAdaptiveGroups) console.log(dimensions.date, dimensions.actionType, sum.requests);
+  process.exit();
+}
 const result = await cf('POST', `/accounts/${account.id}/workers/observability/telemetry/query`, {
   queryId: 'dfapi-logs', view: 'events', limit: LIMIT, timeframe: {from: now - MINUTES * 60e3, to: now},
   parameters: {filters: [{key: '$metadata.service', operation: 'eq', type: 'string', value: NAME},

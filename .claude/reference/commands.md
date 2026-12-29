@@ -22,7 +22,7 @@ python tools/run_tests.py --data [.scratch/<dir>/data]   # + solver tests that n
 python tools/run_tests.py --changed [<ref>]          # only tests that reach files changed since <ref>; the first line names what `source` has that this branch lacks, the last line names the gates still to run. Green trees are stamped: a repeat says "already green"
 python tools/run_tests.py <substring>                # filter by test name
 python tools/run_tests.py --portable                 # the tests that need no gitignored input (what CI runs)
-python tools/run_tests.py --browser                  # browser tests (*.cjs) on a fresh export, served for you
+python tools/run_tests.py --browser [--site <export>] # browser tests (*.cjs) on a fresh export, or on a built one (a release), served for you. Run by hand several at a time they time out
 python tools/run_tests.py --status                   # which runs passed on this exact code: check before saying a suite has or has not run
 python tools/run_tests.py --all                      # --data and --browser together on one fresh export (~4 min): before a release
 # Reproducing a UI bug: Orca's browser (below) against `builder_server.py --dev`
