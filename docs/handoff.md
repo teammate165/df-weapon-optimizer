@@ -2,7 +2,7 @@
 
 ## State
 
-- **Solver:** `solver/lean` is released, threads kept in the native build, no checkpoints or resume. The old one stays in `solver/rust` (built as `solver-old`) until TODO.md says otherwise. [Principles and numbers](research/2026-12-29-lean-solver-rewrite.md); the worker's report is `.scratch/lean-solver-report.md` in the `lean-solver` worktree (local only).
+- **Solver:** `solver/lean` is released, threads kept in the native build, no checkpoints or resume. The old one stays in `solver/rust` (built as `solver-old`) until TODO.md says otherwise. [Principles and numbers](research/2026-12-29-lean-solver-rewrite.md); the worker's report, logs and answers are in `.scratch/lean-solver-20261229/` (local only).
 - **Live site:** source `34a7ee2` (Pages `dd9ffd6`), verified. All-Round, 30 s on one core: everything certified in Operations (121 cases, worst 19.4 s), Detonation (120) and Warfare (119).
 - **Live price Worker:** deployed 2026-12-28 21:32 UTC from `8ff2c9c`; the user keeps it. Refreshes took at most 9 ms of CPU in the first 3 hours (limit 10); the daily history save took up to 27, and asks 12 items a run in place of 45 since the redeploy of 2026-12-29 04:19 UTC.
 - Local copies: `.scratch/rust/rel-4.exe` and `.wasm` are the released solver (`rel-3` is the old one, the way back), the control for the next change; the `bench_wasm` baselines are its. The All-Round agent's report and measurements are in `.scratch/all-round-20261229/`.
