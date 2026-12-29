@@ -7,7 +7,7 @@
 //                                 history: {date, ok, saved: last saved day, from, to, failed: count}}
 //   GET  /history/<YYYY-MM-DD>.json -> that day's trades: {catalogId: [low, average, high, reference]}
 //   scheduled                  -> asks a sixth of the prices every 2 minutes and publishes them every 12; between,
-//                                 once a day, saves the price history of the days that ended since the last save, in batches (free plan: 50 subrequests per run)
+//                                 once a day, saves the price history of the days that ended since the last save, in small batches (free plan: 10 ms of CPU per run)
 //
 // Deploy: node cloudflare/deploy.mjs (bindings PRICES KV, ALLOWED_ORIGINS, MAP_URL, DF_API_KEY secret, BUILD_LIMIT
 // rate limit, and the cron are all set there).
@@ -16,7 +16,7 @@
 // and client IPs stay out of them.
 
 const API = 'https://api.deltaforceapi.com/deltaforceapi.gateway.ApiService/';
-const BATCH = 45;  // Under the free plan's 50 subrequests.
+const BATCH = 12;  // History calls per run: 45 took 9 to 27 ms of the free plan's 10 ms of CPU (2026-12-29). Fewer calls mean more of its 1,000 KV writes a day.
 
 const HEADERS = env => ({'Connect-Protocol-Version': '1', 'Deltaforceapi-Gateway-Key': env.DF_API_KEY,
   // The API's Cloudflare rules refuse non-browser User-Agents.

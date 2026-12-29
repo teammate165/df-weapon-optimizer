@@ -42,7 +42,7 @@ const env = {DF_API_KEY: 'k', MAP_URL: 'map', ALLOWED_ORIGINS: 'https://site',
 
 const table = () => JSON.parse(store.get('prices'));
 const state = k => JSON.parse(store.get(k)), KV_DAY = 1000;
-const cycle = async () => { for (let i = 0; i < 12; i++) { calls = 0; await scheduledRun(env); assert.ok(calls <= 45); now += 6e4; } };
+const cycle = async () => { for (let i = 0; i < 12; i++) { calls = 0; await scheduledRun(env); assert.ok(calls <= 12); now += 6e4; } };
 // Left by the older Worker, with all of its trades in 'run', an item since taken off the map, and its published prices.
 const map = Object.entries(items), recent = {...Object.fromEntries(map.map(([, id]) => [id, [1000, 1400]])), 77: [5]};
 delete recent[cat(8)];
@@ -98,11 +98,11 @@ store.set('run', JSON.stringify({day: day(0), items: map, recent: {}}));
 await cycle(); store.delete('historyRun'); now -= 72e4;
 
 // History: the minutes between price rounds save days, never today's, and a bad night is asked again.
-const night = async () => { const start = now; for (let i = 0; i < 80; i++) {
+const night = async () => { const start = now; for (let i = 0; i < 300; i++) {
   now += 6e4;
   const days = saved().length;
   calls = 0; await scheduledRun(env);
-  assert.ok(calls <= 45); assert.ok(saved().length <= days + 1, 'one day is packed per run, for the CPU limit');
+  assert.ok(calls <= 12); assert.ok(saved().length <= days + 1, 'one day is packed per run, for the CPU limit');
 } now = start; };
 const saved = () => [...store.keys()].filter(k => k.startsWith('history:')).map(k => k.slice(8)).sort();
 await night();
@@ -129,13 +129,13 @@ now -= 6e4;
 // Rate limited: the items are asked again after a growing wait, and none is lost or counted as failed.
 now += 864e5;
 const minute = async limit => { do now += 6e4; while (new Date(now).getUTCMinutes() % 2 === 0 || new Date(now).getUTCMinutes() % 12 === 11); calls = 0; allowed = limit; await scheduledRun(env); return calls; };
-assert.deepEqual([await minute(20), await minute(0), await minute(0), await minute(0), await minute(0), await minute(0)],
-  [45, 45, 45, 0, 45, 0], 'waits 1, 2, then 4 minutes, with history every other minute');
-assert.equal(JSON.parse(store.get('historyRun')).cursor, 20, 'the answered items are kept');
+assert.deepEqual([await minute(5), await minute(0), await minute(0), await minute(0), await minute(0), await minute(0)],
+  [12, 12, 12, 0, 12, 0], 'waits 1, 2, then 4 minutes, with history every other minute');
+assert.equal(JSON.parse(store.get('historyRun')).cursor, 5, 'the answered items are kept');
 blip = 'api-60';
-for (let i = 0; i < 12; i++) await minute(30);
+for (let i = 0; i < 20; i++) await minute(8);
 assert.equal(blip, null);
-for (let i = 0; i < 12; i++) await minute(30);
+for (let i = 0; i < 20; i++) await minute(8);
 assert.ok(JSON.parse(store.get('historyRun')).done);
 allowed = Infinity;
 assert.equal(saved().at(-1), day(-1), 'history gets through the limit too');
