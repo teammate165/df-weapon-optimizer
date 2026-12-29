@@ -299,7 +299,7 @@ async function previewPart(id,equipAfter=false){
 function cancelPreview(){clearPreview();renderParts();renderTuning();renderStats();drawGraph();updateActions();status('');}
 function equipPreview(){cancelLiveCalibration();if(!state.preview||state.previewLoading)return;const model=state.preview.model;clearPreview();adopt(model);$('parts-list').scrollTop=0;status(t('Attachment equipped.'));}
 function updateActions(){
- const keep=$('keep-slot'),locked=state.locks.has(state.slot);
+ const keep=$('keep-slot'),locked=!state.preview&&state.locks.has(state.slot);  // A part being tried is not kept yet.
  const itemId=state.preview?.id??equippedId();
  const forbid=$('forbid-part'),clearForbidden=$('clear-forbidden-parts');
  const forbidden=forbiddenParts.has(itemId);
@@ -313,7 +313,7 @@ function updateActions(){
  clearForbidden.disabled=state.busy;
  clearForbidden.textContent=t('Clear exclusions ({n})',{n:forbiddenParts.size});
  clearForbidden.title=[...forbiddenParts].map(name).join(', ');
- keep.disabled=state.busy||!selectedSlot();
+ keep.disabled=state.busy||state.previewLoading||!selectedSlot();
  keep.setAttribute('aria-pressed',String(locked));
  keep.textContent=t(locked?'Kept':'Keep this slot');
  keep.title=t('Keep: the search leaves this slot as it is.');
@@ -387,7 +387,9 @@ $('forbid-part').onclick=()=>{
 $('clear-forbidden-parts').onclick=()=>{forbiddenParts.clear();updateActions();};
 function refreshLocks(){renderSlots();updateActions();}
 $('keep-slot').onclick=()=>{
- if(state.locks.has(state.slot))state.locks.delete(state.slot);
+ // Keeping a part being tried equips it first.
+ if(state.preview){equipPreview();state.locks.add(state.slot);}
+ else if(state.locks.has(state.slot))state.locks.delete(state.slot);
  else state.locks.add(state.slot);
  refreshLocks();
 };

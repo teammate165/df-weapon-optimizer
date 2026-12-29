@@ -130,6 +130,22 @@ const tileLayout = () => {
     await page.click('#cancel-preview');
     checks.push('slot search focus, Enter preview, exclusion marker');
 
+    // Keep on a part being tried equips and keeps it, also when the slot already keeps another part.
+    await page.fill('#part-search', '');
+    for (const n of [2, 3]) {
+      const card = page.locator(`#parts-list :nth-child(${n} of [data-part]):not(.equipped)`), id = await card.getAttribute('data-part');
+      await card.click();
+      await page.waitForSelector('#equip:not([disabled])');
+      assert.equal(await page.getAttribute('#keep-slot', 'aria-pressed'), 'false');
+      await page.click('#keep-slot');
+      assert(await page.$eval(`[data-part="${id}"]`, el => el.classList.contains('equipped')));
+      assert.equal(await page.getAttribute('#keep-slot', 'aria-pressed'), 'true');
+      assert(await page.isHidden('#equip'));
+    }
+    await page.click('#reset');
+    await ready(page);
+    checks.push('keep equips the part being tried');
+
     // The empty row names what emptying the slot gives back, also while another part is equipped.
     for (const [slot, label] of [['1', 'Stock part'], ['11', 'No attachment']]) {
       await page.click(`[data-slot="${slot}"]`);
