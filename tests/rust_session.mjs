@@ -8,10 +8,11 @@ import {spawnSync} from 'node:child_process';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {exportModel} from '../tools/export_rust_model.mjs';
-import {rustScratch, parseFlags, REPO} from '../tools/proof_cli.mjs';
+import {DEFAULT_BINARY} from '../tools/rust_solve.mjs';
+import {rustScratch, parseFlags} from '../tools/proof_cli.mjs';
 
 const {flags} = parseFlags(process.argv.slice(2), {usage: 'node tests/rust_session.mjs --data <dir> [--binary <exe>] [--skip-overhead]', booleans: ['skip-overhead'],
-  defaults: {data: undefined, binary: join(REPO, 'solver/target/release', process.platform === 'win32' ? 'solver.exe' : 'solver')}});
+  defaults: {data: undefined, binary: DEFAULT_BINARY}});
 const dir = rustScratch('session-test');
 mkdirSync(dir, {recursive: true});
 const modelFile = async weapon => {

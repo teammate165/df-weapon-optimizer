@@ -17,12 +17,13 @@ import {presets} from '../tools/optimizer_presets.mjs';
 import {createDetailedStatEvaluator, ignoredStatIds} from '../tools/detailed_stat_values.mjs';
 import {detailedStats} from '../builder/detailed-stats.mjs';
 import {statIds} from '../tools/optimizer_policy.mjs';
-import {rustScratch, parseFlags, REPO} from '../tools/proof_cli.mjs';
+import {DEFAULT_BINARY} from '../tools/rust_solve.mjs';
+import {rustScratch, parseFlags} from '../tools/proof_cli.mjs';
 
 const usage = 'node tests/rust_scoring.mjs [--weapons <id,id>] [--count 3000] [--seed 1] [--mode bd] [--data <dir>] [--runtime <dir>] [--binary <exe>]';
 const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {weapons: '18020000001,18010000038', count: '3000',
   seed: '1', mode: 'bd', data: undefined, runtime: undefined,
-  binary: join(REPO, 'solver/target/release', process.platform === 'win32' ? 'solver.exe' : 'solver')}});
+  binary: DEFAULT_BINARY}});
 if (!existsSync(flags.binary)) {
   console.error(`No solver binary at ${flags.binary}; run: cargo build --release --manifest-path solver/Cargo.toml`);
   process.exit(2);

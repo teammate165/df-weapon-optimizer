@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildRustModel } from '../tools/rust_model.mjs';
-import { exactOrdinaryResult, solveRust } from '../tools/rust_solve.mjs';
+import { DEFAULT_BINARY, exactOrdinaryResult, solveRust } from '../tools/rust_solve.mjs';
 import { defaultRecoilWeights } from '../builder/optimizer_weights.mjs';
 import { objectiveValues } from '../tools/custom_objective.mjs';
 // Mixed weights (pattern, camera and kick all scored): the perceived recoil default (2026-12-21).
@@ -461,8 +461,7 @@ const report = [];
 // percent (`QuickSpec::trade`); --binary=<exe> to test another build.
 const trade = options.includes('--trade'), oneSearch = trade || options.includes('--one-search');
 let apartCases = 0, apartFound = 0, oneSearchCases = 0, tierCases = 0, balancedCases = 0;
-const rustBinary = optionValue('binary') ?? fileURLToPath(new URL('../solver/target/release/solver' +
-  (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
+const rustBinary = optionValue('binary') ?? DEFAULT_BINARY;
 let rustCase = 0;
 let rustCameraDiffers = 0;
 const rustAlternates = [0, 0, 0, 0];  // Fixtures by how many results the alternates search returned.

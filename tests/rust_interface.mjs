@@ -19,15 +19,15 @@ import {spawn, spawnSync} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {exportModel} from '../tools/export_rust_model.mjs';
-import {exactOrdinaryResult, solveRust} from '../tools/rust_solve.mjs';
-import {rustScratch, parseFlags, REPO} from '../tools/proof_cli.mjs';
+import {DEFAULT_BINARY, exactOrdinaryResult, solveRust} from '../tools/rust_solve.mjs';
+import {rustScratch, parseFlags} from '../tools/proof_cli.mjs';
 
 const usage = 'node tests/rust_interface.mjs [--data <dir>] [--runtime <dir>] [--weapons <id,id>] [--binary <exe>]';
 const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {data: undefined, runtime: undefined,
   weapons: '18020000001,18010000038', binary: undefined}});
 // --binary: another build (mutation checks).
 const binary = flags.binary ? resolve(flags.binary)
-  : join(REPO, 'solver/target/release', process.platform === 'win32' ? 'solver.exe' : 'solver');
+  : DEFAULT_BINARY;
 if (!existsSync(binary)) {
   console.log('skipped: build the solver with cargo build --release --manifest-path solver/Cargo.toml');
   process.exit(0);

@@ -29,7 +29,8 @@ import {rustScratch, fail, loadRuntime, loadWeapon, parseFlags, REPO} from './pr
 const usage = 'node tools/rust_solve.mjs --weapon <id> [--mode bd] [--weights <json>] [--request <json>] [--seconds 0] ' +
   '[--threads N] [--checkpoint <file>] [--resume <file>] [--out <json>] [--model <json>] [--data <dir>] [--runtime <dir>] ' +
   '[--binary <exe>] [--progress]';
-export const DEFAULT_BINARY = join(REPO, 'solver/target/release', process.platform === 'win32' ? 'solver.exe' : 'solver');
+/** DF_RUST_BINARY: another build, for tools and tests that take no --binary (`verify_rust` on the lean solver). */
+export const DEFAULT_BINARY = process.env.DF_RUST_BINARY ?? join(REPO, 'solver/target/release', process.platform === 'win32' ? 'solver.exe' : 'solver');
 
 /** With RECORD_QUESTIONS=<directory>: keep what a solver is asked, for `tools/replay_questions.mjs`. */
 function record(directory, {model, request}) {

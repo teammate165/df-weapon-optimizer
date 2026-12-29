@@ -8,8 +8,8 @@ import {join} from 'node:path';
 import {createDifference, MIN_DIFFERENCE} from '../tools/build_difference.mjs';
 import {exportModel} from '../tools/export_rust_model.mjs';
 import {generatePasses} from '../tools/pass_optimizer.mjs';
-import {loadRuntime, loadWeapon, parseFlags, REPO, rustScratch} from '../tools/proof_cli.mjs';
-import {solveRust} from '../tools/rust_solve.mjs';
+import {loadRuntime, loadWeapon, parseFlags, rustScratch} from '../tools/proof_cli.mjs';
+import {DEFAULT_BINARY, solveRust} from '../tools/rust_solve.mjs';
 import {defaultRecoilWeights} from '../builder/optimizer_weights.mjs';
 import {stoppedResult} from '../builder/wasm-solver.mjs';
 
@@ -60,7 +60,7 @@ mkdirSync(directory, {recursive: true});
 const {model} = await exportModel({weapon: '18010000013', mode, data: flags.data, request: {budget: 266456}});
 const file = join(directory, 'k416.json');
 writeFileSync(file, JSON.stringify(model));
-const binary = join(REPO, 'solver/target/release', process.platform === 'win32' ? 'solver.exe' : 'solver');
+const binary = DEFAULT_BINARY;
 const solve = (...extra) => {
   const run = spawnSync(binary, ['solve', '--model', file, '--request', JSON.stringify({weights, alternates: true}), ...extra], {encoding: 'utf8', maxBuffer: 1 << 28});
   assert(run.status === 0 || run.status === 2, run.stderr.slice(-500));

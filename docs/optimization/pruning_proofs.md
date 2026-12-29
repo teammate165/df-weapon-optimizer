@@ -1903,3 +1903,30 @@ The kick enters the loss as `kick · F²`, `F = kick_fade(string_ms)` ([score](r
 - *Proof:* `r` depends on the gap before the shot, the profile's push time and the weapon's spring, never on H or V, and is clamped to [0, 1]. Pointwise: float multiplication by `r ≥ 0` is monotone, so the products at the ends enclose every running sum. Affine: the offset stays linear in H, `S_i = r_i·S_{i−1} + c_i/10`, taken in outward real intervals; as `r ≤ 1`, earlier errors never grow, and each shot adds one rounding, covered by `(4i + 8)·EPS` on the sum of `|c|/10`. The speed tier reads the same enclosures.
 - *Unknown schedule or profile:* `Bounder::slowest_string` takes, per profile and shot, the hull of `r` over the same choices of timing writers as `string_ms`; without that list every `r` is in [0, 1]. An undecided profile takes the least over the profiles, as before.
 - *Checked:* `--check-bound 200` on three weapons, 0 violations; scores bit-identical to JS on 4,200 random builds of six weapons.
+
+## Lean solver (2026-12-29)
+
+`solver/lean` answers the same questions as `solver/rust` with fewer rules. Every section above named `Rust solver:` holds for it, except where this table says a rule is gone. Leaving out a rule that only cuts or raises bounds is always sound.
+
+| Rule | In the lean solver |
+| --- | --- |
+| Coupled pairs, limit shaving, main-stat split, slider ends, joint kick bound, affine chart bound, goal floors and values, flat main mappings, plateau pins, `Priced::split`, `improve`, `Bounder::alike`, whole-choice tables, bans, symmetry, patch packages, dominated choices | Kept |
+| Split trades, coupled scales, shared curves, product shaving, Mult_A lattices | Gone: without all five, 64 quick, trade and tiers questions took 1.00 times the CPU |
+| Tie sets of a pinned tuning | Gone: a pin keeps the loss, and a whole layout is tuned in full below it |
+| Frontier shared by threads, parking, checkpoints, hosts as blocks | Gone with the threads |
+
+**The priced bound on plain and Custom searches** (`Search::ask`). `Priced::refutes` with a cap K shows that no legal build below a node within the limits has loss at most K, with a margin that covers its rounding. For Max, K is the best row's loss; for Min, the loss of its least score plus 1e-9; for Custom, the best row's first entry joins the limits, only where the goal is the least first entry and no later goal reuses the nodes. A refuted node holds neither a better row nor a tie, so dropping it leaves the answer and its tie-break as they were. Balanced uses the limits alone. How often the bound is asked (`Search::credit`) is speed only.
+
+**Nodes kept for a later goal** (`Search::lift`). A node refuted with cap K has only losses above K, so its loss may be raised to the next number above K for every later goal. A node refuted without a cap broke the limits, which stay: it is dropped. Choices that a node's bound bans under a cap are kept as one node that stands for exactly those choices (`Node::elsewhere`), raised the same way. When more than `KEEP` nodes wait, all are dropped and the next goal starts from the root.
+
+**Alternates one after the other.** The old search held Max and both alternates at once. Now each is the question "best row among the builds that differ enough from every better result", over the nodes the one before closed. `Differ::most` never falls below what a completion can reach, so a branch it closes holds no such build. What closed a node for Max by its loss says nothing about an alternate, so those nodes are kept (`Later::Apart`).
+
+**Plateau pins that cannot help.** A plateau pin raises a node's loss to at most the least bound off the plateau. When that is no higher than the node's own bound, there is no pin (`Bounder::plateau`, `own`). Without plateau pins, questions on camera shake alone walked twice the nodes (2b51b527, c0d68d86).
+
+**A leaf below a pin.** The pinned loss is the least loss of its best tuning, so the leaf is tuned with that loss as cutoff. If a rounding left nothing, it is tuned again without one, so no build is lost.
+
+**A slot's table from the levels where it changes** (`Table::slot`). Cell b is the hull of the empty slot and every item with its subtree at a cost of at most b. A subtree's cells only grow with the level, so an item adds something new only where it becomes affordable and where its subtree's cell changes; a hull is unchanged by repeating a member. Test: `slot_equals_every_level`.
+
+**Rows shared between questions** (`Bounder::with_budget`). `Rows::new` and `JointKick::new` read which stats are limited and whether recoil is capped, never the values, and no price. A trade's questions change only values and the budget, so they share rows; the tables, which do read prices, are built again for another budget.
+
+**Checklist.** 1, 2: no rule reads a new input; the credit rule and the leaf cutoff decide only what is tried first. 3: a plateau pin's key holds the mapped values, as before. 4: `on_plateau` is asked of the representative before it is tuned; if it fails, the node keeps its plain bound. 5: caps are compared after the margin, so ties stay alive. 6: hulls are the same float operations on the same members. 7: plateau and flat pins stay off under stat limits.
