@@ -146,7 +146,7 @@ function renderCap(){
 function defaultSlotIcon(socketId){
  const index=slotIcons.slots[socketId];if(index===undefined)return `<span class="slot-symbol">${slotIcon(sockets[socketId]??'Component')}</span>`;
  const x=index%slotIcons.columns*100/(slotIcons.columns-1),y=Math.floor(index/slotIcons.columns)*100/(slotIcons.rows-1);
- return `<span class="default-slot-icon" aria-hidden="true" style="--slot-x:${x}%;--slot-y:${y}%"></span>`;
+ return `<span class="default-slot-icon" aria-hidden="true" style="--slot-x:${x}%;--slot-y:${y}%;--slot-rows:${slotIcons.rows*100}%"></span>`;
 }
 // The Optimizer tab shows a previewed result on the workbench: its attachments
 // fill the tiles (changed ones marked) until the build is applied or cleared.

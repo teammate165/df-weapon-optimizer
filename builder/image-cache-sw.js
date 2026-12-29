@@ -37,12 +37,7 @@ async function portrait(request) {
 self.addEventListener('fetch', event => {
   const {request} = event;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || request.destination !== 'image' ||
-      !['playerhub.df.qq.com', 'dfttk.com'].includes(url.hostname)) return;
-  // Layer tiles have immutable hash URLs but no CORS headers. A speculative
-  // CORS fetch followed by an opaque retry doubles requests and stalls assembly.
-  // Let normal browser HTTP caching handle these tiles directly.
-  if(url.hostname==='dfttk.com'&&url.pathname.startsWith('/data/weapon-layers/'))return;
+  if (request.method !== 'GET' || request.destination !== 'image' || url.hostname !== 'playerhub.df.qq.com') return;
   event.respondWith((async () => {
     let work = pending.get(url.href);
     if (!work) {

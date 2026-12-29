@@ -1,39 +1,32 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import {unpackLayers,resolveLayerPoses,layerDirectory} from '../builder/weapon-layers.js';
+import {drawableParts,layer} from '../builder/weapon-layers.js';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
-// Every weapon's default layer metadata resolves; with the pinned DFTTK reference present
-// (.scratch/laser-portrait/reference-assembly.mjs), mount graphs also match it exactly.
+// Every gun, stock and with each part swapped in, has a picture of all its parts, and each picture is on disk.
 //   node tests/weapon_layers.mjs <export>/data
 const data=process.argv[2];
 if(!data)throw Error('Pass <export>/data');
-const input={weapons:JSON.parse(fs.readFileSync(`${data}/catalog.json`)).weapons.map(({id})=>({pack:JSON.parse(fs.readFileSync(`${data}/weapons/${id}.json`))}))};
-let checked=0,missing=0;
-for(const {pack} of input.weapons) {
- const build=curves.o(pack,[],'bd');
- const file=`builder/assets/weapon-layers/${layerDirectory(pack.weaponId,build.mounted)}.json`;
- if(!fs.existsSync(file)){missing++;continue;}
- const catalog=unpackLayers(JSON.parse(fs.readFileSync(file)));
- const poses=resolveLayerPoses(catalog,build.mounted);
- assert(poses.length>0&&poses.every(p=>catalog.parts[p]));checked++;
-}
-assert.equal(missing,0,'All weapon layer metadata must be present');
-assert.equal(checked,70);  // 69 weapons and the FS-12's pump entry
-console.log(`${checked} base weapon assemblies resolve`);
-// Compare complex default and replacement mount graphs to the pinned source implementation, when it is present.
-if(!fs.existsSync('.scratch/laser-portrait/reference-assembly.mjs')){console.log('DFTTK reference assembly not present: parity skipped');process.exit(0);}
-const reference=await import('../.scratch/laser-portrait/reference-assembly.mjs');
-let parity=0,sourceUnsupported=0;const exclusions=[];
-for(const {pack} of input.weapons) {
- const base=curves.o(pack,[],'bd');
- const configs=[[],...base.slots.slice(0,5).flatMap(slot=>slot.options.slice(-2).map(itemId=>[{slotPath:slot.slotPath,itemId}]))];
+const read=file=>JSON.parse(fs.readFileSync(file));
+const folder='builder/assets/weapon-pictures',catalog=read(`${folder}/catalog.json`),undrawn=new Map();let builds=0;
+for(const {id} of read(`${data}/catalog.json`).weapons) {
+ const pack=read(`${data}/weapons/${id}.json`),base=curves.o(pack,[],'bd');
+ const configs=[[],...base.slots.flatMap(slot=>slot.options.map(itemId=>[{slotPath:slot.slotPath,itemId}]))];
  for(const config of configs) {
-  const build=curves.o(pack,config,'bd');
-  const file=`builder/assets/weapon-layers/${layerDirectory(pack.weaponId,build.mounted)}.json`;
-  const raw=JSON.parse(fs.readFileSync(file));let expected;
-  try{expected=reference.resolve(reference.unpack(raw),build.mounted);}catch(error){sourceUnsupported++;exclusions.push({weapon_id:pack.weaponId,config,reason:error.message});continue;}
-  assert.deepEqual(resolveLayerPoses(unpackLayers(raw),build.mounted),expected,`${pack.weaponId} ${JSON.stringify(config)}`);parity++;
+  const {mounted}=curves.o(pack,config,'bd'),shown=drawableParts(catalog,pack.weaponId,mounted);builds++;
+  for(const {itemId} of shown.undrawn)undrawn.set(`${pack.weaponId} ${itemId}`,(undrawn.get(`${pack.weaponId} ${itemId}`)??0)+1);
+  assert.equal(shown.parts[0].itemId,pack.weaponId);
  }
 }
-console.log(`${parity} mount graphs match DFTTK exactly; ${sourceUnsupported} source-unsupported contexts excluded`);
-fs.writeFileSync('.scratch/laser-portrait/assembly-parity.json',JSON.stringify({base_weapons:checked,parity_contexts:parity,exclusions},null,2));
+for(const [id,{views}] of Object.entries(catalog.items))for(const view of views)if(view.length>1) {
+ const file=fs.readFileSync(`${folder}/${id}${view[0]?`-${view[0]}`:''}.webp`),second=file.readUInt32LE(4)+8;
+ assert(file.toString('latin1',8,12)==='WEBP'&&file.toString('latin1',second+8,second+12)==='WEBP',`${id}: colour and depth image`);
+}
+assert.equal(undrawn.size,0,`parts without a picture: ${[...undrawn.keys()]}`);
+console.log(`${builds} builds drawn in full from ${Object.keys(catalog.items).length} parts`);
+// The nearer part covers, whatever the order; glass lets what is behind it through.
+const pixel=(rgba,depth)=>({colour:Uint8ClampedArray.from(rgba),depth:Uint8Array.of(depth),left:0,top:0,w:1,h:1,base:0,step:1});
+const red=pixel([200,0,0,255],9),blue=pixel([0,0,200,255],3),glass=pixel([0,100,0,128],20);
+for(const order of [[red,blue],[blue,red]])assert.deepEqual([...layer(order,1,1)],[200,0,0,255]);
+for(const order of [[glass,red,blue],[blue,red,glass],[red,glass,blue]]) {
+ const [r,g,b,a]=layer(order,1,1);assert(Math.abs(r-100)<2&&Math.abs(g-50)<2&&b===0&&a===255);
+}

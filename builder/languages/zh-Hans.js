@@ -409,7 +409,7 @@ export default {
   'Performance': '性能',
   'An independent, unofficial attachment builder and optimizer for Delta Force.': '独立、非官方的《三角洲行动》配件搭配与优化工具。',
   'Sources': '来源',
-  'Stat calculator this site runs, game mechanics research, weapon images and socket icons. Thank you!': '本站使用的属性计算器、游戏机制研究、枪械图片和槽位图标。感谢！',
+  'Stat calculator this site runs and game mechanics research. Thank you!': '本站使用的属性计算器和游戏机制研究。感谢！',
   'DFTTK\'s source repository, used for game mechanics': 'DFTTK 的源代码仓库，用于游戏机制',
   'Camera shake amplitudes, in-game build codes and Operations prices': '镜头晃动幅度、游戏内改枪码和烽火地带价格',
   'This project: optimizer, Workshop and data overlays': '本项目：优化器、改枪页面和补充数据',

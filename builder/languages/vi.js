@@ -411,7 +411,7 @@ export default {
   'Performance': 'Hiệu năng',
   'An independent, unofficial attachment builder and optimizer for Delta Force.': 'Công cụ lắp phụ kiện và tối ưu cho Delta Force, độc lập và không chính thức.',
   'Sources': 'Nguồn',
-  'Stat calculator this site runs, game mechanics research, weapon images and socket icons. Thank you!': 'Bộ tính chỉ số trang này dùng, nghiên cứu cơ chế game, hình súng và biểu tượng ô phụ kiện. Xin cảm ơn!',
+  'Stat calculator this site runs and game mechanics research. Thank you!': 'Bộ tính chỉ số trang này dùng, nghiên cứu cơ chế game. Xin cảm ơn!',
   'DFTTK\'s source repository, used for game mechanics': 'Mã nguồn của DFTTK, dùng cho cơ chế game',
   'Camera shake amplitudes, in-game build codes and Operations prices': 'Độ rung camera, mã cấu hình trong game và giá Chiến Dịch Sinh Tồn',
   'This project: optimizer, Workshop and data overlays': 'Dự án này: bộ tối ưu, trang lắp súng và dữ liệu bổ sung',

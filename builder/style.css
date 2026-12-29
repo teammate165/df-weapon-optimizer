@@ -45,7 +45,6 @@
   --mat-minor: #ffffff0a;
   --card: #161d22;
   --backdrop: #060b10c9;
-  --slot-icon: #aebcbb;
 }
 * {
   box-sizing: border-box;
@@ -778,17 +777,13 @@ main {
   height: 28px;
   color: var(--muted);
 }
-/* Keep the mask longhands: the Pages export turns each into its background-* twin (tools/build_github_pages.py). */
 .default-slot-icon {
   display: block;
   flex-shrink: 0;
   width: 30px;
   height: 30px;
-  background-color: var(--slot-icon);
-  mask-image: url('assets/dfttk-slot-icons.webp');
-  mask-size: 800% 600%;
-  mask-position: var(--slot-x) var(--slot-y);
-  mask-repeat: no-repeat;
+  background: url('assets/weapon-pictures/slot-icons.webp') var(--slot-x) var(--slot-y) / 800% var(--slot-rows) no-repeat;
+  filter: brightness(1.8);
 }
 .image-loading>img {
   opacity: 0;
@@ -1291,9 +1286,8 @@ main {
 }
 .recoil-mannequin {
   cursor: grab;
-  filter: invert(1) grayscale(1);
-  mix-blend-mode: screen;
-  opacity: .55;
+  opacity: .4;
+  filter: saturate(.45);
   pointer-events: all;
   touch-action: none;
 }
@@ -1302,7 +1296,7 @@ main {
 }
 .recoil-mannequin:focus {
   outline: none;
-  filter: invert(1) grayscale(1) brightness(1.25);
+  filter: saturate(.45) brightness(1.35);
 }
 .model-note {
   color: var(--muted);

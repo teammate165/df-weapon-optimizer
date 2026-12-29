@@ -58,7 +58,7 @@ KNOWN_WEAPON_CASES = {
 # Python tools name weapon ids in data tables and fixtures; only branching on one (== / !=) is a special case.
 # Overlay rules keyed by a weapon belong in a data table (data/pack_extras.json).
 WEAPON_BRANCH = re.compile(r'''[!=]=\s*['"]18\d{9}['"]|['"]18\d{9}['"]\s*[!=]=''')
-PY_WEAPON_EXEMPT = {'tools/sync_weapon_layers.py', 'tools/generate_stat_curves.py', 'tools/check_syntax.py'}  # art folders, sample plot, this list
+PY_WEAPON_EXEMPT = {'tools/generate_stat_curves.py', 'tools/check_syntax.py'}  # sample plot, this list
 
 
 def maintained(path):

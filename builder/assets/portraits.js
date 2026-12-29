@@ -607,7 +607,7 @@ export const portraits = {
   "18010000045": "https://playerhub.df.qq.com/playerhub/60004/object/18010000045.png",
   "18010000049": "https://playerhub.df.qq.com/playerhub/60004/object/18010000049.png",
   "18010000051": "https://playerhub.df.qq.com/playerhub/60004/object/18010000051.png",
-  "18010000052": "https://dfttk.com/images/weapons/b20ee8b8546244cf431b43439035f894bf2c370c8cce3f3061f17785387be34a.png",
+  "18010000052": "https://playerhub.df.qq.com/playerhub/60004/object/18010000052.png",
   "18020000001": "https://playerhub.df.qq.com/playerhub/60004/object/18020000001.png",
   "18020000002": "https://playerhub.df.qq.com/playerhub/60004/object/18020000002.png",
   "18020000003": "https://playerhub.df.qq.com/playerhub/60004/object/18020000003.png",

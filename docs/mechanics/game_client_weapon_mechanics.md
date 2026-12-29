@@ -345,7 +345,7 @@ Of 728 weapon and part profiles, 723 were identical:
   - **Left out:** three rules whose parts no pack carries:
     - The Monolith forces the void barrel `13020000626` into socket 72. That void barrel has no stats and the stock barrel's 24 muzzles, which the Monolith's own muzzle socket already reproduces.
     - The hidden PSG-1 HVK barrel kit `13020000627` forces two parts.
-  - **Portraits:** a filler mount the portrait catalog has no layer for (the AN-94 void muzzle) shows its host's picture (`builder/weapon-layers.js`).
+  - **Portraits:** a filler mount the client has no model for (the AN-94 void muzzle) shows its host's picture (`builder/weapon-layers.js`).
 
 <a id="hit-sway-and-ads-spread-2026-12-20"></a>
 **Hit sway and ADS spread (2026-12-20).** `WeaponDisplay/PartsFunctionGroupDataTable` lists the attributes each rule key modifies.

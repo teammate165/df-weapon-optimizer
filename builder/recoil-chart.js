@@ -6,8 +6,10 @@ import {fmt} from './ui/format.js';
 import {t} from './ui/i18n.js';
 
 const WIDTH = 440, HEIGHT = 270;
-const MANNEQUIN_URL = 'https://dfttk.com/static/mannequin-C_1H_1qE.png';
-const MANNEQUIN_ASPECT = 1012 / 1327;
+// The shooting range's dummy (tools/import_client_pictures.py). DFTTK's scale counts its picture's empty border: the body
+// fills 1152 of its 1327 pixels.
+const MANNEQUIN_URL = new URL('./assets/weapon-pictures/mannequin.webp', import.meta.url).href;
+const MANNEQUIN_ASPECT = 692 / 893, BODY = 1152 / 1327;
 const POSITION_KEY = 'df-weapon-optimizer.recoil-mannequin-position.v2';
 const DISTANCE_KEY = 'df-weapon-optimizer.recoil-mannequin-distance.v1';
 const clampDistance = value => Math.max(1, Math.min(100, Math.round(value)));
@@ -25,7 +27,7 @@ export function createRecoilChart({svg, distanceInput, distanceOutput}) {
     return Number.isFinite(saved?.x) && Number.isFinite(saved?.y) ? {x: saved.x, y: saved.y} : null;
   });
   let distance = readStored(DISTANCE_KEY, raw => Number.isFinite(Number(raw)) ? clampDistance(Number(raw)) : null) ?? 10;
-  let size = {height: 210, width: 210 * MANNEQUIN_ASPECT}, drag = null, last = null;
+  let size = {height: 210 * BODY, width: 210 * BODY * MANNEQUIN_ASPECT}, drag = null, last = null;
 
   const bounded = (x, y) => {
     const visible = 24;
@@ -95,7 +97,7 @@ export function createRecoilChart({svg, distanceInput, distanceOutput}) {
     const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2;
     const x = v => WIDTH / 2 + (v - centerX) * scale, y = v => HEIGHT / 2 + (v - centerY) * scale;
     const targetScale = Math.max(.05, Math.min(8, 5 / Math.max(1, distance)));
-    const height = scale * (100 * 13.2 / 34) * targetScale;
+    const height = scale * (100 * 13.2 / 34) * targetScale * BODY;
     size = {height, width: height * MANNEQUIN_ASPECT};
     position = bounded(position?.x ?? size.width / 2, position?.y ?? HEIGHT / 2);
     const line = (points, className) => `<polyline class="${className}" points="${[{x: 0, y: 0}, ...points].map(p => `${x(p.x)},${y(p.y)}`).join(' ')}"/>`;
