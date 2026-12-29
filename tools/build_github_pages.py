@@ -105,14 +105,14 @@ def clear_release(destination):
 
 def copy_page(destination, local=False):
     """Everything the page loads except solver.wasm, the catalog and the weapon packs."""
-    # Copy only reviewed browser source types. Never copy local binary assets.
+    # Copy only reviewed browser source types, and the pictures drawn from the game client. No other binary assets.
     for source in (ROOT / 'builder').rglob('*'):
         if 'archive' in source.relative_to(ROOT / 'builder').parts:
             continue
         if source.name in ('local-client.js', 'pages-deployment.js', 'local-site-deployment.js'):
             continue  # Local-server clients; Pages gets pages-deployment.js as deployment.js below.
         if source.is_file() and (source.suffix in ('.html', '.css', '.js', '.mjs') or
-                                 source.suffix == '.json' and 'weapon-layers' in source.parts):
+                                 source.suffix in ('.json', '.webp') and 'weapon-pictures' in source.parts):
             target = destination / source.relative_to(ROOT / 'builder')
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
@@ -122,17 +122,6 @@ def copy_page(destination, local=False):
         shutil.copyfile(ROOT / 'builder/local-site-deployment.js', destination / 'deployment.js')
     index = destination / 'index.html'
     index.write_text(index.read_text('utf-8').replace('class="brand" href="/"', 'class="brand" href="./"'), 'utf-8')
-    icons = (ROOT / 'builder/assets/slot-icons.js').read_text('utf-8')
-    atlas = json.loads(icons.split('=', 1)[1].strip().rstrip(';'))['source_url']
-    css = destination / 'style.css'
-    style = css.read_text('utf-8').replace('assets/dfttk-slot-icons.webp', atlas)
-    # Cross-origin CSS masks require CORS; ordinary backgrounds do not.
-    style = re.sub(r'-webkit-mask-[a-z-]+:[^;{}]+;', '', style)
-    for key in ('image', 'size', 'position', 'repeat'):
-        style = style.replace(f'mask-{key}:', f'background-{key}:')
-    style += '\n.default-slot-icon,.slot-tile.active .default-slot-icon{background-color:transparent;opacity:.8}\n'
-    css.write_text(style, 'utf-8')
-    (destination / 'assets/slot-icons.js').write_text(icons.replace('"dfttk-slot-icons.webp"', json.dumps(atlas)), 'utf-8')
     (destination / 'model').mkdir(exist_ok=True)
     for name in PAGE_MODULES:
         # builder/ modules ship at the site root, so model/ imports them from '../'.
@@ -178,12 +167,11 @@ def build(destination, local=False):
 
 Static weapon builder and experimental recoil optimizer. Calculations run in
 browser module Web Workers (one to eight, sized to the device). No backend,
-credentials, game-server API, special response headers, or image files.
+credentials, game-server API or special response headers.
 
-Weapon/attachment portraits use the external URLs supplied by dfttk.com (including
-its Tencent playerhub image URLs). Socket icons load directly from dfttk.com.
-External assets may change or become unavailable. These assets belong to their
-respective owners. This is an independent, unofficial project.
+Weapon pictures, slot icons and the recoil mannequin are drawn from the game client's
+models and served from here. Weapon and attachment portraits load from Tencent's
+playerhub and may become unavailable. The artwork belongs to its owners. This is an independent, unofficial project.
 
 Credit: the stat calculator in `runtime/` is by [dfttk](https://dfttk.com/), with small
 project changes; it belongs to its authors, who do not endorse this project.

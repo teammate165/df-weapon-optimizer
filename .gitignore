@@ -34,7 +34,7 @@ data/stat_curves/responses.js
 data/stat_curves/responses.json
 data/stat_curves/*.pdf
 
-# Images are loaded from external source URLs; never upload local copies
+# No local image copies, except the pictures drawn from the game client (end of this list)
 *.png
 *.jpg
 *.jpeg
@@ -46,6 +46,7 @@ data/stat_curves/*.pdf
 *.avif
 *.mp4
 *.webm
+!builder/assets/weapon-pictures/*.webp
 *.zip
 *.tar
 *.gz

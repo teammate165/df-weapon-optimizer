@@ -17,6 +17,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         **SimpleHTTPRequestHandler.extensions_map,
         '.mjs': 'application/javascript',
         '.wasm': 'application/wasm',
+        '.webp': 'image/webp',  # Python 3.11 calls it unknown, and download managers then take every picture
     }
 
 

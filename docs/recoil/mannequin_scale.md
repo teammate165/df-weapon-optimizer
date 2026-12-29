@@ -1,6 +1,6 @@
 # Recoil chart mannequin scale
 
-The recoil chart uses DFTTK's mannequin PNG from its [CDN](https://dfttk.com/static/mannequin-C_1H_1qE.png). The source is the [DFTTK Demolition recoil simulator](https://dfttk.com/demolition/builder/recoil), which uses the same 1012×1327 image and target-stage aspect ratio.
+The recoil chart shows the game's shooting-range dummy (`ShootingArea_Dummy_01`), rendered by `tools/import_client_pictures.py` since 2026-12-29. DFTTK's [mannequin PNG](https://dfttk.com/static/mannequin-C_1H_1qE.png), used before, shows the same dummy inside an empty border; ours is cropped to the body, so the chart multiplies the height by the body's share of that picture, 1152 / 1327, and the sizes below stay the same. The scale's source is the [DFTTK Demolition recoil simulator](https://dfttk.com/demolition/builder/recoil), which uses the same 1012×1327 image and target-stage aspect ratio.
 
 ## Source coordinate to screen conversion
 
@@ -45,10 +45,11 @@ The recoil paths auto-fit the chart to their extents. Let `p` be the chart's cur
 
 ```text
 stageHeightSvg = p × (100 × 13.2 / 34) × targetScale
+imageHeightSvg = stageHeightSvg × 1152 / 1327
 ```
 
 The image width preserves its source aspect ratio. Thus weapon and shot-count changes may make the mannequin larger or smaller in chart coordinates as the path fit changes; the distance slider scales only the mannequin. At 10 m its image canvas is half its nominal size for the current recoil fit, centered on the saved position. The mannequin may extend beyond the chart viewport; the recoil path remains fitted.
 
-The mannequin starts at the left edge, centered vertically. Drag it to reposition it; arrow keys move it, and Shift plus an arrow uses a larger step. Position and distance persist in browser local storage. The PNG has a white background, so the chart displays it as a monochrome screen-blended silhouette without a rectangular image outline.
+The mannequin starts at the left edge, centered vertically. Drag it to reposition it; arrow keys move it, and Shift plus an arrow uses a larger step. Position and distance persist in browser local storage. The picture has a transparent background; the chart dims it slightly so the recoil paths stay readable.
 
 This follows DFTTK's screen-render convention. The source rendering maps model units to screen coordinates; it does not calibrate model units to physical height, degrees, or in-game screen motion. Local recoil source notes also describe these coordinates as uncalibrated source-model units: [absolute kick and sway sources](absolute_kick_and_sway_sources.md#comparison-with-the-recoil-chart). The chart has no optic magnification control, so it uses 1×.

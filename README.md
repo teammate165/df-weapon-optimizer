@@ -9,8 +9,8 @@ the current recoil objective is a provisional within-weapon multiplier proxy.
 ## Credits
 
 - [dfttk](https://dfttk.com/): the stat calculator this project runs
-  ([saved copy](tools/vendor/dfttk_calculator/README.md)), much of the research into the
-  game's mechanics, and the weapon layer images, socket icons and recoil mannequin.
+  ([saved copy](tools/vendor/dfttk_calculator/README.md)), and much of the research into the
+  game's mechanics.
 - [AVA-2568/delta-gun-tierlist](https://github.com/AVA-2568/delta-gun-tierlist): dfttk's
   source repository, also used for mechanics.
 

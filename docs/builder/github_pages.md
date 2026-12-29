@@ -36,11 +36,12 @@ python tools/serve_github_pages_preview.py --directory .scratch --bind 127.0.0.1
 Preview at `http://127.0.0.1:8770/github-pages-site/`. The preview server serves `.mjs` files as JavaScript; Windows' default Python MIME map may return `text/plain`, which browsers reject for ES modules.
 Output: `.scratch/github-pages-site/`. Only HTML/CSS/JavaScript, model modules,
 JSON data, README, and the Pages workflow are exported. No SQLite database,
-translation editor, image files, credentials, or research scratch files are copied.
+translation editor, credentials, or research scratch files are copied.
 Weapon JSON is approximately 62 MB in total, loaded one weapon at a time.
 
-The external image URLs are preserved from dfttk's display data, including its
-Tencent playerhub URLs; the socket atlas loads from its original dfttk.com URL.
+The only image files are the pictures drawn from the game client
+(`assets/weapon-pictures`, about 30 MB; [how](weapon_composition.md)): weapon parts,
+slot icons and the recoil mannequin. Item portraits load from Tencent's playerhub.
 External images and Google fonts require network access. Image loading can fail
 if the source removes files or restricts embedding. Existing portrait fallbacks
 remain available. Browser cookies store saved builds per origin and browser;

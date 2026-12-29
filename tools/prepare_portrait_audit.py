@@ -27,7 +27,7 @@ def main():
         raise ValueError(f'Conflicting portrait sources: {conflicts}')
     entries = [dict(id=item_id, kind=kind,
                     source_url=next(iter(sources[item_id]), None),
-                    url=next(iter(sources[item_id]), f'https://playerhub.df.qq.com/playerhub/60004/object/{item_id}.png'))
+                    url=f'https://playerhub.df.qq.com/playerhub/60004/object/{item_id}.png')
                for item_id, kind in sorted(kinds.items())]
     directory = ROOT / '.scratch/portrait-audit'
     directory.mkdir(parents=True, exist_ok=True)

@@ -241,12 +241,11 @@ const checks = {
 
   async 'the gun picture survives lost images'({open}) {
     const seen = new Map(), status = page => page.waitForFunction(() => { const {status} = document.querySelector('#gun-assembly').dataset; return status !== 'loading' && status; }, null, {timeout: 60000}).then(value => value.jsonValue());
-    const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
     let lose = (url, tries) => tries === 1;
-    const page = await open({prepare: context => context.route('**/data/weapon-layers/**', route => {
+    const page = await open({prepare: context => context.route(/weapon-pictures\/\d/, route => {
       const url = route.request().url(), tries = (seen.get(url) ?? 0) + 1;
       seen.set(url, tries);
-      return lose(url, tries) ? route.abort() : route.fulfill({contentType: 'image/png', body: pixel});
+      return lose(url, tries) ? route.abort() : route.continue();
     })});
     assert.equal(await status(page), 'ready', 'each image is asked for again');
     // One part's image never comes: the rest of the gun is drawn, without a note, and the next change asks again.
@@ -264,13 +263,13 @@ const checks = {
     await page.click('#parts-list :nth-child(2 of [data-part])');
     await page.waitForSelector('#equip:not([disabled])');
     assert.equal(await status(page), 'ready');
-    // A part without artwork is named, and the rest is still drawn.
+    // The Monolith's slots belong to a hidden barrel; every part is still drawn.
     await gun(page, 'M250');
     await page.click('#optimizer-tab');
     await firePart(page, 'Monolith').click();
     await settled(page);
-    await page.waitForFunction(() => /^Not shown: .*Monolith/.test(document.querySelector('#gun-image-caption').textContent), null, {timeout: 60000});
     assert.equal(await status(page), 'ready');
+    assert.equal(await page.textContent('#gun-image-caption'), '');
     // Nothing comes: the stock picture, as before.
     lose = () => true;
     await gun(page, 'AKM');
