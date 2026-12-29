@@ -1,28 +1,29 @@
-import {attachmentBudget, budgetBar, createGenerateRun, slotState} from './generate-run.mjs?v=888f9e0017f6fca7';
-import {createClient} from './deployment.js?v=888f9e0017f6fca7';
-import {createFindBuild} from './find-build.js?v=888f9e0017f6fca7';
-import {createGunWindow} from './gun-window.js?v=888f9e0017f6fca7';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=888f9e0017f6fca7';
-import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=888f9e0017f6fca7';
-import {decodeBuildCode,parseBuildCode} from './build-code.js?v=888f9e0017f6fca7';
-import {slotIcons} from './assets/slot-icons.js?v=888f9e0017f6fca7';
-import {portraits} from './assets/portraits.js?v=888f9e0017f6fca7';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=888f9e0017f6fca7';
-import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=888f9e0017f6fca7';
-import {createStatResponseView} from './stat-response-view.js?v=888f9e0017f6fca7';
-import {createRecoilChart} from './recoil-chart.js?v=888f9e0017f6fca7';
-import {createWeaponImage} from './weapon-layers.js?v=888f9e0017f6fca7';
-import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=888f9e0017f6fca7';
-import {detailedStats,familyConflict} from './detailed-stats.mjs?v=888f9e0017f6fca7';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=888f9e0017f6fca7';
-import {createCustomObjective,customStatLabel} from './custom-objective.js?v=888f9e0017f6fca7';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=888f9e0017f6fca7';
-import {fmt,plural,signed} from './ui/format.js?v=888f9e0017f6fca7';
-import {firstLanguage,gameName,language,languages,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=888f9e0017f6fca7';
-import {recall,remember} from './ui/store.js?v=888f9e0017f6fca7';
-import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=888f9e0017f6fca7';
-import {initDialogs,openDialog} from './ui/dialog.js?v=888f9e0017f6fca7';
-import {createPopover} from './ui/popover.js?v=888f9e0017f6fca7';
+import {attachmentBudget, budgetBar, createGenerateRun, slotState} from './generate-run.mjs?v=3299af6f84020cfd';
+import {createClient} from './deployment.js?v=3299af6f84020cfd';
+import {createFindBuild} from './find-build.js?v=3299af6f84020cfd';
+import {createGunWindow} from './gun-window.js?v=3299af6f84020cfd';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=3299af6f84020cfd';
+import {createResults} from './results.js?v=3299af6f84020cfd';
+import {createSavedBuildsWindow} from './saved-builds-window.js?v=3299af6f84020cfd';
+import {decodeBuildCode,parseBuildCode} from './build-code.js?v=3299af6f84020cfd';
+import {slotIcons} from './assets/slot-icons.js?v=3299af6f84020cfd';
+import {portraits} from './assets/portraits.js?v=3299af6f84020cfd';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=3299af6f84020cfd';
+import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=3299af6f84020cfd';
+import {createStatResponseView} from './stat-response-view.js?v=3299af6f84020cfd';
+import {createRecoilChart} from './recoil-chart.js?v=3299af6f84020cfd';
+import {createWeaponImage} from './weapon-layers.js?v=3299af6f84020cfd';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=3299af6f84020cfd';
+import {familyConflict} from './detailed-stats.mjs?v=3299af6f84020cfd';
+import {createDetailedLimits} from './detailed-limits.js?v=3299af6f84020cfd';
+import {createCustomObjective,customStatLabel} from './custom-objective.js?v=3299af6f84020cfd';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=3299af6f84020cfd';
+import {fmt,plural,signed} from './ui/format.js?v=3299af6f84020cfd';
+import {firstLanguage,gameName,language,languages,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=3299af6f84020cfd';
+import {recall,remember} from './ui/store.js?v=3299af6f84020cfd';
+import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=3299af6f84020cfd';
+import {initDialogs,openDialog} from './ui/dialog.js?v=3299af6f84020cfd';
+import {createPopover} from './ui/popover.js?v=3299af6f84020cfd';
 $('language').innerHTML=Object.entries(languages).map(([code,label])=>`<option value="${code}">${label}</option>`).join('');
 await setLanguage(firstLanguage(recall('language'),navigator.languages));
 translatePage();
@@ -56,6 +57,8 @@ const modeNames={bd:'Detonation',sol:'Operations',mp:'Warfare'};
 const modeName=mode=>t(modeNames[mode]);
 const selectedSlot=()=>state.model?.build.slots.find(s=>s.slotPath===state.slot);
 const mounted=path=>state.model?.build.mounted.find(m=>m.slotPath===path);
+// The resolver names a slot's stock part only while it is mounted; the comparisons find it under another part.
+const emptyName=()=>t(selectedSlot()?.defaultItemId??currentComparison()?.stockPart?'Stock part':'No attachment');
 const equippedId=()=>mounted(state.slot)?.source==='equipped'?mounted(state.slot).itemId:'';
 const request=()=>({weapon_id:$('weapon').value,mode:$('mode').value,config:state.config,tunes:state.tunes,shot_count:Number($('shots').value),...legacyFlag()});
 const legacyFlag=()=>$('allow-legacy').checked?{allow_legacy:true}:{};
@@ -82,7 +85,7 @@ function updateLimitFeedback(message){
   ?t('Limits are checked when you search.'):t('Enter 0 or more for each stat limit.'));
 }
 function setGenerateAction(applicable){$('generate').classList.toggle('primary',!applicable);$('generate').textContent=applicable?t('Search again'):t('Find best build');}
-function clearResults(){setGenerateAction(false);foldSettings(true);updateLimitFeedback();updateSearchNote();hideAccuracyInfo();solutionPreviewSerial++;solutionPreviewCache.clear();state.solutionPreview=null;state.solutionPreviewLoading=false;state.results=null;$('results').replaceChildren();}
+function clearResults(){setGenerateAction(false);foldSettings(true);updateLimitFeedback();updateSearchNote();hideAccuracyInfo();resultPanel.forget();state.results=null;$('results').replaceChildren();}
 function clearPreview(){state.previewSerial++;state.preview=null;state.previewLoading=false;$('preview-summary').hidden=true;}
 const showPane=bindToggleGroup(document.querySelectorAll('.mobile-nav [data-pane]'),'pane',value=>{document.querySelector('.workspace').dataset.pane=value;});
 function pane(value){document.querySelector('.workspace').dataset.pane=value;showPane(value);}
@@ -202,11 +205,10 @@ function renderParts(){
  const tier=id=>tiers[state.model.display?.[id]?.rarityId]??0;
  // The equipped part first, then the default (bundled or none), then the rest.
  const rank=id=>id===equippedId()?2:id===''?1:0;
- const emptyName=slot.defaultItemId?t('Stock part'):t('No attachment');
- const filtered=ids.filter(id=>!query||(id?matches(query,name(id),englishName(id),id):matches(query,emptyName,'default none'))).sort((a,b)=>rank(b)-rank(a)||tier(b)-tier(a)||(costs[a]??Infinity)-(costs[b]??Infinity)||name(a).localeCompare(name(b)));
+ const filtered=ids.filter(id=>!query||(id?matches(query,name(id),englishName(id),id):matches(query,emptyName(),'default none'))).sort((a,b)=>rank(b)-rank(a)||tier(b)-tier(a)||(costs[a]??Infinity)-(costs[b]??Infinity)||name(a).localeCompare(name(b)));
  $('part-count').textContent=`${filtered.length} / ${ids.length}`;
  const previousScroll=$('parts-list').scrollTop,selected=state.preview?.id??equippedId();
- $('parts-list').innerHTML=filtered.map(id=>partCard(id,slot,{label:id?name(id):emptyName,selected:id===selected,equipped:id===equippedId()})).join('')||`<p class="helper">${esc(t('No matching attachments.'))}</p>`;
+ $('parts-list').innerHTML=filtered.map(id=>partCard(id,slot,{label:id?name(id):emptyName(),selected:id===selected,equipped:id===equippedId()})).join('')||`<p class="helper">${esc(t('No matching attachments.'))}</p>`;
  // Keep and Exclude sit under the part they act on.
  const under=[...$('parts-list').children].find(card=>card.dataset.part===selected);
  if(under)under.after(partActions);else $('selection-actions').prepend(partActions);
@@ -238,8 +240,11 @@ async function refreshPartComparisons(){
  if(!state.model||!state.slot)return;
  const key=comparisonKey();let entry=comparisonCache.get(key);
  if(!entry){entry={loading:true};comparisonCache.set(key,entry);if(comparisonCache.size>6)comparisonCache.delete(comparisonCache.keys().next().value);
-  try{const result=await api('evaluate',{...request(),compare_slot:state.slot});entry.loading=false;entry.before=result.stats.current;entry.items=new Map(result.comparisons.map(row=>[row.itemId,row]));}
-  catch(error){entry.loading=false;entry.error=error.message;}
+  try{
+   const slotPath=state.slot,config=without(state.config,slotPath);
+   const [emptied,result]=await Promise.all([api('evaluate',{...request(),config,tunes:{}}),api('evaluate',{...request(),compare_slot:slotPath})]);
+   entry.stockPart=emptied.build.slots.find(slot=>slot.slotPath===slotPath)?.defaultItemId;entry.loading=false;entry.before=result.stats.current;entry.items=new Map(result.comparisons.map(row=>[row.itemId,row]));
+  }catch(error){entry.loading=false;entry.error=error.message;}
  }
  if(key!==comparisonKey())return;paintPartSummaries(entry);if(partTooltip.open&&partTooltip.anchor?.isConnected)partTooltip.update(partTooltipHtml(partTooltip.anchor,entry));
 }
@@ -262,6 +267,7 @@ function summaryMarkup(entry,id){
  return (own.length?`<span class="gun-changes">${own.join(' ')}</span>`:'')+(major.join(' ')||(own.length?'':none))+tacticalMarkup(row);
 }
 function paintPartSummaries(entry){
+ const empty=$('parts-list').querySelector('[data-part=""] .part-name');if(empty)empty.textContent=emptyName();
  $('parts-list').querySelectorAll('[data-part-changes]').forEach(element=>{element.innerHTML=summaryMarkup(entry,element.dataset.partChanges);});
 }
 const hidePartTooltip=()=>partTooltip.hide();
@@ -271,21 +277,22 @@ function showPartTooltip(card){
  partTooltip.show(card,partTooltipHtml(card,currentComparison()));refreshPartComparisons();
 }
 function partTooltipHtml(card,entry){
- const id=card.dataset.part,row=entry?.items?.get(id),changes=changesFor(entry,id),title=id?name(id):t(selectedSlot()?.defaultItemId?'Stock part':'No attachment');
+ const id=card.dataset.part,row=entry?.items?.get(id),changes=changesFor(entry,id),title=id?name(id):emptyName();
  const body=entry?.error?`<p class="helper">${esc(t(entry.error))}</p>`:!entry||entry.loading?`<p class="helper">${esc(t('Comparing stats…'))}</p>`:!row?.available?`<p class="helper">${esc(t('Does not fit this build'))}</p>`:!changes.length?`<p class="helper">${esc(t('No stat change'))}</p>`:`<table><thead><tr><th>${esc(t('Stat'))}</th><th>${esc(t('Equipped'))}</th><th>${esc(t('This part'))}</th></tr></thead><tbody>${groupStatChanges(changes).map(group=>`<tr class="comparison-group"><th scope="rowgroup">${esc(t(group.title))}</th>${group.summary?`<td>${partNumber(group.summary.before)}</td><td class="${group.summary.tone}">${partNumber(group.summary.after)} <span class="inline-change">(${signedPartNumber(group.summary.delta)})</span></td>`:'<td></td><td></td>'}</tr>${group.details.map(change=>`<tr class="comparison-detail"><th>${esc(t(change.label))} <small>${esc(t(change.unit))}</small></th><td>${partNumber(change.before)}</td><td class="${change.tone}">${partNumber(change.after)} <span class="inline-change">(${signedPartNumber(change.delta)})</span></td></tr>`).join('')}`).join('')}</tbody></table>`;
  return `<div class="tooltip-heading"><strong>${esc(title)}</strong><span>${esc(costText(id))}</span></div><p class="tooltip-context">${esc(t('Compared with the equipped build. The new part is at its default tuning.'))}</p>${tacticalMarkup(row)}${body}`;
 }
 $('parts-list').addEventListener('scroll',hidePartTooltip,{passive:true});
 window.addEventListener('resize',hidePartTooltip);document.addEventListener('keydown',event=>{if(event.key==='Escape')hidePartTooltip();});
+const without=(config,path)=>config.filter(x=>x.slotPath!==path&&!x.slotPath.startsWith(path+'/'));
 async function previewPart(id,equipAfter=false){
  cancelLiveCalibration();
  if(state.busy)return;if(id===equippedId()){cancelPreview();return;}
  const serial=++state.previewSerial;state.preview=null;state.previewLoading=true;updateActions();status(t('Comparing stats…'));
- const r=structuredClone(equippedRequest()),path=state.slot;r.config=r.config.filter(x=>x.slotPath!==path&&!x.slotPath.startsWith(path+'/'));if(id)r.config.push({slotPath:path,itemId:id});
+ const r=structuredClone(equippedRequest()),path=state.slot;r.config=without(r.config,path);if(id)r.config.push({slotPath:path,itemId:id});
  for(const key of Object.keys(r.tunes))if(key===path||key.startsWith(path+'/'))delete r.tunes[key];
  try{const model=await api('evaluate',r);if(serial!==state.previewSerial)return;
   if(id&&!model.build.mounted.some(m=>m.slotPath===path&&m.itemId===id))throw Error('This attachment does not fit the current build.');
-  state.preview={id,model};state.previewLoading=false;renderParts();renderTuning();renderStats();drawGraph();status(t('Trying {part}. Press Equip attachment to keep it.',{part:id?name(id):t('Stock part')}));
+  state.preview={id,model};state.previewLoading=false;renderParts();renderTuning();renderStats();drawGraph();status(t('Trying {part}. Press Equip attachment to keep it.',{part:id?name(id):emptyName()}));
   if(equipAfter)equipPreview();
  }catch(error){if(serial!==state.previewSerial)return;state.previewLoading=false;updateActions();status(t(error.message),true);}
 }
@@ -313,7 +320,7 @@ function updateActions(){
  const part=mounted(state.slot),allLocked=state.config.length>0&&state.config.every(x=>state.locks.has(x.slotPath));$('lock').disabled=state.busy||!state.config.length;$('lock').setAttribute('aria-pressed',String(allLocked));$('lock').textContent=t(allLocked?'Release all kept':'Keep all equipped');
  $('generate').disabled=state.busy||!validWeightSelection()||!detailedLimits.valid();
  $('equip').hidden=!state.preview&&!state.previewLoading;$('equip').disabled=state.busy||state.previewLoading||!state.preview;$('equip').textContent=t(state.previewLoading?'Comparing stats…':'Equip attachment');$('cancel-preview').hidden=!state.preview&&!state.previewLoading;
- const shown=itemId?name(itemId):t(selectedSlot()?.defaultItemId?'Stock part':'No attachment');
+ const shown=itemId?name(itemId):emptyName();
  $('selection-info').textContent=[shown,costText(itemId)].filter(Boolean).join(' / ');
  $('kept-count').textContent=plural(state.locks.size,'{n} slot kept','{n} slots kept');
  const lasers=state.model?.laser_parts??[],suppressors=state.model?.suppressor_parts??[];
@@ -730,7 +737,7 @@ $('generate').onclick=async()=>{
   // Low Recoil's Max is the quick build; the lowest recoil itself is Custom's Perceived recoil (user, 2026-12-26).
   const results=result.results.some(row=>row.label==='Quick')?result.results.filter(row=>row.label!=='Max').map(row=>row.label==='Quick'?{...row,label:'Max'}:row):result.results;
   state.results={...result,results,request:r,total_budget:Number($('budget-0').value),elapsed_ms:Date.now()-started};state.resultIndex=0;
-  clearInterval(progress);renderResults();foldSettings(false);
+  clearInterval(progress);resultPanel.render();foldSettings(false);
   const incomplete=result.solver?.exhausted===false;
   status(r.stat_limits&&!match?noMatch:t(result.solver?.interrupted?'Search stopped. These are the best builds found so far.':incomplete?'Time ran out. These are the best builds found so far.':'Search complete.'));
  }catch(error){clearInterval(progress);const cancelled=error.name==='AbortError';foldSettings(true);feedback(cancelled?t('Search cancelled. Your build is unchanged.'):t(error.message),!cancelled);status(cancelled?t('Search cancelled.'):t(error.message),!cancelled);$('results').scrollIntoView({block:'nearest'});}
@@ -741,117 +748,20 @@ $('cancel-generate').onclick=()=>{const cancel=$('cancel-generate'),run=state.se
  if(run.stop&&!cancel.dataset.stopping){cancel.dataset.stopping='1';cancel.textContent=t('Stopping… (click to cancel)');run.stop().catch(()=>{});return;}
  cancel.textContent=t('Cancelling…');cancel.setAttribute('aria-disabled','true');run.abort();};
 
-let solutionPreviewSerial=0;
-const solutionPreviewCache=new Map();
-async function previewSolution(run,row){
- if(!row||row.status!=='best_found'){solutionPreviewSerial++;state.solutionPreview=null;state.solutionPreviewLoading=false;renderStats();drawGraph();return;}
- const payload={weapon_id:run.weapon_id,mode:run.mode,config:row.config,tunes:row.tunes,shot_count:run.request?.shot_count??20,...objectiveRequest(run.request??run)};
- const key=JSON.stringify(payload);
- if(state.solutionPreview?.key===key){state.solutionPreview.label=solutionName(row);renderStats();drawGraph();renderChecklist();return;}
- const serial=++solutionPreviewSerial;
- state.solutionPreview=null;state.solutionPreviewLoading=true;renderStats();drawGraph();
- let pending=solutionPreviewCache.get(key);
- if(!pending){pending=api('evaluate',payload);solutionPreviewCache.set(key,pending);}
- try{
-  const model=await pending;
-  if(serial!==solutionPreviewSerial||state.results!==run)return;
-  state.solutionPreview={key,model,label:solutionName(row)};state.solutionPreviewLoading=false;
-  if(state.tab==='optimizer'){renderStats();drawGraph();renderChecklist();}
- }catch(error){
-  solutionPreviewCache.delete(key);
-  if(serial!==solutionPreviewSerial||state.results!==run)return;
-  state.solutionPreview=null;state.solutionPreviewLoading=false;renderStats();drawGraph();status(t(error.message),true);
- }
-}
-const solutionScore=(run,row)=>run.score_direction==='higher'?row.score:100-row.score;
-const solutionName=row=>({'No compromise':'Max','Best price/performance':'Balanced','Cheapest':'Min','best performance':'Max',cheap:'Min',mid:'Balanced',expensive:'Max'}[row.label]??row.label);
-function renderedDetailedLimits(row,limits){
- if(!limits||!row.detailedValues)return '';
- const items=Object.entries(limits).map(([id,target])=>{
-  const stat=detailedStats[id],actual=formatDetailed(id,row.detailedValues[id]);
-  return `<li>${esc(t(stat.label))} <strong>${esc(actual)}</strong> (${stat.direction==='max'?'&le;':'&ge;'} ${esc(formatDetailed(id,target))})</li>`;
- });
- return `<ul class="detailed-limit-results" aria-label="${esc(t('Stat limits met'))}">${items.join('')}</ul>`;
-}
-function renderResults(){
- hideAccuracyInfo();
- const run=state.results,rows=run.results,row=rows[state.resultIndex];
- const rank={Max:0,'Alternate 1':1,'Alternate 2':2,Balanced:1,Min:2};
- const ordered=rows.map((r,i)=>({r,i})).sort((a,b)=>(rank[solutionName(a.r)]??3)-(rank[solutionName(b.r)]??3));
- const max=rows.find(r=>r.label==='Max'),weapon=state.catalog.weapons.find(w=>w.id===run.weapon_id);
- // Operations counts the gun into the price; Detonation shows mod budget points.
- const total=run.mode==='sol'&&Number.isFinite(weapon?.price),price=r=>r.status!=='best_found'||run.mode==='mp'?'':!Number.isFinite(r.cost)?t('Unpriced'):fmt(total?r.cost+weapon.price:r.cost,0);
- const picker=rows.length>1?`<div class="result-picker strip">${ordered.map(({r,i})=>`<button type="button" data-result="${i}" aria-pressed="${state.resultIndex===i}">${esc(t(solutionName(r)))}<small>${esc(price(r))}</small></button>`).join('')}</div>`:'';
- const gap=row.proof==='Best found'&&Number.isFinite(row.gap)?` (${t('gap {gap}',{gap:fmt(row.gap,row.label==='Min'?0:4)})})`:'';
- const meaning=row.proof==='Proven optimal'?'Every legal build was checked: none does better.':row.proof?.startsWith('Certified')?'Every legal build was checked.':'The best build found before the search ended. A better one may exist.';
- const context=`<p class="solution-context"><span class="solution-for">${esc(name(run.weapon_id))}, ${esc(modeName(run.mode))}</span>${row.proof?`<strong>${esc(t(row.proof)+gap)}</strong> <span>${esc(t(meaning))}</span>`:''}</p>`;
- const cap=run.pattern_constraint;
- const pattern=cap?`<p class="helper" id="pattern-constraint-result">${row.status==='best_found'?`${fmt(row.components.pattern)} / `:''}${fmt(cap.maximum)}</p>`:'';
- // Custom: each priority-list entry's exact value, in list order.
- const custom=run.objective&&row.objective_values?`<p class="helper" id="custom-objective-result">${run.objective.map(({stat},i)=>`${esc(customStatLabel(stat))} ${fmt(row.objective_values[i],3)}`).join(', ')}</p>`:'';
- const versus=row.differences?.length?`<p class="helper" id="alternate-result">${esc(t('{n} main parts differ from Max. Score {score}.',{n:row.differences[0],score:fmt(solutionScore(run,row)-solutionScore(run,max))}))}</p>`:'';
- const change=row.versus_max;
- const quick=change?`<p class="helper" id="quick-result">${esc(t('Recoil feels {percent}% stronger than the lowest possible. In return, ADS time goes from {time0} to {time1} ms and ADS movement from {speed0} to {speed1} m/s.',{percent:fmt(100*(change.felt_recoil-1),1),time0:fmt(change.ads_time[0],0),time1:fmt(change.ads_time[1],0),speed0:fmt(change.ads_speed[0],2),speed1:fmt(change.ads_speed[1],2)}))}</p>`:run.quick_note?`<p class="helper" id="quick-note">${esc(t(run.quick_note))}</p>`:'';
- const round=run.all_round,stock=round?.base==='AKM'?"of a stock AKM's":'of its own stock';
- const allRound=!round?'':round.level?`<p class="helper" id="all-round-result">${esc(t(`Felt recoil is {felt}% ${stock} (limit {limit}%).`,{felt:fmt(100*(row.felt??round.felt),1),limit:fmt(100*round.level,0)}))} ${esc(round.moveGoal?t('Moves at least {speed} m/s while aiming.',{speed:fmt(round.moveGoal,2)}):t('No build that fits moves 2.15 m/s while aiming.'))}</p>`
-  :`<p class="helper" id="all-round-result">${esc(!round.tried?t('All-Round leaves out bolt actions and the bow, so this is the Low Recoil result.'):t(`No steady enough build gets down to {limit}% ${stock} recoil, so this is the Low Recoil result.`,{limit:fmt(100*round.tried,0)}))}</p>`;
- const note=run.alternates_note?`<p class="helper" id="alternates-note">${esc(t(run.alternates_note))}</p>`:'';
- const solver=run.solver?.name==='rust'?`<p class="helper" id="rust-result">${run.solver.engine==='wasm'?'WASM':'Rust (local)'} &middot; ${esc((run.solver.stats?.nodes??0).toLocaleString())} nodes &middot; model ${esc(run.solver.stamp?.data_hash??'')} &middot; ${esc(Object.entries(run.solver.labels??{}).map(([label,status])=>`${label} ${status==='certified'?'certified':'Best found'}`).join(', '))}</p>`:'';
- const found=row.status==='best_found';
- const score=found?`<p class="helper relative-score">${esc(t('Relative score'))} <strong>${fmt(solutionScore(run,row))}</strong> <button type="button" class="optimizer-score-info result-score-info" aria-label="${esc(t('What relative score means'))}" aria-expanded="false">i</button></p>`:'';
- const details=`<details class="search-details"><summary>${esc(t('Search details, {time} s',{time:fmt(run.elapsed_ms/1000,1)}))}</summary>${score}${round?.level?allRound:''}${versus}${quick}${pattern}${solver}</details>`;
- const reason=t(row.reason??'');
- // Operations: the typed budget. Detonation: the gun's mod budget.
- const limit=total?run.total_budget:weapon?.tier?.gunsmithLimit,paid=total?row.cost+weapon.price:row.cost;
- const known=Number.isFinite(row.cost)&&Number.isFinite(limit);
- const under=[...total&&found?[[t('Gun'),weapon.price],[t('Attachments'),row.cost]].map(([label,value])=>`<span>${esc(label)} <b>${fmt(value,0)}</b></span>`):[]].join('');
- const paidMarkup=!price(row)?'':`<div id="result-price" class="budget result-price"><span>${esc(t('Price'))}</span><strong>${price(row)}${known?` / ${fmt(limit,0)}`:''}</strong>${known?budgetBar(paid,limit):''}${under?`<small>${under}</small>`:''}</div>`;
- const gains=`<h3>${esc(t('Compared with the stock gun'))}</h3><ul id="result-gains" class="result-gains"></ul>`;
- // The tiles already show the parts, except on a phone, where they are on another screen.
- const parts=`<details id="build-list" class="build-list" ${state.partsOpen??matchMedia('(max-width:760px)').matches?'open':''}><summary>${esc(t('Parts list ({n}), to follow in the game',{n:row.config?.length??0}))}</summary><ol id="build-parts" class="build-parts"></ol></details>`;
- $('results').innerHTML=picker+context+(round&&!round.level?allRound:'')+note+(found?`${gains}${paidMarkup}${custom}${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button type="button" class="primary" data-apply="${state.resultIndex}">${esc(t('Apply build'))}</button><button type="button" class="solution-save" id="save-result-build">${esc(t('Save build'))}</button></div>${parts}`:`<h3>${esc(t(row.status==='unavailable'?'No other build':row.status==='unresolved'?'The search did not finish':'No matching build'))}</h3><p class="helper">${esc(reason)}</p>`)+details;
- if(found){$('build-list').ontoggle=event=>{state.partsOpen=event.target.open;};}
- document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);renderResults();});
- const apply=$('results').querySelector('[data-apply]');setGenerateAction(Boolean(apply));
- if(apply)apply.onclick=()=>{
+const scoreInfo=createPopover({id:'optimizer-score-tooltip',className:'solution-info-card',width:300,placement:'above',expands:true});
+const hideAccuracyInfo=()=>scoreInfo.hide();
+const resultPanel=createResults({state,evaluate:request=>api('evaluate',request),names:{full:name,short:shortName},modeName,goalName,slotName,
+ slotRank:slot=>slotRank(slot?displaySocket(slot):0),mounted,controlsAt,objectiveRequest,status,setGenerateAction,scoreInfo,
+ redraw:()=>{renderStats();drawGraph();},
+ equip(run,row){
   const changedContext=$('weapon').value!==run.weapon_id||$('mode').value!==run.mode;
   $('weapon').value=run.weapon_id;$('mode').value=run.mode;
   if(changedContext){state.locks.clear();state.slot=null;}
   if(run.request?.shot_count)$('shots').value=run.request.shot_count;
   state.appliedObjective=objectiveRequest(run.request??run);
   state.config=structuredClone(row.config);state.tunes=structuredClone(row.tunes);tab('builder');evaluate().then(()=>status(t('Build equipped.')));pane('weapon');
- };
- const scoreButton=$('results').querySelector('.result-score-info');
- if(scoreButton){const explain=()=>scoreInfo.show(scoreButton,`<strong>${esc(t('Relative score'))}</strong><p>${esc(t('How much better this build does at {goal} than the stock gun, which scores 0. Higher is better. It is not one of the game\'s stats.',{goal:goalName()}))}</p>`);
-  scoreButton.onmouseenter=explain;scoreButton.onfocus=explain;scoreButton.onclick=explain;scoreButton.onmouseleave=hideAccuracyInfo;scoreButton.onblur=hideAccuracyInfo;}
- if(state.tab==='optimizer')previewSolution(run,row);
- renderGains();
- if($('save-result-build'))$('save-result-build').onclick=()=>showSavedBuilds({weapon_id:run.weapon_id,mode:run.mode,config:structuredClone(row.config),tunes:structuredClone(row.tunes),shot_count:run.request?.shot_count??20,locked_slots:run.request?.locked_slots??(run.request?.fixed??[]).map(f=>f.slotPath),...objectiveRequest(run.request??run)},solutionName(row));
-}
-
-// What the build gains and gives up: Performance's points. The rows are there before the numbers, so nothing below them moves.
-function renderGains(){
- const list=$('result-gains'),stats=state.solutionPreview?.model.stats;if(!list)return;
- list.innerHTML=majorStatGroups.map(({title,key})=>{
-  const from=stats?.base.panel[key],to=stats?.current.panel[key],change=to-from;
-  return `<li><span>${esc(t(title))}</span><span>${stats?`${fmt(from,0)} → ${fmt(to,0)}`:'…'}</span><em class="${change<0?'loss':change>0?'benefit':''}">${stats?(change>0?'+':'')+fmt(change,0):''}</em></li>`;
- }).join('');
-}
-// The result as a list to follow in the game: one line per part, a part before what mounts on it, with its tuning.
-function renderChecklist(){
- const list=$('build-parts'),model=state.solutionPreview?.model;renderGains();if(!list||!model)return;
- const slots=new Map(model.build.slots.map(slot=>[slot.slotPath,slot]));
- const rank=path=>path.split('/').map((_,i,parts)=>{const slot=slots.get(parts.slice(0,i+1).join('/'));return slotRank(slot?displaySocket(slot):0);});
- const parts=model.build.mounted.filter(part=>part.source==='equipped').map(part=>({...part,rank:rank(part.slotPath)}))
-  .sort((a,b)=>{const at=a.rank.findIndex((value,i)=>value!==b.rank[i]);return at<0?a.rank.length-b.rank.length:(a.rank[at]-(b.rank[at]??-1));});
- list.innerHTML=parts.map(({slotPath,itemId})=>{
-  const tuning=controlsAt(model,slotPath).map(control=>`${tuningLabel(control)} ${tuningDisplay(control,control.value)}`).join(', '),before=mounted(slotPath);
-  const changed=!(before?.source==='equipped'&&before.itemId===itemId);
-  return `<li class="${changed?'changed':''}"><span>${esc(slots.has(slotPath)?slotName(slots.get(slotPath)):'')}</span><strong>${esc(shortName(itemId))}</strong>${tuning?`<small>${esc(tuning)}</small>`:''}</li>`;
- }).join('')||`<li>${esc(t('The stock gun, with no attachments.'))}</li>`;
-}
-const scoreInfo=createPopover({id:'optimizer-score-tooltip',className:'solution-info-card',width:300,placement:'above',expands:true});
-const hideAccuracyInfo=()=>scoreInfo.hide();
+ },
+ save:(...build)=>showSavedBuilds(...build)});
 function showAccuracyInfo(button,objective){
  if(objective.preset==='custom'){
   const list=objective.objective.map(({stat,direction})=>`${customStatLabel(stat)} (${t(direction==='lower'?'Lower':'Higher')})`).join(', ')||t('Add at least one stat to the priority list.');
@@ -872,31 +782,7 @@ window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('sc
 createGunWindow({weapons:()=>state.catalog.weapons,name,portrait:id=>portrait(id,'GUN',undefined,false),choose:id=>{$('weapon').value=id;evaluate({reset:true});}});
 $('mode').onchange=()=>evaluate({reset:true});$('reset').onclick=()=>evaluate({reset:true});$('shots').onchange=()=>evaluate();$('view').onchange=drawGraph;
 
-const savedBuilds=createSavedBuildStore();
-let saveDraft=null;
-function showSavedBuilds(build={...equippedRequest(),locked_slots:[...state.locks]},suffix=''){
- saveDraft=structuredClone(build);
- $('save-build-name').value=[name(build.weapon_id),t(suffix)].filter(Boolean).join(' - ');
- $('save-build-context').textContent=[name(build.weapon_id),modeName(build.mode),plural(build.config.length,'{n} attachment','{n} attachments')].join(', ');
- $('saved-build-status').textContent='';renderSavedBuilds();openDialog($('saved-builds-dialog'));
-}
-function renderSavedBuilds(){
- const rows=savedBuilds.list();
- $('saved-build-list').innerHTML=rows.length?rows.map(row=>`<article class="saved-build-row"><div><strong>${esc(row.error?t(row.name):row.name)}</strong><small>${esc(row.error?t(row.error):`${name(row.build.weapon_id)}, ${modeName(row.build.mode)}`)}</small></div><div class="saved-build-actions">${row.error?'':`<button data-load-build="${esc(row.id)}">${esc(t('Load'))}</button><button data-replace-build="${esc(row.id)}" title="${esc(t('Replace this saved build with the build shown above'))}">${esc(t('Replace'))}</button>`}<button data-delete-build="${esc(row.id)}">${esc(t('Delete'))}</button></div></article>`).join(''):`<p class="helper">${esc(t('No saved builds yet.'))}</p>`;
- $('saved-build-storage').textContent=t('Cookie storage: {used} of {all} KB',{used:fmt(savedBuilds.usage()/1024),all:fmt(savedBuilds.capacity/1024)});
- $('saved-build-list').querySelectorAll('[data-load-build]').forEach(button=>button.onclick=()=>loadSavedBuild(button.dataset.loadBuild));
- $('saved-build-list').querySelectorAll('[data-replace-build]').forEach(button=>button.onclick=()=>{
-  try{const old=savedBuilds.read(button.dataset.replaceBuild);savedBuilds.save(saveDraft,old.name,old.id);renderSavedBuilds();$('saved-build-status').textContent=t('Updated {name}.',{name:old.name});}catch(error){$('saved-build-status').textContent=t(error.message);}
- });
- $('saved-build-list').querySelectorAll('[data-delete-build]').forEach(button=>button.onclick=()=>{
-  try{savedBuilds.remove(button.dataset.deleteBuild);renderSavedBuilds();$('saved-build-status').textContent=t('Saved build deleted.');}catch(error){$('saved-build-status').textContent=t(error.message);}
- });
-}
-async function loadSavedBuild(id){
- setBusy(true);$('saved-build-status').textContent=t('Loading the build…');
- try{const saved=savedBuilds.read(id);await applyBuild(saved.build,t('This build no longer matches the catalog. The saved copy was kept.'));status(`${t('Loaded {name}.',{name:saved.name})} ${t(savedScoringNote(saved.build).trim())}`);}
- catch(error){$('saved-build-status').textContent=t(error.message);}finally{setBusy(false);}
-}
+const showSavedBuilds=createSavedBuildsWindow({name,modeName,current:()=>({...equippedRequest(),locked_slots:[...state.locks]}),apply:applyBuild,setBusy,status});
 async function applyBuild(build,mismatch){
   // Builds saved or shared before a seasonal part left the game still load, with legacy attachments allowed.
   if(build.config.some(c=>state.catalog.legacy?.includes(c.itemId)))$('allow-legacy').checked=true;
@@ -936,16 +822,11 @@ $('import-code-form').onsubmit=async event=>{
  event.preventDefault();setBusy(true);$('import-code-status').textContent=t('Reading the build code…');
  try{
   const {code,label,mode}=parseBuildCode($('import-code').value);
-  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=888f9e0017f6fca7',location.href)});
+  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=3299af6f84020cfd',location.href)});
   await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},t('The Workshop could not mount every part of this build.'));
   $('import-code-dialog').close();$('import-code').value='';
   status(t('Imported {code} in {mode}.',{code,mode:modeName($('mode').value)})+(label&&!mode?' '+t('The mode "{mode}" is not known here, so the current one was kept.',{mode:label}):''));
  }catch(error){$('import-code-status').textContent=t(error.message);}finally{setBusy(false);}
-};
-$('open-saved-builds').onclick=()=>showSavedBuilds();
-$('save-build-form').onsubmit=event=>{
- event.preventDefault();
- try{const saved=savedBuilds.save(saveDraft,$('save-build-name').value);renderSavedBuilds();$('saved-build-status').textContent=t('Saved {name}.',{name:saved.name});}catch(error){$('saved-build-status').textContent=t(error.message);}
 };
 $('export').onclick=()=>{const blob=new Blob([JSON.stringify({request:equippedRequest(),locked_slots:[...state.locks],model:state.model,optimization:state.results},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`delta-${$('weapon').value}-${$('mode').value}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 await prepareImageCache();
@@ -963,6 +844,6 @@ $('language').onchange=async()=>{
  // Everything on the page is drawn again from the same build.
  status('');showAllStats($('all-stats').getAttribute('aria-pressed')==='true');
  customObjective.refresh();detailedLimits.refresh();$('optimizer-weight-sliders').dataset.preset='';setGenerateAction(Boolean(state.results));
- updateLimitFeedback();render();if(state.results)renderResults();
+ updateLimitFeedback();render();if(state.results)resultPanel.render();
 };
 $('open-source-notes').onclick=()=>openDialog($('source-notes-dialog'));

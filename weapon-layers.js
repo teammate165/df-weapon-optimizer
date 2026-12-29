@@ -1,5 +1,5 @@
 // Socket-aware composition from DFTTK's public layer catalogs. Images stay remote.
-import {t} from './ui/i18n.js?v=888f9e0017f6fca7';
+import {t} from './ui/i18n.js?v=3299af6f84020cfd';
 const stockParts=['13040000104','13040000105','13040000106','13040000108','13040000109','13040000112','13040000113','13040000224','13040000225'];
 const stockRoutes={
  '18010000023':{parts:stockParts,adapter:'12220000019',choice:'adapter'},
@@ -122,7 +122,7 @@ export function resolveLayerPoses(catalog,mounted) {
 const catalogs=new Map(),images=new Map();let pixels=0;
 async function catalogFor(directory) {
  if(!catalogs.has(directory)) {
-  const pending=fetch(new URL(`./assets/weapon-layers/${directory}.json?v=888f9e0017f6fca7`,import.meta.url),{signal:AbortSignal.timeout(15000)})
+  const pending=fetch(new URL(`./assets/weapon-layers/${directory}.json?v=3299af6f84020cfd`,import.meta.url),{signal:AbortSignal.timeout(15000)})
    .then(r=>{if(!r.ok)throw Error('Layer catalog unavailable');return r.json();}).then(unpackLayers)
    .catch(e=>{catalogs.delete(directory);throw e;});
   catalogs.set(directory,pending);if(catalogs.size>8)catalogs.delete(catalogs.keys().next().value);

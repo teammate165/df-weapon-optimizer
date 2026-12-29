@@ -1,17 +1,17 @@
-import {completeRiserOptics,fixedSlotSeed,isSuppressor,retainsFixedSlots} from './optimizer_mounts.mjs?v=888f9e0017f6fca7';
-import {timedRecoil} from './timed_recoil.mjs?v=888f9e0017f6fca7';
-import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=888f9e0017f6fca7';
-import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs?v=888f9e0017f6fca7';
-import {presets} from './optimizer_presets.mjs?v=888f9e0017f6fca7';
-import {alternatesNote,createDifference,MIN_DIFFERENCE} from './build_difference.mjs?v=888f9e0017f6fca7';
-import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=888f9e0017f6fca7';
+import {completeRiserOptics,fixedSlotSeed,isSuppressor,retainsFixedSlots} from './optimizer_mounts.mjs?v=3299af6f84020cfd';
+import {timedRecoil} from './timed_recoil.mjs?v=3299af6f84020cfd';
+import {policy,statIds,comparator,candidateConstraints,compareObjectives,createPatternConstraint} from './optimizer_policy.mjs?v=3299af6f84020cfd';
+import {createDetailedStatEvaluator,ignoredStatLimits} from './detailed_stat_values.mjs?v=3299af6f84020cfd';
+import {presets} from './optimizer_presets.mjs?v=3299af6f84020cfd';
+import {alternatesNote,createDifference,MIN_DIFFERENCE} from './build_difference.mjs?v=3299af6f84020cfd';
+import {selectCategories,cheapestGate} from './optimizer_selection.mjs?v=3299af6f84020cfd';
 
 async function loadRuntime(directory) {
   const {pathToFileURL}=await import('node:url');
   const path=await import('node:path');
-  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=888f9e0017f6fca7')));
-  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=888f9e0017f6fca7')));
-  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=888f9e0017f6fca7')));
+  const curves=await import(pathToFileURL(path.join(directory,'curves.mjs?v=3299af6f84020cfd')));
+  const kernel=await import(pathToFileURL(path.join(directory,'kernel.mjs?v=3299af6f84020cfd')));
+  const {t:calculate}=await import(pathToFileURL(path.join(directory,'attributes.mjs?v=3299af6f84020cfd')));
   return {curves,kernel,calculate};
 }
 
