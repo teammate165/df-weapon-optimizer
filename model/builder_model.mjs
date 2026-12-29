@@ -1,12 +1,12 @@
-import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=1ed8e639320b9092';
-import {generate} from './optimizer_engine.mjs?v=1ed8e639320b9092';
-import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=1ed8e639320b9092';
-import {statIds} from './optimizer_policy.mjs?v=1ed8e639320b9092';
-import {presets} from './optimizer_presets.mjs?v=1ed8e639320b9092';
-import {objectiveValues,validateObjective} from './custom_objective.mjs?v=1ed8e639320b9092';
-import {pointSpan,recoilMultiplier,recoilPoints,recoilSpanShots} from './recoil_span.mjs?v=1ed8e639320b9092';
-import {fireTimingParts} from './timed_recoil.mjs?v=1ed8e639320b9092';
-import {suppressorParts} from './optimizer_mounts.mjs?v=1ed8e639320b9092';
+import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=aecfabf2bb690b70';
+import {generate} from './optimizer_engine.mjs?v=aecfabf2bb690b70';
+import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=aecfabf2bb690b70';
+import {statIds} from './optimizer_policy.mjs?v=aecfabf2bb690b70';
+import {presets} from './optimizer_presets.mjs?v=aecfabf2bb690b70';
+import {objectiveValues,validateObjective} from './custom_objective.mjs?v=aecfabf2bb690b70';
+import {pointSpan,recoilMultiplier,recoilPoints,recoilSpanShots} from './recoil_span.mjs?v=aecfabf2bb690b70';
+import {fireTimingParts,timedRecoil} from './timed_recoil.mjs?v=aecfabf2bb690b70';
+import {suppressorParts} from './optimizer_mounts.mjs?v=aecfabf2bb690b70';
 
 // Damage per shot (per pellet) and pellets, which the calculator does not report: the mode's base damage (or a
 // part's replacement damage profile) times the
@@ -65,9 +65,17 @@ function plotRecoil(pack, snapshot, stockModes, state, {kernel, calculate}) {
   }
 }
 
-/** Each part that changes how the gun fires: the purchases it needs (its parent part first), and the fire rate and modes
- * with those alone. Leaves out parts the gun or the shop does not offer. */
-function fireOptions(pack,shop,mode,{curves,calculate}) {
+/** Fire rate at the start and once sustained while the trigger is held: different on a gun or part with a firing schedule. */
+function fireRates(pack,build,mode,rpm,modules) {
+  const run=timedRecoil(pack,build,{},{mode},modules,{abstractProfile:true}),{points}=run;
+  if(!points||!run.fire_control.fireScheduleRules?.some(rule=>['firstShotsRpm','intervalScaleSequence'].includes(rule.mode)))return [rpm,rpm];
+  return [1,points.length-1].map(i=>60000/(points[i].time_ms-points[i-1].time_ms));
+}
+
+/** Each part that changes how the gun fires: the purchases it needs (its parent part first), and the fire rate, the rates of
+ * its firing schedule and the modes with those alone. Leaves out parts the gun or the shop does not offer. */
+function fireOptions(pack,shop,mode,modules) {
+  const {curves,calculate}=modules;
   const resolve=config=>curves.o(pack,config,mode),stock=resolve([]);
   const offered=id=>mode!=='bd'||!shop.hiddenItemIds.includes(id);
   const spot=(build,id)=>build.slots.find(slot=>slot.options.includes(id))?.slotPath;
@@ -77,7 +85,7 @@ function fireOptions(pack,shop,mode,{curves,calculate}) {
     if(!config)for(const slot of stock.slots)for(const parent of slot.options.filter(offered))config??=place([{slotPath:slot.slotPath,itemId:parent}]);
     if(!config)return [];
     const {fireRateRpm,supportedFireModes}=calculate(pack,{tacticalEffective:true,mode,resolvedLoadout:resolve(config),tunes:{},preservePrecision:true}).current.weaponStats;
-    return [{itemId,config,fireRateRpm,supportedFireModes}];
+    return [{itemId,config,fireRateRpm,fire_rates:fireRates(pack,resolve(config),mode,fireRateRpm,modules),supportedFireModes}];
   });
 }
 
@@ -181,5 +189,5 @@ export async function executeModel(input,modules) {
   }
   // A pump entry (tools/client_packs.py pump_pack) reports its own id; itemId is the weapon item, for its picture.
   stats.itemId=pack.weaponId;stats.weaponId=pack.entryId??pack.weaponId;
-  return {build,stats,effective_stats,ignored_stat_ids:ignoredStatIds(pack),fire_timing_parts:fireTimingParts(pack,r.mode),...(r.fire_options&&{fire_options:fireOptions(pack,shop,r.mode,modules)}),laser_parts:Object.keys(pack.parts).filter(id=>kernel.l(pack,id,r.mode)),suppressor_parts:suppressorParts(pack,r.mode),controls,tunes,comparisons,response_curve,optimization,display:pack.display.objects,cost:r.mode==='mp'||missing.length?null:total,missing,tier:shop.weapons[pack.weaponId],provenance:input.provenance};
+  return {build,stats,effective_stats,ignored_stat_ids:ignoredStatIds(pack),fire_timing_parts:fireTimingParts(pack,r.mode),fire_rates:fireRates(pack,build,r.mode,stats.current.weaponStats.fireRateRpm,modules),...(r.fire_options&&{fire_options:fireOptions(pack,shop,r.mode,modules)}),laser_parts:Object.keys(pack.parts).filter(id=>kernel.l(pack,id,r.mode)),suppressor_parts:suppressorParts(pack,r.mode),controls,tunes,comparisons,response_curve,optimization,display:pack.display.objects,cost:r.mode==='mp'||missing.length?null:total,missing,tier:shop.weapons[pack.weaponId],provenance:input.provenance};
 }

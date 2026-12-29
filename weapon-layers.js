@@ -1,5 +1,5 @@
 // Socket-aware composition from DFTTK's public layer catalogs. Images stay remote.
-import {t} from './ui/i18n.js?v=1ed8e639320b9092';
+import {t} from './ui/i18n.js?v=aecfabf2bb690b70';
 const stockParts=['13040000104','13040000105','13040000106','13040000108','13040000109','13040000112','13040000113','13040000224','13040000225'];
 const stockRoutes={
  '18010000023':{parts:stockParts,adapter:'12220000019',choice:'adapter'},
@@ -43,6 +43,16 @@ function chooseOffset(catalog,node,choices,mounted) {
  const matches=(choice,spec)=>choice.socket===spec.socket&&choice.parent.itemId===spec.itemId&&choice.parent.socket===spec.attachSocket&&choice.parent.parent?.itemId===spec.host&&choice.parent.parent?.path===spec.hostPath;
  return expected?.every(spec=>choices.filter(c=>matches(c,spec)).length===1)?choices.filter(c=>matches(c,selected)):choices;
 }
+const noPicture=(slotPath,message)=>Object.assign(Error(message),{slotPath});
+/** The poses of every part the catalog can draw, and the parts it cannot (with whatever hangs on them). */
+export function drawablePoses(catalog,mounted) {
+ const undrawn=[];
+ for(;;)try{return {poses:resolveLayerPoses(catalog,mounted),undrawn};}catch(error) {
+  if(!error.slotPath)throw error;
+  const off=m=>m.slotPath===error.slotPath||m.slotPath.startsWith(error.slotPath+'/');
+  undrawn.push(...mounted.filter(off));mounted=mounted.filter(m=>!off(m));
+ }
+}
 export function resolveLayerPoses(catalog,mounted) {
  const root={itemId:catalog.weaponId,parent:null,socket:null,adapter:'EAdapterItemType::Receiver',path:''};
  const nodes=[root],byPath=new Map([['',root]]),extras=[];
@@ -52,7 +62,7 @@ export function resolveLayerPoses(catalog,mounted) {
  for(const mount of sorted) {
   const parent=byPath.get(mount.slotPath.includes('/')?mount.slotPath.slice(0,mount.slotPath.lastIndexOf('/')):'');
   const socket=catalog.sockets[mount.socketId];
-  if(!parent||parent.itemId!==mount.hostItemId||!socket||!catalog.items[mount.itemId]||!owns(parent,socket.name))throw Error(`Unsupported attachment layer: ${mount.itemId}`);
+  if(!parent||parent.itemId!==mount.hostItemId||!socket||!catalog.items[mount.itemId]||!owns(parent,socket.name))throw noPicture(mount.slotPath,`Unsupported attachment layer: ${mount.itemId}`);
   const node={itemId:mount.itemId,parent,socket:socket.name,adapter:socket.adapter,path:mount.slotPath};nodes.push(node);byPath.set(node.path,node);
  }
  const ids=new Set(nodes.map(n=>n.itemId)),adapters=new Set(nodes.map(n=>n.adapter)),sockets=new Set(nodes.map(n=>n.socket));
@@ -114,7 +124,7 @@ export function resolveLayerPoses(catalog,mounted) {
   if(resolved.has(node))return resolved.get(node);
   if(visiting.has(node))throw Error('Cyclic attachment layer');visiting.add(node);
   const key=node.parent?catalog.transitions[`${pose(node.parent)}|${node.socket}|${node.itemId}`]:catalog.rootPose;
-  if(!key||!catalog.poses[key])throw Error(`Missing attachment-layer pose: ${node.itemId}`);
+  if(!key||!catalog.poses[key])throw noPicture(node.path,`Missing attachment-layer pose: ${node.itemId}`);
   visiting.delete(node);resolved.set(node,key);return key;
  }
  return nodes.map(pose);
@@ -122,36 +132,51 @@ export function resolveLayerPoses(catalog,mounted) {
 const catalogs=new Map(),images=new Map();let pixels=0;
 async function catalogFor(directory) {
  if(!catalogs.has(directory)) {
-  const pending=fetch(new URL(`./assets/weapon-layers/${directory}.json?v=1ed8e639320b9092`,import.meta.url),{signal:AbortSignal.timeout(15000)})
+  const pending=fetch(new URL(`./assets/weapon-layers/${directory}.json?v=aecfabf2bb690b70`,import.meta.url),{signal:AbortSignal.timeout(15000)})
    .then(r=>{if(!r.ok)throw Error('Layer catalog unavailable');return r.json();}).then(unpackLayers)
    .catch(e=>{catalogs.delete(directory);throw e;});
   catalogs.set(directory,pending);if(catalogs.size>8)catalogs.delete(catalogs.keys().next().value);
  }
  return catalogs.get(directory);
 }
+// The host is far from many players and drops requests: a stalled or failed picture is asked for again.
+const TRIES=3,STALLED_MS=8000;
+const loadOnce=url=>new Promise((resolve,reject)=>{
+ const image=new Image(),timer=setTimeout(()=>{image.onload=image.onerror=null;image.src='';reject(Error('Layer image timed out'));},STALLED_MS);
+ image.onload=()=>{clearTimeout(timer);resolve(image);};
+ image.onerror=()=>{clearTimeout(timer);reject(Error('Layer image unavailable'));};image.src=url;
+});
+async function loadImage(url) {
+ for(let tries=1;;tries++)try{return await loadOnce(url);}catch(error){
+  if(tries===TRIES)throw error;
+  await new Promise(resolve=>setTimeout(resolve,500*tries));
+ }
+}
 function imageFor(directory,filename) {
  if(!/^[a-f0-9]{64}\.webp$/.test(filename))throw Error('Invalid layer image URL');
  const url=`https://dfttk.com/data/weapon-layers/${directory}/${filename}`;
  if(!images.has(url)) {
-  const entry={pixels:0,promise:null};entry.promise=new Promise((resolve,reject)=>{
-   const image=new Image(),timer=setTimeout(()=>{image.src='';reject(Error('Layer image timed out'));},15000);
-   image.onload=()=>{clearTimeout(timer);entry.pixels=image.naturalWidth*image.naturalHeight;pixels+=entry.pixels;
+  const entry={pixels:0,promise:null};entry.promise=loadImage(url).then(image=>{
+   entry.pixels=image.naturalWidth*image.naturalHeight;pixels+=entry.pixels;
     for(const [key,old] of images){if(pixels<=33554432)break;if(key!==url&&old.pixels){images.delete(key);pixels-=old.pixels;}}
-    resolve(image);};
-   image.onerror=()=>{clearTimeout(timer);reject(Error('Layer image unavailable'));};image.src=url;
+   return image;
   }).catch(e=>{images.delete(url);throw e;});images.set(url,entry);
  }
  const entry=images.get(url);images.delete(url);images.set(url,entry);return entry.promise;
 }
+/** The build's picture without the parts that have none (`undrawn`) or whose image did not load (`missing` counts those);
+ * the gun itself is never left out. */
 export async function composeWeapon(weaponId,mounted) {
  if(!/^18\d{9}$/.test(weaponId))throw Error('Invalid weapon ID');
  const directory=layerDirectory(weaponId,mounted),catalog=await catalogFor(directory);
  if(catalog.weaponId!==weaponId)throw Error('Weapon layer catalog mismatch');
- const poses=resolveLayerPoses(catalog,mounted);
+ const {poses,undrawn}=drawablePoses(catalog,mounted);
  if(poses.some(p=>!catalog.parts[p]))throw Error('Missing attachment image');
  const parts=poses.map(p=>catalog.parts[p]).filter(p=>!p.empty);
- const loaded=await Promise.all(parts.map(p=>imageFor(directory,p.url)));
- const tiles=parts.flatMap((part,order)=>part.tiles.map(tile=>({...tile,order}))).sort((a,b)=>a.band-b.band||a.order-b.order);
+ const settled=await Promise.allSettled(parts.map(p=>imageFor(directory,p.url))),loaded=settled.map(one=>one.value);
+ const failed=settled.filter(one=>!one.value),body=parts.indexOf(catalog.parts[poses[0]]);
+ if(failed.length&&(body<0||!loaded[body]))throw failed[0].reason;
+ const tiles=parts.flatMap((part,order)=>!loaded[order]?[]:part.tiles.map(tile=>({...tile,order}))).sort((a,b)=>a.band-b.band||a.order-b.order);
  if(!tiles.length)throw Error('Empty weapon composition');
  const left=Math.min(...tiles.map(tile=>tile.destination[0])),top=Math.min(...tiles.map(tile=>tile.destination[1]));
  const right=Math.max(...tiles.map(tile=>tile.destination[0]+tile.source[2])),bottom=Math.max(...tiles.map(tile=>tile.destination[1]+tile.source[3]));
@@ -159,9 +184,9 @@ export async function composeWeapon(weaponId,mounted) {
  canvas.width=right-left+padding*2;canvas.height=bottom-top+padding*2;
  const context=canvas.getContext('2d');if(!context)throw Error('Canvas unavailable');context.translate(padding-left,padding-top);
  for(const tile of tiles)context.drawImage(loaded[tile.order],...tile.source,...tile.destination,tile.source[2],tile.source[3]);
- return canvas;
+ return {canvas,undrawn,missing:failed.length};
 }
-export function createWeaponImage({canvas,fallback,caption}) {
+export function createWeaponImage({canvas,fallback,caption,name:nameOf}) {
  let serial=0,key=null,last=null;
  async function update(model,referenceUrl,weaponName,{retry=false}={}) {
   if(!model)return;
@@ -173,11 +198,11 @@ export function createWeaponImage({canvas,fallback,caption}) {
   caption.textContent='';caption.title='';canvas.parentElement.classList.add('assembly-loading');
   caption.tabIndex=-1;caption.removeAttribute('role');
   try {
-   const result=await composeWeapon(model.stats.itemId,mounted);if(current!==serial)return;
+   const {canvas:result,undrawn,missing}=await composeWeapon(model.stats.itemId,mounted);if(current!==serial)return;
    canvas.width=result.width;canvas.height=result.height;canvas.getContext('2d').drawImage(result,0,0);
-   canvas.hidden=false;fallback.hidden=true;canvas.dataset.status='ready';canvas.dataset.assemblyKey=next;
+   canvas.hidden=false;fallback.hidden=true;canvas.dataset.status=missing?'partial':'ready';canvas.dataset.assemblyKey=next;
    canvas.setAttribute('aria-label',`${weaponName} current attachment configuration`);
-   caption.textContent='';
+   if(undrawn.length)caption.textContent=t('Not shown: {parts}.',{parts:undrawn.map(m=>nameOf(m.itemId)).join(', ')});
   }catch(error) {
    if(current!==serial)return;canvas.dataset.status='fallback';fallback.hidden=false;caption.textContent=t('Picture of the stock gun. Click to try again.');caption.title=error.message;
    caption.tabIndex=0;caption.setAttribute('role','button');

@@ -1,8 +1,8 @@
 // The Choose a gun window: guns by class, coloured by Detonation shop tier, searchable by name or class.
-import {$, esc} from './ui/dom.js?v=1ed8e639320b9092';
-import {fmt} from './ui/format.js?v=1ed8e639320b9092';
-import {matches, t} from './ui/i18n.js?v=1ed8e639320b9092';
-import {openDialog} from './ui/dialog.js?v=1ed8e639320b9092';
+import {$, esc} from './ui/dom.js?v=aecfabf2bb690b70';
+import {fmt} from './ui/format.js?v=aecfabf2bb690b70';
+import {matches, t} from './ui/i18n.js?v=aecfabf2bb690b70';
+import {openDialog} from './ui/dialog.js?v=aecfabf2bb690b70';
 
 // The game's gun classes, by the start of the gun's id.
 const gunClasses = () => ({1801: t('Assault rifles'), 1802: t('Submachine guns'), 1803: t('Shotguns'), 1804: t('Machine guns'),

@@ -1,14 +1,14 @@
 // The must-haves of the Find a build panel: fire rate, magazine size and sight. A fire-rate part or a sight is an ordinary
 // equipped part (a sight's slot is also kept), so the build itself says what is picked; only the magazine size is a rule
 // for the search. Everything offered is measured on the stock gun through `evaluate`, never read from a name.
-import {riserIds} from './part-labels.js?v=1ed8e639320b9092';
-import {$, esc, setPressed} from './ui/dom.js?v=1ed8e639320b9092';
-import {fmt} from './ui/format.js?v=1ed8e639320b9092';
-import {openDialog} from './ui/dialog.js?v=1ed8e639320b9092';
-import {matches, t} from './ui/i18n.js?v=1ed8e639320b9092';
+import {riserIds} from './part-labels.js?v=aecfabf2bb690b70';
+import {$, esc, setPressed} from './ui/dom.js?v=aecfabf2bb690b70';
+import {fmt, rateRange} from './ui/format.js?v=aecfabf2bb690b70';
+import {openDialog} from './ui/dialog.js?v=aecfabf2bb690b70';
+import {matches, t} from './ui/i18n.js?v=aecfabf2bb690b70';
 
 /** `page` is the Workshop: evaluate(request), context() {key, weapon_id, mode, allow_legacy?, hidden, category(id)},
- * build() {config, locks, rpm, fireParts}, equip({remove, add, keep}), compare(config, slotPath), names {short, full, english},
+ * build() {config, locks, rates, fireParts}, equip(async () => ({remove, add, keep})), compare(config, slotPath), names {short, full, english},
  * slotName(slot), card(id, slotPath, entry), changed(). */
 export function createFindBuild(page) {
   let offer = null, size = null, mount = null, loading = null, asked = false;
@@ -42,7 +42,7 @@ export function createFindBuild(page) {
     // A gun whose sight needs another part first is offered those parts as its mounts.
     else for (const slot of slots) for (const id of slot.options.filter(id => !hidden.includes(id))) await add([], slot, id);
     const sizeSlots = slots.filter(slot => slot.options.some(id => capacity.has(id))).map(slot => slot.slotPath);
-    return {key, stock: base, slots, fire: stock.fire_options, capacity, sizeSlots, mounts};
+    return {key, stock: base, rates: stock.fire_rates, slots, fire: stock.fire_options, capacity, sizeSlots, mounts};
   }
 
   /** Measure the gun if it changed, then draw. The size belongs to one gun in one mode. */
@@ -62,15 +62,21 @@ export function createFindBuild(page) {
   }
 
   // ---------- Fire rate ----------
-  const picks = () => (offer?.fire ?? []).filter(option => mounted(option.config));
+  // Picked parts, with the rows they are mounted by: another part may have moved one to a slot of its own.
+  const picks = () => (offer?.fire ?? []).flatMap(option => {
+    if (mounted(option.config)) return [option];
+    const row = page.build().config.find(row => row.itemId === option.itemId);
+    return row ? [{...option, config: [row]}] : [];
+  });
+  const isPicked = option => picks().some(({itemId}) => itemId === option.itemId);
   const firing = modes => String(modes) === String(offer.stock.supportedFireModes) ? '' :
     modes.includes('Auto') ? t('full auto') : modes.includes('Burst') ? t('burst') : t('single fire');
   function fireRows() {
-    const row = (id, label, note, rpm, on) => `<button type="button" data-fire="${esc(id)}" aria-pressed="${on}"><span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</span><span>${esc(t('{rate} rpm', {rate: fmt(rpm, 0)}))}</span></button>`;
+    const row = (id, label, note, rates, on) => `<button type="button" data-fire="${esc(id)}" aria-pressed="${on}"><span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</span><span>${esc(t('{rate} rpm', {rate: rateRange(rates)}))}</span></button>`;
     const slot = option => offer.slots.find(slot => slot.slotPath === option.config.at(-1).slotPath) ?? {socketId: Number(option.config.at(-1).slotPath.split('/').at(-1))};
-    return row('', t('Stock parts'), '', offer.stock.fireRateRpm, !picks().length) + offer.fire.map(option =>
+    return row('', t('Stock parts'), '', offer.rates, !picks().length) + offer.fire.map(option =>
       row(option.itemId, page.names.short(option.itemId), [page.slotName(slot(option)), firing(option.supportedFireModes)].filter(Boolean).join(', '),
-        option.fireRateRpm, picks().includes(option))).join('');
+        option.fire_rates, isPicked(option))).join('');
   }
   // A size that only a fire-rate part gives is offered once that part is picked: the search never adds one by itself.
   const sizes = () => {
@@ -79,23 +85,49 @@ export function createFindBuild(page) {
     return offer ? [...new Set([offer.stock.magazineCapacity, ...usable.map(([, rounds]) => rounds)])].sort((a, b) => a - b) : [];
   };
   /** Bring the build from the `before` rows to the `after` rows, leaving parts that are in both as they are. */
-  const change = (before, after) => page.equip({
+  const plan = (before, after) => ({
     remove: before.map(row => row.slotPath).filter(path => !after.some(row => row.slotPath === path)),
     add: after.filter(row => equipped(row.slotPath) !== row.itemId),
     keep: after.map(row => row.slotPath),
   });
-  async function pickFire(id) {
+  const change = (before, after) => page.equip(async () => plan(before, after));
+  /** Rows that mount the parts of `options` together, each in its usual slot or, where another part removed that, in the
+   * slot that takes it now. A part that no longer fits is left out. */
+  async function arrange(options, others) {
+    const {weapon_id, mode, allow_legacy} = page.context();
+    const evaluate = async rows => (await page.evaluate({weapon_id, mode, allow_legacy, config: [...others, ...rows], tunes: {}})).build;
+    const fits = async rows => { const {mounted} = await evaluate(rows); return rows.every(row => mounted.some(m => m.slotPath === row.slotPath && m.itemId === row.itemId)); };
+    let rows = [], placed = 0;
+    for (const {itemId, config} of options) {
+      const added = extra => [...new Map([...rows, ...extra].map(row => [row.slotPath, row])).values()];
+      let next = added(config);
+      if (!await fits(next)) {
+        const slot = (await evaluate(rows)).slots.find(slot => slot.options.includes(itemId) && !rows.some(row => row.slotPath === slot.slotPath));
+        next = slot && added([{slotPath: slot.slotPath, itemId}]);
+        if (!next || !await fits(next)) continue;
+      }
+      rows = next; placed++;
+    }
+    return {rows, complete: placed === options.length};
+  }
+  const pickFire = id => page.equip(async () => {
     const before = picks(), option = offer.fire.find(option => option.itemId === id);
     let after = [];
     if (option) {
-      const own = option.config.at(-1);
+      const own = option.config.at(-1), on = isPicked(option);
+      const usual = offer.fire.filter(other => other !== option && isPicked(other));
       // Off again (with whatever hangs on it), or on instead of what shares its slot.
-      after = before.filter(other => before.includes(option) ? !other.config.some(row => row.slotPath === own.slotPath) :
+      const stay = usual.filter(other => on ? !other.config.some(row => row.slotPath === own.slotPath) :
         !other.config.some(row => option.config.some(mine => mine.slotPath === row.slotPath && mine.itemId !== row.itemId)));
-      if (!before.includes(option)) after.push(option);
+      const old = before.flatMap(other => other.config.map(row => row.slotPath));
+      const others = page.build().config.filter(row => !old.some(path => row.slotPath === path || row.slotPath.startsWith(path + '/')));
+      // The part just pressed wins over one it cannot be combined with.
+      let found = await arrange(on ? stay : [...stay, option], others);
+      if (!on && !found.complete) found = await arrange([option, ...stay], others);
+      after = found.rows.length || on ? found.rows : option.config;
     }
-    await change(before.flatMap(other => other.config), [...new Map(after.flatMap(other => other.config).map(row => [row.slotPath, row])).values()]);
-  }
+    return plan(before.flatMap(other => other.config), after);
+  });
 
   // ---------- Sight ----------
   /** The kept sight and what it is mounted on, read from the build. */
@@ -157,14 +189,14 @@ export function createFindBuild(page) {
 
   // ---------- The fields ----------
   function render() {
-    const {rpm} = page.build(), chosen = sight(), choices = sizes();
+    const {rates} = page.build(), chosen = sight(), choices = sizes();
     if (offer && !choices.includes(size)) size = null;
     $('find-musts').setAttribute('aria-busy', String(!offer));
     $('fire-field').hidden = !offer?.fire.length;
     $('size-field').hidden = choices.length < 2;
     $('sight-field').hidden = Boolean(offer) && !offer.mounts.length;
     if (offer?.fire.length) {
-      $('fire-rate').textContent = t('{rate} rpm', {rate: fmt(rpm, 0)});
+      $('fire-rate').textContent = t('{rate} rpm', {rate: rateRange(rates)});
       $('fire-rows').innerHTML = fireRows();
     }
     $('size-options').innerHTML = [null, ...choices].map(n => `<button type="button" data-size="${n ?? ''}" aria-pressed="${n === size}">${n ?? esc(t('Any'))}</button>`).join('');
@@ -192,6 +224,8 @@ export function createFindBuild(page) {
 
   return {
     refresh, render,
+    /** The slots the picks keep. */
+    keeps: () => picks().flatMap(option => option.config.map(row => row.slotPath)),
     /** What the search is told: slots to keep, parts it may not add, and `one_of`, the parts of which it must mount one. */
     rules() {
       const {config, locks, fireParts} = page.build();
@@ -209,8 +243,8 @@ export function createFindBuild(page) {
     /** The picks in words: what the search will do, and the short list shown over the results. */
     says() {
       const chosen = sight(), long = [], short = [];
-      if (offer?.fire.length) long.push(t('Keeps {rate} rpm.', {rate: fmt(page.build().rpm, 0)}));
-      if (offer?.fire.length) short.push(t('{rate} rpm', {rate: fmt(page.build().rpm, 0)}));
+      if (offer?.fire.length) long.push(t('Keeps {rate} rpm.', {rate: rateRange(page.build().rates)}));
+      if (offer?.fire.length) short.push(t('{rate} rpm', {rate: rateRange(page.build().rates)}));
       short.push(...picks().map(option => page.names.short(option.itemId)));
       const kept = offer?.sizeSlots.some(path => page.build().locks.has(path));
       if (sizes().length > 1) long.push(size !== null ? t('{n} rounds.', {n: size}) : kept ? t('Keeps your magazine.') : t('Any magazine.'));
