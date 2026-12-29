@@ -14,6 +14,9 @@ use solver::scorer::Prepared;
 use solver::search::Clock;
 use solver::solve::Options;
 use std::io::{self, BufRead, BufWriter, Write};
+
+#[global_allocator]
+static LISTS: solver::alloc::Lists = solver::alloc::Lists;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};

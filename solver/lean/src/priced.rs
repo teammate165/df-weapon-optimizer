@@ -41,6 +41,8 @@ const SPLIT: Effort = (24, 2e-5, 40);
 pub type Effort = (usize, f64, usize);
 
 type Part = Vec<(usize, f64, f64)>;
+/// `Priced::fixed` and `Priced::controls`.
+pub type Parts = (Vec<Part>, Vec<Vec<Vec<(f64, Part)>>>);
 
 /// What every kept build must meet, besides the stat limits.
 #[derive(Clone, Copy, Default)]
@@ -545,6 +547,8 @@ impl Priced {
         let whole = costs.values().all(|c| *c >= 0.0 && c.fract() == 0.0);
         let gcd = |mut a: u64, mut b: u64| { while b > 0 { (a, b) = (b, a % b); } a };
         let step = if whole { costs.values().fold(0, |s, &c| gcd(s, c as u64)) as f64 } else { 0.0 };
+        let (fixed, controls) = b.priced.get_or_init(|| (b.nodes.iter().map(|n| part(&n.fixed)).collect(),
+            b.nodes.iter().map(|n| n.controls.iter().map(|c| corners(c.distinct.iter().map(|&k| (c.grid[k], part(&c.points[k]))).collect())).collect()).collect())).clone();
         Priced {
             step,
             lean: Vec::new(),
@@ -552,8 +556,8 @@ impl Priced {
             sliders: Vec::new(),
             held: Vec::new(),
             warm: Default::default(),
-            fixed: b.nodes.iter().map(|n| part(&n.fixed)).collect(),
-            controls: b.nodes.iter().map(|n| n.controls.iter().map(|c| corners(c.distinct.iter().map(|&k| (c.grid[k], part(&c.points[k]))).collect())).collect()).collect(),
+            fixed,
+            controls,
             cost: p.model.mounts.nodes.iter().map(|n| if matches!(n.default_mounted, crate::model::Ref::Const(v) if v == 0.0) { costs.get(&(n.path.as_str(), n.item.as_str())).copied().unwrap_or(0.0) } else { 0.0 }).collect(),
             choice: p.model.mounts.nodes.iter().map(|n| legality.groups.iter().find(|g| g.path == n.path).and_then(|g| g.choices.iter().position(|c| c.item == n.item)).map_or(0, |c| c + 1)).collect(),
             stock: p.model.mounts.nodes.iter().map(|n| !matches!(n.default_mounted, crate::model::Ref::Const(v) if v == 0.0)).collect(),

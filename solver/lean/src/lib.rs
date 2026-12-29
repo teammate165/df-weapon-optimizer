@@ -1,7 +1,10 @@
 //! The lean solver (plan: `docs/research/2026-12-29-lean-solver-rewrite.md`). Same model and request in, same result out as
 //! `solver/rust`. In reading order: the score (`model` to `scorer`), what each part adds (`expr`, `rows`), what no search needs
 //! (`reduce`, `packages`, `symmetry`), bounds (`chart_bound`, `kick`, `bounds`, `tables`, `nodes`, `priced`), one layout's sliders
-//! (`tune`). `check` samples builds that every bound must let through.
+//! (`tune`), the slot order (`order`), the search with one question type (`search`, helped by `find`), and the questions a request
+//! asks of it: Max, Min, Balanced and alternates (`solve`, `differ`), Low Recoil's quick build (`quick`), All-Round (`trade`).
+//! `check` samples builds that every bound must let through.
+pub mod alloc;
 pub mod bounds;
 pub mod chart;
 pub mod check;

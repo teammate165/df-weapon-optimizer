@@ -44,6 +44,12 @@ pub struct Space<'a> {
 }
 
 impl Space<'_> {
+    /// The decisions of a legal layout.
+    pub fn assignment(&self, config: &crate::tune::Config) -> Vec<u16> {
+        self.legality.groups.iter().map(|g| config.iter().find(|x| x.0 == g.path)
+            .and_then(|x| g.choices.iter().position(|c| c.item == x.1)).map_or(0, |c| c as u16 + 1)).collect()
+    }
+
     pub fn config(&self, assign: &[u16]) -> Vec<(String, String)> {
         assign.iter().zip(&self.legality.groups).filter(|x| *x.0 != 0 && *x.0 != UNDECIDED).map(|(&c, g)| (g.path.clone(), g.choices[c as usize - 1].item.clone())).collect()
     }
@@ -871,6 +877,59 @@ impl<'a> Search<'a> {
         });
         found.into_iter().for_each(|r| self.offer(r));
         empty == Some(true)
+    }
+
+    /// An early Balanced row: from the best so far (else `max`), change one slot at a time (what it hosts goes with it) while the
+    /// merit grows. The walk alone finds a good one late (944d89dd: every bound twice as dear until then). Speed only.
+    pub fn climb(&mut self, max: &Row) {
+        let Goal::Balanced(l) = self.goal else { return };
+        let (space, b) = (self.space, self.b);
+        let groups = &space.legality.groups;
+        let mut at = space.assignment(&self.best.as_ref().unwrap_or(max).config);
+        let merit = |s: &Self| s.best.as_ref().map_or(f64::NEG_INFINITY, |r| l.merit(r.score(), r.cost));
+        loop {
+            // Every neighbour by its bound, best first.
+            let mut near: Vec<(f64, f64, Vec<u16>)> = Vec::new();
+            for (g, group) in groups.iter().enumerate() {
+                let hosted = format!("{}/", group.path);
+                for c in (0..=group.choices.len() as u16).filter(|&c| c != at[g]) {
+                    if self.time_up() {
+                        return;
+                    }
+                    let mut next = at.clone();
+                    next.iter_mut().zip(groups).filter(|x| x.1.path.starts_with(&hosted)).for_each(|x| *x.0 = 0);
+                    next[g] = c;
+                    let cost = space.cost(&next);
+                    if !(cost > l.cost && cost < l.dearest && cost <= b.budget) {
+                        continue;
+                    }
+                    self.s.set(&next);
+                    if self.s.possible() {
+                        let x = b.node(space.p, &mut self.s, cost);
+                        if x.feasible { near.push((l.merit(100.0 - x.loss, cost), cost, next)); }
+                    }
+                }
+            }
+            near.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let before = merit(self);
+            for (bound, cost, next) in near {
+                let best = merit(self);
+                if bound <= best || self.time_up() {
+                    break;
+                }
+                if let Bound::Node(n) = self.bound(&next, next.len(), cost, u64::MAX) {
+                    if n.pinned && self.alive(&n) {
+                        self.propose(&n, Ok(n.loss));
+                    }
+                }
+                if merit(self) > best {
+                    at = next;
+                }
+            }
+            if merit(self) <= before {
+                return;
+            }
+        }
     }
 
     // ---- the walk ----

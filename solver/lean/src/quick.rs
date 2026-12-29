@@ -120,8 +120,7 @@ impl Quick<'_> {
             s.set(at);
             s.possible() && b.node(space.p, &mut s, cost).feasible
         };
-        let mut at: Vec<u16> = groups.iter().map(|g| row.config.iter().find(|x| x.0 == g.path)
-            .and_then(|x| g.choices.iter().position(|c| c.item == x.1)).map_or(0, |c| c as u16 + 1)).collect();
+        let mut at = space.assignment(&row.config);
         'better: loop {
             let mut cut = 0.08;
             while cut > STEP && !clock.over() {

@@ -139,16 +139,34 @@ impl Table {
         Table { cells: vec![Contrib::zero(); levels], costs }
     }
 
-    /// Allow an item at `cost` levels with its subtree table `child` (None: nothing below it). The cells below `cost`
-    /// stay: they already hold the empty slot.
-    pub fn allow(&mut self, item: &Contrib, child: Option<&Table>, cost: usize) {
-        let n = self.cells.len();
-        for b in cost..n {
-            self.cells[b] = self.cells[b].hull(&child.map_or(*item, |t| item.plus(&t.cells[b - cost])));
-            if child.map_or(b == cost, |t| t.costs.get(b - cost)) {
-                self.costs.set(b);
+    /// One slot: empty, or one of these items, each at `cost` levels with its subtree's table (None: nothing below it).
+    pub fn slot<'a>(levels: usize, items: impl Iterator<Item = (&'a Contrib, Option<&'a Table>, usize)>) -> Table {
+        let mut t = Table::zero(levels);
+        // What each level adds to the one below it: an item where it becomes affordable, and where its subtree's cell changes.
+        let mut new: Vec<Option<Contrib>> = vec![None; levels];
+        for (item, child, cost) in items {
+            let mut add = |b: usize, c: Contrib| new[b] = Some(new[b].map_or(c, |x| x.hull(&c)));
+            for b in cost..levels {
+                let Some(child) = child else {
+                    add(cost, *item);
+                    t.costs.set(cost);
+                    break;
+                };
+                let k = b - cost;
+                if k == 0 || child.cells[k] != child.cells[k - 1] {
+                    add(b, item.plus(&child.cells[k]));
+                }
+                if child.costs.get(k) {
+                    t.costs.set(b);
+                }
             }
         }
+        let mut below = Contrib::zero();
+        for (cell, new) in t.cells.iter_mut().zip(&new) {
+            if let Some(c) = new { below = below.hull(c); }
+            *cell = below;
+        }
+        t
     }
 
     /// Min-plus composition within one subtree: level b holds the hull over every split b1 + b2 ≤ b.
@@ -189,15 +207,14 @@ mod tests {
     #[test]
     fn compose_equals_every_split() {
         let table = |seed: usize| {
-            let mut t = Table::zero(40);
-            for k in 1..6usize {
+            let items = (1..6usize).map(|k| {
                 let mut item = Contrib::zero();
                 item.add[k % SCORED] = Sum::term(-0.1 * (k * seed) as f64, 0.3 * k as f64);
                 item.mains[0] = (-((k * seed % 7) as i64), (k * k) as i64);
                 item.joint[0] = -0.7 * (k * seed % 5) as f64;
-                t.allow(&item, None, k * seed % 37);
-            }
-            t
+                (item, k * seed % 37)
+            }).collect::<Vec<_>>();
+            Table::slot(40, items.iter().map(|(item, cost)| (item, None, *cost)))
         };
         for (a, b) in [(3, 11), (5, 5), (17, 2), (8, 29)] {
             let (x, y) = (table(a), table(b));
@@ -206,6 +223,21 @@ mod tests {
                 let every = (1..=level).fold(x.cells[0].plus(&y.cells[level]), |h, i| h.hull(&x.cells[i].plus(&y.cells[level - i])));
                 assert_eq!(fast.cells[level], every);
             }
+        }
+    }
+
+    /// `Table::slot` keeps only the levels where something changes: same cells as every item, with its subtree, at every level.
+    #[test]
+    fn slot_equals_every_level() {
+        let part = |x: f64, m: i64| { let mut c = Contrib::zero(); c.add[0] = Sum::term(x, x); c.mains[0] = (m, m); c };
+        let (a, b, c) = (part(-0.3, 4), part(0.7, -9), part(-0.4, 2));
+        let below = Table::slot(20, [(&a, None, 3), (&b, None, 11)].into_iter());
+        let items = [(&c, Some(&below), 2), (&b, None, 7), (&a, Some(&below), 0)];
+        let t = Table::slot(20, items.into_iter());
+        for level in 0..20 {
+            let every = items.iter().filter(|x| x.2 <= level).fold(Contrib::zero(), |h, x| h.hull(&x.1.map_or(*x.0, |t| x.0.plus(&t.cells[level - x.2]))));
+            assert_eq!(t.cells[level], every);
+            assert_eq!(t.costs.get(level), level == 0 || items.iter().any(|x| x.2 <= level && x.1.map_or(level == x.2, |t| t.costs.get(level - x.2))));
         }
     }
 

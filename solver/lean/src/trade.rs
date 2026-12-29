@@ -3,7 +3,7 @@
 use crate::bounds::BestSoFar;
 use crate::differ::{Apart, Differ};
 use crate::find::Finder;
-use crate::legal::UNDECIDED;
+use crate::legal::{Legality, UNDECIDED};
 use crate::nodes::Bounder;
 use crate::objective::{Objective, TermSpec};
 use crate::request::{Question, QuickSpec, Steady};
@@ -81,8 +81,24 @@ struct Reply {
     lower: f64,
 }
 
+/// The bounds a trade starts from, whatever the budget and the limits' values.
+struct Bases {
+    recoil: Bounder,
+    goal: Bounder,
+}
+
+impl Bases {
+    /// `recoil`: the bounds of the question itself.
+    fn new(q: &Question, legality: &Legality, recoil: Bounder) -> Result<Bases, String> {
+        let specs = [format!("trade:{}", q.limits.stats[q.quick_stat()?].id), "perceivedRecoil".into()].map(|stat| TermSpec { stat, direction: "lower".into() });
+        let goal = q.bounder(legality, q.limits.clone(), Objective::parse(&q.p, &specs)?, q.budget()?)?;
+        Ok(Bases { recoil, goal })
+    }
+}
+
 struct Trade<'a> {
     q: &'a Question,
+    bases: &'a Bases,
     precision: f64,
     steady: Option<&'a Steady>,
     space: &'a Space<'a>,
@@ -117,8 +133,10 @@ struct Pick {
 }
 
 impl<'a> Trade<'a> {
-    fn new(q: &'a Question, spec: &'a QuickSpec, space: &'a Space<'a>, report: Report<'a>, limits: Limits, budget: f64) -> Result<Trade<'a>, String> {
-        Ok(Trade { q, precision: spec.precision, steady: spec.steady.as_ref(), space, report, i: q.quick_stat()?, b: q.bounder(space.legality, limits, Objective::recoil(), budget)?,
+    fn new(q: &'a Question, spec: &'a QuickSpec, space: &'a Space<'a>, report: Report<'a>, bases: &'a Bases, limits: &Limits, budget: f64) -> Result<Trade<'a>, String> {
+        let mut b = bases.recoil.with_budget(&q.p, space.legality, budget)?;
+        b.eval.set_limits(limits);
+        Ok(Trade { q, bases, precision: spec.precision, steady: spec.steady.as_ref(), space, report, i: q.quick_stat()?, b,
             apart: None, label: None, ask: None, foot: 0.0, none: 0.0, seen: Vec::new(), out: Outcome::default() })
     }
 
@@ -156,8 +174,9 @@ impl<'a> Trade<'a> {
             return Err("a trade needs a least recoil above 0".into());
         }
         self.foot = self.foot.min(cap);
+        eprintln!("trade: least recoil at least {:.4}, first goal {:?}", self.foot, best.as_ref().map(|x| goal_of(x.0.loss, x.1)));
         if self.ask.is_none() {
-            self.ask = Some(self.questions(self.b.eval.limits.clone(), GOAL_PRECISION, None, self.b.budget)?);
+            self.ask = Some(self.questions(GOAL_PRECISION, None)?);
         }
         // A tree from a better result helps only when that search settled this trade too: else the goals are higher, and nearly every
         // closed branch opens again.
@@ -266,11 +285,11 @@ impl<'a> Trade<'a> {
         a.seek(self.space, cap, first, self.apart.clone(), most, clock, self.report, &mut self.out)
     }
 
-    /// The bounds of questions with these limits; `line`: `BestSoFar::line`.
-    fn questions(&self, limits: Limits, precision: f64, line: Option<(f64, f64)>, budget: f64) -> Result<Questions, String> {
+    /// The bounds of its questions; `line`: `BestSoFar::line`.
+    fn questions(&self, precision: f64, line: Option<(f64, f64)>) -> Result<Questions, String> {
         let goal = Arc::new(AtomicU64::new(0));
-        let specs = [format!("trade:{}", limits.stats[self.i].id), "perceivedRecoil".into()].map(|stat| TermSpec { stat, direction: "lower".into() });
-        let mut one = self.q.bounder(self.space.legality, limits, Objective::parse(self.space.p, &specs)?, budget)?;
+        let mut one = self.bases.goal.with_budget(self.space.p, self.space.legality, self.b.budget)?;
+        one.eval.set_limits(&self.b.eval.limits);
         one.eval.best_so_far = Some(BestSoFar { stat: self.i, goal: goal.clone(), loss_floor: Some(self.foot), precision, line });
         Ok(Questions { one, goal, tree: Tree::default() })
     }
@@ -340,12 +359,13 @@ fn held(report: Report, label: &str, row: &Row, steady: Option<bool>) {
 }
 
 /// Max, then Min and Balanced (`tiers`) or two alternates (`apart`).
-pub fn run(q: &Question, spec: &QuickSpec, space: &Space, report: Report, clock: &Clock, options: &Options) -> Result<Outcome, String> {
+pub fn run(q: &Question, spec: &QuickSpec, space: &Space, report: Report, b: Bounder, clock: &Clock, options: &Options) -> Result<Outcome, String> {
     let r = &q.request;
-    if !(spec.precision >= 1.0) || !r.max_only || spec.alternates.is_some() || q.weights != crate::scorer::default_weights(&q.p.model.perceived) {
+    if !(spec.precision >= 1.0) || !r.max_only || spec.alternates.is_some() || q.objective.custom || q.weights != crate::scorer::default_weights(&q.p.model.perceived) {
         return Err("a trade needs a precision of at least 1, max_only and the default weights, and has no quick alternates".into());
     }
-    let mut t = Trade::new(q, spec, space, report, q.limits.clone(), q.budget()?)?;
+    let bases = Bases::new(q, space.legality, b)?;
+    let mut t = Trade::new(q, spec, space, report, &bases, &q.limits, q.budget()?)?;
     t.label = Some("Max");
     let max = t.best(None, clock)?;
     let mut steady = max.proven.then_some(max.steady).filter(|_| spec.steady.is_some());
@@ -356,7 +376,7 @@ pub fn run(q: &Question, spec: &QuickSpec, space: &Space, report: Report, clock:
     if let (Some(row), true) = (&max.row, max.proven) {
         held(report, "Max", row, Some(max.steady));
         if let Some(most) = spec.tiers {
-            steady = Some(tiers(q, spec, space, report, clock, most, &max, t.foot, &mut out)? && max.steady);
+            steady = Some(tiers(q, spec, space, report, &bases, clock, most, &max, t.foot, &mut out)? && max.steady);
         } else if spec.apart {
             others = alternates(q, spec, report, clock, options, (t.foot, t.none, std::mem::take(&mut t.seen)), &mut out)?;
         }
@@ -376,7 +396,8 @@ fn alternates(q: &Question, spec: &QuickSpec, report: Report, clock: &Clock, opt
     let space = space(q, &prepared.legality, options, true);
     let differ = || Differ::new(&space.p.model.mounts, space.legality);
     let mut from = vec![differ()?.known_signature(&space.p.model.mounts, &out.rows[0].as_ref().unwrap().config)?];
-    let mut t = Trade::new(q, spec, &space, report, q.limits.clone(), q.budget()?)?;
+    let bases = Bases::new(q, &prepared.legality, prepared.b)?;
+    let mut t = Trade::new(q, spec, &space, report, &bases, &q.limits, q.budget()?)?;
     (t.foot, t.none, t.seen) = known;
     let mut steady = Vec::new();
     out.proven = [true, false, false];
@@ -414,7 +435,7 @@ fn alternates(q: &Question, spec: &QuickSpec, report: Report, clock: &Clock, opt
 /// within the limits and `most` has. Balanced: what it picks at the price between Min's and Max's where the best trade is furthest
 /// below the straight line between them, trades compared to `TIER_PRECISION`. Returns whether every tie-break is proven.
 #[allow(clippy::too_many_arguments)]
-fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, clock: &Clock, most: f64, best_max: &Pick, foot: f64, out: &mut Outcome) -> Result<bool, String> {
+fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &Bases, clock: &Clock, most: f64, best_max: &Pick, foot: f64, out: &mut Outcome) -> Result<bool, String> {
     let i = q.quick_stat()?;
     let max = best_max.row.clone().unwrap();
     out.proven = [true, false, false];
@@ -423,12 +444,14 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, clock: &
     fast.stats[i].limit = most.min(limits.stats[i].limit);
     // Any build Min may be, for this money.
     let any_min = |price: f64, out: &mut Outcome| -> Result<_, String> {
-        let x = Request { first: true, dive: Some(0), ..Request::new(clock) }.run(space, &q.bounder(space.legality, fast.clone(), Objective::recoil(), price)?, report)?;
+        let mut b = bases.recoil.with_budget(&q.p, space.legality, price)?;
+        b.eval.set_limits(&fast);
+        let x = Request { first: true, dive: Some(0), ..Request::new(clock) }.run(space, &b, report)?;
         out.count(&x.counts);
         Ok((x.row, x.proven))
     };
     let solve = |price: f64, limits: &Limits, steady: bool, known: Option<Pick>, out: &mut Outcome| -> Result<Pick, String> {
-        let mut t = Trade::new(q, spec, space, report, limits.clone(), price)?;
+        let mut t = Trade::new(q, spec, space, report, bases, limits, price)?;
         if !steady {
             t.steady = None;
         }
@@ -440,7 +463,7 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, clock: &
         Ok(x)
     };
     // Rounded prices would skip some; Detonation's never are (`Levels`).
-    let levels = &q.bounder(space.legality, limits.clone(), Objective::recoil(), q.budget()?)?.levels;
+    let levels = &bases.recoil.levels;
     if !levels.exact {
         return Ok(false);
     }
@@ -503,9 +526,9 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, clock: &
         first = best.as_ref().filter(|_| x.proven).map(|_| x);
     }
     // Every price at once: a dearer build needs a goal lower by the line's slope. `foot` holds at Max's price and any lower one.
-    let mut t = Trade::new(q, spec, space, report, limits.clone(), price(count.max(2) - 1))?;
+    let mut t = Trade::new(q, spec, space, report, bases, limits, price(count.max(2) - 1))?;
     t.foot = foot;
-    let mut asked = t.questions(limits.clone(), 1.0, Some((price(1), slope / TIER_PRECISION)), t.b.budget)?;
+    let mut asked = t.questions(1.0, Some((price(1), slope / TIER_PRECISION)))?;
     asked.tree.tell(0.0, 0.0, vec![Search::root(space.legality)], Vec::new());
     while !settled && !clock.over() {
         let beaten = best.as_ref().map_or(0.0, |b| b.0);

@@ -1,4 +1,5 @@
 //! One question: a model, and what to ask of it.
+use std::rc::Rc;
 use crate::bounds::{Evaluator, Limits};
 use crate::legal::Legality;
 use crate::model::{Model, Modifier};
@@ -197,7 +198,7 @@ impl Question {
     /// The bounds over these decisions.
     pub fn bounder(&self, legality: &Legality, limits: Limits, objective: Objective, budget: f64) -> Result<Bounder, String> {
         let mut eval = self.evaluator(limits, objective)?;
-        let rows = Rows::new(&self.p, legality, &mut eval)?;
+        let rows = Rc::new(Rows::new(&self.p, legality, &mut eval)?);
         Bounder::new(&self.p, legality, rows, eval, budget)
     }
 

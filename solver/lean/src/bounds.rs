@@ -11,6 +11,7 @@ use crate::scorer::{objectives, Components, Prepared};
 pub use crate::stats::Limits;
 use std::collections::HashMap;
 
+#[derive(Clone)]
 pub(crate) struct Mapping {
     pub(crate) main: usize,
     pub(crate) target: usize,
@@ -101,6 +102,7 @@ pub struct Bound {
 }
 
 /// Per-request bound evaluator: scored target ids, relevant mappings and their curve tables.
+#[derive(Clone)]
 pub struct Evaluator {
     pub target_ids: [u32; SCORED],
     /// Bucket ids of the main attributes that feed a scored target, and their bases.
@@ -614,6 +616,12 @@ impl Evaluator {
     pub fn set_limit(&mut self, i: usize, limit: f64) {
         self.limits.stats[i].limit = limit;
         self.stat_bounds[i].1 = limit;
+    }
+
+    /// The values of the same limits.
+    pub fn set_limits(&mut self, to: &Limits) {
+        self.limits.recoil_max = to.recoil_max;
+        to.stats.iter().enumerate().for_each(|(i, s)| self.set_limit(i, s.limit));
     }
 
     pub fn bound(&self, p: &Prepared, b: &BoxIn) -> Option<Bound> {

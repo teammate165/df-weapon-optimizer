@@ -1,4 +1,5 @@
 //! The bound of a search node: the decided parts' rows, plus per open slot what its choices can still add within the budget.
+use std::rc::Rc;
 use crate::bounds::Evaluator;
 use crate::fold::{self, Tunes};
 use crate::legal::{Legality, Session, UNDECIDED};
@@ -17,6 +18,7 @@ const DEAREST_STEPS: usize = 6;
 
 /// A property of each node, and of each (group, slot) with all it carries.
 #[derive(Default)]
+#[derive(Clone)]
 struct Flags {
     node: Vec<bool>,
     slot: Vec<Vec<bool>>,
@@ -37,13 +39,14 @@ struct Visit {
 }
 
 /// The parts' rows with a budget and a request's bounds.
+#[derive(Clone)]
 pub struct Bounder {
     pub eval: Evaluator,
-    rows: Rows,
+    rows: Rc<Rows>,
     pub levels: Levels,
     pub budget: f64,
     /// Per (group, slot).
-    tables: Vec<Vec<Table>>,
+    tables: Rc<Vec<Vec<Table>>>,
     /// Every (loss, first key) a build can have, ascending, when few enough to list (`list_goal_values`).
     goal_values: Option<Vec<(f64, f64)>>,
     /// Can change no loss input at all: no loss target, no main feeding one, no firing schedule the loss reads, no profile
@@ -67,13 +70,13 @@ impl std::ops::Deref for Bounder {
 
 impl Bounder {
     /// `rows` must follow `legality` (`Rows::bind`): what it dropped is not in the tables.
-    pub fn new(p: &Prepared, legality: &Legality, rows: Rows, eval: Evaluator, budget: f64) -> Result<Bounder, String> {
+    pub fn new(p: &Prepared, legality: &Legality, rows: Rc<Rows>, eval: Evaluator, budget: f64) -> Result<Bounder, String> {
         let mounts = &p.model.mounts;
         let bought: HashMap<(&str, &str), f64> = mounts.players.iter().zip(&legality.player_choice)
             .filter(|(player, choice)| match &player.var { Ref::Var(_) => choice.is_some(), Ref::Const(v) => *v != 0.0 })
             .filter_map(|(player, _)| Some(((player.path.as_str(), player.item.as_str()), player.cost?))).collect();
         let levels = Levels::new(bought.values().copied(), budget)?;
-        let mut b = Bounder { eval, rows, levels, budget, tables: Vec::new(), goal_values: None, loss_free: Flags::default(), goal_free: Flags::default(), main_only: Flags::default() };
+        let mut b = Bounder { eval, rows, levels, budget, tables: Rc::default(), goal_values: None, loss_free: Flags::default(), goal_free: Flags::default(), main_only: Flags::default() };
         b.goal_values = b.list_goal_values(p);
         b.flag();
         // What each node costs to mount: its price when it can be bought, nothing when it comes with its host.
@@ -81,25 +84,25 @@ impl Bounder {
             let price = bought.get(&(n.path.as_str(), n.item.as_str())).map(|&c| levels.of(c));
             price.into_iter().chain((!matches!(n.default_mounted, Ref::Const(v) if v == 0.0)).then_some(0)).collect()
         }).collect();
-        b.tables = b.slots.iter().map(|row| vec![Table::zero(1); row.len()]).collect();
+        let mut tables = b.slots.iter().map(|row| vec![Table::zero(1); row.len()]).collect();
         let mut done: Vec<Option<Table>> = vec![None; b.slots.len()];
-        for g in 0..b.slots.len() { b.fill(g, &costs, &mut done, 0); }
+        for g in 0..b.slots.len() { b.fill(g, &costs, &mut tables, &mut done, 0); }
+        b.tables = Rc::new(tables);
         Ok(b)
     }
 
     /// The tables of group `g`'s slots and of all it carries; `done`: of whole groups.
-    fn fill(&mut self, g: usize, costs: &[Vec<usize>], done: &mut Vec<Option<Table>>, depth: usize) {
+    fn fill(&self, g: usize, costs: &[Vec<usize>], tables: &mut Vec<Vec<Table>>, done: &mut Vec<Option<Table>>, depth: usize) {
         if done[g].is_some() || depth > 16 { return; }
         let mut whole = Table::zero(self.levels.count);
         for k in 0..self.slots[g].len() {
-            let mut slot = Table::zero(self.levels.count);
-            for n in self.slots[g][k].1.clone() {
-                let child = self.nodes[n].child;
-                if let Some(c) = child { self.fill(c, costs, done, depth + 1); }
-                for &cost in &costs[n] { slot.allow(&self.nodes[n].contrib, child.and_then(|c| done[c].as_ref()), cost); }
-            }
+            let rows = &self.rows;
+            let list = &rows.slots[g][k].1;
+            for c in list.iter().filter_map(|&n| rows.nodes[n].child) { self.fill(c, costs, tables, done, depth + 1); }
+            let slot = Table::slot(self.levels.count, list.iter().flat_map(|&n| costs[n].iter().map(move |&cost| (n, cost)))
+                .map(|(n, cost)| (&rows.nodes[n].contrib, rows.nodes[n].child.and_then(|c| done[c].as_ref()), cost)));
             whole = whole.compose(&slot);
-            self.tables[g][k] = slot;
+            tables[g][k] = slot;
         }
         done[g] = Some(whole);
     }
@@ -134,9 +137,14 @@ impl Bounder {
         if let Some(goal) = goal { self.goal_free = self.flags(goal); }
     }
 
-    /// Follow `Legality::reorder`: only the slots and the activation variables name decisions.
+    /// Follow `Legality::reorder`, before the rows are shared: only the slots and the activation variables name decisions.
     pub fn bind(&mut self, p: &Prepared, legality: &Legality) {
-        self.rows.bind(p, legality);
+        Rc::get_mut(&mut self.rows).expect("rows are shared").bind(p, legality);
+    }
+
+    /// The same bounds with another budget. The rows know no price, nor any limit's value.
+    pub fn with_budget(&self, p: &Prepared, legality: &Legality, budget: f64) -> Result<Bounder, String> {
+        if budget == self.budget { Ok(self.clone()) } else { Bounder::new(p, legality, self.rows.clone(), self.eval.clone(), budget) }
     }
 
     pub fn slot_influence(&self, p: &Prepared, decision: usize) -> f64 {

@@ -563,6 +563,8 @@ pub struct Rows {
     ref_nodes: Option<Vec<usize>>,
     charts: RefCell<HashMap<Vec<usize>, Timing>>,
     refs: RefCell<HashMap<Vec<usize>, Option<Refs>>>,
+    /// The parts as the priced bound reads them (`Priced::new`).
+    pub priced: std::cell::OnceCell<crate::priced::Parts>,
 }
 
 impl Rows {
@@ -675,6 +677,7 @@ impl Rows {
             ref_nodes: ref_nodes.filter(|_| eval.reads_refs),
             charts: Default::default(),
             refs: Default::default(),
+            priced: Default::default(),
         };
         let (mut next, mut visited) = (0, vec![false; mounts.groups.len()]);
         rows.walk(root, &mut next, &mut visited);

@@ -65,15 +65,16 @@ pub fn prepare(q: &Question, limits: &Limits, apart: bool, dominance: bool) -> R
     let mut legality = Legality::new(&p.model.mounts)?;
     legality.settle();
     let mut gone = 0;
+    let mut eval = q.evaluator(limits.clone(), q.objective.clone())?;
+    let dirs = q.directions(&eval);
+    let mut rows = Rows::new(p, &legality, &mut eval)?;
     if dominance {
-        let mut eval = q.evaluator(limits.clone(), q.objective.clone())?;
-        let dirs = q.directions(&eval);
-        let rows = Rows::new(p, &legality, &mut eval)?;
         let lost = dominated(&p.model, &legality, &rows, &dirs, apart);
         gone = lost.iter().flatten().flatten().count();
         legality.forbid(&lost);
+        rows.bind(p, &legality);
     }
-    let mut b = q.bounder(&legality, limits.clone(), q.objective.clone(), q.budget()?)?;
+    let mut b = Bounder::new(p, &legality, Rc::new(rows), eval, q.budget()?)?;
     let order = arrange(p, &legality, &mut b, apart);
     legality.reorder(&order);
     b.bind(p, &legality);
@@ -220,6 +221,9 @@ fn plain(space: &Space, b: &Bounder, clock: &Clock, options: &Options, max_only:
             break;
         };
         s.aim(goal, later, from);
+        if let (Goal::Balanced(_), [Some(max), ..]) = (goal, &rows) {
+            s.climb(max);
+        }
     }
     out.rows = s.picks();
     if max_only {
@@ -256,7 +260,7 @@ pub fn solve(q: &Question, clock: Clock, options: &Options) -> Result<bool, Stri
     let levels = prepared.b.levels.count;
     let mut out = match &r.quick {
         None => plain(&space, &prepared.b, &clock, options, max_only && !apart, apart, &phase, report)?,
-        Some(spec) if spec.trade => crate::trade::run(q, spec, &space, report, &clock, options)?,
+        Some(spec) if spec.trade => crate::trade::run(q, spec, &space, report, prepared.b, &clock, options)?,
         Some(spec) => crate::quick::Quick { q, spec, space: &space, report, b: prepared.b }.run(&clock)?,
     };
     let apart = apart || r.quick.as_ref().is_some_and(|s| s.trade && s.apart);

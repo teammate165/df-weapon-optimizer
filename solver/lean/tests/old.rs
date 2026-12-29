@@ -18,7 +18,7 @@ fn new(model: &str, request: &str) -> Result<([Gone; 2], Root), String> {
     let rows = lean::rows::Rows::new(&q.p, &legality, &mut eval)?;
     let dirs = q.directions(&eval);
     let gone = [q.told_apart(), true].map(|apart| lean::reduce::dominated(&q.p.model, &legality, &rows, &dirs, apart));
-    let b = lean::nodes::Bounder::new(&q.p, &legality, rows, eval, q.budget()?)?;
+    let b = lean::nodes::Bounder::new(&q.p, &legality, rows.into(), eval, q.budget()?)?;
     let mut s = legality.session();
     let mut ban = vec![0u64; legality.groups.len()];
     let ask = lean::priced::Ask { cap: q.limits.recoil_max, ..Default::default() };
