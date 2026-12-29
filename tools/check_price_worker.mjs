@@ -29,7 +29,7 @@ export async function checkPriceWorker(apiKey, count = 20) {
       try { return refreshPrices(env); } finally { Date.now = clock; }
     }));
     await publishPrices(env);
-    for (let i = 0; i < 2; i++) await saveHistory(env);
+    for (let i = 0; i < 20 && !store.has(`history:${yesterday}`); i++) await saveHistory(env);  // any batch size
   } finally { console.log = log; }
   const read = async path => (await handleRequest(new Request(`https://w/${path}`), env)).json();
   const {prices = {}} = await read('prices.json'), saved = await read(`history/${yesterday}.json`);
