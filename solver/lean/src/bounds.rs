@@ -1,10 +1,13 @@
 //! The request's reading of a build: which numbers count, and lower bounds of its goal over ranges of them.
 use crate::expr::*;
-use crate::interval::Iv;
+use crate::formula;
+use crate::chart;
+use crate::chart_bound::*;
+use crate::interval::{down, up, Iv};
 use crate::jsmath;
 use crate::model::MappingType;
-use crate::rows::Links;
-use crate::scorer::Prepared;
+use crate::rows::{BoxIn, Pairs, Timing, MAIN_SETS};
+use crate::scorer::{objectives, Components, Prepared};
 pub use crate::stats::Limits;
 use std::collections::HashMap;
 
@@ -50,6 +53,53 @@ impl BestSoFar {
     }
 }
 
+/// Halvings in `Evaluator::split_mains`: 6, 12 and 32 took the same time (M4A1 and AKM ADS limits, 2026-12-26).
+const MAIN_SPLITS: usize = 6;
+
+/// Cut each main's range to what the carried sums leave. False: nothing is left.
+fn clip_mains(b: &mut BoxIn) -> bool {
+    for (set, &(lo, hi)) in MAIN_SETS.iter().zip(&b.main_sums) {
+        for &k in *set {
+            let others = set.iter().filter(|&&j| j != k).fold((0, 0), |s, &j| (s.0 + b.mains[j].0, s.1 + b.mains[j].1));
+            let m = &mut b.mains[k];
+            *m = (m.0.max(lo - others.1), m.1.min(hi - others.0));
+            if m.0 > m.1 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Do the mains' best values add up to more than a carried sum allows? False with fewer than three mains.
+fn mains_overlap(b: &BoxIn) -> bool {
+    b.mains.len() >= 3 && MAIN_SETS.iter().zip(&b.main_sums).any(|(set, s)| set.iter().map(|&k| b.mains[k].1).sum::<i64>() > s.1)
+}
+
+/// Each shaved end lies within the interval's width / 2^SHAVE_STEPS of the true edge (`Evaluator::shave`).
+const SHAVE_STEPS: u32 = 12;
+
+/// Can no value in `v` meet the limit? (Every possible number fails `detailedViolation === 0`; NaN, undefined and
+/// infinities always fail.) The violation term `max(0, gap) / max(1, limit)` is monotone in the value.
+fn limit_impossible(v: JIv, limit: f64, minimum: bool) -> bool {
+    violation(v, limit, minimum) > 0.0
+}
+
+/// The least violation term over `v`, above 0 when no value meets the limit and negative with room to spare.
+fn violation(v: JIv, limit: f64, minimum: bool) -> f64 {
+    let Some(iv) = v.iv else { return f64::INFINITY };
+    let gap = if minimum { limit - iv.hi } else { iv.lo - limit };
+    gap / jsmath::max(1.0, limit)
+}
+
+/// Lower bounds from a box: `None` when no build in the box can score.
+#[derive(Clone, Copy, Debug)]
+pub struct Bound {
+    pub loss: f64,
+    /// Lower bounds of priorities 2..N, entry by entry (a lexicographic lower bound).
+    pub tail: crate::objective::Tail,
+}
+
 /// Per-request bound evaluator: scored target ids, relevant mappings and their curve tables.
 pub struct Evaluator {
     pub target_ids: [u32; SCORED],
@@ -80,13 +130,9 @@ pub struct Evaluator {
     pub limit_reads: Vec<u32>,
     /// Box slots a stat limit and the loss or a later entry read (`shave`).
     shave_slots: Vec<usize>,
-    /// Coupled targets (`couple`): slot pairs (x, y) that every tuning control writes with the same Mult_A values, so
-    /// within a layout their Mult_A sums differ by a constant (`Bounder::new` sets them).
-    pub links: Links,
-    /// Per main (index into `mains`), the mappings of its curves onto `scales` targets (`curve_values`).
-    curve_groups: Vec<(usize, Vec<usize>)>,
-    /// Per slot, a step every Mult_A term written to it is a whole multiple of (0: none; `Bounder::new` sets them).
-    pub lattice: [f64; SCORED],
+    /// Coupled targets (`couple`): slot pairs (x, y) that every slider writes alike, or along one line, so within a layout their
+    /// Mult_A sums keep a fixed distance (`Rows::new` sets them).
+    pairs: Pairs,
     /// The joint kick bound's parameters, when it applies (`Bounder::new` sets them).
     pub joint: Option<crate::kick::JointKick>,
     /// The priority list (Lowest Recoil or Custom).
@@ -120,9 +166,6 @@ enum ObjBound {
     Recoil,
     Trade(BExpr),
 }
-
-/// Most targets of one main's curves that `Evaluator::curve_values` tests together.
-const CURVED: usize = 4;
 
 impl Evaluator {
     /// `main_range`: the integer offsets (added to each main's base) the box may reach; `profiles`: every
@@ -349,13 +392,19 @@ impl Evaluator {
             tail_reads,
             tail_span,
             shave_slots: Vec::new(),
-            links: Links::default(),
-            curve_groups: Vec::new(),
-            lattice: [0.0; SCORED],
+            pairs: Vec::new(),
         };
         let (loss, tail) = (e.core_loss_targets(), e.tail_targets());
         e.shave_slots = e.loss_targets().into_iter().filter(|t| loss.contains(t) || tail.contains(t)).collect();
         Ok(e)
+    }
+
+    /// A Custom list's first entry when it is a stat, and whether higher is better.
+    pub(crate) fn goal_expr(&self) -> Option<(&BExpr, bool)> {
+        match self.obj_terms.first() {
+            Some((ObjBound::Expr(e), higher)) => Some((e, *higher)),
+            _ => None,
+        }
     }
 
     pub(crate) fn weight(&self, key: &str) -> f64 {
@@ -499,44 +548,16 @@ impl Evaluator {
     }
 
     /// Set the coupled pairs; their limited members are shaved too, so a limit on one reaches the other.
-    pub fn set_links(&mut self, links: Links) {
+    pub fn couple_targets(&mut self, pairs: Pairs) {
         let limited = self.limit_slots();
-        for &(x, y, _) in &links.pairs {
+        for &(x, y, _) in &pairs {
             for t in [x, y] {
                 if limited.contains(&t) && !self.shave_slots.contains(&t) {
                     self.shave_slots.push(t);
                 }
             }
         }
-        for &(x, y) in &links.scales {
-            for t in [x, y] {
-                if limited.contains(&t) && !self.shave_slots.contains(&t) {
-                    self.shave_slots.push(t);
-                }
-            }
-        }
-        // A target that two curves scale is left out: one curve's values alone do not fix its factor.
-        let scaled = |t: usize| links.scales.iter().any(|&(x, y)| t == x || t == y)
-            && self.mappings.iter().filter(|m| m.target == t && matches!(m.kind, MappingType::DeltaThenScale)).count() == 1;
-        self.curve_groups = (0..self.mains.len())
-            .map(|k| (k, (0..self.mappings.len())
-                .filter(|&i| self.mappings[i].main == k && matches!(self.mappings[i].kind, MappingType::DeltaThenScale) && scaled(self.mappings[i].target))
-                .take(CURVED)
-                .collect::<Vec<_>>()))
-            .filter(|(_, maps)| !maps.is_empty())
-            .collect();
-        self.links = links;
-    }
-
-    /// Do the same main-attribute curves (at least one) scale both targets? Targets with a velocity layer never pair.
-    pub fn same_scale(&self, x: usize, y: usize) -> bool {
-        let of = |t: usize| -> Vec<&Mapping> {
-            self.mappings.iter().filter(|m| m.target == t && matches!(m.kind, MappingType::DeltaThenScale)).collect()
-        };
-        let (a, b) = (of(x), of(y));
-        let layered = |t: usize| self.velocity_layers.iter().any(|&(id, s)| s == t || id == self.target_ids[t]);
-        !a.is_empty() && a.len() == b.len() && !layered(x) && !layered(y)
-            && a.iter().zip(&b).all(|(m, n)| m.main == n.main && m.lo == n.lo && m.table == n.table)
+        self.pairs = pairs;
     }
 
     /// How many ADS recoil profiles the chart bound encloses.
@@ -547,5 +568,483 @@ impl Evaluator {
     /// The index of an ADS recoil profile id in the reachable set the chart bound encloses.
     pub fn profile_index(&self, id: &str) -> Option<usize> {
         self.profiles.iter().position(|x| x == id)
+    }
+
+    /// The mapped values of every mapping onto a loss target when each is constant over its main's `range` (the
+    /// box's main offsets, as `BoxIn::mains`), in mapping order; None when one varies or leaves its table.
+    pub fn loss_mappings_flat(&self, range: &[(i64, i64)]) -> Option<Vec<f64>> {
+        let targets = self.loss_targets();
+        let mut values = Vec::new();
+        for map in self.mappings.iter().filter(|m| targets.contains(&m.target)) {
+            let (lo, hi) = range[map.main];
+            let base = self.main_bases[map.main] as i64;
+            let (a, z) = (base + lo - map.lo, base + hi - map.lo);
+            if a < 0 || z as usize >= map.table.len() {
+                return None;
+            }
+            let v = map.table[a as usize];
+            if !(a..=z).all(|k| map.table[k as usize].to_bits() == v.to_bits()) {
+                return None;
+            }
+            values.push(v);
+        }
+        Some(values)
+    }
+
+    /// The `i`th stat limit as the bounds test it: the request's, or the best value found so far.
+    pub(crate) fn limit_at(&self, i: usize) -> f64 {
+        let own = self.stat_bounds[i].1;
+        match &self.best_so_far {
+            Some(best) if best.stat == i => own.min(best.stat_limit()),
+            _ => own,
+        }
+    }
+
+    /// Move one stat limit (index into `limits.stats`): only the bounds and the exact check read its value.
+    pub fn set_limit(&mut self, i: usize, limit: f64) {
+        self.limits.stats[i].limit = limit;
+        self.stat_bounds[i].1 = limit;
+    }
+
+    pub fn bound(&self, p: &Prepared, b: &BoxIn) -> Option<Bound> {
+        self.bound_until(p, b, f64::INFINITY)
+    }
+
+    /// `bound`, not refined further once its loss exceeds `target`.
+    pub fn bound_until(&self, p: &Prepared, b: &BoxIn, target: f64) -> Option<Bound> {
+        let whole = self.bound_with(p, b, true)?;
+        if !self.limits.any() || whole.loss > target || !mains_overlap(b) {
+            return Some(whole);
+        }
+        self.split_mains(p, b, whole, target)
+    }
+
+    /// Raise the bound of a box whose mains promise more together than their carried sums allow (proof in
+    /// `docs/optimization/pruning_proofs.md`, "Shared rail points"): halve the widest main of the least part,
+    /// `MAIN_SPLITS` times, and return the least bound over the parts. Only under limits: without one it changed no node
+    /// count and cost up to twice the time. None: no part holds a limit-meeting build.
+    fn split_mains(&self, p: &Prepared, b: &BoxIn, whole: Bound, target: f64) -> Option<Bound> {
+        let mut first = b.clone();
+        if !clip_mains(&mut first) {
+            return None;
+        }
+        let mut parts = vec![(whole, first)];
+        for _ in 0..MAIN_SPLITS {
+            let Some(i) = (0..parts.len()).min_by(|&i, &j| parts[i].0.loss.total_cmp(&parts[j].0.loss)) else { break };
+            if parts[i].0.loss > target || !mains_overlap(&parts[i].1) {
+                break;
+            }
+            let (parent, part) = parts.swap_remove(i);
+            let k = (0..3).max_by_key(|&k| part.mains[k].1 - part.mains[k].0).unwrap();
+            let (lo, hi) = part.mains[k];
+            let mid = lo + (hi - lo) / 2;
+            for range in [(lo, mid), (mid + 1, hi)] {
+                let mut half = part.clone();
+                half.mains[k] = range;
+                if !clip_mains(&mut half) {
+                    continue;
+                }
+                if let Some(x) = self.bound_with(p, &half, true) {
+                    parts.push((Bound { loss: x.loss.max(parent.loss), tail: x.tail }, half));
+                }
+            }
+        }
+        parts.into_iter().map(|x| x.0).reduce(|a, c| Bound { loss: a.loss.min(c.loss), tail: a.tail.min_lex(c.tail) })
+    }
+
+    /// The bound without the stat-limit test (static measures such as slot influence).
+    pub fn bound_unlimited(&self, p: &Prepared, b: &BoxIn) -> Option<Bound> {
+        self.bound_with(p, b, false)
+    }
+
+    /// Can some build in the box meet the stat limits? `bound(..).is_some()` without the loss, which costs most of it.
+    pub fn possible(&self, p: &Prepared, b: &BoxIn) -> bool {
+        if self.limits.pattern_max.is_some() {
+            return self.bound(p, b).is_some();
+        }
+        !matches!(b.timing, Timing::Infeasible) && self.mapped(b).is_none_or(|mut tb| self.narrow(&mut tb, b))
+    }
+
+    /// The box's targets with the main-attribute curve mappings applied, after the fold in model order. None when a
+    /// main leaves its curve table.
+    pub(crate) fn mapped(&self, b: &BoxIn) -> Option<[TargetBox; SCORED]> {
+        let mut tb = b.targets;
+        for map in &self.mappings {
+            let (lo, hi) = b.mains[map.main];
+            let base = self.main_bases[map.main] as i64;
+            let (a, z) = (base + lo - map.lo, base + hi - map.lo);
+            if a < 0 || z as usize >= map.table.len() {
+                return None;
+            }
+            let mut r = Iv::point(map.table[a as usize]);
+            for k in a..=z {
+                r = r.hull(Iv::point(map.table[k as usize]));
+            }
+            let t = &mut tb[map.target];
+            match map.kind {
+                MappingType::Absolute => {
+                    t.initial = Some(r);
+                    t.forced = true;
+                }
+                MappingType::Delta => t.addend = t.addend.add(r),
+                MappingType::DeltaThenScale => t.mult_c = t.mult_c.mul(r),
+                MappingType::AbsoluteThenScale => unreachable!(),
+            }
+        }
+        Some(tb)
+    }
+
+    /// Narrow the box to what the stat limits allow. False: no build in it meets them.
+    pub(crate) fn narrow(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn) -> bool {
+        !self.limits.any()
+            || (self.limits_possible(tb, b)
+                && self.shave(tb, b)
+                && (self.pairs.is_empty() || (self.couple(tb, b) && self.limits_possible(tb, b))))
+    }
+
+    fn bound_with(&self, p: &Prepared, b: &BoxIn, check_limits: bool) -> Option<Bound> {
+        if let Timing::Infeasible = b.timing {
+            return None;
+        }
+        let Some(mut tb) = self.mapped(b) else {
+            return Some(Bound { loss: f64::NEG_INFINITY, tail: crate::objective::Tail::neg_infinite(crate::objective::MAX_TERMS as u8) });
+        };
+        if check_limits && !self.narrow(&mut tb, b) {
+            return None;
+        }
+        self.box_bound(p, &tb, b, check_limits)
+    }
+
+    /// The bound of a box whose targets are already mapped and narrowed.
+    fn box_bound(&self, p: &Prepared, tb: &[TargetBox; SCORED], b: &BoxIn, check_limits: bool) -> Option<Bound> {
+        let value = |i: usize| -> Iv {
+            let t = &tb[i];
+            let start = match (t.initial, t.forced) {
+                (Some(v), true) => v,
+                (Some(v), false) => v.hull(self.fallbacks[i]),
+                (None, _) => self.fallbacks[i],
+            };
+            start.add(t.addend).mul(Iv::point(1.0).add(t.mult_a)).mul(t.mult_c)
+        };
+        if self.objective.custom {
+            return self.custom_bound(p, tb, b, &value, check_limits);
+        }
+        let (lower, pattern) = self.recoil_lower(p, &value, b);
+        // The pattern cap: every build's pattern is at least the bound.
+        if check_limits && self.limits.pattern_max.is_some_and(|cap| pattern > cap) {
+            return None;
+        }
+        let (loss, handling) = objectives(&lower, &p.baseline, &self.weights, &p.model.perceived).ok()?;
+        // The recoil cap: every build's loss is at least the bound.
+        if check_limits && self.limits.recoil_max.is_some_and(|cap| loss > cap) {
+            return None;
+        }
+        Some(Bound { loss: if loss.is_nan() { f64::NEG_INFINITY } else { loss }, tail: crate::objective::Tail::one(if handling.is_nan() { f64::NEG_INFINITY } else { handling }) })
+    }
+
+    /// Lowest Recoil's lower components over the box (`objectives` turns them into the loss bound) and the pattern's
+    /// own lower bound (the pattern cap reads it).
+    fn recoil_lower(&self, p: &Prepared, value: &dyn Fn(usize) -> Iv, b: &BoxIn) -> (Components, f64) {
+        let h = value(H);
+        let v = value(V);
+        // A zero-weight pattern without a cap is skipped by `objectives`, so its bound (the chart's, the costliest
+        // part of a node bound) is not computed.
+        let read_pattern = self.weight("pattern") > 0.0 || self.limits.pattern_max.is_some();
+        let pattern = match self.pattern_kind.as_str() {
+            _ if !read_pattern => 0.0,
+            "chart" => self.chart_lower(p, h, v, &b.timing, b.profile),
+            "legacy" => hypot_lower(h.min_abs(), v.min_abs()),
+            "trigger" if p.model.pattern.chart == Some(true) => self.trigger_lower(p, h, v, b.profile),
+            "trigger" => hypot_lower(h.min_abs(), v.min_abs()),
+            _ => f64::NEG_INFINITY,
+        };
+        let kick = if self.weight("kick") > 0.0 {
+            let k = &p.model.kick_score;
+            let row = value(FIRE_ANIM);
+            let gains = [GK_H, GKK_H, GK_V, GKK_V].map(value);
+            // The least over the firing-animation rows in the box.
+            let least = k.axes_in(row.lo, row.hi).iter()
+                .map(|a| formula::kick(a, k.reference, &value(KICK_RANDOM), &value(KICK_SPRING), [&gains[0], &gains[1], &gains[2], &gains[3]]).lo)
+                .map(|x| if x.is_nan() { 0.0 } else { x }).fold(f64::INFINITY, f64::min);
+            let plain = if k.reference > 0.0 && k.reference.is_finite() && least.is_finite() { least } else { 0.0 };
+            self.joint.as_ref().map_or(plain, |j| plain.max(j.lower(b)))
+        } else {
+            0.0
+        };
+        let shake2 = if self.camera() { self.shake_lower(p, value(V_SHAKE), value(H_SHAKE), b.profile) } else { 0.0 };
+        let lower = Components {
+            // Every build's pattern is non-negative, so a negative (or undefined) lower bound squares as 0.
+            pattern: if pattern > 0.0 { pattern } else { 0.0 },
+            camera: 0.0,
+            shake2,
+            kick,
+            string_ms: match &b.timing {
+                _ if self.pattern_kind != "chart" => 0.0,
+                Timing::Known(t) => t.string_ms(),
+                _ => self.slowest_ms,
+            },
+            ads_seconds: value(ADS).lo,
+            sprint_to_fire_seconds: value(SPRINT).lo,
+        };
+        (lower, pattern)
+    }
+
+    /// Custom: each entry's lower bound in its minimized key (higher entries: minus the largest value), and priority
+    /// 1's engine loss at its best value. None when an entry is undefined or NaN for every build in the box.
+    fn custom_bound(&self, p: &Prepared, tb: &[TargetBox; SCORED], b: &BoxIn, value: &dyn Fn(usize) -> Iv, check_limits: bool) -> Option<Bound> {
+        let mut keys = [0.0; crate::objective::MAX_TERMS];
+        let mut loss = f64::NEG_INFINITY;
+        for (i, (t, higher)) in self.obj_terms.iter().enumerate() {
+            let (lo, hi) = match t {
+                ObjBound::Expr(e) => {
+                    let iv = e.eval(tb, b.profile, b.refs.as_ref()).iv?;
+                    (iv.lo, iv.hi)
+                }
+                ObjBound::Main(k, base) => {
+                    let start = jsmath::or_zero(*base);
+                    (start + b.mains[*k].0 as f64, start + b.mains[*k].1 as f64)
+                }
+                // Each factor at its least; square root and product are monotone, rounding included.
+                ObjBound::Trade(e) => {
+                    let pace = e.eval(tb, b.profile, b.refs.as_ref()).iv?;
+                    let (lower, _) = self.recoil_lower(p, value, b);
+                    let loss = objectives(&lower, &p.baseline, &self.weights, &p.model.perceived).map_or(f64::NEG_INFINITY, |r| r.0);
+                    if check_limits && self.limits.recoil_max.is_some_and(|cap| loss > cap) {
+                        return None;
+                    }
+                    (if loss > 0.0 && pace.lo > 0.0 { loss.sqrt() * pace.lo } else { 0.0 }, f64::INFINITY)
+                }
+                // Perceived recoil (lower only): the Lowest Recoil loss bound at the default weights.
+                ObjBound::Recoil => {
+                    let (lower, _) = self.recoil_lower(p, value, b);
+                    let loss = objectives(&lower, &p.baseline, &self.weights, &p.model.perceived).map_or(f64::NEG_INFINITY, |r| r.0);
+                    if check_limits && self.limits.recoil_max.is_some_and(|cap| loss > cap) {
+                        return None;
+                    }
+                    (loss, f64::INFINITY)
+                }
+            };
+            let best = if *higher { hi } else { lo };
+            let key = if *higher { -hi } else { lo };
+            keys[i] = if key.is_nan() { f64::NEG_INFINITY } else { key };
+            if i == 0 {
+                let l = self.objective.primary_loss(best);
+                loss = if l.is_nan() { f64::NEG_INFINITY } else { l };
+            }
+        }
+        Some(Bound { loss, tail: crate::objective::Tail::from_slice(&keys[..self.obj_terms.len()]) })
+    }
+
+    /// Narrow each loss input's `mult_a` to the part where the limits can hold (proof in
+    /// `docs/optimization/pruning_proofs.md`, "Limit shaving"): an end piece of the interval whose box fails a limit
+    /// holds no limit-meeting build, so the loss bound need not cover it. One target can feed a limited stat and the
+    /// loss on different axes (M4A1 horizontal kick floor, vertical kick lowered: 2026-12-22); the plain test checks
+    /// each limit alone and the loss bound ignored the floor. The cut point is searched for, so it lands
+    /// within width / 2^SHAVE_STEPS of the true edge; six dyadic halvings left M4A1's spring kick floor at
+    /// Mult_A −0.06 instead of −0.043, a leaf bound of 93.3 under builds at 95.0. False: no build meets the limits.
+    fn shave(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn) -> bool {
+        self.shave_slots.iter().all(|&t| self.shave_field(tb, b, t, |x| &mut x.mult_a))
+    }
+
+    /// Cut one field of target `t` to the part where the limits that read `t` can hold. False: none can.
+    fn shave_field(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn, t: usize, field: fn(&mut TargetBox) -> &mut Iv) -> bool {
+        // Only the limits that read t can change verdict when t narrows. Above 0: refuted (NaN refutes nothing).
+        let violated = |tb: &[TargetBox; SCORED]| {
+            self.stat_bounds.iter().enumerate().zip(&self.stat_slots).filter(|(_, slots)| slots.contains(&t))
+                .map(|((i, (e, _, minimum)), _)| violation(e.eval(tb, b.profile, b.refs.as_ref()), self.limit_at(i), *minimum))
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        for upper in [false, true] {
+            let keep = *field(&mut tb[t]);
+            if !(keep.hi > keep.lo && keep.lo.is_finite() && keep.hi.is_finite()) {
+                continue;
+            }
+            // End piece from the near end to c.
+            let piece = |c: f64| if upper { Iv::new(c, keep.hi) } else { Iv::new(keep.lo, c) };
+            let (near, far) = if upper { (keep.hi, keep.lo) } else { (keep.lo, keep.hi) };
+            // A piece inside a refuted one is refuted too, so when the thinnest piece searched meets the limits no
+            // cut happens (one test).
+            let thin = near + (far - near) / (1u64 << SHAVE_STEPS) as f64;
+            *field(&mut tb[t]) = piece(thin);
+            let mut at_cut = violated(tb);
+            *field(&mut tb[t]) = keep;
+            if !(at_cut > 0.0) {
+                continue;
+            }
+            let mut at_open = violated(tb);
+            if at_open > 0.0 {
+                return false;
+            }
+            // Invariant: piece(cut) refuted, piece(open) not. The violation is close to linear in the end, so its zero
+            // is interpolated and tested just before it, then just past it; halving steps in between cover the rest.
+            let (mut cut, mut open) = (thin, far);
+            let close = (thin - near).abs();
+            for step in 0..2 * SHAVE_STEPS {
+                if (open - cut).abs() <= close {
+                    break;
+                }
+                let half = 0.5 * (cut + open);
+                let aside = (open - cut).signum() * close / 8.0;
+                let zero = cut + (open - cut) * (at_cut / (at_cut - at_open));
+                let at = match step % 3 {
+                    0 => zero - aside,
+                    1 => zero + aside,
+                    _ => half,
+                };
+                let inside = |c: f64| c > cut.min(open) && c < cut.max(open);
+                let mid = if inside(at) { at } else { half };
+                if !inside(mid) {
+                    break;
+                }
+                *field(&mut tb[t]) = piece(mid);
+                let v = violated(tb);
+                if v > 0.0 {
+                    (cut, at_cut) = (mid, v);
+                } else {
+                    (open, at_open) = (mid, v);
+                }
+            }
+            *field(&mut tb[t]) = if upper { Iv::new(keep.lo, cut) } else { Iv::new(cut, keep.hi) };
+        }
+        true
+    }
+
+    /// Intersect each coupled pair's Mult_A ranges through their difference (proof in
+    /// `docs/optimization/pruning_proofs.md`, "Coupled targets"): y = k·x + d with d in `b.diffs`, so x lies in
+    /// x ∩ (y − d)/k and y in y ∩ (k·x + d). False when one becomes empty: no build in the box meets the limits.
+    fn couple(&self, tb: &mut [TargetBox; SCORED], b: &BoxIn) -> bool {
+        for (j, &(x, y, k)) in self.pairs.iter().enumerate() {
+            let d = b.diffs[j];
+            let (mx, my) = (tb[x].mult_a, tb[y].mult_a);
+            // Real enclosures, rounded outward (Iv::add/sub enclose float results, not real ones).
+            let vx = Iv::new(down(my.lo - d.hi), up(my.hi - d.lo));
+            let ends = |a: f64, b: f64| Iv::new(down(a.min(b)), up(a.max(b)));
+            let vx = if k == 1.0 { vx } else { ends(vx.lo / k, vx.hi / k) };
+            let kx = if k == 1.0 { mx } else { ends(k * mx.lo, k * mx.hi) };
+            let vy = Iv::new(down(kx.lo + d.lo), up(kx.hi + d.hi));
+            let nx = Iv::new(mx.lo.max(vx.lo), mx.hi.min(vx.hi));
+            let ny = Iv::new(my.lo.max(vy.lo), my.hi.min(vy.hi));
+            // An unbounded end gives NaN, which down/up turn into ±∞: no narrowing.
+            if nx.lo > nx.hi || ny.lo > ny.hi {
+                return false;
+            }
+            tb[x].mult_a = nx;
+            tb[y].mult_a = ny;
+        }
+        true
+    }
+
+    /// Can any build in the box meet every limit? Each limited stat's expression is enclosed over the box (with the
+    /// main-attribute curve mappings already applied to `tb`), and floors use each main's largest value.
+    fn limits_possible(&self, tb: &[TargetBox; SCORED], b: &BoxIn) -> bool {
+        for (i, (e, _, minimum)) in self.stat_bounds.iter().enumerate() {
+            if limit_impossible(e.eval(tb, b.profile, b.refs.as_ref()), self.limit_at(i), *minimum) {
+                return false;
+            }
+        }
+        if !self.floor_mains.is_empty() {
+            // `shortfall` at each main's largest value is its smallest (float subtraction and addition are monotone).
+            let shortfall = self.floor_mains.iter().fold(0.0, |sum, &(k, base, minimum)| {
+                let upper = jsmath::or_zero(base) + b.mains[k].1 as f64;
+                sum + jsmath::max(0.0, minimum - upper)
+            });
+            if shortfall > 1e-8 {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Lower bound of the trigger pattern (`scorer::components`, "trigger" with a chart): the least over the box's
+    /// possible ADS profiles of `trigger_pattern_lower`.
+    pub(crate) fn trigger_lower(&self, p: &Prepared, h: Iv, v: Iv, profile: Option<usize>) -> f64 {
+        let Some(shots) = p.model.pattern.shots else {
+            return f64::NEG_INFINITY;
+        };
+        let ids = match profile {
+            Some(i) => &self.profiles[i..=i],
+            None => &self.profiles[..],
+        };
+        let mut best = f64::INFINITY;
+        for id in ids {
+            let Some(profile) = p.model.recoil_profiles.get(id) else { return f64::NEG_INFINITY };
+            best = best.min(trigger_pattern_lower(profile, h, v, shots as usize));
+        }
+        if best == f64::INFINITY { f64::NEG_INFINITY } else { best }
+    }
+
+    /// A lower bound of `scorer::components`' shake2 over the box: the formula never falls as the absolute multipliers rise. The
+    /// least over the ADS recoil rows the box can select.
+    fn shake_lower(&self, p: &Prepared, v: Iv, h: Iv, profile: Option<usize>) -> f64 {
+        let (mv, mh) = (v.min_abs(), h.min_abs());
+        if !(mv >= 0.0 && mh >= 0.0) {
+            return 0.0;
+        }
+        if p.model.perceived.shake_form == "multiplier" {
+            return formula::shake2(None, &mv, &mh);
+        }
+        let ids = profile.map_or(0..self.profiles.len(), |i| i..i + 1);
+        let best = self.profiles[ids].iter().map(|id| p.model.recoil_profiles.get(id).map_or([0.0; 2], |r| r.shake.map(f64::abs)))
+            .map(|amp| formula::shake2(Some(amp), &mv, &mh)).fold(f64::INFINITY, f64::min);
+        if best.is_finite() { best } else { 0.0 }
+    }
+
+    pub(crate) fn chart_lower(&self, p: &Prepared, h: Iv, v: Iv, timing: &Timing, profile: Option<usize>) -> f64 {
+        let singles: &[bool] = match timing {
+            Timing::Known(t) => {
+                if t.single {
+                    &[true]
+                } else {
+                    &[false]
+                }
+            }
+            _ => &[false, true],
+        };
+        let mut best = f64::INFINITY;
+        // A box whose profile is decided bounds that profile's chart only; otherwise the least over every
+        // reachable profile (a build's chart is one of them).
+        let ids = match profile {
+            Some(i) => i..i + 1,
+            None => 0..self.profiles.len(),
+        };
+        for i in ids {
+            let Some(profile) = p.model.recoil_profiles.get(&self.profiles[i]) else { continue };
+            let factors: Vec<[Iv; 2]> = match timing {
+                Timing::Known(t) => chart::recovery(profile, &p.model, &t.gaps).iter().map(|r| r.map(Iv::point)).collect(),
+                _ => self.recovery.get(i).cloned().unwrap_or_else(|| vec![[Iv::new(0.0, 1.0); 2]; 20]),
+            };
+            for &single in singles {
+                let pointwise = pattern_lower(profile, h, v, single, &factors);
+                let affine = pattern_lower_affine(profile, h, v, single, &factors);
+                best = best.min(pointwise.max(affine));
+            }
+        }
+        if best == f64::INFINITY { f64::NEG_INFINITY } else { best }
+    }
+
+    /// The factors one main-attribute curve can put on `target` ([1.0] when none writes it); None when a mapping sets
+    /// or adds to it, or two scale it, or the target has a velocity layer.
+    pub fn goal_curve(&self, target: u32) -> Option<Vec<f64>> {
+        let slot = self.target_ids.iter().position(|&t| t == target)?;
+        if self.velocity_layers.iter().any(|&(t, _)| t == target) {
+            return None;
+        }
+        let maps: Vec<&Mapping> = self.mappings.iter().filter(|m| m.target == slot).collect();
+        match maps[..] {
+            [] => Some(vec![1.0]),
+            [m] if matches!(m.kind, MappingType::DeltaThenScale) && m.table.iter().all(|v| v.is_finite()) => Some(m.table.clone()),
+            _ => None,
+        }
+    }
+
+    /// The (loss, first key) of a build whose only write to `target`, the one target the first entry reads, is the
+    /// Mult_C product `c`; None when that does not fix them.
+    pub fn goal_at(&self, target: u32, c: f64) -> Option<(f64, f64)> {
+        let Some((ObjBound::Expr(e), higher)) = self.obj_terms.first() else { return None };
+        let mut tb = [TargetBox::default(); SCORED];
+        tb[self.target_ids.iter().position(|&t| t == target)?].mult_c = Iv::point(c);
+        let v = e.eval(&tb, None, None);
+        let iv = v.iv.filter(|iv| iv.lo == iv.hi && !v.nan && !v.undef)?;
+        Some((self.objective.primary_loss(iv.lo), if *higher { -iv.lo } else { iv.lo }))
     }
 }

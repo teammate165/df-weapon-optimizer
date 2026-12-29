@@ -1,5 +1,6 @@
 //! The felt-recoil formula, written once. The scorer runs it on floats, in the JavaScript calculator's operation order (bit for
 //! bit; no FMA); the bounds run it on ranges and on sums of products (`Num`).
+use crate::interval::Iv;
 use crate::jsmath;
 use crate::model::{KickAxes, KickPair, Perceived};
 
@@ -18,6 +19,19 @@ impl Num for f64 {
     fn shift(&self, c: f64) -> f64 { self + c }
     fn scale(&self, c: f64) -> f64 { c * self }
     fn over(&self, c: f64) -> f64 { self / c }
+}
+
+/// Each step encloses the scorer's float result: rounding is monotone.
+impl Num for Iv {
+    fn plus(&self, o: &Iv) -> Iv { self.add(*o) }
+    fn times(&self, o: &Iv) -> Iv { self.mul(*o) }
+    fn shift(&self, c: f64) -> Iv { self.add(Iv::point(c)) }
+    fn scale(&self, c: f64) -> Iv { Iv::point(c).mul(*self) }
+    fn over(&self, c: f64) -> Iv { self.div_pos(c) }
+    fn square(&self) -> Iv {
+        let (a, z) = (self.min_abs(), self.lo.abs().max(self.hi.abs()));
+        Iv::new(a * a, z * z)
+    }
 }
 
 /// `tools/kick_score.mjs` `kickScore`. `gains`: `GGunKickH`, `GGunkickH`, `GGunKickV`, `GGunkickV`.
@@ -46,6 +60,11 @@ fn kick_fade(string_ms: f64, s: &Perceived) -> f64 {
     left
 }
 
+/// How much more a pattern counts when its 20 shots take less time than the reference's.
+pub fn haste(string_ms: f64, s: &Perceived) -> f64 {
+    if string_ms > 0.0 { jsmath::max(1.0, s.string_ms / string_ms) } else { 1.0 }
+}
+
 /// The weight of one term.
 pub fn weight(weights: &[(String, f64)], key: &str) -> f64 {
     weights.iter().find(|(k, _)| k == key).map_or(0.0, |(_, w)| *w)
@@ -57,8 +76,7 @@ pub fn felt<N: Num>(zero: N, pattern: &N, shake2: &N, kick: &N, string_ms: f64, 
     let mut sum = zero;
     let wp = weight(weights, "pattern");
     if wp != 0.0 && s.pattern_scale != 0.0 {
-        let slow = if string_ms > 0.0 { jsmath::max(1.0, s.string_ms / string_ms) } else { 1.0 };
-        sum = sum.plus(&pattern.over(s.pattern_scale).scale(slow).square().scale(wp));
+        sum = sum.plus(&pattern.over(s.pattern_scale).scale(haste(string_ms, s)).square().scale(wp));
     }
     let wc = weight(weights, "camera");
     if wc != 0.0 && s.shake_scale != 0.0 {
@@ -70,4 +88,32 @@ pub fn felt<N: Num>(zero: N, pattern: &N, shake2: &N, kick: &N, string_ms: f64, 
         sum = sum.plus(&kick.scale(fade * fade).scale(s.kick_to_units2).over(s.kick2_ref).scale(wk));
     }
     sum
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The kick over ranges: exact on points, and it holds the kick of every point inside, also where a range crosses 0.
+    #[test]
+    fn kick_ranges_hold_their_points() {
+        let mut seed = 12345u64;
+        let mut rnd = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for trial in 0..20000 {
+            let constant = if trial % 3 == 0 { rnd() } else { 0.0 };
+            let spring = if trial % 7 == 0 { -rnd() } else { rnd() };
+            let axes = KickAxes { h: KickPair { random: 4.0 * rnd(), spring, constant }, v: KickPair { random: 2.0 * rnd(), spring: 3.0 * rnd(), constant } };
+            let reference = 0.5 + rnd();
+            let ranges: [Iv; 6] = std::array::from_fn(|_| { let (x, y) = (2.0 * rnd() - 0.2, 2.0 * rnd() - 0.2); Iv::new(x.min(y), x.max(y)) });
+            let x = ranges.map(|r| r.lo + (r.hi - r.lo) * rnd());
+            let exact = kick(&axes, reference, &x[0], &x[1], [&x[2], &x[3], &x[4], &x[5]]);
+            let over = |r: [Iv; 6]| kick(&axes, reference, &r[0], &r[1], [&r[2], &r[3], &r[4], &r[5]]);
+            let (point, range) = (over(x.map(Iv::point)), over(ranges));
+            assert_eq!((point.lo.to_bits(), point.hi.to_bits()), (exact.to_bits(), exact.to_bits()));
+            assert!(range.lo <= exact && exact <= range.hi, "{range:?} misses {exact}");
+        }
+    }
 }

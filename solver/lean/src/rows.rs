@@ -13,35 +13,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Most coupled target pairs (`Links::pairs`), plus one entry for the `Split` sum.
-pub const NPAIRS: usize = 8;
+/// Most coupled target pairs.
+pub const NPAIRS: usize = 7;
 
-/// Most pairs of targets scaled by the same curves (`Links::scales`).
-pub const NSCALES: usize = 3;
-
-/// Linear relations between Mult_A sums that a box carries (`bound.rs` `alike_pairs`).
-#[derive(Clone, Debug, Default)]
-pub struct Links {
-    /// Coupled targets (`Evaluator::couple`): (x, y, k), carrying y − k·x.
-    pub pairs: Vec<(usize, usize, f64)>,
-    pub split: Option<Split>,
-    /// Targets (x, y) that the same main-attribute curves scale (`Evaluator::couple_scales`), carrying the ratio of
-    /// their other Mult_C factors, y over x.
-    pub scales: Vec<(usize, usize)>,
-}
-
-/// Two loss inputs y1 and y2 that different controls trade against the same limited x: the box carries
-/// c1·y1 + c2·y2 + sign·x, which such a control does not change. The pairs alone let y1's controls and y2's
-/// controls each assume the others meet the limit (`Evaluator::split_loss`).
-#[derive(Clone, Debug)]
-pub struct Split {
-    pub x: usize,
-    pub y1: usize,
-    pub y2: usize,
-    pub c1: f64,
-    pub c2: f64,
-    pub sign: f64,
-}
+/// Coupled targets (`Evaluator::couple`): (x, y, k), carrying y − k·x of their Mult_A sums.
+pub type Pairs = Vec<(usize, usize, f64)>;
 
 /// Sets of mains whose sums a box carries: a rail panel gives a point of one main, never of each.
 pub const MAIN_SETS: [&[usize]; 4] = [&[0, 1], &[0, 2], &[1, 2], &[0, 1, 2]];
@@ -89,11 +65,8 @@ pub struct BoxIn {
     pub refs: Option<Refs>,
     /// Joint kick numbers (`kick::JointKick`).
     pub joint: [f64; crate::kick::NJ],
-    /// Per coupled pair (x, y, k) of `Links::pairs`: an enclosure of every build's float Mult_A of y minus k times
-    /// that of x; the last entry encloses the `Split` sum.
+    /// Per coupled pair (x, y, k): an enclosure of every build's float Mult_A of y minus k times that of x.
     pub diffs: [Iv; NPAIRS],
-    /// Per `Links::scales` pair (x, y): an enclosure of Mult_C of y over that of x, curve mappings left out.
-    pub ratios: [Iv; NSCALES],
 }
 
 pub const MAX_MAINS: usize = 6;
@@ -116,11 +89,8 @@ pub struct Contrib {
     pub lasers: [(i64, i64); MAX_MAINS],
     /// Joint kick numbers (`kick::JointKick`), one per multiplier (plus: sum, hull: min; 0 for nothing mounted).
     pub joint: [f64; NJ],
-    /// Per coupled pair (x, y, k) (`Evaluator::pairs`): Mult_A of y minus k times Mult_A of x, as its own sum (`fill_diffs`);
-    /// the last entry is the `Split` sum.
+    /// Per coupled pair (x, y, k): Mult_A of y minus k times Mult_A of x, as its own sum (`fill_diffs`).
     pub diff: [Sum; NPAIRS],
-    /// Per `Links::scales` pair (x, y): Mult_C of y over Mult_C of x, as its own product (`fill_diffs`).
-    pub ratio: [Prod; NSCALES],
 }
 
 impl Contrib {
@@ -137,18 +107,17 @@ impl Contrib {
             lasers: [(0, 0); MAX_MAINS],
             joint: [0.0; NJ],
             diff: [Sum::default(); NPAIRS],
-            ratio: [Prod::default(); NSCALES],
         }
     }
 
     /// Every field's exact bits: equal only for identical contributions (`tune::distinct_positions`).
     pub fn bits(&self) -> Vec<u64> {
-        let Contrib { add, mult_a, mult_c, initial, forced, mains, plain, main_sums, lasers, joint, diff, ratio } = self;
+        let Contrib { add, mult_a, mult_c, initial, forced, mains, plain, main_sums, lasers, joint, diff } = self;
         let mut out = Vec::with_capacity(512);
         for s in add.iter().chain(mult_a).chain(diff) {
             out.extend([s.lo.to_bits(), s.hi.to_bits(), s.mag.to_bits(), s.n as u64]);
         }
-        for p in mult_c.iter().chain(ratio) {
+        for p in mult_c {
             out.extend([p.lo.to_bits(), p.hi.to_bits(), p.n as u64]);
         }
         for i in initial {
@@ -195,11 +164,6 @@ impl Contrib {
                 r.diff[j] = self.diff[j].add(&o.diff[j]);
             }
         }
-        for j in 0..NSCALES {
-            if o.ratio[j].n != 0 {
-                r.ratio[j] = self.ratio[j].mul(&o.ratio[j]);
-            }
-        }
         r
     }
 
@@ -232,9 +196,6 @@ impl Contrib {
         }
         for j in 0..NPAIRS {
             r.diff[j] = self.diff[j].hull(&o.diff[j]);
-        }
-        for j in 0..NSCALES {
-            r.ratio[j] = self.ratio[j].hull(&o.ratio[j]);
         }
         r
     }
@@ -270,7 +231,7 @@ impl Contrib {
             };
         }
         BoxIn { targets, mains: (0..mains).map(|k| self.main(k)).collect(), timing: sched.chart, profile: sched.profile, refs: sched.refs, joint: self.joint,
-            diffs: std::array::from_fn(|j| self.diff[j].widen()), ratios: std::array::from_fn(|j| self.ratio[j].widen()),
+            diffs: std::array::from_fn(|j| self.diff[j].widen()),
             main_sums: std::array::from_fn(|j| MAIN_SETS[j].iter().fold(self.main_sums[j], |s, &k| (s.0 + self.lasers[k].0, s.1 + self.lasers[k].1))) }
     }
 }
@@ -280,14 +241,13 @@ fn block_hulls(points: &[Contrib], distinct: &[usize]) -> Vec<Contrib> {
     distinct.chunks(BLOCK).map(|run| run[1..].iter().fold(points[run[0]], |a, &k| a.hull(&points[k]))).collect()
 }
 
-/// Set an item's or a tuning position's pair differences from its own Mult_A sums (each encloses its real sum), and its
-/// Mult_C ratios from its own products (likewise; the term counts add, so `widen` covers both float products). The
+/// Set an item's or a tuning position's pair differences from its own Mult_A sums (each encloses its real sum). The
 /// difference's magnitude and term count add both sides', so its `widen` also covers both float running sums.
-fn fill_diffs(c: &mut Contrib, links: &Links) {
+fn fill_diffs(c: &mut Contrib, pairs: &Pairs) {
     for j in 0..MAIN_SETS.len() {
         c.main_sums[j] = MAIN_SETS[j].iter().fold((0, 0), |s, &k| (s.0 + c.plain[k].0, s.1 + c.plain[k].1));
     }
-    for (j, &(x, y, k)) in links.pairs.iter().enumerate() {
+    for (j, &(x, y, k)) in pairs.iter().enumerate() {
         let (a, b) = (c.mult_a[x], c.mult_a[y]);
         c.diff[j] = if a.n == 0 && b.n == 0 {
             Sum::default()
@@ -297,37 +257,14 @@ fn fill_diffs(c: &mut Contrib, links: &Links) {
             Sum { lo: down(b.lo - hi), hi: up(b.hi - lo), mag: up(up(k.abs() * a.mag) + b.mag), n: a.n + b.n }
         };
     }
-    if let Some(s) = &links.split {
-        let scaled = |t: usize, k: f64| {
-            let a = c.mult_a[t];
-            if a.n == 0 {
-                return Sum::default();
-            }
-            let (p, q) = (k * a.lo, k * a.hi);
-            Sum { lo: down(p.min(q)), hi: up(p.max(q)), mag: up(k.abs() * a.mag), n: a.n }
-        };
-        c.diff[NPAIRS - 1] = scaled(s.y1, s.c1).add(&scaled(s.y2, s.c2)).add(&scaled(s.x, s.sign));
-    }
-    for (j, &(x, y)) in links.scales.iter().enumerate() {
-        let (a, b) = (c.mult_c[x], c.mult_c[y]);
-        c.ratio[j] = if a.n == 0 && b.n == 0 {
-            Prod::default()
-        } else if a.lo > 0.0 && b.lo > 0.0 {
-            Prod { lo: down(b.lo / a.hi), hi: up(b.hi / a.lo), n: a.n + b.n }
-        } else {
-            Prod { lo: f64::NEG_INFINITY, hi: f64::INFINITY, n: a.n + b.n }
-        };
-    }
 }
 
 /// Coupled pairs (`Evaluator::pairs`): two read targets, at least one limited, that every present tuning control
 /// writes with the same Mult_A values at every position (or not at all), and at least one control writes (k = 1).
 /// Then trades: a limited x and a loss or tail input y that some control moves along the line y = k·x + c, most
 /// controls first. Without them the bound let each such control take its best y and its best x at once.
-/// Last, two trades of the same x that no control makes together form the `Split`, and the targets written like its
-/// y1 or y2 are paired with them, so a slice of y1 or y2 narrows those too.
-/// `scales`: read targets, at least one limited, that the same main-attribute curves scale.
-fn alike_pairs(p: &Prepared, eval: &Evaluator, router: &Router) -> Links {
+/// Last, the targets written like a trade's y are paired with it, so what narrows y narrows those too.
+fn alike_pairs(p: &Prepared, eval: &Evaluator, router: &Router) -> Pairs {
     let m = &p.model;
     let mut read: Vec<usize> = eval.loss_targets();
     read.extend(eval.tail_targets());
@@ -365,7 +302,7 @@ fn alike_pairs(p: &Prepared, eval: &Evaluator, router: &Router) -> Links {
             }
             let alike = per_control.iter().all(|w| w.get(&x) == w.get(&y));
             let written = per_control.iter().any(|w| w.contains_key(&x));
-            if alike && written && pairs.len() < NPAIRS - 1 {
+            if alike && written && pairs.len() < NPAIRS {
                 pairs.push((x, y, 1.0));
             }
         }
@@ -389,83 +326,19 @@ fn alike_pairs(p: &Prepared, eval: &Evaluator, router: &Router) -> Links {
         }
     }
     trades.sort_by(|a, b| b.3.cmp(&a.3).then((a.0, a.1).cmp(&(b.0, b.1))).then(a.2.total_cmp(&b.2)));
-    pairs.extend(trades.iter().take(NPAIRS - 1 - pairs.len()).map(|&(x, y, k, _)| (x, y, k)));
-    let split = trades.first().and_then(|&(x, y1, k1, _)| {
-        let apart = |y: usize| !per_control.iter().any(|w| w.contains_key(&y1) && w.contains_key(&y));
-        let &(_, y2, k2, _) = trades.iter().find(|t| t.0 == x && (t.2 < 0.0) == (k1 < 0.0) && apart(t.1))?;
-        Some(Split { x, y1, y2, c1: 1.0 / k1.abs(), c2: 1.0 / k2.abs(), sign: -k1.signum() })
-    });
-    if let Some(s) = &split {
-        for y in [s.y1, s.y2] {
-            for &z in read.iter().filter(|&&z| z != y && !limited.contains(&z)) {
-                if pairs.len() < NPAIRS - 1 && per_control.iter().all(|w| w.get(&y) == w.get(&z)) {
-                    pairs.push((y, z, 1.0));
-                }
+    pairs.extend(trades.iter().take(NPAIRS - pairs.len()).map(|&(x, y, k, _)| (x, y, k)));
+    let mut ys: Vec<usize> = trades.iter().map(|t| t.1).filter(|y| pairs.iter().any(|p| p.1 == *y)).collect();
+    let mut seen = Vec::new();
+    ys.retain(|y| !seen.contains(y) && { seen.push(*y); true });
+    for y in ys {
+        for &z in read.iter().filter(|&&z| z != y && !limited.contains(&z)) {
+            let known = pairs.iter().any(|&(a, b, _)| (a, b) == (y, z) || (a, b) == (z, y));
+            if pairs.len() < NPAIRS && !known && per_control.iter().all(|w| w.get(&y) == w.get(&z)) {
+                pairs.push((y, z, 1.0));
             }
         }
     }
-    let mut scales = Vec::new();
-    for (i, &x) in read.iter().enumerate() {
-        for &y in &read[i + 1..] {
-            if scales.len() < NSCALES && (limited.contains(&x) || limited.contains(&y)) && eval.same_scale(x, y) {
-                scales.push((x, y));
-            }
-        }
-    }
-    Links { pairs, split, scales }
-}
-
-/// Per slot, the largest step (at least 1e-5) that every Mult_A term the model can write there is a whole multiple of,
-/// each within 1e-13 and at most 10 in size (`Evaluator::snap`); 0 when there is none.
-fn lattice_steps(p: &Prepared, eval: &Evaluator, router: &Router) -> [f64; SCORED] {
-    let m = &p.model;
-    let mut values: Vec<Vec<f64>> = vec![Vec::new(); SCORED];
-    let mut push = |writes: &[u32], v: f64| {
-        for w in writes {
-            if let Some(&s) = router.scored.get(w) {
-                values[s].push(v);
-            }
-        }
-    };
-    for op in m.weapon_ops.iter().chain(m.items.values().flat_map(|item| &item.ops)) {
-        if op.modifier == Modifier::MultA {
-            push(&op.writes, op.value);
-        }
-    }
-    for control in m.controls.values().flatten() {
-        for (writes, modifier, vs, velocity) in control_functions_layered(p, control) {
-            if modifier == Modifier::MultA && !velocity {
-                for v in vs {
-                    push(&writes, v);
-                }
-            }
-        }
-    }
-    const SCALE: f64 = 1e5;
-    let step_of = |vs: &[f64]| -> f64 {
-        let mut g: u64 = 0;
-        for &v in vs.iter().filter(|v| v.is_finite()) {
-            let n = (v * SCALE).round();
-            if v.abs() > 10.0 || (v - n / SCALE).abs() > 1e-13 {
-                return 0.0;
-            }
-            let (mut a, mut b) = (g, n.abs() as u64);
-            while b != 0 {
-                (a, b) = (b, a % b);
-            }
-            g = a;
-        }
-        let step = g as f64 / SCALE;
-        let on = |v: &f64| !v.is_finite() || (v - step * (v / step).round()).abs() <= 1e-13;
-        if g == 0 || !vs.iter().all(on) { 0.0 } else { step }
-    };
-    let mut out = [0.0; SCORED];
-    for (s, vs) in values.iter().enumerate() {
-        if !eval.velocity_layers.iter().any(|&(_, l)| l == s) {
-            out[s] = step_of(vs);
-        }
-    }
-    out
+    pairs
 }
 
 fn hull_opt(a: Option<Iv>, b: Option<Iv>) -> Option<Iv> {
@@ -507,7 +380,7 @@ pub struct NodeInfo {
     /// Tuning that writes a timing target makes the schedule depend on positions (no fixed schedule).
     pub timing_tuned: bool,
     /// Writes a reference (a recoil or aiming profile, say): never loss-free.
-    writes_reference: bool,
+    pub writes_reference: bool,
 }
 
 impl NodeInfo {
@@ -693,7 +566,7 @@ pub struct Rows {
 }
 
 impl Rows {
-    /// Also gives `eval` what it reads off the parts: coupled targets, lattices, the joint kick bound, the slowest string.
+    /// Also gives `eval` what it reads off the parts: coupled targets, the joint kick bound, the slowest string.
     pub fn new(p: &Prepared, legality: &Legality, eval: &mut Evaluator) -> Result<Rows, String> {
         let m = &p.model;
         let mounts = &m.mounts;
@@ -705,8 +578,7 @@ impl Rows {
                 .chain(["FireCD", "FireDelayTime", "ChamberTime"].iter().filter_map(|name| m.targets.iter().position(|x| x == name).map(|i| i as u32))).collect(),
         };
         let links = alike_pairs(p, eval, &router);
-        eval.set_links(links.clone());
-        eval.lattice = lattice_steps(p, eval, &router);
+        eval.couple_targets(links.clone());
         if eval.mains.len() > MAX_MAINS {
             return Err("too many curve-mapped main attributes".into());
         }
@@ -986,7 +858,7 @@ impl Rows {
 /// The weapon's own operations, which fold first. A whole-number Set on a curve-mapped main replaces its start value (the
 /// bucket's `initial`; Add writes accumulate apart), so when no item sets that main again it is the base shifted by an
 /// integer: a constant offset of the main's box. Other writes route as usual.
-fn weapon_row(p: &Prepared, eval: &Evaluator, router: &Router, links: &Links) -> Result<Contrib, String> {
+fn weapon_row(p: &Prepared, eval: &Evaluator, router: &Router, links: &Pairs) -> Result<Contrib, String> {
     let m = &p.model;
     let mut weapon = Contrib::zero();
     let mut main_sets: HashMap<usize, f64> = HashMap::new();

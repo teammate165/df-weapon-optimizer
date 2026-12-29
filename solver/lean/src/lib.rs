@@ -1,8 +1,11 @@
 //! The lean solver (plan: `docs/research/2026-12-29-lean-solver-rewrite.md`). Same model and request in, same result out as
 //! `solver/rust`. In reading order: the score (`model` to `scorer`), what each part adds (`expr`, `rows`), what no search needs
-//! (`reduce`, `packages`, `symmetry`).
+//! (`reduce`, `packages`, `symmetry`), bounds (`chart_bound`, `kick`, `bounds`, `tables`, `nodes`, `priced`), one layout's sliders
+//! (`tune`). `check` samples builds that every bound must let through.
 pub mod bounds;
 pub mod chart;
+pub mod check;
+pub mod chart_bound;
 pub mod curves;
 pub mod expr;
 pub mod fire;
@@ -14,11 +17,16 @@ pub mod kick;
 pub mod legal;
 pub mod model;
 pub mod mounts;
+pub mod nodes;
 pub mod objective;
+pub mod order;
 pub mod packages;
+pub mod priced;
 pub mod reduce;
 pub mod request;
 pub mod rows;
 pub mod scorer;
 pub mod stats;
 pub mod symmetry;
+pub mod tables;
+pub mod tune;

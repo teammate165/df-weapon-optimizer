@@ -8,7 +8,11 @@ use lean as solver;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use solver::fold::Tunes;
+use solver::legal::Legality;
 use solver::model::Model;
+use solver::nodes::Bounder;
+use solver::request::Question;
+use solver::rows::Rows;
 use solver::scorer::Prepared;
 use std::io::{self, BufRead, BufWriter, Write};
 
@@ -88,14 +92,51 @@ fn score(args: &[String]) -> Result<(), String> {
     out.flush().map_err(|e| e.to_string())
 }
 
+fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+}
+
+fn solve(args: &[String]) -> Result<i32, String> {
+    let (model, request) = if args.iter().any(|a| a == "--stdin") {
+        let mut lines = io::stdin().lock().lines();
+        let mut line = |what: &str| lines.next().ok_or(format!("--stdin: no {what} line"))?.map_err(|e| e.to_string());
+        (line("model")?, line("request")?)
+    } else {
+        let file = flag(args, "--model").ok_or("solve needs --model <file> or --stdin")?;
+        (std::fs::read_to_string(file).map_err(|e| e.to_string())?, flag(args, "--request").ok_or("solve needs --request <json>")?.to_string())
+    };
+    let q = Question::new(&model, &request)?;
+    let p = &q.p;
+    let mut legality = Legality::new(&p.model.mounts)?;
+    legality.settle();
+    let mut eval = q.evaluator(q.limits.clone(), q.objective.clone())?;
+    let mut dirs = q.directions(&eval);
+    let rows = Rows::new(p, &legality, &mut eval)?;
+    let samples: usize = flag(args, "--check-bound").ok_or("only --check-bound for now")?.parse().map_err(|_| "--check-bound needs a count")?;
+    // The sampling wants every build: no choice is dropped.
+    let mut b = Bounder::new(p, &legality, rows, eval, q.budget()?)?;
+    let order = solver::order::arrange(p, &legality, &mut b, false);
+    legality.reorder(&order);
+    b.bind(p, &legality);
+    // --raise <rule>:<factor> makes one rule unsound, to show that the sampling notices.
+    match flag(args, "--raise").map(|v| v.split_once(':').and_then(|(rule, f)| Some((rule, f.parse::<f64>().ok()?))).ok_or("--raise needs <rule>:<factor>")).transpose()? {
+        None => {}
+        Some(("joint", f)) => b.eval.joint.as_mut().ok_or("--raise joint: the joint kick bound is off here")?.raise(f),
+        Some(("dominance", _)) => dirs.blind(),
+        Some((rule, _)) => return Err(format!("--raise: unknown rule {rule}")),
+    }
+    Ok(if solver::check::check_bound(p, &legality, &b, &dirs, samples)? { 0 } else { 1 })
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match args.first().map(String::as_str) {
-        Some("score") => score(&args[1..]),
-        _ => Err("usage: lean score [--model <file>] < requests.ndjson".into()),
+        Some("score") => score(&args[1..]).map(|_| 0),
+        Some("solve") => solve(&args[1..]),
+        _ => Err("usage: lean score|solve [--model <file>]".into()),
     };
-    if let Err(e) = done {
+    std::process::exit(done.unwrap_or_else(|e| {
         eprintln!("lean: {e}");
-        std::process::exit(1);
-    }
+        1
+    }));
 }

@@ -170,6 +170,11 @@ impl Question {
         Ok(Question { p, request, limits, ignored, objective, weights })
     }
 
+    /// Warfare has no prices.
+    pub fn budget(&self) -> Result<f64, String> {
+        if self.p.model.mode == "mp" { Ok(0.0) } else { self.p.model.mounts.budget.ok_or("Detonation or Operations budget required".into()) }
+    }
+
     /// Every id a build may resolve this profile reference to: the weapon's own first.
     fn reachable(&self, key: &str) -> Vec<String> {
         let m = &self.p.model;
