@@ -232,7 +232,6 @@ UNLISTED_TESTS = {
     'native_oracle.mjs': 'run by tools/verify_rust.mjs (sharded) and tools/run_sweep.py',
     'rust_bounds.mjs': 'run by tools/verify_rust.mjs',
     'rust_impossible_limits.mjs': 'run by tools/verify_rust.mjs',
-    'trade_tree.mjs': 'run by hand after a solver change (solver-experiment skill)',
     'random_trades.mjs': 'run by hand against an older solver (solver-experiment skill)',
     'special_effects.mjs': 'run by test_special_effects.py',
     'timed_recoil.mjs': 'run by test_recoil_generator.py',

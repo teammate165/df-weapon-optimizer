@@ -1,7 +1,7 @@
 // All-Round (user, 2026-12-27; docs/research/2026-12-27-one-search.md): the best trade of felt recoil for speed, percent for
 // percent, so the least felt recoil times pace, under a recoil limit that still lets the eyes stay on the enemy. Speed (user,
 // 2026-12-28): `snapPace`, ADS time and movement alike and sprint to fire a little; moving at MOVE_GOAL while aiming if any
-// such build fits. Of the builds that trade nearly as well it takes the steadiest (`trade_search` in solver/rust/src/main.rs).
+// such build fits. Of the builds that trade nearly as well it takes the steadiest (solver/lean/src/trade.rs).
 // Host-neutral: no Node APIs.
 import {QUICK_SWAY} from './quick_build.mjs';
 
@@ -23,8 +23,8 @@ export const STOCK_PACE = 100;
 // A pace every build beats.
 const ANY_PACE = 1000;
 
-/** Operations adds two alternates in the same call (`quick.apart`: `trade_alternates` in main.rs).
- * Detonation (user, 2026-12-28): Min and Balanced too, by price (`trade_tiers` in main.rs). Min is
+/** Operations adds two alternates in the same call (`quick.apart`: `alternates` in trade.rs).
+ * Detonation (user, 2026-12-28): Min and Balanced too, by price (`tiers` in trade.rs). Min is
  * at least as fast as the stock weapon.
  * The tries of an All-Round search: [{base, level, moveGoal, recoilMax, limits, request}]. `scorer`: the recoil preset's scorer
  * of this weapon with the default weights. None for bolt actions and the bow, which All-Round leaves out. */

@@ -10,6 +10,7 @@ use crate::nodes::{Bounder, Plateau};
 use crate::objective::Tail;
 use crate::packages::Packages;
 use crate::priced::{self, banned, Ask, Effort, Priced};
+use crate::profile::part;
 use crate::scorer::Prepared;
 use crate::symmetry::Symmetry;
 use crate::tables::Bits;
@@ -813,7 +814,7 @@ impl<'a> Search<'a> {
                 return false;
             }
         }
-        let yes = self.priced.refutes(self.space.p, self.b, &mut self.s, cost, ask, ban, effort) == Some(true);
+        let yes = part("priced bound", || self.priced.refutes(self.space.p, self.b, &mut self.s, cost, ask, ban, effort) == Some(true), |yes| *yes);
         self.credit = if yes { (self.credit + 4).min(CREDIT) } else { self.credit.saturating_sub(1) };
         yes
     }
@@ -918,7 +919,7 @@ impl<'a> Search<'a> {
                     empty = self.refutes(n.cost, &mut n.ban.to_vec(), priced::TUNING);
                 }
                 if let Some(bounds) = again.filter(|_| self.trade() && !empty) {
-                    empty = self.split_sliders(n, bounds / SPLIT_SHARE);
+                    empty = part("slider split", || self.split_sliders(n, bounds / SPLIT_SHARE), |yes| *yes);
                 }
                 if self.done {
                     return true; // Its first build was found: the node stays open.
@@ -940,7 +941,7 @@ impl<'a> Search<'a> {
                     return true;
                 }
                 let budget = again.max(Some(spent)).filter(|&b| b > 0).map_or(TUNE_BUDGET, |b| b.saturating_mul(4));
-                let Some(pin) = self.tune_core(n, budget) else { return true };
+                let Some(pin) = part("pinned tuning", || self.tune_core(n, budget), Option::is_some) else { return true };
                 if let Some(class) = class {
                     let (above, bounds) = match pin { Pin::Above(x) | Pin::Exact(x, _) => (x, 0), Pin::Open(b) => (f64::NEG_INFINITY, b), Pin::Unscorable => (f64::NEG_INFINITY, 0) };
                     let mut all = self.classes.lock().unwrap();
@@ -1070,7 +1071,7 @@ impl<'a> Search<'a> {
     /// the cutoff by a hair (PTR-32: 0.06%), and a better goal moves the cutoff away from them.
     fn improve(&mut self, assign: &[u16]) -> bool {
         let mut finder = self.finder.take().unwrap_or_else(|| Finder::new(self.space, self.b, self.apart.clone()));
-        let row = finder.look(assign, &self.ban, Finder::PER_CORE, &|| false).ok().flatten();
+        let row = part("finder", || finder.look(assign, &self.ban, Finder::PER_CORE, &|| false).ok().flatten(), Option::is_some);
         self.finder = Some(finder);
         let found = row.is_some();
         row.into_iter().for_each(|r| self.offer(r));

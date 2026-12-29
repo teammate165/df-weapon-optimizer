@@ -32,6 +32,9 @@ const usage = 'node tools/rust_solve.mjs --weapon <id> [--mode bd] [--weights <j
 /** DF_RUST_BINARY: another build, for tools and tests that take no --binary (`verify_rust` on the lean solver). */
 export const DEFAULT_BINARY = process.env.DF_RUST_BINARY ?? join(REPO, 'solver/target/release', process.platform === 'win32' ? 'solver.exe' : 'solver');
 
+/** Diagnostics asked for through ACCEL_* variables show in every tool that solves. */
+const LOG = Object.keys(process.env).some(key => key.startsWith('ACCEL_') && key !== 'ACCEL_SCRATCH') ? chunk => process.stderr.write(chunk) : undefined;
+
 /** With RECORD_QUESTIONS=<directory>: keep what a solver is asked, for `tools/replay_questions.mjs`. */
 function record(directory, {model, request}) {
   const name = text => createHash('sha256').update(text).digest('hex').slice(0, 20), at = name(model);
@@ -42,7 +45,7 @@ function record(directory, {model, request}) {
 
 /** Run `solver solve --stdin`: progress lines go to onProgress as they arrive, the last line is the result.
  * With stopOnSigint, the first SIGINT asks the solver to stop (it answers with Best found results), a second kills it. */
-export function runSolver(binary, args, input, {onProgress, onLog, stopOnSigint = false, signal} = {}) {
+export function runSolver(binary, args, input, {onProgress, onLog = LOG, stopOnSigint = false, signal} = {}) {
   if (!existsSync(binary)) throw new Error(`No solver binary at ${resolvePath(binary)}`);
   if (process.env.RECORD_QUESTIONS) record(process.env.RECORD_QUESTIONS, input);
   return new Promise((resolve, reject) => {
@@ -123,8 +126,7 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
   if (checkpoint) args.push('--checkpoint', checkpoint);
   if (resume) args.push('--resume', resume);
   if (progress || onProgress) args.push('--progress', '--progress-seconds', String(progressSeconds));
-  // Diagnostics asked for through ACCEL_* variables always show.
-  const onLog = !log && (progress || Object.keys(process.env).some(key => key.startsWith('ACCEL_') && key !== 'ACCEL_SCRATCH')) ? chunk => process.stderr.write(chunk) : log;
+  const onLog = log ?? (progress ? chunk => process.stderr.write(chunk) : undefined);
   const report = onProgress ?? (progress ? row => console.error(JSON.stringify(row)) : undefined);
   let wallMs;
   const solve = async (request, limit, isQuick) => {

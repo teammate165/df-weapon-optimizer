@@ -1,10 +1,10 @@
 // The fast check of a solver change: ask a new build everything an older one was asked, with no JavaScript in between.
 //
-//   node tools/replay_questions.mjs --binary <exe> --control <exe> [--questions <dir>] [--hard N] [--kind plain,quick,trade,tiers,custom] [--seconds 20] [--jobs 12]
+//   node tools/replay_questions.mjs --binary <exe> --control <exe> [--questions <dir>] [--hard N] [--kind plain,quick,trade,tiers,custom] [--seconds 20] [--threads 1] [--jobs 12]
 //
 // Questions are recorded once per export: run any tool that solves (`diff_rust`) with
-// RECORD_QUESTIONS=<dir>; `--record <export>/data` records every All-Round case. An answer is kept per binary, so the
-// control is solved once. One thread each: node counts are then exact, and their ratio needs no quiet machine.
+// RECORD_QUESTIONS=<dir>; `--record <export>/data` records every All-Round case. An answer is kept per binary and thread count, so the
+// control is solved once. With one thread node counts are exact, and their ratio needs no quiet machine.
 // --hard N: a race on the N questions the control took longest for: every build of --binary <exe>,<exe>,... in the same run,
 // one line per question (two builds, N 40: about a minute).
 // --kind: only those questions; tiers are All-Round's with Min and Balanced.
@@ -20,9 +20,9 @@ import {fail, parseFlags, readJson, REPO, rustScratch} from './proof_cli.mjs';
 import {defaultRecoilWeights as weights} from '../builder/optimizer_weights.mjs';
 import {DEFAULT_BINARY, runSolver, solveRust} from './rust_solve.mjs';
 
-const usage = 'node tools/replay_questions.mjs --control <exe> [--binary <exe>] [--questions <dir>] [--hard N] [--kind <kinds>] [--seconds 20] [--jobs 12] | --record <export>/data --control <exe>';
+const usage = 'node tools/replay_questions.mjs --control <exe> [--binary <exe>] [--questions <dir>] [--hard N] [--kind <kinds>] [--seconds 20] [--threads 1] [--jobs 12] | --record <export>/data --control <exe>';
 const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {binary: DEFAULT_BINARY, control: undefined, questions: rustScratch('questions'),
-  hard: undefined, kind: undefined, seconds: '20', jobs: '12', record: undefined}});
+  hard: undefined, kind: undefined, seconds: '20', threads: '1', jobs: '12', record: undefined}});
 if (!flags.control) fail('Missing --control <exe>', usage);
 const seconds = Number(flags.seconds), started = performance.now();
 
@@ -54,7 +54,7 @@ const models = new Map(), model = id => models.get(id) ?? models.set(id, readFil
 async function solve(binary, q, file, seconds) {
   const begun = performance.now();
   try {
-    const {results, proven, quick, stats, interrupted} = await runSolver(resolve(binary), ['solve', '--stdin', '--seconds', String(seconds), '--threads', '1'],
+    const {results, proven, quick, stats, interrupted} = await runSolver(resolve(binary), ['solve', '--stdin', '--seconds', String(seconds), '--threads', flags.threads],
       {model: model(q.model), request: JSON.stringify(q.request)});
     // A trade that ran to its end without a build proved that there is none.
     const a = {proven: Object.values(proven).every(Boolean) || !results.length && !interrupted, phases: Object.values(proven), quick, nodes: stats.nodes, seconds,
@@ -67,7 +67,7 @@ async function solve(binary, q, file, seconds) {
 
 /** Where a binary's answers are kept. */
 function store(binary) {
-  const kept = rustScratch('answers', createHash('sha256').update(readFileSync(binary)).digest('hex').slice(0, 20));
+  const kept = rustScratch(flags.threads === '1' ? 'answers' : `answers-${flags.threads}t`, createHash('sha256').update(readFileSync(binary)).digest('hex').slice(0, 20));
   mkdirSync(kept, {recursive: true});
   return id => join(kept, id + '.json');
 }

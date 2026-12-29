@@ -226,5 +226,6 @@ report();
 function report() {
   const failed = results.filter(r => r.code !== 0).length;
   console.log(`${failed ? 'FAILED' : 'passed'}: ${results.length - failed}/${results.length} in ${((performance.now() - started) / 1000).toFixed(0)} s; logs in ${out}`);
+  if (!failed) console.log('STILL TO RUN: python tools/run_tests.py --all (page, stop and preset tests; they start the solver too)');
   process.exit(failed ? 1 : 0);
 }

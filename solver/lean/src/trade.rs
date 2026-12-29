@@ -334,7 +334,8 @@ impl Questions {
             // Once the tree has branches, the one with the most room finds a build sooner than a leap from an empty weapon.
             if first {
                 let n = space.legality.groups.len();
-                let row = Finder::new(space, &self.one, apart.clone()).look(&vec![UNDECIDED; n], &vec![0; n], Finder::FROM_ROOT, &|| clock.over())?;
+                let row = crate::profile::part("finder", || Finder::new(space, &self.one, apart.clone()).look(&vec![UNDECIDED; n], &vec![0; n], Finder::FROM_ROOT, &|| clock.over()),
+                    |r| matches!(r, Ok(Some(_))))?;
                 if row.is_some() {
                     return Ok(Reply { row, proven: false, lower: 0.0 });
                 }

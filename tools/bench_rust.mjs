@@ -16,7 +16,7 @@
 // the same-named case of an earlier bench summary (label, proof, cost, loss, handling, build, tunes) and reports the
 // first differences and the median wall-time ratio; a different certificate, or a case much slower (`slowdowns`), makes the run exit 1. Summaries carry the
 // Lowest Recoil scoring version (RECOIL_SCORING), so a deliberate scoring change is named. --solver-args passes extra solver flags
-// (space-separated, e.g. "--no-propose --frontier-cap 65536") for A/B measurements.
+// (space-separated, e.g. "--no-symmetry --no-packages") for A/B measurements.
 //
 // A case's own `threads` wins over --threads: the one-core cases stand for the live site, which solves on one thread.
 // Each case: export the model, solve with the Rust solver, replay every witness natively in JS (a row is

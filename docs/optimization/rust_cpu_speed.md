@@ -290,5 +290,4 @@ node tools/replay_questions.mjs --control <old exe> --binary <new exe>[,...] [--
 node tools/bench_rust.mjs --runs 3 --data <data> --reference <dir> --baseline <m5-summary.json>
 node tools/bench_rust.mjs --runs 1 --threads 1 --data <data> --binary <m5.exe> --out m5-1.json
 ACCEL_PROFILE=1 solver/target/release/solver solve --model <model> --request '<json>' --threads 1
-ACCEL_CHECK_LEGALITY=1 ...   # compare every incremental legality check with the full one
 ```

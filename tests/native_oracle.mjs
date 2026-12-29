@@ -524,8 +524,8 @@ function verifyRust(fixture, pack, request, sockets) {
       }
     }
     if (mode !== 'mp') {
-      // Operations' search (three results together), on every priced fixture: brute force, then one thread, and a
-      // parking cap of one node, which makes it walk from the root again instead of reopening parked nodes.
+      // Operations' search (three results together), on every priced fixture: brute force, then one thread, and with
+      // rules switched off.
       const picks = oracleAlternates(rows, compare, createDifference({ pack, mode, kernel, costs: mode === 'bd' ? shop.partCosts : prices }));
       if (fixture.alternates) assert.equal(picks.size, fixture.alternates, 'The fixture lost its alternates');
       const alternates = solve('--alternates');
@@ -533,8 +533,7 @@ function verifyRust(fixture, pack, request, sockets) {
       assert.deepEqual(got, [...picks].map(([label, row]) => [label, row.cost, row.loss, row.handling, row.configKey]),
         'Rust alternates ' + JSON.stringify({ id, weights }));
       assert(alternates.results.every(row => row.status === 'certified'));
-      // Without proposals: one can offer a row that a wrong cut then hides.
-      for (const flags of [['--threads', '1'], ['--park-cap', '1'], ['--no-propose'], ['--no-packages', '--no-symmetry']]) {
+      for (const flags of [['--threads', '1'], ['--no-dominance'], ['--no-packages', '--no-symmetry']]) {
         assert.equal(rowsKey(solve('--alternates', ...flags)), rowsKey(alternates), `Rust alternates changed with ${flags}`);
       }
       rustAlternates[picks.size]++;
@@ -789,7 +788,7 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
     if (mode !== 'mp') {
       const picks = [...oracleAlternates(rows, lex, createDifference({ pack, mode, kernel, costs: mode === 'bd' ? shop.partCosts : prices }))]
         .map(([label, r]) => [label, r.cost, r.loss, r.tail, r.configKey]);
-      for (const flags of [[], ['--threads', '1', '--no-propose']]) {
+      for (const flags of [[], ['--threads', '1', '--no-packages', '--no-symmetry', '--no-dominance']]) {
         const alternates = solve({ alternates: true }, ...flags);
         assert.equal(alternates.status, 0, `Rust custom alternates did not certify ${alternates.stderr.slice(-400)} ${context}`);
         assert.deepEqual(JSON.parse(alternates.stdout).results.map(r => [r.label, r.cost, r.loss, r.tail, ordinaryConfigKey(r.config)]), picks,
