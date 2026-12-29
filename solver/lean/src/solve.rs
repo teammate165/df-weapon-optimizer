@@ -25,6 +25,8 @@ pub struct Options {
     pub symmetry: bool,
     pub packages: bool,
     pub dominance: bool,
+    /// Tests: stop after so many nodes of this goal (0 to 2), or so many steps of the quick build (3).
+    pub stop_after: Option<(usize, u64)>,
 }
 
 /// A question's results: Max, Min and Balanced, or Max and two alternates.
@@ -127,7 +129,7 @@ impl Reporter {
         self.nodes = s.counts.nodes;
         if due {
             self.last.0 = now;
-            println!("{line}");
+            println!("{}", serde_json::to_string(&line).unwrap());
         }
         if hook {
             (self.last.1, self.rows) = (now, s.best.is_some() || phase > 0);
@@ -159,17 +161,34 @@ fn standing(s: &Search) -> (Option<f64>, Option<f64>) {
 
 /// `t` seconds, `ph` the goal, `inc` its best row, `lb` or `ub` the bound, `gap` between them, `n` nodes, `nps` nodes per second,
 /// `fr` open and `pk` kept nodes, `act` always 1, `df` pinned tunings that ran out of budget.
-fn progress(s: &Search, phase: usize, apart: bool, (nodes, seconds): (u64, f64), done: bool) -> Value {
+#[derive(serde::Serialize)]
+struct Progress {
+    t: f64,
+    ph: &'static str,
+    inc: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lb: Option<Option<f64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ub: Option<Option<f64>>,
+    gap: Option<f64>,
+    n: u64,
+    nps: Option<f64>,
+    fr: usize,
+    pk: usize,
+    act: u8,
+    df: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    done: Option<u8>,
+}
+
+fn progress(s: &Search, phase: usize, apart: bool, (nodes, seconds): (u64, f64), done: bool) -> Progress {
     let (own, bound) = standing(s);
     let bound = if done { own } else { bound };
-    let mut j = json!({"t": (s.clock.started.elapsed().as_secs_f64() * 10.0).round() / 10.0, "ph": if apart { "top" } else { ["max", "min", "bal"][phase] },
-        "inc": own, "gap": own.zip(bound).map(|(x, y)| (x - y).abs()), "n": s.counts.nodes,
-        "nps": (seconds > 0.0).then(|| (s.counts.nodes.saturating_sub(nodes) as f64 / seconds).round()), "fr": s.open_count(), "pk": s.closed.len(), "act": 1, "df": s.counts.deferrals});
-    j[if phase == 2 && !apart { "ub" } else { "lb" }] = json!(bound);
-    if done {
-        j["done"] = json!(1);
-    }
-    j
+    let upper = phase == 2 && !apart;
+    Progress { t: (s.clock.started.elapsed().as_secs_f64() * 10.0).round() / 10.0, ph: if apart { "top" } else { ["max", "min", "bal"][phase] },
+        inc: own, lb: (!upper).then_some(bound), ub: upper.then_some(bound), gap: own.zip(bound).map(|(x, y)| (x - y).abs()), n: s.counts.nodes,
+        nps: (seconds > 0.0).then(|| (s.counts.nodes.saturating_sub(nodes) as f64 / seconds).round()), fr: s.open_count(), pk: s.closed.len(),
+        act: 1, df: s.counts.deferrals, done: done.then_some(1) }
 }
 
 /// Max, then Min and Balanced or two alternates: each a goal over what the one before it left.
@@ -183,6 +202,7 @@ fn plain(space: &Space, b: &Bounder, clock: &Clock, options: &Options, max_only:
     let mut goals = 0;
     while goals < 3 {
         let started = Instant::now();
+        s.most = options.stop_after.filter(|x| x.0 == goals).map(|x| s.counts.nodes + x.1);
         let done = s.run()?;
         out.phases[goals] = (started.elapsed().as_millis(), s.counts.nodes - before.0, s.counts.layouts - before.1);
         before = (s.counts.nodes, s.counts.layouts);
@@ -194,7 +214,7 @@ fn plain(space: &Space, b: &Bounder, clock: &Clock, options: &Options, max_only:
             break;
         }
         if options.progress > 0.0 {
-            println!("{}", progress(&s, goals, apart, (0, 0.0), true));
+            println!("{}", serde_json::to_string(&progress(&s, goals, apart, (0, 0.0), true)).unwrap());
         }
         out.proven[goals] = true;
         goals += 1;
@@ -261,7 +281,8 @@ pub fn solve(q: &Question, clock: Clock, options: &Options) -> Result<bool, Stri
     let mut out = match &r.quick {
         None => plain(&space, &prepared.b, &clock, options, max_only && !apart, apart, &phase, report)?,
         Some(spec) if spec.trade => crate::trade::run(q, spec, &space, report, prepared.b, &clock, options)?,
-        Some(spec) => crate::quick::Quick { q, spec, space: &space, report, b: prepared.b }.run(&clock)?,
+        Some(spec) => crate::quick::Quick { q, spec, space: &space, report, b: prepared.b,
+            steps: options.stop_after.filter(|x| x.0 == 3).map(|x| x.1) }.run(&clock)?,
     };
     let apart = apart || r.quick.as_ref().is_some_and(|s| s.trade && s.apart);
     let limits = &q.limits;
@@ -300,7 +321,7 @@ pub fn solve(q: &Question, clock: Clock, options: &Options) -> Result<bool, Stri
         "stats": {"threads": 1, "nodes": c.nodes, "symmetry_cuts": c.symmetry_cuts,
             "patch_packages": space.packages.as_ref().map(|k| json!({"layer1": k.layer1, "layer3": k.layer3})), "package_cuts": c.package_cuts, "package_leaf_cuts": c.package_leaf_cuts,
             "symmetry_classes": classes, "dominated_choices": prepared.dominated, "frontier_peak": c.peak, "tune_leaves": c.tune_leaves, "tune_bounds": c.tune_bounds,
-            "pinned_tunings": c.pinned_tunings, "proposals": c.proposals, "deferrals": c.deferrals, "elapsed_ms": clock.started.elapsed().as_millis(), "prepare_ms": prepare_ms,
+            "pinned_tunings": c.pinned_tunings, "proposals": c.proposals, "deferrals": c.deferrals, "elapsed_ms": begun.elapsed().as_millis(), "prepare_ms": prepare_ms,
             "budget_levels": levels, "decision_groups": prepared.legality.groups.len()}}));
     Ok(all)
 }

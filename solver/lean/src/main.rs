@@ -136,7 +136,7 @@ fn read_commands(stop: Arc<AtomicBool>) {
 }
 
 /// `lean solve (--model <file> --request <json> | --stdin) [--seconds 0] [--progress [--progress-seconds 2]] [--hook-ms N]
-/// [--no-symmetry] [--no-packages] [--no-dominance] [--check-bound N [--raise <rule>:<factor>]]`
+/// [--stop-after <max|min|bal>:<nodes>|quick:<steps>] [--no-symmetry] [--no-packages] [--no-dominance] [--check-bound N [--raise <rule>:<factor>]]`
 ///
 /// `--stdin`: the model is the first line and the request the second. The result is the last line of stdout. Exit 0: certified, 2: Best
 /// found, 1: error. `--threads` is accepted and ignored: a search has one thread.
@@ -169,7 +169,11 @@ fn solve(args: &[String]) -> Result<i32, String> {
     read_commands(stop.clone());
     stop_on_ctrl_c();
     let clock = Clock { started, deadline: (seconds > 0.0).then(|| started + Duration::from_secs_f64(seconds)), stop };
-    let options = Options { progress: if has("--progress") { number("--progress-seconds", 2.0)? } else { 0.0 }, hook: number("--hook-ms", 0.0)? / 1e3,
+    let stop_after = flag(args, "--stop-after").map(|v| -> Option<(usize, u64)> {
+        let (goal, n) = v.split_once(':')?;
+        Some((["max", "min", "bal", "quick"].iter().position(|g| *g == goal)?, n.parse().ok()?))
+    }).map(|x| x.ok_or("--stop-after needs <max|min|bal|quick>:<count>")).transpose()?;
+    let options = Options { stop_after, progress: if has("--progress") { number("--progress-seconds", 2.0)? } else { 0.0 }, hook: number("--hook-ms", 0.0)? / 1e3,
         symmetry: !has("--no-symmetry"), packages: !has("--no-packages"), dominance: !has("--no-dominance") };
     Ok(if solver::solve::solve(&q, clock, &options)? { 0 } else { 2 })
 }

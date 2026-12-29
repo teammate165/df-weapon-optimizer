@@ -107,7 +107,11 @@ for (const weapon of flags.weapons.split(',')) {
   assert.equal(certificate(single.result), reference, `${weapon}: 1 thread vs all threads`);
   const nodesAt = {'1': phaseNodes(single.result), '0': phaseNodes(full.result)};
   // Stops early in a phase (before its rows are found, so a lost node would change a certificate) and midway.
-  for (const [threads, fraction] of [['1', 0.05], ['1', 0.5], ['1', 0.95], ['0', 0.05], ['0', 0.5], ['0', 0.95]]) {
+  // The lean solver keeps no checkpoints and says so (user, 2026-12-29): 3, 3b and 4 do not apply to it.
+  const refusal = await solve(['--model', file, '--request', request, '--checkpoint', join(directory, `${weapon}-none.json`), '--stop-after', 'max:1']);
+  const keeps = !/keeps no checkpoints/.test(refusal.stderr);
+  if (!keeps) skipped.push(`${weapon} pause/resume (no checkpoints)`);
+  for (const [threads, fraction] of !keeps ? [] : [['1', 0.05], ['1', 0.5], ['1', 0.95], ['0', 0.05], ['0', 0.5], ['0', 0.95]]) {
     for (const phase of ['max', 'min', 'bal']) {
       const nodes = nodesAt[threads];
       if (nodes[phase] * fraction < 2) continue;
@@ -156,7 +160,7 @@ for (const weapon of flags.weapons.split(',')) {
   // 3b. Stops inside a tuning (one thread, reproducible): a leaf tuning cut short is pushed back whole and a pinned
   // tuning cut short is neither cached nor used, so the resumed search still reaches the same certificates.
   const tuneBounds = single.result.stats.tune_bounds;
-  for (const fraction of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+  for (const fraction of keeps ? [0.1, 0.3, 0.5, 0.7, 0.9] : []) {
     const at = Math.floor(tuneBounds * fraction);
     if (at < 1) continue;
     const checkpoint = join(directory, `${weapon}-tune-${fraction}.ckpt.json`);
@@ -191,7 +195,7 @@ for (const weapon of flags.weapons.split(',')) {
   assert(done.results.every(row => row.proof === 'Proven optimal' && row.status === 'best_found' && row.replay === 'identical'));
   assert.deepEqual(done.solver.phases.map(phase => phase.phase), ['maximum', 'minimum', 'balanced']);
   checks++;
-  console.log(`${weapon}: protocol, stop, pause/resume and front door ok`);
+  console.log(`${weapon}: protocol, stop, ${keeps ? 'pause/resume ' : ''}and front door ok`);
 }
 {
   // 6. Known failure (2026-12-07): with a pattern weight of exactly 0 the pinned tunings of M4A1 Detonation tied in every
@@ -207,5 +211,5 @@ for (const weapon of flags.weapons.split(',')) {
 }
 const versionCheck = spawnSync(binary, ['solve'], {encoding: 'utf8'});
 assert.equal(versionCheck.status, 1, 'solve without a model is an error (exit 1)');
-console.log(`rust interface: ${checks} checks passed${skipped.length ? `; ${skipped.length} stop points reached after the phase finished: ${skipped.join(", ")}` : ""}` +
+console.log(`rust interface: ${checks} checks passed${skipped.length ? `; ${skipped.length} skipped (stop points reached after the phase finished, or no checkpoints): ${skipped.join(", ")}` : ""}` +
   (later.length ? `; ${later.length} stops landed in a later phase: ${later.join(", ")}` : ""));

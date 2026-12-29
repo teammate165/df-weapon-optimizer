@@ -20,6 +20,8 @@ pub struct Quick<'a> {
     pub report: Report<'a>,
     /// Its limit on the stat moves.
     pub b: Bounder,
+    /// Tests: stop after so many found builds.
+    pub steps: Option<u64>,
 }
 
 /// A quick build, its stat, and the greatest limit proven to have none.
@@ -85,6 +87,10 @@ impl Quick<'_> {
                 println!("{}", json!({"found": row_json(&row), "label": labels(true)[place]}));
             }
             best = Some(row);
+            if let Some(left) = &mut self.steps {
+                *left = left.saturating_sub(1);
+                clock.stop.fetch_or(*left == 0, std::sync::atomic::Ordering::Relaxed);
+            }
         }
         self.b.eval.set_limit(i, value);
         if best.is_none() || !clock.over() {

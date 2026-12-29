@@ -74,7 +74,7 @@ assert(full.hooks.length > 0);
 for (const {proven, results} of full.hooks) {
   checkApart(results, difference, 'hook');
   if (proven[0]) assert.deepEqual([results[0].status, results[0].loss], ['certified', full.result.results[0].loss]);
-  assert(results.slice(1).every(row => row.status === 'best_found'));
+  for (const row of results.slice(1)) assert.equal(row.status, proven[['Max', 'Alternate 1', 'Alternate 2'].indexOf(row.label)] ? 'certified' : 'best_found');
 }
 mark('hooked solve');
 // A browser stop keeps the hook's rows, and Max stays certified once it was.
@@ -89,9 +89,17 @@ if (early) {
   assert.equal(phase.phase, 'maximum');
   assert(Math.abs(phase.gap - Math.max(0, early.results[0].loss - early.hook.lb)) < 1e-9, JSON.stringify(phase));
 }
+// The lean solver keeps no checkpoints, and finds the alternates one after the other: its phases have their own nodes.
+const keeps = !/keeps no checkpoints/.test(spawnSync(binary, ['solve', '--checkpoint', 'none'], {encoding: 'utf8', input: ''}).stderr);
+const stopAt = fraction => {
+  let left = Math.floor(full.result.stats.nodes * fraction);
+  if (keeps) return `max:${left}`;
+  const phase = full.result.phases.findIndex(({nodes}) => left < nodes || (left -= nodes, false));
+  return `${['max', 'min', 'bal'][phase]}:${Math.max(left, 1)}`;
+};
 for (const fraction of [0.02, 0.3, 0.9]) {
   const checkpoint = join(directory, `stop-${fraction}.json`);
-  const {result} = solve('--stop-after', `max:${Math.floor(full.result.stats.nodes * fraction)}`, '--checkpoint', checkpoint, '--threads', '1');
+  const {result} = solve('--stop-after', stopAt(fraction), ...(keeps ? ['--checkpoint', checkpoint] : []), '--threads', '1');
   assert.equal(result.interrupted, true);
   checkApart(result.results, difference, `stopped at ${fraction}`);
   for (const [i, row] of result.results.entries()) {
@@ -99,6 +107,6 @@ for (const fraction of [0.02, 0.3, 0.9]) {
     assert.equal(row.status === 'certified', proven);
     if (proven) assert.equal(row.loss, full.result.results[i].loss, `${row.label} certified wrongly at ${fraction}`);
   }
-  assert.equal(certificate(solve('--resume', checkpoint).result), certificate(full.result), `resumed from ${fraction}`);
+  if (keeps) assert.equal(certificate(solve('--resume', checkpoint).result), certificate(full.result), `resumed from ${fraction}`);
 }
 console.log(`PASS: Operations alternates; ${full.hooks.length} hook lines, open Max ${early ? 'checked' : 'not seen'}, Max certified early in ${full.hooks.filter(h => h.proven[0]).length}`);
