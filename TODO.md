@@ -18,6 +18,7 @@ Known gaps left by finished items:
 
 ## Next
 
+- [ ] **Lean solver rewrite** (user, 2026-12-29): one bound, one question type, one copy of the score formula. Done when `replay_questions` and `diff_rust` show 0 lost and 0 different against today's solver, and `bench_wasm` loses no certificate. [Principles, numbers, plan](docs/research/2026-12-29-lean-solver-rewrite.md)
 - [ ] **Make the site workflow more intuitive** (user, 2026-12-28; live since 2026-12-29). Left: a speaker's review of the Vietnamese and Chinese page texts (59 items have no client name in them); check in game that tier colours match.
 
 ## Client validation (Global/Garena)
