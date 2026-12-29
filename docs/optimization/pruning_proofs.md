@@ -1929,6 +1929,6 @@ The kick enters the loss as `kick · F²`, `F = kick_fade(string_ms)` ([score](r
 
 **Rows shared between questions** (`Bounder::with_budget`). `Rows::new` and `JointKick::new` read which stats are limited and whether recoil is capped, never the values, and no price. A trade's questions change only values and the budget, so they share rows; the tables, which do read prices, are built again for another budget.
 
-**Retired or replaced.** The priced bound does not replace the special rules (eight questions, 2026-12-29): each kept one still pays on some question. Details: the kept rows of the table above.
+**Why the special rules stay** (2026-12-29, the old solver with the priced bound on, G cycles with them / without): f393df81 0.66 / 0.67, but d15478c8 7.1 / 11.9, 226eb261 2.5 / 5.3, 0485e5a8 1.3 / 7.2. All eight hard questions were still solved without them.
 
 **Checklist.** 1, 2: no rule reads a new input; the credit rule and the leaf cutoff decide only what is tried first. 3: a plateau pin's key holds the mapped values, as before. 4: `on_plateau` is asked of the representative before it is tuned; if it fails, the node keeps its plain bound. 5: caps are compared after the margin, so ties stay alive. 6: hulls are the same float operations on the same members. 7: plateau and flat pins stay off under stat limits.
