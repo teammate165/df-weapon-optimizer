@@ -38,7 +38,7 @@ export function allRoundTries({pack, mode, scorer, solverRequest, limits = {}}) 
     const own = {...QUICK_SWAY, ...limits, ...(moveGoal && {adsSpeed: Math.max(moveGoal, limits.adsSpeed ?? 0)}), snapPace: ANY_PACE};
     const recoilMax = 100 * level ** 2 / (base === 'AKM' ? scorer.solverPlan.normalizer : 1);
     return {base, level, moveGoal, recoilMax, limits: own, request: {...request, stat_limits: own, recoil_max: recoilMax, max_only: true,
-      quick: {stat: 'snapPace', precision: TRADE_PRECISION, trade: true, ...(mode === 'bd' && {tiers: STOCK_PACE}),
+      quick: {stat: 'snapPace', precision: TRADE_PRECISION, trade: true, ...(mode === 'bd' && {tiers: STOCK_PACE}), ...(alternates && {apart: true}),
         steady: {slack: ALL_ROUND_PRECISION / TRADE_PRECISION, floor: recoilMax * (STEADY_LEVELS[base] / level) ** 2}}}};
   }));
 }

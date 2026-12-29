@@ -67,7 +67,7 @@ async function rustSolve(input,runId){
     const out=await core.solveAndCheck({pack,mode,weights,modules,shop,prices,solverRequest,limits,minimums,patternConstraint,objective,stock,
       quick:request.quick_build===true,allRound:request.all_round===true,seconds:request.time_limit_seconds??30,signal:controller.signal,
       solve:(solverRequest,seconds,isQuick)=>wasm.solveWasm({module,model,solverRequest,seconds,hookMs:250,signal:controller.signal,
-        onProgress:line=>onProgress(core.workshopProgress({...line.hook,...core.phaseOf(isQuick)}))})});
+        onProgress:line=>onProgress(core.workshopProgress({...line.hook,...core.phaseOf(isQuick,line.hook)}))})});
     if(out.exit===1){
       const bad=out.results.find(row=>row.replay!=='identical');
       throw Error(`WebAssembly result failed native replay: ${bad?.label} ${JSON.stringify(bad?.replay)}`);

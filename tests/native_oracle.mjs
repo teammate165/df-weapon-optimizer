@@ -706,31 +706,27 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
         assert.deepEqual([got?.status, got?.detailedValues.snapPace * (trade ? Math.sqrt(got.loss) : 1), got?.loss, got?.cost], ['certified', best.tail[0], best.tail[1], best.cost], 'one search ' + context);
         const tied = allowed.filter(other => lex(other, best) === 0).map(other => other.configKey).sort();
         assert.equal(ordinaryConfigKey(got.config), tied[0], 'one search did not take the canonical tied build ' + context);
-        // All-Round's alternates (`apart`): the best trade among the builds that differ enough from each better one.
+        // All-Round's alternates (`quick.apart`): the best trade among the builds that differ enough from each better one.
         if (trade) {
           const difference = createDifference({ pack, mode, kernel, costs: mode === 'bd' ? shop.partCosts : prices });
           const configOf = key => JSON.parse(key).map(([slotPath, itemId]) => ({ slotPath, itemId }));
-          const apart = [configOf(tied[0])];
-          let left = allowed;
-          while (apart.length < 3) {
-            left = left.filter(row => difference.count(configOf(row.configKey), apart.at(-1)) >= 3);
-            const next = left.slice().sort(lex)[0], about = `${context} apart ${JSON.stringify(apart)}`;
-            const solved = spawnSync(rustBinary, ['solve', '--model', file, '--threads', threads, '--seconds', '0', '--request', JSON.stringify({ weights: mixedWeights, max_only: true, apart,
-              stat_limits: { ...stat_limits, ...(breath !== null && { breath }), snapPace: stat_limits.snapPace ?? 1e6 }, minimum_stats: minimums, recoil_max: cap,
-              ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}), quick: { stat: 'snapPace', precision: 1, pairs: true, trade: true } })], { encoding: 'utf8', maxBuffer: 1 << 28 });
-            assert(solved.status === 0 || !next, `apart: exit ${solved.status} ${solved.stderr.slice(-400)} ${about}`);
-            const answer = JSON.parse(solved.stdout), [row] = answer.results;
+          const solved = spawnSync(rustBinary, ['solve', '--model', file, '--threads', threads, '--seconds', '0', '--request', JSON.stringify({ weights: mixedWeights, max_only: true,
+            stat_limits: { ...stat_limits, ...(breath !== null && { breath }), snapPace: stat_limits.snapPace ?? 1e6 }, minimum_stats: minimums, recoil_max: cap,
+            ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}), quick: { stat: 'snapPace', precision: 1, pairs: true, trade: true, apart: true } })], { encoding: 'utf8', maxBuffer: 1 << 28 });
+          assert.equal(solved.status, 0, `apart: ${solved.stderr.slice(-400)} ${context}`);
+          const answer = JSON.parse(solved.stdout), wanted = [tied[0]];
+          for (let left = allowed; wanted.length < 3; apartFound++) {
+            left = left.filter(row => difference.count(configOf(row.configKey), configOf(wanted.at(-1))) >= 3);
+            const next = left.slice().sort(lex)[0];
             apartCases++;
-            if (!next) {
-              assert(!row && answer.quick.none_below === (stat_limits.snapPace ?? 1e6), 'apart found or missed a proof of nothing ' + about);
-              break;
-            }
-            apartFound++;
-            const key = left.filter(other => lex(other, next) === 0).map(other => other.configKey).sort()[0];
-            assert.deepEqual([row?.status, row?.detailedValues.snapPace * Math.sqrt(row?.loss), row?.loss, row?.cost, row && ordinaryConfigKey(row.config)],
-              ['certified', next.tail[0], next.tail[1], next.cost, key], 'apart ' + about);
-            apart.push(configOf(key));
+            if (!next) break;
+            wanted.push(left.filter(other => lex(other, next) === 0).map(other => other.configKey).sort()[0]);
           }
+          assert.deepEqual(answer.results.map(row => [row.label, row.status, ordinaryConfigKey(row.config), row.loss, row.cost]), wanted.map((key, i) => {
+            const { tail, cost } = allowed.find(row => row.configKey === key);
+            return [['Max', 'Alternate 1', 'Alternate 2'][i], 'certified', key, tail[1], cost];
+          }), 'apart ' + context);
+          assert.deepEqual(answer.proven, { maximum: true, alternate1: true, alternate2: true }, 'apart ' + context);
         }
         // All-Round's Min and Balanced (`trade_tiers`): the best trade at the lowest price that has a build no slower than
         // `most`, and no build between that is worth more even with a trade 3% worse than its own.

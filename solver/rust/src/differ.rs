@@ -132,6 +132,11 @@ impl Apart {
         }
     }
 
+    /// `holds` for a build another search found; no when it has a counted part this search left out.
+    pub fn takes(&self, mounts: &Mounts, config: &[(String, String)]) -> bool {
+        self.differ.known_signature(mounts, config).is_ok_and(|own| self.from.iter().all(|s| count(&own, s) >= MIN_DIFFERENCE))
+    }
+
     pub fn holds(&self, config: &[(String, String)]) -> bool {
         let own = self.differ.config_signature(config);
         self.from.iter().all(|s| count(&own, s) >= MIN_DIFFERENCE)
