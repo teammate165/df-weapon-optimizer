@@ -49,9 +49,25 @@ All-Round returns up to three builds in total: Max and two alternates (user, 202
 - The limits are never loosened to fill a place: with fewer than two alternates the result says why.
 - **Certified:** no build that differs enough trades over 3% better, and every better result is certified too ([proof](pruning_proofs.md#all-round-alternates-2026-12-29)). Max's search ends first, so an alternate never costs Max its certificate.
 - Weapons that fall back to Low Recoil keep its alternates.
-- **Numbers** (site engine, 30 s, one thread, 121 cases, four at once): every result certified; total 433 s, worst 25.6 s (SVCH with two kits), against 129 s and 7.3 s for Max alone. Of the 86 cases with an All-Round build, 71 show three builds, 5 two and 10 one.
+- **Numbers** (site engine, 30 s, one thread, 121 cases, four at once): every result certified; total 328 s, worst 20.2 s (SVCH with a barrel kit), against 129 s and 7.3 s for Max alone and 432 s and 25.3 s with one solver call per result. Of the 86 cases with an All-Round build, 71 show three builds, 5 two and 10 one.
 
 **What the 3% means** (user, 2026-12-29): the best trade is proven to 1%. The build shown is within 3% of it: the steadiest of those that trade within 2% of the best one found, down to 28% of a stock AKM's felt recoil (44% of own stock). The page says this under the certificate, and says "found so far" when the tie-break is open.
+
+## Standard for new presets (user, 2026-12-29)
+
+How a preset finds its three results, so that a new one starts from the fastest method known. Both presets that score a trade follow it.
+
+| | Operations | Detonation |
+|---|---|---|
+| Results | Max, Alternate 1, Alternate 2 | Max, Balanced, Min |
+| Solver calls | one (`quick.apart`, `trade_alternates`) | one (`quick.tiers`, `trade_tiers`) |
+| Handed on | proven floors (`foot`, `none`), builds seen, and the tables and tree from Alternate 1 to 2 (`Carry`) | Max's proof (`known`), and one tree over all prices |
+
+- **Max first,** searched as if alone, and printed as finished (`held`). A stop or the time limit then never costs it its certificate.
+- **Prepare once.** Tables and dominance took up to a third of the time of separate calls.
+- **Hand on only what is proven for the smaller set,** and add the argument to the [proofs](pruning_proofs.md#all-round-alternates-2026-12-29).
+- **A score that is one plain number** (Custom) uses `Stage::Top` instead: one walk that keeps all three results.
+- **Low Recoil** keeps its own method (`quick_alternates_search`). Its time is proof: given each least recoil in advance, its searches were no faster (36 guns, native: 8.3 s without, 11.3 s with).
 
 ## Operations: Max and alternates (2026-12-22)
 

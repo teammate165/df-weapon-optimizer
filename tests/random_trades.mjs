@@ -9,7 +9,7 @@
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {defaultRecoilWeights as weights} from '../builder/optimizer_weights.mjs';
-import {allRoundTries, provenEmpty} from '../tools/all_round.mjs';
+import {allRoundTries} from '../tools/all_round.mjs';
 import {exportModel} from '../tools/export_rust_model.mjs';
 import {presets} from '../tools/optimizer_presets.mjs';
 import {DEFAULT_DATA, fail, loadRuntime, parseFlags, REPO} from '../tools/proof_cli.mjs';
@@ -29,8 +29,8 @@ const random = () => {
   seed = Math.imul(seed ^ seed >>> 15, 2246822519) + 0x9e3779b9 | 0;
   return ((seed ^ seed >>> 13) >>> 0) / 2 ** 32;
 };
-const run = async (solver, text, request) => {
-  const out = await runSolver(solver, ['solve', '--stdin', '--seconds', '8', '--threads', '2'], {model: text, request: JSON.stringify(request)});
+const run = async (solver, text, request, seconds = '8') => {
+  const out = await runSolver(solver, ['solve', '--stdin', '--seconds', seconds, '--threads', '2'], {model: text, request: JSON.stringify(request)});
   if (!Array.isArray(out?.results)) throw Error(`no result: ${JSON.stringify(out).slice(0, 300)}`);
   return out;
 };
@@ -52,7 +52,7 @@ async function question() {
   const {solverRequest} = prepareSolve({pack: exported.pack, mode, weights, request, modules});
   const [attempt] = allRoundTries({pack: exported.pack, scorer, solverRequest});
   if (!attempt) return 'none';
-  const {limits, request: {quick: {steady: _steady, ...quick}, recoil_max: _cap, ...plain}} = attempt;
+  const {limits, request: {quick: {steady: _steady, apart: _apart, ...quick}, recoil_max: _cap, ...plain}} = attempt;
   const low = await run(control, text, {...plain, stat_limits: QUICK_SWAY});
   if (low.stopped) return 'open';
   if (!low.results.length) return 'none';
@@ -87,11 +87,13 @@ async function question() {
     if (other && trade(other) <= most) problems.push(`steadier build: loss ${other.loss} against ${row.loss}`);
   }
   const difference = createDifference({pack: exported.pack, mode, kernel: modules.kernel, costs: mode === 'bd' ? shop.partCosts : prices});
-  const other = await run(binary, text, {...plain, recoil_max: cap, apart: [best.config], quick: {...quick, precision: 1}}), [next] = other.results;
+  const other = await run(binary, text, {...plain, recoil_max: cap, quick: {...quick, precision: 1, apart: true}}, '24'), [own, next, last] = other.results;
+  if (JSON.stringify(own?.config) !== JSON.stringify(best.config)) problems.push('the alternates changed Max');
   const differs = row => difference.count(row.config, best.config) >= MIN_DIFFERENCE;
-  if (next ? next.status === 'certified' : provenEmpty(other)) {
+  if (other.proven.alternate1) {
     if (next) check(next);
     if (next && !differs(next)) problems.push('the alternate is too close to Max');
+    if (last && !(differs(last) && difference.count(last.config, next.config) >= MIN_DIFFERENCE && trade(last) >= trade(next) * (1 - 1e-12))) problems.push('the second alternate is too close or too good');
     const plainly = async (parts, pace) => {
       const ask = {...request, forbidden_item_ids: [...new Set([...request.forbidden_item_ids, ...parts])]};
       let model;
@@ -104,8 +106,8 @@ async function question() {
     for (const [i, parts] of bans.entries()) for (const row of await plainly(parts, at * [1, 0.97, 1.05, 0.9][i])) {
       if (trade(row) < least * (1 - 1e-12)) problems.push(`better alternate: trade ${trade(row)} against ${least}`);
     }
-    const own = next && bansToward(exported.pack, difference, best.config, next.config);
-    if (own) for (const row of (await plainly(own, at)).filter(row => row.sure)) {
+    const toward = next && bansToward(exported.pack, difference, best.config, next.config);
+    if (toward) for (const row of (await plainly(toward, at)).filter(row => row.sure)) {
       if (row.loss !== next.loss) problems.push(`other alternate: loss ${row.loss} against ${next.loss} at the same pace`);
       again++;
     }

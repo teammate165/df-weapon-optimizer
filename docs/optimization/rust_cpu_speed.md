@@ -259,6 +259,30 @@ No gun is over 0.2 s slower. On all 1,158 recorded questions the node count of b
 
 **Tried without gain:** joining two halves of the gun (each half keeps millions of layouts, and the shared recoil line drops almost none of the pairs), starting a bound from its neighbours' mixes, stopping it once a mix breaks no limit, approximate exp and ln. Learning from dead ends was measured, not built: the repeats are cheap nodes, at most 28% of the bound's time, and finding each cause costs about six more bounds.
 
+## All-Round's three builds in one call (2026-12-29)
+
+One solver call prepares once and hands proofs and builds from each result to the next ([rule](category_rules.md#standard-for-new-presets-user-2026-12-29), [proof](pruning_proofs.md#all-round-alternates-2026-12-29)).
+
+| 121 Operations cases, site engine, one thread, four at once, all certified | Three calls | One call |
+|---|---:|---:|
+| Total | 432.0 s | 328.0 s |
+| Slowest | 25.3 s | 20.2 s |
+| K416 | 24.9 s | 19.5 s |
+| SVCH (no kit, barrel kit, both kits) | 21.5, 25.3, 25.3 s | 12.2, 20.2, 17.7 s |
+
+Max is the same build in every case, and certified 0.08 s later on average (86 guns, native; at most 0.6 s). The rest of the time is the alternates' own proofs and tie-breaks: their goals are looser than Max's, so most branches closed for Max open again.
+
+**Tried without gain** (86 guns, native, 12 at once; totals of the version each was tried on):
+
+| Idea | Without | With |
+|---|---:|---:|
+| Always pass Alternate 1's tree on (kept only where the trade is already proven) | 289.7 s | 296.8 s |
+| Bolder tie-break steps | 295.3 s | 304.8 s |
+| Bold tie-break tries of 200 nodes | about 295 s | 335.7 s, one open |
+| Raise the recoil floor by questions first | about 295 s | 335.7 to 368.7 s |
+
+Sharing Max's tables is impossible: the alternates keep parts that Max's search drops, on all 86 guns.
+
 ## Commands
 
 ```sh

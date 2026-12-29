@@ -132,7 +132,7 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
     // A checkpoint belongs to the first search.
     const own = isQuick ? args.filter((arg, i) => !['--checkpoint', '--resume'].some(flag => arg === flag || args[i - 1] === flag)) : args;
     const out = await runSolver(binary, own, {model, request: JSON.stringify(request)}, {onLog, stopOnSigint, signal,
-      onProgress: report && (line => report({...line, ...phaseOf(isQuick)}))});
+      onProgress: report && (line => report({...line, ...phaseOf(isQuick, line)}))});
     wallMs ??= Math.round(performance.now() - solveStarted);
     return out;
   };

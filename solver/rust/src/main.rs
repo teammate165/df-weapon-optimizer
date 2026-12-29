@@ -97,6 +97,9 @@ struct QuickSpec {
     /// With `trade`: then Min and Balanced, by price (`trade_tiers`). The highest value of `stat` a Min may have.
     #[serde(default)]
     tiers: Option<f64>,
+    /// With `trade`: then up to two alternates in what is left of the time (`trade_alternates`).
+    #[serde(default)]
+    apart: bool,
     /// Also find up to two alternates (`quick_alternates`).
     #[serde(default)]
     alternates: Option<QuickAlternates>,
@@ -148,9 +151,6 @@ struct SolveRequest {
     /// Operations: Max and up to two alternates that differ in enough parts, instead of Min and Balanced.
     #[serde(default)]
     alternates: bool,
-    /// Search only among the builds that differ in enough parts from each of these (All-Round's alternates).
-    #[serde(default)]
-    apart: Vec<Vec<ConfigRow>>,
 }
 
 /// The request's constraints (`tools/optimizer_policy.mjs` semantics), and the stat-limit ids ignored on this weapon
@@ -374,14 +374,19 @@ fn solve(args: &[String]) -> Result<i32, String> {
     let mut block_spans: Vec<(usize, usize)> = Vec::new();
     let alternates = request.alternates && !request.max_only && !priceless;
     let quick_alternates = request.quick.as_ref().and_then(|q| q.alternates.as_ref());
-    let told_apart = alternates || quick_alternates.is_some() || !request.apart.is_empty();
+    let told_apart = alternates || quick_alternates.is_some();
     // Choices another one makes needless (`dominance.rs`). Only the parts' own numbers are read here, which know no budget:
     // at 0 the tables are one level deep. The sampling test wants every build, so there they stay.
     let mut dominated = 0;
+    // The same for All-Round's alternates, which are told apart: the dropped choices, then the order.
+    let mut apart_plan: Option<(Vec<Vec<Option<u16>>>, Vec<String>)> = request.quick.as_ref().filter(|q| q.trade && q.apart).map(|_| Default::default());
     if !args.iter().any(|a| a == "--no-dominance" || a == "--check-bound") {
         let parts = Bounder::new(&prepared, &legality, evaluator(limits.clone(), objective.clone())?, 0.0)?;
         let dirs = Directions::new(&prepared.model, &parts, &solver::packages::request_directions(&prepared.model, &limits, &objective));
         let gone = solver::dominance::dominated(&prepared.model, &legality, &parts, &dirs, told_apart);
+        if let Some(plan) = &mut apart_plan {
+            plan.0 = solver::dominance::dominated(&prepared.model, &legality, &parts, &dirs, true);
+        }
         dominated = gone.iter().flatten().flatten().count();
         legality.forbid(&gone);
     }
@@ -422,13 +427,11 @@ fn solve(args: &[String]) -> Result<i32, String> {
         let parents: Vec<Option<usize>> = (0..n).map(parent).collect();
         // Alternates: parts that tell two builds apart go before the rest, so a branch that cannot differ enough ends
         // before its patches and sights are enumerated.
-        let counted: Vec<bool> = (0..n).map(|g| told_apart && legality.groups[g].choices.iter().any(|c| prepared.model.mounts.players[c.player].family.is_some())).collect();
+        let counts: Vec<bool> = (0..n).map(|g| legality.groups[g].choices.iter().any(|c| prepared.model.mounts.players[c.player].family.is_some())).collect();
         // Influence sees neither: a locked slot counts as possibly empty until it is decided (SG552, locked magazine
         // under an ADS limit: bound 22.5 to 26.6), and an open firing schedule counts as the slowest one (QJB 201 gas
         // block: 1.6 to 5.3). So locked slots go first, then those that change a schedule the score reads (2026-12-26).
         let first: Vec<(bool, bool)> = (0..n).map(|g| (legality.groups[g].filled, bounder.decision_times(g))).collect();
-        let mut placed = vec![false; n];
-        let mut order = Vec::with_capacity(n);
         let under = |g: usize, host: usize| -> bool {
             let mut q = parents[g];
             while let Some(x) = q {
@@ -454,30 +457,41 @@ fn solve(args: &[String]) -> Result<i32, String> {
         }
         // A gating group ranks with the most influential unplaced group it gates, and goes before it.
         let lift = |g: usize, placed: &[bool]| gates[g].iter().filter(|&&h| !placed[h]).fold((influence[g], false), |(m, _), &h| (m.max(influence[h]), true));
-        while order.len() < n {
-            let next = (0..n)
-                .filter(|&g| !placed[g] && parents[g].is_none_or(|q| placed[q]))
-                .max_by(|&a, &b| {
-                    let (la, ga) = lift(a, &placed);
-                    let (lb, gb) = lift(b, &placed);
-                    first[a].cmp(&first[b]).then(counted[a].cmp(&counted[b])).then(la.total_cmp(&lb)).then(ga.cmp(&gb)).then(influence[a].total_cmp(&influence[b])).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a))
-                })
-                .unwrap();
-            placed[next] = true;
-            order.push(next);
-            if blocks.contains(&legality.groups[next].path) {
-                // A block (ticket 03): the host's whole subtree follows it contiguously, in the same order rule.
-                let start = order.len() - 1;
-                while let Some(g) = (0..n)
-                    .filter(|&g| !placed[g] && under(g, next) && parents[g].is_none_or(|q| placed[q]))
-                    .max_by(|&a, &b| first[a].cmp(&first[b]).then(counted[a].cmp(&counted[b])).then(influence[a].total_cmp(&influence[b])).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a)))
-                {
-                    placed[g] = true;
-                    order.push(g);
+        // The slots in walk order.
+        let mut arrange = |told_apart: bool| {
+            let counted: Vec<bool> = counts.iter().map(|&c| c && told_apart).collect();
+            let mut placed = vec![false; n];
+            let mut order = Vec::with_capacity(n);
+            while order.len() < n {
+                let next = (0..n)
+                    .filter(|&g| !placed[g] && parents[g].is_none_or(|q| placed[q]))
+                    .max_by(|&a, &b| {
+                        let (la, ga) = lift(a, &placed);
+                        let (lb, gb) = lift(b, &placed);
+                        first[a].cmp(&first[b]).then(counted[a].cmp(&counted[b])).then(la.total_cmp(&lb)).then(ga.cmp(&gb)).then(influence[a].total_cmp(&influence[b])).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a))
+                    })
+                    .unwrap();
+                placed[next] = true;
+                order.push(next);
+                if blocks.contains(&legality.groups[next].path) {
+                    // A block (ticket 03): the host's whole subtree follows it contiguously, in the same order rule.
+                    let start = order.len() - 1;
+                    while let Some(g) = (0..n)
+                        .filter(|&g| !placed[g] && under(g, next) && parents[g].is_none_or(|q| placed[q]))
+                        .max_by(|&a, &b| first[a].cmp(&first[b]).then(counted[a].cmp(&counted[b])).then(influence[a].total_cmp(&influence[b])).then(touches[a].cmp(&touches[b])).then(tail_inf[a].total_cmp(&tail_inf[b])).then(b.cmp(&a)))
+                    {
+                        placed[g] = true;
+                        order.push(g);
+                    }
+                    block_spans.push((start, order.len()));
                 }
-                block_spans.push((start, order.len()));
             }
+            order
+        };
+        if let Some(plan) = &mut apart_plan {
+            plan.1 = arrange(true).into_iter().map(|g| legality.groups[g].path.clone()).collect();
         }
+        let order = arrange(told_apart);
         drop(index);
         let report: Vec<String> = order.iter().map(|&g| format!("{}:{:.2}{}", legality.groups[g].path, influence[g], if gates[g].is_empty() { "" } else { "*" })).collect();
         eprintln!("decision order {}", report.join(" "));
@@ -565,18 +579,23 @@ fn solve(args: &[String]) -> Result<i32, String> {
             }
         }
     }
-    let symmetry = if args.iter().any(|a| a == "--no-symmetry") {
-        solver::symmetry::Symmetry::none(legality.groups.len())
-    } else {
-        solver::symmetry::Symmetry::new(&prepared.model, &legality, &|w| inexact_tuned.contains(&w), told_apart)
+    // The builds the search may merge.
+    let reduce = |legality: &Legality, told_apart: bool| {
+        let symmetry = if args.iter().any(|a| a == "--no-symmetry") {
+            solver::symmetry::Symmetry::none(legality.groups.len())
+        } else {
+            solver::symmetry::Symmetry::new(&prepared.model, legality, &|w| inexact_tuned.contains(&w), told_apart)
+        };
+        let packages = if args.iter().any(|a| a == "--no-packages") {
+            None
+        } else {
+            let directions = solver::packages::request_directions(&prepared.model, &limits, &objective);
+            solver::packages::Packages::new(&prepared.model, legality, &|w| inexact_tuned.contains(&w), &directions,
+                !args.iter().any(|a| a == "--no-dominance"), told_apart)
+        };
+        (symmetry, packages)
     };
-    let packages = if args.iter().any(|a| a == "--no-packages") {
-        None
-    } else {
-        let directions = solver::packages::request_directions(&prepared.model, &limits, &objective);
-        solver::packages::Packages::new(&prepared.model, &legality, &|w| inexact_tuned.contains(&w), &directions,
-            !args.iter().any(|a| a == "--no-dominance"), told_apart)
-    };
+    let (symmetry, packages) = reduce(&legality, told_apart);
     let package_json = packages.as_ref().map(|k| json!({"layer1": k.layer1, "layer3": k.layer3}));
     eprintln!("patch packages {package_json:?}");
     let pair_names: Vec<String> = bounder.eval.links.pairs.iter().map(|&(x, y, k)| format!("{}*{k}~{}", prepared.model.targets[bounder.eval.target_ids[x] as usize], prepared.model.targets[bounder.eval.target_ids[y] as usize])).collect();
@@ -654,13 +673,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         None => 0.0,
     };
     let differ = if alternates { Some(std::sync::Arc::new(solver::differ::Differ::new(&prepared.model.mounts, &legality)?)) } else { None };
-    let apart = if request.apart.is_empty() { None } else {
-        let differ = solver::differ::Differ::new(&prepared.model.mounts, &legality)?;
-        let from = request.apart.iter().map(|rows| differ.known_signature(&prepared.model.mounts, &rows.iter().map(|r| (r.slot_path.clone(), r.item_id.clone())).collect::<Vec<_>>()))
-            .collect::<Result<_, _>>()?;
-        Some(Arc::new(solver::differ::Apart { differ, from }))
-    };
-    let opts = Options { differ, apart, threads, seconds, dive_depth: dive, progress_every, stop, resume, open: None, stop_after, hook_every, block_end, symmetry, packages,
+    let opts = Options { differ, apart: None, threads, seconds, dive_depth: dive, progress_every, stop, resume, open: None, stop_after, hook_every, block_end, symmetry, packages,
         max_only: priceless || objective.max_only() || request.max_only, first: false, frontier_cap, park_cap, propose: !args.iter().any(|a| a == "--no-propose"),
         tune_budget: flag(args, "--tune-budget").map_or(Ok(8_000), |v| v.parse::<u64>().map_err(|_| "--tune-budget needs a count"))? };
     let mut quick_rows: (Vec<Value>, bool) = (Vec::new(), false);
@@ -670,20 +683,45 @@ fn solve(args: &[String]) -> Result<i32, String> {
             // Max goes first; alternates get at least a quarter of the time.
             let own = Options { seconds: opts.seconds * if quick_alternates.is_some() { 0.75 } else { 1.0 }, ..opts.clone() };
             let begun = std::time::Instant::now();
-            let mut steady = None;
+            let (mut steady, mut alternates_steady, mut carry) = (None, Vec::new(), Carry::default());
             let any = bounder.eval.limits.stats.iter().find(|s| s.id == q.stat).map(|s| s.limit);
             let (mut out, limit, below) = if q.trade {
-                trade_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget, None, &mut steady, true)?
+                trade_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget, None, &mut steady, &mut carry, Some("Max"))?
             } else if q.single {
                 single_search(&prepared, &mut bounder, &legality, own, q, &evaluator, budget)?
             } else {
                 quick_search(&prepared, &mut bounder, &legality, own, q)?
             };
+            if q.trade && out.proven[0] {
+                held_line(&opts, "Max", out.max.as_ref(), steady);
+            }
             if let (true, Some(any), true) = (q.trade && q.tiers.is_some(), any, out.proven[0]) {
                 let seconds = if opts.seconds > 0.0 { (opts.seconds - begun.elapsed().as_secs_f64()).max(0.01) } else { 0.0 };
                 steady = Some(trade_tiers(&prepared, &mut bounder, &legality, Options { seconds, ..opts.clone() }, q, &evaluator, (any, below), &mut out)? && steady == Some(true));
             } else if q.trade && q.tiers.is_some() {
                 out.proven = [false; 3];
+            }
+            if q.trade && q.apart && out.proven[0] {
+                let seconds = if opts.seconds > 0.0 { (opts.seconds - begun.elapsed().as_secs_f64()).max(0.01) } else { 0.0 };
+                let (gone, order) = apart_plan.as_ref().ok_or("alternates need their plan")?;
+                let mut legality = Legality::new(&prepared.model.mounts)?;
+                legality.settle();
+                if !gone.is_empty() {
+                    legality.forbid(gone);
+                }
+                // A slot all of whose choices Max's search dropped is not in the order: it goes right after its host.
+                let at = |path: &str| order.iter().position(|x| x == path);
+                let mut own: Vec<usize> = (0..legality.groups.len()).collect();
+                own.sort_by_key(|&g| {
+                    let path = legality.groups[g].path.as_str();
+                    let host = path.match_indices('/').rev().find_map(|(end, _)| at(&path[..end]));
+                    at(path).map_or((host.map_or(0, |h| h + 1), 0, path.len()), |k| (k + 1, 1, 0))
+                });
+                legality.reorder(&own);
+                let (symmetry, packages) = reduce(&legality, true);
+                bounder.eval.limits = limits.clone();
+                eprintln!("alternates: prepared {:.1} s", begun.elapsed().as_secs_f64());
+                alternates_steady = trade_alternates(&prepared, &mut bounder, &legality, Options { seconds, symmetry, packages, dive_depth: legality.groups.len() / 2, ..opts.clone() }, q, &evaluator, budget, &mut out, &mut carry)?;
             }
             limits = bounder.eval.limits.clone();
             if let (Some(a), Some(max)) = (quick_alternates, &out.max) {
@@ -697,7 +735,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
                 let free = Bounder::new(&prepared, &legality, evaluator(own, objective.clone())?, budget)?;
                 quick_rows = quick_alternates_search(&prepared, &mut bounder, &free, &legality, Options { seconds, ..opts }, q, a, differ, (max, out.proven[0]))?;
             }
-            (out, json!({"stat": q.stat, "limit": limit, "none_below": below, "alternates_complete": quick_rows.1, "steadiest": steady}))
+            (out, json!({"stat": q.stat, "limit": limit, "none_below": below, "alternates_complete": quick_rows.1, "steadiest": steady, "alternates_steadiest": alternates_steady}))
         }
     };
     let checkpoint = match (flag(args, "--checkpoint"), out.saved.take()) {
@@ -716,8 +754,9 @@ fn solve(args: &[String]) -> Result<i32, String> {
         _ => None,
     };
     let label = |proven: bool| if proven { "certified" } else { "best_found" };
+    let top = alternates || request.quick.as_ref().is_some_and(|q| q.trade && q.apart);
     let mut results = Vec::new();
-    for (name, row, proven) in solver::search::labels(alternates).into_iter().zip([&out.max, &out.min, &out.balanced]).zip(out.proven).map(|((n, r), p)| (n, r, p)) {
+    for (name, row, proven) in solver::search::labels(top).into_iter().zip([&out.max, &out.min, &out.balanced]).zip(out.proven).map(|((n, r), p)| (n, r, p)) {
         if let Some(r) = row {
             let mut j = row_json(&prepared, r);
             if limits.any() {
@@ -754,7 +793,7 @@ fn solve(args: &[String]) -> Result<i32, String> {
         };
         (json!(bound), gap.map_or(Value::Null, |g| json!(g.max(0.0))))
     };
-    let phase_names = if alternates { ["maximum", "alternate1", "alternate2"] } else { ["maximum", "minimum", "balanced"] };
+    let phase_names = if top { ["maximum", "alternate1", "alternate2"] } else { ["maximum", "minimum", "balanced"] };
     let phases: Vec<Value> = phase_names.iter().zip(&out.stats).zip(out.proven).enumerate()
         .map(|(i, ((name, s), proven))| {
             let (bound, gap) = gap(i);
@@ -925,8 +964,22 @@ const GOAL_PRECISION: f64 = 1.002;
 /// The first bold goal is halfway (in ln) to this share of the first build's, and the nodes one may take: speed only.
 const BOLDEST: f64 = 0.5;
 const BOLD_NODES: u64 = 500;
+/// The first goal asked of an alternate is this much above the greatest one proven to have no build: speed only.
+const FIRST_REACH: f64 = 1.2;
 /// Balanced is certified when no price between Min's and Max's has a build that does better by over 3% of its trade.
 const TIER_PRECISION: f64 = 1.03;
+
+/// What one `trade_search` leaves the next over some of the same builds: true of all of them, so of any part of them.
+#[derive(Default)]
+struct Carry {
+    /// No build has less recoil, and none a lower goal.
+    foot: f64,
+    none: f64,
+    /// Builds found within the limits, with their stat.
+    seen: Vec<(solver::tune::Row, f64)>,
+    /// The bounds of the trade, their goal and the tree: only for a search of the same decisions.
+    bounds: Option<(Bounder, Arc<std::sync::atomic::AtomicU64>, solver::search::Tree)>,
+}
 
 /// The build with the least felt recoil times `q.stat` within the limits, then the least recoil (exact at `q.precision` 1):
 /// a first build, then searches over all recoils from a proven foot to the cap, each for a
@@ -936,7 +989,7 @@ const TIER_PRECISION: f64 = 1.03;
 /// Returns the outcome, that build's stat and the greatest goal value proven to have no build below it. The row carries
 /// Lowest Recoil's loss and handling.
 fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options, q: &QuickSpec,
-    evaluator: &dyn Fn(Limits, solver::objective::Objective) -> Result<Evaluator, String>, budget: f64, known: Option<(solver::search::Outcome, f64, f64)>, steady: &mut Option<bool>, show: bool) -> Result<(solver::search::Outcome, f64, f64), String> {
+    evaluator: &dyn Fn(Limits, solver::objective::Objective) -> Result<Evaluator, String>, budget: f64, known: Option<(solver::search::Outcome, f64, f64)>, steady: &mut Option<bool>, carry: &mut Carry, show: Option<&str>) -> Result<(solver::search::Outcome, f64, f64), String> {
     let i = b.eval.limits.stats.iter().position(|s| s.id == q.stat && !s.minimum).ok_or("quick needs a stat limit on its stat, lower is better")?;
     let cap = b.eval.limits.recoil_max.ok_or("a trade needs a recoil cap")?;
     if !(q.precision >= 1.0) || !opts.max_only || opts.resume.is_some() || q.alternates.is_some() || b.eval.weights != solver::scorer::default_weights(&p.model.perceived) {
@@ -947,28 +1000,41 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     let over = || STOP_ASKED.load(AtomicOrdering::SeqCst) || opts.seconds > 0.0 && started.elapsed().as_secs_f64() >= opts.seconds;
     let any = b.eval.limits.stats[i].limit;
     // A first build, and a recoil no build is below: the foot.
+    let carried = carry.foot > 0.0;
+    let nearest = carry.seen.iter().filter(|(r, _)| opts.apart.as_ref().is_none_or(|a| a.takes(&p.model.mounts, &r.config)))
+        .min_by(|a, b| (a.0.loss.sqrt() * a.1).total_cmp(&(b.0.loss.sqrt() * b.1))).cloned();
     let (mut out, begun) = match known {
         Some((o, value, below)) => (o, Some((value, below))),
+        None if carried => (solver::search::Outcome { max_lower: carry.foot, ..Default::default() }, Some((any, carry.none))),
         None => (Search::new(p, b, legality, Options { first: true, dive_depth: 0, seconds: left(), ..opts.clone() }).run()?, None),
     };
     clear_own_stop(&opts);
-    let Some(mut best) = out.max.take() else {
-        let below = if out.proven[0] { any } else { 0.0 };
-        out.proven[0] = false;
-        return Ok((out, any, below));
-    };
-    let mut value = match begun { Some((value, _)) => value, None => limited_value(p, b, i, &best)? };
     let goal_of = |loss: f64, pace: f64| loss.sqrt() * pace;
-    let found_line = |row: &solver::tune::Row| if show && opts.hook_every > 0.0 {
-        println!("{}", json!({"found": solver::search::row_json(row), "label": "Max"}));
+    // Every build within the limits has a goal below this.
+    let ceiling = goal_of(cap, any) * 1.001;
+    let mut best = match (nearest, out.max.take()) {
+        (Some((row, value)), _) => Some((row, value)),
+        (_, Some(row)) => {
+            let value = match begun { Some((value, _)) => value, None => limited_value(p, b, i, &row)? };
+            Some((row, value))
+        }
+        _ if carried => None,
+        _ => {
+            let below = if out.proven[0] { any } else { 0.0 };
+            out.proven[0] = false;
+            return Ok((out, any, below));
+        }
     };
-    found_line(&best);
+    let found_line = |row: &solver::tune::Row| if let (Some(label), true) = (show, opts.hook_every > 0.0) {
+        println!("{}", json!({"found": solver::search::row_json(row), "label": label, "held": false}));
+    };
+    if let Some((row, _)) = &best { found_line(row) }
     let specs = [format!("trade:{}", q.stat), "perceivedRecoil".into()].map(|stat| solver::objective::TermSpec { stat, direction: "lower".into() });
-    let goal = Arc::new(std::sync::atomic::AtomicU64::new(goal_of(best.loss, value).to_bits()));
+    let goal = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let mut eval = evaluator(b.eval.limits.clone(), solver::objective::Objective::parse(p, &specs)?)?;
     let stock = eval.objective.stock_primary;
     let foot_of = |o: &solver::search::Outcome, row: f64| if o.proven[0] { row } else { o.open_bound[0].unwrap_or(0.0).min(row) };
-    let mut foot = if begun.is_some() { out.max_lower } else { foot_of(&out, best.loss) };
+    let mut foot = if begun.is_some() { out.max_lower } else { foot_of(&out, best.as_ref().map_or(0.0, |x| x.0.loss)) };
     if begun.is_none() && foot < cap * 1e-3 {
         // The first bound says little, so find the least recoil itself.
         let least = Search::new(p, b, legality, Options { seconds: left(), ..opts.clone() }).run()?;
@@ -978,8 +1044,11 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     if !(foot > 0.0) { return Err("a trade needs a least recoil above 0".into()); }
     let foot = foot.min(cap);
     eval.best_so_far = Some(solver::boxeval::BestSoFar { stat: i, goal: goal.clone(), loss_floor: Some(foot), precision: GOAL_PRECISION, line: None });
-    let mut one = Bounder::new(p, legality, eval, budget)?;
-    eprintln!("trade: least recoil at least {foot:.4}, first goal {:.4} {:.1} s", goal_of(best.loss, value), started.elapsed().as_secs_f64());
+    let (mut one, goal, mut tree) = match carry.bounds.take() {
+        Some(kept) => kept,
+        None => (Bounder::new(p, legality, eval, budget)?, goal, Default::default()),
+    };
+    eprintln!("trade: least recoil at least {foot:.4}, first goal {:.4} {:.1} s", best.as_ref().map_or(ceiling, |x| goal_of(x.0.loss, x.1)), started.elapsed().as_secs_f64());
     // A found build with Lowest Recoil's own loss and handling, and its stat.
     let rescored = |b: &Bounder, r: solver::tune::Row| -> Result<(solver::tune::Row, f64), String> {
         let (mounted, _) = p.graph.mount(&p.model.mounts, &r.config)?;
@@ -988,8 +1057,11 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         let value = limited_value(p, b, i, &r)?;
         Ok((r, value))
     };
-    // What every question so far has shown, so none is asked twice.
-    let mut tree = solver::search::Tree::default();
+    // `tree`: what every question so far has shown, so none is asked twice. One from a better result helps only when that
+    // search settled this trade too: else the goals are higher, and nearly every closed branch opens again.
+    if best.as_ref().is_none_or(|x| carry.none < goal_of(x.0.loss, x.1) / TRADE_STEP * (1.0 - 1e-12)) {
+        tree = solver::search::Tree::default();
+    }
     // Builds at or below a goal: `first` ends at the first one, else the search ends with the best. The outcome is the
     // search's own, None when a leap found the build. `most`: give up after so many nodes.
     let mut search = |one: &mut Bounder, cap: f64, from: f64, precision: f64, first: bool, seconds: f64, most: Option<u64>| {
@@ -1028,7 +1100,30 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
     let mut nodes = out.total_nodes;
     let mut none = begun.map_or(0.0, |x| x.1);
     let wide = q.precision.max(TRADE_STEP);
+    // No build that differs enough was seen: ask ever further above what is proven to have none.
+    let mut reach = FIRST_REACH;
+    while best.is_none() && !over() && none < ceiling {
+        let aim = (none * reach).min(ceiling);
+        reach *= reach;
+        let (found, o) = search(&mut one, cap, aim * GOAL_PRECISION, GOAL_PRECISION, true, left(), None)?;
+        if o.as_ref().is_some_and(|o| o.proven[0] && o.max.is_none()) && found.is_none() {
+            none = aim;
+        }
+        nodes += o.map_or(0, |o| o.total_nodes);
+        best = found.map(|r| rescored(b, r)).transpose()?;
+        eprintln!("trade: first at most {aim:.3}: {} {nodes} nodes {:.1} s", if best.is_some() { "found" } else { "none" }, started.elapsed().as_secs_f64());
+    }
+    let Some((mut best, mut value)) = best else {
+        out.interrupted = none < ceiling;
+        clear_own_stop(&opts);
+        return Ok((out, any, if none < ceiling { 0.0 } else { any }));
+    };
+    found_line(&best);
+    let mut seen = vec![(best.clone(), value)];
     let mut low = goal_of(best.loss, value) * if begun.is_none() { BOLDEST } else { 1.0 };
+    if carried {
+        low = none;
+    }
     while !over() {
         let high = goal_of(best.loss, value);
         if none >= high / wide * (1.0 - 1e-12) {
@@ -1045,6 +1140,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         let result = if let Some(r) = found {
             (best, value) = rescored(b, r)?;
             found_line(&best);
+            seen.push((best.clone(), value));
             "found"
         } else {
             low = low.max(aim);
@@ -1096,6 +1192,7 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
             let result = if let Some(r) = found {
                 (best, value) = rescored(b, r)?;
                 found_line(&best);
+                seen.push((best.clone(), value));
                 "found"
             } else if o.is_some_and(|o| o.proven[0]) {
                 "none"
@@ -1119,8 +1216,71 @@ fn trade_search(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Option
         *steady = Some(proven);
     }
     b.eval.set_limit(i, value);
+    (carry.foot, carry.none, carry.bounds) = (foot, below, Some((one, goal, tree)));
+    carry.seen.append(&mut seen);
     out.max = Some(best);
     Ok((out, value, below))
+}
+
+/// A finished result of a trade: a stop keeps it as it is (builder/wasm-solver.mjs).
+fn held_line(opts: &Options, label: &str, row: Option<&solver::tune::Row>, steady: Option<bool>) {
+    if let (Some(row), true) = (row, opts.hook_every > 0.0) {
+        let mut j = solver::search::row_json(row);
+        (j["status"], j["steadiest"]) = (json!("certified"), json!(steady == Some(true)));
+        println!("{}", json!({"found": j, "label": label, "held": true}));
+    }
+}
+
+/// All-Round's alternates (Operations), up to two, in the places of Min and Balanced: each what the preset picks among the builds
+/// that differ enough from every better result (`Options::apart`); proof in `pruning_proofs.md`, "All-Round alternates". `carry`:
+/// what Max's search left. Returns whether each one's tie-break is proven.
+#[allow(clippy::too_many_arguments)]
+fn trade_alternates(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options, q: &QuickSpec,
+    evaluator: &dyn Fn(Limits, solver::objective::Objective) -> Result<Evaluator, String>, budget: f64, out: &mut solver::search::Outcome, carry: &mut Carry) -> Result<Vec<bool>, String> {
+    let started = std::time::Instant::now();
+    let i = b.eval.limits.stats.iter().position(|s| s.id == q.stat && !s.minimum).ok_or("quick needs a stat limit on its stat")?;
+    let any = b.eval.limits.stats[i].limit;
+    let differ = || solver::differ::Differ::new(&p.model.mounts, legality);
+    let mut from = vec![differ()?.known_signature(&p.model.mounts, &out.max.as_ref().ok_or("alternates need Max")?.config)?];
+    let mut steadiest = Vec::new();
+    (out.proven, out.interrupted) = ([true, false, false], true);
+    // `b` only scores builds. Max's bounds are over other decisions.
+    carry.bounds = None;
+    for place in 1..3 {
+        let left = if opts.seconds > 0.0 { opts.seconds - started.elapsed().as_secs_f64() } else { 0.0 };
+        if STOP_ASKED.load(AtomicOrdering::SeqCst) || opts.seconds > 0.0 && left <= 0.01 {
+            return Ok(steadiest);
+        }
+        let label = solver::search::labels(true)[place];
+        // An open first alternate leaves the second open too, so the first gets most of the time.
+        let seconds = if place == 1 { 0.8 * left } else { left };
+        let apart = Some(Arc::new(solver::differ::Apart { differ: differ()?, from: from.clone() }));
+        b.eval.set_limit(i, any);
+        let mut steady = None;
+        let (o, _, below) = trade_search(p, b, legality, Options { apart, seconds, ..opts.clone() }, q, evaluator, budget, None, &mut steady, carry, Some(label))?;
+        eprintln!("alternates: {label} {:.1} s", started.elapsed().as_secs_f64());
+        out.total_nodes += o.total_nodes;
+        out.proven[place] = o.proven[0];
+        let Some(row) = o.max else {
+            if below >= any {
+                // Nothing differs enough, so a later place is empty too.
+                out.proven = [true; 3];
+                out.interrupted = false;
+            }
+            return Ok(steadiest);
+        };
+        from.push(differ()?.config_signature(&row.config));
+        steadiest.push(steady == Some(true));
+        if o.proven[0] {
+            held_line(&opts, label, Some(&row), steady);
+        }
+        *(if place == 1 { &mut out.min } else { &mut out.balanced }) = Some(row);
+        if !o.proven[0] {
+            return Ok(steadiest);
+        }
+    }
+    out.interrupted = false;
+    Ok(steadiest)
 }
 
 /// All-Round's Min and Balanced (Detonation), added to the proven `out.max`; proof in `pruning_proofs.md`, "All-Round by price".
@@ -1139,7 +1299,6 @@ fn trade_tiers(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options
         println!("{}", json!({"found": solver::search::row_json(row), "label": label, "held": true}));
     };
     let max = out.max.clone().ok_or("tiers need Max")?;
-    show("Max", &max);
     b.eval.set_limit(i, any);
     out.proven = [true, false, false];
     out.interrupted = true;
@@ -1155,12 +1314,12 @@ fn trade_tiers(p: &Prepared, b: &mut Bounder, legality: &Legality, opts: Options
     fast.stats[i].limit = most;
     let at = |price: f64, limits: &Limits| Bounder::new(p, legality, evaluator(limits.clone(), solver::objective::Objective::recoil())?, price);
     // The best trade for this money: (outcome, its goal, the goal nothing is below, tie-break proven).
-    let trade = QuickSpec { stat: q.stat.clone(), precision: q.precision, pairs: q.pairs, single: false, trade: true, steady: None, tiers: None, alternates: None };
+    let trade = QuickSpec { stat: q.stat.clone(), precision: q.precision, pairs: q.pairs, single: false, trade: true, steady: None, tiers: None, apart: false, alternates: None };
     let mut nodes = 0;
     let mut solve = |price: f64, limits: &Limits, q: &QuickSpec, known: Option<(solver::search::Outcome, f64, f64)>| -> Result<_, String> {
         let mut steady = None;
         clear_own_stop(&opts);
-        let (o, value, below) = trade_search(p, &mut at(price, limits)?, legality, Options { seconds: left(), ..opts.clone() }, q, evaluator, price, known, &mut steady, false)?;
+        let (o, value, below) = trade_search(p, &mut at(price, limits)?, legality, Options { seconds: left(), ..opts.clone() }, q, evaluator, price, known, &mut steady, &mut Carry::default(), None)?;
         clear_own_stop(&opts);
         nodes += o.total_nodes;
         let goal = o.max.as_ref().map_or(f64::INFINITY, |r| r.loss.sqrt() * value);

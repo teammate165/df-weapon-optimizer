@@ -189,7 +189,7 @@ export function handleWorkerMessage(data, post) {
  * (they finished before the stop) keep their certified rows; the rest are Best found. */
 export function stoppedResult(model, solverRequest, hook) {
   const progress = hook?.hook ?? null;
-  const names = solverRequest.alternates ? ['maximum', 'alternate1', 'alternate2'] : ['maximum', 'minimum', 'balanced'];
+  const names = solverRequest.alternates || solverRequest.quick?.apart ? ['maximum', 'alternate1', 'alternate2'] : ['maximum', 'minimum', 'balanced'];
   const proves = names.filter((name, i) => hook?.proven?.[i] !== true);
   // Operations proves its three results together, so its open phase is the first result not proven yet. The hook's
   // bound covers every open node, so it bounds Max; an alternate may still come from a parked one and gets none.
@@ -229,12 +229,15 @@ export function solveWasm({module, model, solverRequest, seconds = 0, hookMs = 2
       fn(value);
     };
     // A quick search's latest builds may come from finished steps, which the current step's hook does not list.
+    const labels = ['Max', ...(solverRequest.quick?.apart ? ['Alternate 1', 'Alternate 2'] : ['Min', 'Balanced'])];
     const stop = () => finish(resolve, stoppedResult(model, solverRequest, found.size ? {hook: last?.hook,
-      results: [...found].map(([label, row]) => ({...row, label, status: 'best_found'}))} : last));
+      proven: labels.map(label => found.get(label)?.status === 'certified'),
+      results: [...found].map(([label, row]) => ({...row, label}))} : last));
     worker.onmessage = ({data}) => {
-      // An alternate counts once finished: only then does its line carry the limits it was held to.
+      // A trade says on each line whether the result is finished (`held`: certified, or Detonation's). The quick build's alternates
+      // count once finished: only then does their line carry the limits they were held to.
       if (data.type === 'hook' && data.line.found) {
-        if (data.line.label === 'Max' || data.line.found.held) found.set(data.line.label, data.line.found);
+        if (data.line.label === 'Max' || data.line.found.held || 'held' in data.line) found.set(data.line.label, {...data.line.found, status: data.line.held && data.line.found.status || 'best_found'});
       }
       else if (data.type === 'hook') {
         last = data.line;

@@ -277,6 +277,7 @@ pub struct PhaseStats {
     pub parked: u64,
 }
 
+#[derive(Default)]
 pub struct Outcome {
     pub max: Option<Row>,
     pub min: Option<Row>,
@@ -2238,7 +2239,8 @@ fn progress_line(g: &Shared, pool: &Pool, elapsed: f64, done: bool, prev: &mut (
     let bound_key = if g.stage == Stage::Balanced { "ub" } else { "lb" };
     format!(
         "{{\"t\":{elapsed:.1},\"ph\":\"{}\",\"inc\":{},\"{bound_key}\":{},\"gap\":{},\"n\":{n},\"nps\":{},\"fr\":{},\"pk\":{},\"act\":{},\"df\":{}{}}}",
-        stage_name(g.stage),
+        // The quick build's and All-Round's alternates count as that phase too.
+        if g.apart.is_some() { "top" } else { stage_name(g.stage) },
         num(inc),
         num(bound),
         num(gap.map(|x| x.max(0.0))),
