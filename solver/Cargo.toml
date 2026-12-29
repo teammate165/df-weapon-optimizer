@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["rust"]
+members = ["rust", "lean"]
 
 [profile.release]
 debug = 1

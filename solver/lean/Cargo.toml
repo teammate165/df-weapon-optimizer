@@ -1,0 +1,14 @@
+[package]
+name = "lean"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Lean attachment solver: same model and request in, same result out as solver/rust"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+# The comparison test (tests/old.rs) reads the old solver; both go when it does.
+[dev-dependencies]
+solver = { path = "../rust" }
