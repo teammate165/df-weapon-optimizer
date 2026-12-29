@@ -22,7 +22,7 @@ Known gaps left by finished items:
 
 ## Client validation (Global/Garena)
 
-- [ ] **All-Round in Operations: up to 3 builds** (user, 2026-12-22 and 2026-12-29): merged into `source` 2026-12-29, not released. 121 of 121 cases certified with Max unchanged, worst 25.3 s. Next (user): find all three in one search, as Low Recoil does; in progress on `teammate165/all-round-alternates`. Then release on request.
+- [ ] **All-Round in Operations: up to 3 builds** (user, 2026-12-22 and 2026-12-29): merged into `source` 2026-12-29, not released. One solver call finds all three: 121 of 121 cases certified with Max unchanged, 328 s in place of 432, worst 20.2 s ([numbers](docs/optimization/rust_cpu_speed.md#all-rounds-three-builds-in-one-call-2026-12-29)). Left: release on request. `solver.wasm` is 2.5 KB under its size limit, so the next solver change may need room.
 - [ ] **All-Round preset** (the default goal since 2026-12-28, user): the best trade of felt recoil for speed, and of the near-best builds the steadiest ([design](docs/superpowers/specs/2026-12-28-all-round-design.md), [results](docs/research/2026-12-27-one-search.md), [earlier tests](docs/research/2026-12-27-acceptable-recoil.md)). Bolt actions and the bow get the Low Recoil result. Every gun it covers proves the trade and the tie-break in WebAssembly in 30 s in all three modes. Left: the SCAR-H in Warfare with a locked sight ([handoff](docs/handoff.md)).
 
 ## Done

@@ -8,7 +8,9 @@
 
 ## Next action
 
-The All-Round alternates are merged into `source` but not released: releasing needs the user's approval. After 03:00 UTC on 2026-12-30, check the price Worker's smaller history batches against its TODO item.
+All-Round's three Operations builds, found in one solver call, are merged into `source` but not released: releasing needs the user's approval. After 03:00 UTC on 2026-12-30, check the price Worker's smaller history batches against its TODO item.
+
+The merged code passed `verify_rust`, the suites and `bench_wasm --all-round`. At release, take the new standing baselines (`bench_wasm --accept`, also with `--all-round`).
 
 ## Then
 
