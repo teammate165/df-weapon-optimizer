@@ -214,7 +214,7 @@ def remove(target, force=False, dry_run=False, log=print, discard_ignored=False)
     if remaining:
         raise Refused('Links remain; the worktree was not removed:\n  ' + '\n  '.join(remaining))
     # Run git from the primary checkout: a process whose cwd is inside the worktree blocks its deletion.
-    removal = git(['worktree', 'remove', *(['--force'] if force or dirty else []), target], primary, check=False)
+    removal = git(['-c', 'core.longpaths=true', 'worktree', 'remove', *(['--force'] if force or dirty else []), target], primary, check=False)
     git(['worktree', 'prune'], primary)
     if removal.returncode and any(norm(path) == norm(target) for path, _ in worktrees(primary)[1:]):
         raise Refused(f'git worktree remove failed in {primary}:\n{removal.stderr.strip()}')

@@ -22,7 +22,7 @@ Two more guardrails:
 - Stylesheet (builder/style.css): colours are tokens, so a hex literal belongs in :root; and @media uses only
   the shared CSS_WIDTHS and CSS_HEIGHTS breakpoints.
 - Translation function: a builder/ module that imports `t` from ui/i18n.js may not declare another `t`.
-- Retired terms (--staged only): a doc line a commit adds may not use a name GLOSSARY.md retired, unless the line
+- Retired terms: a doc line added since HEAD may not use a name GLOSSARY.md retired, unless the line
   says it is history (HISTORY_WORDS). Dated records and archives (HISTORY_DOCS) are exempt.
 - Doc paths: a Markdown path under docs/ named in code must exist (doc_path_errors).
 - Registered tests: every tests/*.mjs, *.cjs and *.py is named in tools/run_tests.py or listed in
@@ -200,8 +200,8 @@ def retired_term_errors(diff):
     return errors
 
 
-def staged_docs_diff():
-    return subprocess.run(['git', '-c', 'core.quotePath=false', 'diff', '--cached', '-U0', '--no-color', '--no-ext-diff',
+def docs_diff(staged):
+    return subprocess.run(['git', '-c', 'core.quotePath=false', 'diff', '--cached' if staged else 'HEAD', '-U0', '--no-color', '--no-ext-diff',
                            '--src-prefix=a/', '--dst-prefix=b/', '--diff-filter=ACMR', '--', '*.md'],
                           cwd=ROOT, capture_output=True, check=True).stdout.decode('utf-8', 'replace')
 
@@ -232,6 +232,7 @@ UNLISTED_TESTS = {
     'native_oracle.mjs': 'run by tools/verify_rust.mjs (sharded) and tools/run_sweep.py',
     'rust_bounds.mjs': 'run by tools/verify_rust.mjs',
     'rust_impossible_limits.mjs': 'run by tools/verify_rust.mjs',
+    'trade_tree.mjs': 'run by hand after a solver change (solver-experiment skill)',
     'random_trades.mjs': 'run by hand against an older solver (solver-experiment skill)',
     'special_effects.mjs': 'run by test_special_effects.py',
     'timed_recoil.mjs': 'run by test_recoil_generator.py',
@@ -263,7 +264,7 @@ def main():
     limit_errors = (word_limit_errors() + weapon_case_errors(names, args.staged) + todo_budget_errors(args.staged)
                     + unregistered_test_errors(args.staged) + missing_doc_paths(args.staged) + css_errors(read('builder/style.css', args.staged))
                     + [error for name in names if name.startswith('builder/') for error in shadowed_t_errors(name, read(name, args.staged))]
-                    + (retired_term_errors(staged_docs_diff()) if args.staged else []))
+                    + retired_term_errors(docs_diff(args.staged)))
     for error in errors:
         print(error, file=sys.stderr)
     for error in limit_errors:

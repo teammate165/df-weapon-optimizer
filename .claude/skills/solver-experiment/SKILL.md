@@ -20,7 +20,7 @@ Standing rules: the Rust solver's certificates are the reference for certificati
    - **Other weights:** the same on the default weapons with `--weights default,pattern,camera,kick`.
    - **The site's Quick search:** `--quick --weapons all`.
    - **Custom objectives:** `--objectives grid --seconds 10`, when the idea touches them or pins.
-   - **All-Round:** `node tests/random_trades.mjs --control <control exe>` with several `--seed`s at once, when the idea touches `priced.rs`, a shared bound or `trade_search`.
+   - **All-Round:** `node tests/random_trades.mjs --control <control exe>` with several `--seed`s at once, when the idea touches `priced.rs`, a shared bound or `trade_search`; and `node tests/trade_tree.mjs` for `trade_search` or `Tree`.
    - **A changed bound:** `tests/rust_bounds.mjs` as its header says, `--raise` included. Answer the [soundness checklist](../../../docs/optimization/pruning_proofs.md#checklist-for-a-new-bound-pin-or-pruning-rule) and add the argument to `pruning_proofs.md`.
    - **Last:** `python tools/run_tests.py --changed <control sha>`: `verify_rust` leaves out tests such as `quick_build`.
 

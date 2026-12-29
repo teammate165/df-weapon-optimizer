@@ -28,6 +28,7 @@ import json
 import re
 import argparse
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -188,6 +189,8 @@ def run(args, default_data):
     gates = []
     if args.changed:
         jobs, gates = changed_jobs(jobs, args.changed)
+    if split_unbuilt(jobs)[1]:
+        build_solver()
     jobs, not_run = split_unbuilt(jobs)
     if not_run:
         stamp = None
@@ -209,6 +212,13 @@ def is_current(binary):
     """Built since the last solver edit? A locked solver.exe once kept its old build through a day of edits."""
     sources = [*(ROOT / 'solver/rust/src').rglob('*.rs'), ROOT / 'solver/Cargo.lock']
     return binary.exists() and binary.stat().st_mtime >= max(path.stat().st_mtime for path in sources)
+
+
+def build_solver():
+    """Build the solver the tests are about to run; a failed build prints why and leaves them NOT RUN."""
+    if cargo := shutil.which('cargo'):
+        print('building the solver: its source changed since the last build', flush=True)
+        subprocess.run([cargo, 'build', '--release', '--quiet', '--manifest-path', 'solver/Cargo.toml'], cwd=ROOT)
 
 
 def split_unbuilt(jobs):
@@ -277,6 +287,8 @@ def gates_for(changed):
     if solver or any(path == 'tools/all_round.mjs' or path.startswith('tools/rust') for path in changed):
         gates.append('node tools/bench_wasm.mjs --all-round')
         gates.append('node tests/random_trades.mjs --control <old binary>')
+    if solver:
+        gates.append('node tests/trade_tree.mjs')
     if gates and not solver and not {'tools/all_round.mjs', 'tools/quick_build.mjs'} & set(changed):
         gates.insert(0, 'node tools/same_model.mjs --ref <base> (a PASS replaces diff_rust, bench_wasm and random_trades, unless solveAndCheck or its helpers in rust_core.mjs changed)')
     browser_tests = {f'tests/{name}.cjs' for chain in BROWSER for name in chain}

@@ -88,6 +88,15 @@ class RemoveWorktreeTest(unittest.TestCase):
         self.assertEqual(snapshot(self.precious), self.before)
         self.assertIn('ignore local inputs', git(self.repo, 'log', '--oneline', 'work'))  # branch kept
 
+    def test_paths_over_the_windows_limit_go_too(self):
+        deep = str(self.worktree / '.scratch' / ('a' * 120) / ('b' * 120))
+        deep = '\\\\?\\' + deep if os.name == 'nt' else deep
+        os.makedirs(deep)
+        with open(os.path.join(deep, 'log.txt'), 'w') as file:
+            file.write('log')
+        remove_worktree.remove(self.worktree, force=True, log=lambda _: None)
+        self.assertFalse(os.path.lexists(self.worktree))
+
     def test_dry_run_changes_nothing(self):
         make_dir_link(self.precious, self.worktree / 'link')
         links = remove_worktree.remove(self.worktree, dry_run=True, log=lambda _: None)

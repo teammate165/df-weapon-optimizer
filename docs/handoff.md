@@ -1,16 +1,14 @@
-# Handoff: faster solver and site cleanup are live (2026-12-29)
+# Handoff: All-Round's three Operations builds are live (2026-12-29)
 
 ## State
 
-- **Live site:** source `dd08edd` (Pages `43ff1e9`), verified. The solver's cheaper memory takes the same search node for node; on the site engine All-Round in Detonation takes 261 instead of 533 s over 120 cases, worst gun 25.7 to 16.2 s, everything certified. The stock part's row is named and `builder/app.js` is split.
+- **Live site:** source `7b4f37d` (Pages `c383d14`), verified. All-Round in Operations shows Max and up to two alternates, found in one solver call: 121 cases in 327 s, worst 20.1 s, everything certified.
 - **Live price Worker:** deployed 2026-12-28 21:32 UTC from `8ff2c9c`; the user keeps it. Refreshes took at most 9 ms of CPU in the first 3 hours (limit 10); the daily history save took up to 27, and asks 12 items a run in place of 45 since the redeploy of 2026-12-29 04:19 UTC.
-- Local copies: `.scratch/rust/rel-2.exe` and `.wasm` are the released solver, the control for the next change; the standing benchmark baseline is its.
+- Local copies: `.scratch/rust/rel-3.exe` and `.wasm` are the released solver, the control for the next change; the `bench_wasm` baselines are its. The All-Round agent's report and measurements are in `.scratch/all-round-20261229/`.
 
 ## Next action
 
-All-Round's three Operations builds, found in one solver call, are merged into `source` but not released: releasing needs the user's approval. After 03:00 UTC on 2026-12-30, check the price Worker's smaller history batches against its TODO item.
-
-The merged code passed `verify_rust`, the suites and `bench_wasm --all-round`. At release, take the new standing baselines (`bench_wasm --accept`, also with `--all-round`).
+After 03:00 UTC on 2026-12-30, check the price Worker's smaller history batches against its TODO item.
 
 ## Then
 
@@ -23,7 +21,6 @@ The merged code passed `verify_rust`, the suites and `bench_wasm --all-round`. A
 - The priced bound is still most of a hard solve. A dead end's cause read from the bound's own prices would be nearly free, for at most 28% of its time, but needs its own proof.
 - Warfare with a Holographic Sight locked: the SCAR-H's tie-break stayed open at 30 s on 2026-12-28; not rerun with the new solver. The same for the M700 with a Whirlwind kit locked in WebAssembly.
 - Burst and single fire stop at 44% of own stock recoil: assumed, not played.
-- After any change to `trade_search`, run All-Round with `ACCEL_CHECK_TREE=1`: no line may say `TREE VIOLATION`.
 
 ## Evidence
 

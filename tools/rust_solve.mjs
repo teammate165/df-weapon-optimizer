@@ -123,7 +123,7 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
   if (resume) args.push('--resume', resume);
   if (progress || onProgress) args.push('--progress', '--progress-seconds', String(progressSeconds));
   // Diagnostics asked for through ACCEL_* variables always show.
-  const onLog = progress || Object.keys(process.env).some(key => key.startsWith('ACCEL_') && key !== 'ACCEL_SCRATCH') ? chunk => { process.stderr.write(chunk); log?.(chunk); } : log;
+  const onLog = !log && (progress || Object.keys(process.env).some(key => key.startsWith('ACCEL_') && key !== 'ACCEL_SCRATCH')) ? chunk => process.stderr.write(chunk) : log;
   const report = onProgress ?? (progress ? row => console.error(JSON.stringify(row)) : undefined);
   let wallMs;
   const solve = async (request, limit, isQuick) => {

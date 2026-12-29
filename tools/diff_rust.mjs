@@ -4,8 +4,9 @@
 //
 //   node tools/diff_rust.mjs --control <exe> [--binary <exe>] [--data <export>/data]
 //        [--weapons <id,id>|bench|all] [--modes bd,sol,mp] [--weights default,pattern,camera,kick,...]
-//        [--quick] [--limits adsTime:-4%,adsTime:-10%] [--seconds 30] [--concurrency 4] [--out <summary.json>]
+//        [--quick] [--limits adsTime:-4%,adsTime:-10%] [--seconds 30] [--concurrency 4] [--threads <all>] [--out <summary.json>]
 //
+// --threads is the most solver threads used at once, all cases together: lower it when sharing the machine.
 // --control is the build before the change (copy it to .scratch/rust/control-<sha>.exe before rebuilding);
 // --binary defaults to solver/target/release. --weapons bench (default) takes the benchmark file's weapons; all
 // takes every weapon in the export except the Compound Bow (no recoil). Weight sets by name:
@@ -39,10 +40,10 @@ import {SHARED_SUPPRESSORS} from './timed_recoil.mjs';
 
 const usage = `node tools/diff_rust.mjs --control <exe> [--binary <exe>] [--data <dir>] [--weapons <ids>|bench|all]
   [--modes bd] [--weights default,pattern,camera,kick | --objectives grid|<name,...>|'<json list>'] [--seconds 30]
-  [--quick] [--limits adsTime:-4%,...] [--concurrency 4] [--out <json>]`;
+  [--quick] [--limits adsTime:-4%,...] [--concurrency 4] [--threads <all>] [--out <json>]`;
 const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['quick'], defaults: {control: undefined, binary: DEFAULT_BINARY,
   data: undefined, weapons: 'bench', modes: undefined, weights: undefined, seconds: '30',
-  concurrency: '4', out: undefined, objectives: undefined, limits: undefined}});
+  concurrency: '4', threads: String(cpus().length), out: undefined, objectives: undefined, limits: undefined}});
 if (!flags.control) fail('Missing --control <exe>', usage);
 if (flags.quick && flags.objectives) fail('--quick is for Low Recoil, not --objectives', usage);
 flags.modes ??= flags.quick ? 'sol' : 'bd';
@@ -102,8 +103,8 @@ async function quickFacts(out, {weapon, mode}) {
     pace: detailedStatValues(pack, mode, modules.curves.o(pack, row.config, mode), row.tunes ?? {}, modules, undefined, ['aimPace']).aimPace};
 }
 
-const concurrency = Math.max(1, Number(flags.concurrency));
-const threads = Math.max(1, Math.floor(cpus().length / concurrency));
+const total = Math.max(1, Number(flags.threads) || fail('--threads must be a number', usage));
+const concurrency = Math.min(total, Math.max(1, Number(flags.concurrency))), threads = Math.floor(total / concurrency);
 const seconds = Number(flags.seconds);
 const banned = {forbidden_item_ids: SHARED_SUPPRESSORS};
 const unlimited = weaponList().flatMap(weapon => flags.modes.split(',').flatMap(mode => objectiveSets
@@ -199,7 +200,7 @@ await Promise.all(Array.from({length: Math.min(concurrency, cases.length)}, asyn
 // A case near the cutoff can be lost to machine load alone.
 for (const row of rows.filter(r => r.outcome === 'lost')) {
   const sides = [];
-  for (const binary of [flags.control, flags.binary]) sides.push(await side(row, resolve(binary), 3 * seconds, cpus().length));
+  for (const binary of [flags.control, flags.binary]) sides.push(await side(row, resolve(binary), 3 * seconds, total));
   [row.control, row.treatment] = sides;
   row.outcome = outcome(...sides);
   console.log(`rerun alone: ${row.outcome} ${row.weapon} ${row.mode} ${row.set}: control ${sides[0].wall_s.toFixed(1)} s, treatment ${sides[1].wall_s.toFixed(1)} s`);

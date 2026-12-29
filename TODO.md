@@ -22,13 +22,14 @@ Known gaps left by finished items:
 
 ## Client validation (Global/Garena)
 
-- [ ] **All-Round in Operations: up to 3 builds** (user, 2026-12-22 and 2026-12-29): merged into `source` 2026-12-29, not released. One solver call finds all three: 121 of 121 cases certified with Max unchanged, 328 s in place of 432, worst 20.2 s ([numbers](docs/optimization/rust_cpu_speed.md#all-rounds-three-builds-in-one-call-2026-12-29)). Left: release on request. `solver.wasm` is 2.5 KB under its size limit, so the next solver change may need room.
+- [ ] **With the next solver change:** move All-Round's search (`trade_search`, `trade_alternates`, `trade_tiers`, `Carry`) from `main.rs` into its own file, a plain move: reading `main.rs` was 18% of what the last solver agent read. `solver.wasm` is 2.5 KB under its size limit, so that change may need to free room.
 - [ ] **All-Round preset** (the default goal since 2026-12-28, user): the best trade of felt recoil for speed, and of the near-best builds the steadiest ([design](docs/superpowers/specs/2026-12-28-all-round-design.md), [results](docs/research/2026-12-27-one-search.md), [earlier tests](docs/research/2026-12-27-acceptable-recoil.md)). Bolt actions and the bow get the Low Recoil result. Every gun it covers proves the trade and the tie-break in WebAssembly in 30 s in all three modes. Left: the SCAR-H in Warfare with a locked sight ([handoff](docs/handoff.md)).
 
 ## Done
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **All-Round in Operations: up to 3 builds** (user; released 2026-12-29): one solver call, 121 of 121 cases certified with Max unchanged, 328 s in place of 432, worst 20.2 s. [Numbers](docs/optimization/rust_cpu_speed.md#all-rounds-three-builds-in-one-call-2026-12-29)
 - [x] **Attachment meta analysis updated** (2026-12-29): all 2,092 results certified, prices of that morning. Detonation income, kill pay and kill classes are carried over from the same client version. Local: `.scratch/meta-20261229/report.md`.
 - [x] **Faster solver: every idea of the handoff has a verdict** (released 2026-12-29): cheaper memory takes All-Round in Detonation on the site engine from 533 to 259 s, worst gun 25.7 to 16.2 s, same proofs. Two halves and dead ends do not pay. [Numbers](docs/optimization/rust_cpu_speed.md#cheap-memory-2026-12-29)
 - [x] **Stock part named on its row, `app.js` split** (released 2026-12-29): results and saved builds are in `builder/results.js` and `builder/saved-builds-window.js`.

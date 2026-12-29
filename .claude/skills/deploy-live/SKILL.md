@@ -47,7 +47,8 @@ Finish the deploy once asked. Unrelated dirty files are not a reason to stop: co
    ```
 8. **Watch the Pages workflow.** `gh run list --branch main --limit 1`, then `gh run watch <id>`. A "couldn't find the uploaded artifact" failure is a known GitHub flake: `gh run rerun <id> --failed`.
 9. **Verify live.** Compare `https://teammate165.github.io/df-weapon-optimizer/release.json` with the export's `release.json`, then rerun `node tests/github_pages.cjs` with `STATIC_SITE_URL` set to the live URL. Done when both match and pass.
-10. **Clean up.** Stop the step 5 preview server (it runs from this checkout, so teardown cannot attribute it), then `python tools/worker_workspace.py teardown <dir> --force` for both `.scratch/pages-release-$sha` and `.scratch/src-$sha`: it stops processes running inside them, unlinks any junction, then removes the worktree. Never `git worktree remove --force` or `rm -rf` (both follow junctions).
+10. **Renew the control, when `solver/` changed.** Later solver work is measured against what is live: copy the source worktree's `solver.exe` and the export's `solver.wasm` to `.scratch/rust/rel-<n+1>.exe` and `.wasm`, then, with nothing else running, `node tools/bench_wasm.mjs --all-round --accept` and `node tools/bench_wasm.mjs --accept`. Done when `docs/handoff.md` names the new `rel-` pair.
+11. **Clean up.** Stop the step 5 preview server (it runs from this checkout, so teardown cannot attribute it), then `python tools/worker_workspace.py teardown <dir> --force` for both `.scratch/pages-release-$sha` and `.scratch/src-$sha`: it stops processes running inside them, unlinks any junction, then removes the worktree. Never `git worktree remove --force` or `rm -rf` (both follow junctions).
 
 ## Report
 
