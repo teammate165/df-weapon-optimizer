@@ -22,7 +22,7 @@ Rules worked out from the results, not read from the client (**inferred**):
 
 Each file is asked for up to three times, 8 s at most each. A part whose picture never comes is left out without a note and asked for again at the next change. Without the gun's own picture, the stock photo is shown and labeled; click, Enter or Space tries again. While loading, only the loading indicator shows. A newer preview is never replaced by an older one that finishes late.
 
-Weapon and attachment cards use the game's own item photos from Tencent's playerhub, a different set of images.
+Attachment cards use the client's own item pictures (`UI/UIIcon/ItemIcon_RTI`, named by `ItemIconPath` in `CommonItemAssets_Weapon`), written by the same importer as `icon-<part>.webp`. The table names no picture for 8 selectable parts (2026-12-29); `RuntimeIconTool.lua` suggests the game draws those live. Six of them, and weapon cards, use the photos on Tencent's playerhub, a different set of images; the two ammo types it lacks (`unavailable-portraits.json`) are drawn from their models.
 
 ## Checks
 

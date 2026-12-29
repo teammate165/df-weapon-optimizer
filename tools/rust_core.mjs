@@ -356,8 +356,9 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
   const searchComplete = out.search_complete !== false && !out.interrupted;
   if (!results.length) {
     results.push({label: 'Max', status: searchComplete ? 'not_found' : 'unresolved',
-      reason: searchComplete ? 'No qualifying build exists in the modeled ordinary domain.'
-        : 'The search stopped before a qualifying ordinary build was found.'});
+      reason: !searchComplete ? 'The search stopped before it found a build.'
+        : mode === 'sol' ? 'Raise the budget, or drop a kept slot, exclusion, must-have or limit.'
+        : 'Drop a kept slot, exclusion, must-have or limit.'});
   }
   const solver = {...converted.solver, infeasible: searchComplete && !converted.results.length};
   return {weapon_id: pack.entryId ?? pack.weaponId, mode, preset: out.objective ? 'custom' : 'recoil', search_method: 'rust', weights,

@@ -23,7 +23,7 @@ const familyOf = new Map(Object.entries({
 export function alternatesNote(found, complete) {
   return complete
     ? `No ${found ? 'third' : 'other'} build within these limits differs in ${MIN_DIFFERENCE} or more main parts.`
-    : `No ${found ? 'second' : ''} alternate that differs in ${MIN_DIFFERENCE} or more main parts was found.`.replace('  ', ' ');
+    : `The search ended before it found ${found ? 'a second alternate' : 'an alternate'} that differs in ${MIN_DIFFERENCE} or more main parts.`;
 }
 
 /** `costs`: price by item id in this mode (`shop.partCosts` in Detonation, else `prices`). */

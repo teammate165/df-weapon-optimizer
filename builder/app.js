@@ -1,4 +1,4 @@
-import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded} from './generate-run.mjs';
+import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost} from './generate-run.mjs';
 import {createClient} from './deployment.js';
 import {createFindBuild} from './find-build.js';
 import {createGunWindow} from './gun-window.js';
@@ -6,7 +6,7 @@ import {imageLoaded,prepareImageCache} from './image-loading.js';
 import {createResults} from './results.js';
 import {createSavedBuildsWindow} from './saved-builds-window.js';
 import {decodeBuildCode,parseBuildCode} from './build-code.js';
-import {slotIcons} from './assets/slot-icons.js';
+import {partIcons,slotIcons} from './assets/slot-icons.js';
 import {portraits} from './assets/portraits.js';
 import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js';
 import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js';
@@ -92,7 +92,7 @@ function pane(value){document.querySelector('.workspace').dataset.pane=value;sho
 function tab(value){clearPreview();state.tab=value;for(const id of ['builder','optimizer']){$(`${id}-panel`).hidden=id!==value;$(`${id}-tab`).setAttribute('aria-selected',String(id===value));$(`${id}-tab`).tabIndex=id===value?0:-1;}if(state.model){renderTuning();renderStats();drawGraph();updateActions();if(value==='optimizer')findBuild.render();}if(value==='optimizer')pane('parts');}
 for(const id of ['builder','optimizer']){$(`${id}-tab`).onclick=()=>tab(id);$(`${id}-tab`).onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?'builder':e.key==='End'?'optimizer':id==='builder'?'optimizer':'builder';tab(next);$(`${next}-tab`).focus();}};}
 bindToggleGroup(document.querySelectorAll('.slot-groups [data-slot-group]'),'slotGroup',group=>{$('gun-canvas').dataset.slotGroup=group;});
-function asset(id){if(Object.hasOwn(portraits,id)&&portraits[id]===null)return null;const source=state.model?.display?.[id]?.imagePath??portraits[id];return source?new URL(source,'https://dfttk.com/').href:`https://playerhub.df.qq.com/playerhub/60004/object/${encodeURIComponent(id)}.png`;}
+function asset(id){if(partIcons.has(id))return new URL(`./assets/weapon-pictures/icon-${id}.webp`,import.meta.url).href;if(Object.hasOwn(portraits,id)&&portraits[id]===null)return null;const source=state.model?.display?.[id]?.imagePath??portraits[id];return source?new URL(source,'https://dfttk.com/').href:`https://playerhub.df.qq.com/playerhub/60004/object/${encodeURIComponent(id)}.png`;}
 function slotIcon(label){const s=label.toLowerCase();let path='M12 3 21 8v9l-9 5-9-5V8Z M8 10h8v6H8Z';if(s.includes('grip'))path='M7 3h11v5h-3l-2 13H7l2-13H7Z';else if(s.includes('stock'))path='M3 7h7l5-3h6v16h-4l-7-7H3Z M6 7v6';else if(s.includes('barrel')||s.includes('muzzle'))path='M2 9h17v6H2Z M19 7h3v10h-3 M6 9v6 M9 9v6';else if(s.includes('mag'))path='M7 3h10v8l3 8-8 3-4-10Z M10 7h4 M11 11h4 M12 15l4-1';else if(s.includes('optic')||s.includes('sight'))path='M4 7h16v9H4Z M4 7C0 7 0 16 4 16 M20 7c4 0 4 9 0 9 M9 16v4h7v-4 M8 4v3 M15 4v3';else if(s.includes('rail')||s.includes('patch'))path='M3 9h18v6H3Z M5 5v4 M9 5v4 M13 5v4 M17 5v4 M5 15v4 M9 15v4 M13 15v4 M17 15v4';return `<svg class="fallback-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`;}
 const rarityClass=id=>({'红':'red','橙':'red','金':'red','紫':'purple','蓝':'blue','绿':'green'}[state.model?.display?.[id]?.rarityId]??'');
 function portrait(id,fallback='—',socketId,eager=true){
@@ -332,15 +332,30 @@ function updateActions(){
  $('excluded-count').title=[...forbiddenParts].map(name).join(', ');
  $('clear-optimizer-constraints').hidden=!state.locks.size&&!forbiddenParts.size;
  $('clear-optimizer-constraints').disabled=state.busy;
- showConflict();updateOptimizerSummaries();
+ updateOptimizerSummaries();
 }
 // A part both kept and excluded stops every search: say so where either was pressed and above the search button, with the ways out.
 function showConflict(){
  const picked=findBuild.keeps(),rows=keptAndExcluded(state.config,state.model.build,new Set([...state.locks,...picked]),forbiddenParts);
+ const say=(id,text)=>{const html=text&&`<p><strong>${esc(text)}</strong></p>`,box=$(id);box.hidden=!html;if(box.dataset.shown!==html)box.innerHTML=box.dataset.shown=html;};
+ say('budget-conflict',overBudget());say('size-conflict',findBuild.sizeClash());
  for(const box of document.querySelectorAll('[data-conflict]')){
-  box.hidden=!rows.length;
-  box.innerHTML=rows.map(({slotPath,itemId})=>`<p><strong>${esc(t('{part} is both kept and excluded.',{part:name(itemId)}))}</strong> ${esc(t('No search can start until you change one of them.'))}</p><div class="action-row">${picked.includes(slotPath)?'':`<button type="button" data-release="${esc(slotPath)}">${esc(t('Stop keeping it'))}</button>`}<button type="button" data-allow="${esc(itemId)}">${esc(t('Allow again'))}</button></div>`).join('');
+  const html=rows.map(({slotPath,itemId})=>`<p><strong>${esc(t('{part} is both kept and excluded.',{part:name(itemId)}))}</strong></p><div class="action-row">${picked.includes(slotPath)?'':`<button type="button" data-release="${esc(slotPath)}">${esc(t('Stop keeping it'))}</button>`}<button type="button" data-allow="${esc(itemId)}">${esc(t('Allow again'))}</button></div>`).join('');
+  box.hidden=!html;
+  if(box.dataset.shown!==html)box.innerHTML=box.dataset.shown=html; // unchanged buttons stay, or a press on one would be lost
  }
+}
+// The kept parts and must-haves alone cost more than the budget: said before a search that could only fail.
+function overBudget(){
+ const mode=$('mode').value,gun=state.catalog.weapons.find(w=>w.id===$('weapon').value);
+ const budget=mode==='sol'?Number($('budget-0').value):mode==='bd'?gun.tier?.gunsmithLimit:NaN,price=mode==='sol'?gun.price:0;
+ if(!Number.isFinite(budget)||!Number.isFinite(price))return '';
+ let rules;try{rules=findBuild.rules();}catch{return '';} // a pick that contradicts a kept part has its own message
+ const parts=leastCost(state.config,state.model.build,new Set([...state.locks,...rules.keep]),{costs:mode==='bd'?state.catalog.shop.partCosts:state.catalog.prices,
+  needs:[rules.one_of,suppressedOnly()&&state.model.suppressor_parts].filter(Boolean),forbiddenParts});
+ if(!parts||price+parts<=budget)return '';
+ const amounts={cost:fmt(price+parts,0),budget:fmt(budget,0)};
+ return mode==='sol'?t('The gun and your picks cost at least {cost}. Your budget is {budget}.',amounts):t('Your picks cost at least {cost}. The mod budget is {budget}.',amounts);
 }
 document.addEventListener('click',event=>{
  const button=event.target.closest('[data-release],[data-allow]');if(!button||state.busy)return;
@@ -651,6 +666,7 @@ const goalName=()=>t(presetTemplates[selectedPreset()].title);
 // What the search will do, above the button; what is set under More options, on its closed row; the picks, over the results.
 function updateOptimizerSummaries(){
  if(!state.model)return;
+ showConflict();
  const minimums=['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').length,limits=$('limit-rows').children.length;
  $('more-summary').textContent=[minimums+limits&&plural(minimums+limits,'{n} stat limit','{n} stat limits'),state.locks.size&&plural(state.locks.size,'{n} slot kept','{n} slots kept'),forbiddenParts.size&&plural(forbiddenParts.size,'{n} part excluded','{n} parts excluded')].filter(Boolean).join(', ');
  const {long,short}=findBuild.says();

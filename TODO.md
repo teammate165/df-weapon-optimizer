@@ -8,7 +8,7 @@ A source-model match and a client measurement establish different things. Code i
 ## Now
 
 Known gaps left by finished items:
-- Site, 30 s on one core: every weapon certifies. With the solver released 2026-12-29 the slowest is the M4A1 in Detonation, 16 s on this PC, so a computer half as fast can still leave it *Best found*. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
+- Site, 30 s on one core: every weapon certifies. In All-Round, Operations, the SVCH is the slowest, 18.5 s on this PC. With 120,000 to 200,000 for attachments, CAR-15, K416, M16A4 and M4A1 can leave the second alternate *Best found*. The user allows at most 4 cores, only if one core cannot do it (2026-12-26).
 - **Price Worker, CPU time:** refreshes take at most 9 ms of the free plan's 10 since 2026-12-29 (was 10 to 20). The daily history save took 9 to 27 ms; since 04:19 UTC that day it asks 12 items a run in place of 45, not yet measured live (it next runs just after 00:00 UTC) ([numbers](docs/mechanics/catalog_sync_and_prices.md#price-worker-cpu-time-2026-12-29)). Done when a day of `node cloudflare/logs.mjs --runs --minutes 1440 --limit 2000` shows every run under 10 ms and no `exceededCpu`.
 - Restricted Zone and Resonant 2 Integral Stocks are held untunable for now (user, 2026-12-28): the game stopped calibrating them though its tables still allow it. After a game update, check in game. If it works again, undoing is one edit: drop them from `untunable` in `data/pack_extras.json`, then rebuild the export and `verify_rust --accept` (4 benchmark certificates move back). [Evidence](docs/mechanics/game_client_weapon_mechanics.md#integral-stocks-and-bow-sights-cannot-be-calibrated-2026-12-28)
 - Two-sided ±5% limits (only the recoil research script asks for them): 7 of the 18 M4A1 cases stay *Best found* at 10 s. Kick lower, kick higher, pattern V higher and pattern lower ([causes](docs/sweeps/rust_profile_stalls.md#2026-12-26-later-exact-shake-values-and-tied-tails)); closed by the user 2026-12-26.
@@ -18,19 +18,20 @@ Known gaps left by finished items:
 
 ## Next
 
-- [ ] **Lean solver rewrite** (user, 2026-12-29): one bound, one question type, one copy of the score formula. Done when `replay_questions` and `diff_rust` show 0 lost and 0 different against today's solver, and `bench_wasm` loses no certificate. [Principles, numbers, plan](docs/research/2026-12-29-lean-solver-rewrite.md)
+- [ ] **Remove the old solver** (`solver/rust`, built as `solver-old`, and `solver/lean/tests/old.rs`) once the new one has served as the control for a while.
 - [ ] **Leaderboard button** (user, 2026-12-29): rank every gun by one unusual target, such as [felt recoil](docs/research/2026-12-24-weapon-recoil-ceiling.md), [hip spread](docs/research/2026-12-12-lowest-max-hip-spread.md) or [sprint to fire](docs/research/2026-12-27-sprint-to-fire.md). Done when a script builds the lists under the current scoring, each names mode, version and *certified* or *Best found*, and a click opens that build.
 - [ ] **Make the site workflow more intuitive** (user, 2026-12-28; live since 2026-12-29). Left: a speaker's review of the Vietnamese and Chinese page texts (59 items have no client name in them); check in game that tier colours match.
 
 ## Client validation (Global/Garena)
 
-- [ ] **With the next solver change:** move All-Round's search (`trade_search`, `trade_alternates`, `trade_tiers`, `Carry`) from `main.rs` into its own file, a plain move: reading `main.rs` was 18% of what the last solver agent read. `solver.wasm` is 2.5 KB under its size limit, so that change may need to free room.
 - [ ] **All-Round preset** (the default goal since 2026-12-28, user): the best trade of felt recoil for speed, and of the near-best builds the steadiest ([design](docs/superpowers/specs/2026-12-28-all-round-design.md), [results](docs/research/2026-12-27-one-search.md), [earlier tests](docs/research/2026-12-27-acceptable-recoil.md)). Bolt actions and the bow get the Low Recoil result. Every gun it covers proves the trade and the tie-break in WebAssembly in 30 s in all three modes. Left: the SCAR-H in Warfare with a locked sight ([handoff](docs/handoff.md)).
 
 ## Done
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Lean solver rewrite** (user; released 2026-12-29): 1,158 recorded questions, 0 different, 0 lost; All-Round on the site engine 295 s in place of 334. [Principles, numbers](docs/research/2026-12-29-lean-solver-rewrite.md)
+- [x] **Warnings before a search, card pictures** (user; released 2026-12-29): picks over the budget, a magazine size a kept slot rules out, plain words when no build fits; attachment cards show the game's own pictures.
 - [x] **Weapon pictures from the game client** (user; released 2026-12-29): every gun and part, slot icons and the mannequin come from the client's models, nothing from dfttk.com. [How](docs/builder/weapon_composition.md)
 - [x] **Fire rates, pictures, saves, warnings** (user, 2026-12-29): firing schedules show both rates, fire-rate parts combine in any order, lost pictures are asked for again, saves take under half the cookie space, and a part both kept and excluded says so.
 - [x] **All-Round in Operations: up to 3 builds** (user; released 2026-12-29): one solver call, 121 of 121 cases certified with Max unchanged, 328 s in place of 432, worst 20.2 s. [Numbers](docs/optimization/rust_cpu_speed.md#all-rounds-three-builds-in-one-call-2026-12-29)

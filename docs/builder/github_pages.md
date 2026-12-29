@@ -41,7 +41,7 @@ Weapon JSON is approximately 62 MB in total, loaded one weapon at a time.
 
 The only image files are the pictures drawn from the game client
 (`assets/weapon-pictures`, about 30 MB; [how](weapon_composition.md)): weapon parts,
-slot icons and the recoil mannequin. Item portraits load from Tencent's playerhub.
+slot icons and the recoil mannequin. Attachment pictures are the client's too; weapon photos and a few parts load from Tencent's playerhub.
 External images and Google fonts require network access. Image loading can fail
 if the source removes files or restricts embedding. Existing portrait fallbacks
 remain available. Browser cookies store saved builds per origin and browser;

@@ -73,6 +73,7 @@ function pageTexts() {
   assert(labels.includes('Max') && labels.includes('Alternate 2'));
   add(labels);
   const claims = strings(core.match(/ALL_ROUND_CLAIMS = [\s\S]*?;/)[0].replaceAll('${MARGIN}', '3%'), /`([^`]*)`/g);
+  add(strings(core.match(/reason: !searchComplete[\s\S]*?\}/)[0], new RegExp(`[?:]\\s*(?:${literal})`, 'g')));
   add(['Proven optimal', 'Best found', ...claims.map(claim => 'Certified: ' + claim)]);
   add(strings(core + read('tools/quick_build.mjs'), new RegExp(`(?:note|\\?|:)[ =:]*(?:${literal})`, 'g')).filter(text => /^Max is /.test(text)));
   for (const found of [0, 1]) for (const complete of [true, false]) add(alternatesNote(found, complete));

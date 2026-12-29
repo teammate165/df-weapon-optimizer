@@ -239,6 +239,60 @@ const checks = {
     assert.equal(await page.$$eval('.slot-tile.locked', tiles => tiles.length), 0);
   },
 
+  async 'kept parts over the budget are said before the search'({open}) {
+    const page = await open(), warning = page.locator('#budget-conflict');
+    await page.click('[data-mode="sol"]:visible');
+    await settled(page);
+    await page.click('#builder-tab');
+    await page.click('[data-slot="2/6"]');
+    await page.dblclick('#parts-list :nth-child(2 of [data-part])');
+    await page.waitForSelector('[data-slot="2/6"].mounted');
+    await ready(page);
+    if (await page.getAttribute('#keep-slot', 'aria-pressed') !== 'true') await page.click('#keep-slot');
+    await page.click('#optimizer-tab');
+    await page.fill('#budget-0', '100000000');
+    assert(await warning.isHidden());
+    await page.fill('#budget-0', '1000');
+    assert.match(await warning.textContent(), /cost at least [\d,]+\. Your budget is 1,000\./);
+    // The amount named is enough: at it the warning goes.
+    const least = (await warning.textContent()).match(/at least ([\d,]+)/)[1].replaceAll(',', '');
+    await page.fill('#budget-0', least);
+    assert(await warning.isHidden());
+    await page.fill('#budget-0', String(least - 1));
+    assert(await warning.isVisible());
+  },
+
+  async 'a magazine size that the kept slot rules out is said before the search'({open}) {
+    const page = await open(), warning = page.locator('#size-conflict');
+    await settled(page);
+    await page.click('#size-options [data-size="45"]');
+    assert(await warning.isHidden());
+    await page.click('#builder-tab');
+    await page.click('[data-slot="5"]');
+    await page.click('#keep-slot');
+    await page.click('#optimizer-tab');
+    assert.match(await warning.textContent(), /^45 rounds won't fit while you keep: Magazine\.$/);
+    assert.match((await nextSearch(page)).error, /45 rounds won't fit/);
+    await page.click('#size-options [data-size="30"]');
+    assert(await warning.isHidden());
+  },
+
+  async 'a search without a build says what to loosen'({open}) {
+    const page = await open();
+    await page.click('[data-mode="sol"]:visible');
+    await settled(page);
+    // One credit less than the gun with its cheapest suppressor, at the page's own (live) prices.
+    await page.click('[data-rule="require-suppressor"] [data-on="1"]');
+    await page.fill('#budget-0', '1');
+    const least = (await page.textContent('#budget-conflict')).match(/at least ([\d,]+)/)[1].replaceAll(',', '');
+    await page.fill('#budget-0', String(least - 1));
+    await page.click('#generate');
+    await page.waitForFunction(() => /No matching build/.test(document.querySelector('#results').textContent), null, {timeout: 60000});
+    const said = await page.textContent('#results');
+    assert.match(said, /Raise the budget, or drop a kept slot/);
+    assert.doesNotMatch(said, /this is the Low Recoil result|modeled/);
+  },
+
   async 'the gun picture survives lost images'({open}) {
     const seen = new Map(), status = page => page.waitForFunction(() => { const {status} = document.querySelector('#gun-assembly').dataset; return status !== 'loading' && status; }, null, {timeout: 60000}).then(value => value.jsonValue());
     let lose = (url, tries) => tries === 1;

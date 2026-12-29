@@ -87,7 +87,7 @@ await Promise.all(['MP5', 'AKM', 'Vector'].map(async name => {
   assert(out.results.length < 3 || out.results.slice(1).some(row => row.status === 'best_found'));
   assert(out.results.slice(1).every(row => row.replay === 'identical'));
   assert.deepEqual([out.exit, out.interrupted, out.all_round.alternates], [2, true, false]);
-  if (out.results.length < 3) assert.match(out.alternates_note, /was found\.$/);
+  if (out.results.length < 3) assert.match(out.alternates_note, /^The search ended before it found/);
   console.log(`K416 stopped: ${out.results.map(row => `${row.label} ${row.status}`).join(', ')}`);
 }
 // Detonation: Min and Balanced. No cheaper build meets the limits at stock speed, and All-Round's own pick at other prices is no better value.
