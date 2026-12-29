@@ -3,12 +3,12 @@
 ## State
 
 - **Live site:** source `dd08edd` (Pages `43ff1e9`), verified. The solver's cheaper memory takes the same search node for node; on the site engine All-Round in Detonation takes 261 instead of 533 s over 120 cases, worst gun 25.7 to 16.2 s, everything certified. The stock part's row is named and `builder/app.js` is split.
-- **Live price Worker:** deployed 2026-12-28 21:32 UTC from `8ff2c9c`; the user keeps it. Refreshes took at most 9 ms of CPU in the first 3 hours (limit 10); the daily history save took up to 27.
+- **Live price Worker:** deployed 2026-12-28 21:32 UTC from `8ff2c9c`; the user keeps it. Refreshes took at most 9 ms of CPU in the first 3 hours (limit 10); the daily history save took up to 27, and asks 12 items a run in place of 45 since the redeploy of 2026-12-29 04:19 UTC.
 - Local copies: `.scratch/rust/rel-2.exe` and `.wasm` are the released solver, the control for the next change; the standing benchmark baseline is its.
 
 ## Next action
 
-Make the price Worker's history batches smaller (`saveHistory` in `cloudflare/dfapi-worker.js`). Stop when its TODO item's test passes. Deploying it needs the user's approval.
+Review and merge the All-Round alternates (branch `teammate165/all-round-alternates`, ticket in `.scratch/tickets/`). Stop if a gun's Max changed. Releasing needs the user's approval. Then, after 03:00 UTC on 2026-12-30, check the price Worker's smaller history batches against its TODO item.
 
 ## Then
 
