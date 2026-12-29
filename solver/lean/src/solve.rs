@@ -277,7 +277,7 @@ pub fn solve(q: &Question, clock: Clock, options: &Options) -> Result<bool, Stri
     let begun = Instant::now();
     let reporter = RefCell::new(Reporter { options: (options.progress, options.hook), last: (begun, begun), nodes: 0, rows: false });
     let phase = Cell::new(0);
-    let watch = |s: &Search| reporter.borrow_mut().look(s, phase.get(), apart);
+    let watch = |s: &Search| reporter.borrow_mut().look(s, phase.get(), apart || s.apart.is_some());
     let report = Report { watch: &watch, hook: options.hook > 0.0 };
     let levels = prepared.b.levels.count;
     let mut out = match &r.quick {

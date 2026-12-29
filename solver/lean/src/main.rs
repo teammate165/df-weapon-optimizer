@@ -108,7 +108,11 @@ static STOP: OnceLock<Arc<AtomicBool>> = OnceLock::new();
 #[cfg(windows)]
 fn stop_on_ctrl_c() {
     unsafe extern "system" fn handler(kind: u32) -> i32 {
-        i32::from(kind <= 1 && STOP.get().is_some_and(|stop| !stop.swap(true, Relaxed)))
+        let first = kind <= 1 && STOP.get().is_some_and(|stop| !stop.swap(true, Relaxed));
+        if first {
+            eprintln!("solver: stop requested (Ctrl+C); finishing with Best found results");
+        }
+        i32::from(first)
     }
     unsafe extern "system" {
         fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> i32>, add: i32) -> i32;

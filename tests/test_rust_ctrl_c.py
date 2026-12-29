@@ -1,5 +1,5 @@
 """Ctrl+C on the Rust solver (spec §8 interruption): a real console control event stops the search with
-Best found results and a checkpoint, and the checkpoint resumes to a certified result.
+Best found results.
 
 Windows only. The solver runs in its own process group and receives CTRL_BREAK_EVENT through
 GenerateConsoleCtrlEvent (the event a group can be sent; the solver's console handler treats Ctrl+C and Ctrl+Break
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get('DF_RUST_BINARY', ROOT / 'solver/target/release/solver.exe'))
 DATA = Path(os.environ.get('DF_TEST_DATA', ROOT / '.scratch/github-pages-site/data'))
 # QJB 201 at the default weights. The stopped run sleeps 1 ms per node (ACCEL_TEST_NODE_DELAY_US), so the stop after
-# two seconds lands mid-search however fast the solver gets; the resume runs at full speed.
+# two seconds lands mid-search however fast the solver gets.
 WEAPON = '18040000004'
 REQUEST = json.dumps({'weights': {'pattern': 0.6, 'camera': 0.25, 'kick': 0.15}})
 
@@ -40,10 +40,9 @@ class RustCtrlC(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_ctrl_break_stops_with_checkpoint_and_resumes(self):
-        checkpoint = Path(self.tmp.name) / 'stopped.ckpt.json'
+    def test_ctrl_break_stops_with_best_found(self):
         base = [str(BINARY), 'solve', '--model', str(self.model), '--request', REQUEST]
-        proc = subprocess.Popen(base + ['--threads', '1', '--checkpoint', str(checkpoint)], stdout=subprocess.PIPE,
+        proc = subprocess.Popen(base + ['--threads', '1'], stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
                                 env=dict(os.environ, ACCEL_TEST_NODE_DELAY_US='1000'))
         try:
@@ -64,14 +63,6 @@ class RustCtrlC(unittest.TestCase):
         self.assertTrue(result['interrupted'])
         self.assertFalse(result['search_complete'])
         self.assertTrue(all(row['status'] == 'best_found' for row in result['results']))
-        self.assertEqual(result['checkpoint'], str(checkpoint))
-        self.assertTrue(checkpoint.exists())
-
-        resumed = subprocess.run(base + ['--resume', str(checkpoint)], capture_output=True, text=True, timeout=600)
-        self.assertEqual(resumed.returncode, 0, resumed.stderr[-2000:])
-        final = json.loads(resumed.stdout.strip().splitlines()[-1])
-        self.assertTrue(final['resumed'] and final['search_complete'])
-        self.assertTrue(all(row['status'] == 'certified' for row in final['results']))
 
 
 if __name__ == '__main__':

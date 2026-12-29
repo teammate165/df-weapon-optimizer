@@ -17,7 +17,7 @@ use crate::tune::{self, best_tuning, compare_rows, Aim, Row, Tuning};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::{Relaxed, SeqCst}};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Closed nodes kept for later goals; past it the next goal starts from the root instead.
@@ -31,6 +31,12 @@ const ASK_ANYWAY: u32 = 16;
 const TUNE_BUDGET: u64 = 8_000;
 /// `Request::hasty`: a core at the very edge of its goal takes tunings without end (8f2bce38: 12 times the question's usual time).
 const HASTE: u64 = 8_000;
+/// For tests (`ACCEL_TEST_NODE_DELAY_US`): sleep so long per node, so that a stop lands in the middle of a search.
+fn test_delay() -> Option<Duration> {
+    static DELAY: OnceLock<Option<Duration>> = OnceLock::new();
+    *DELAY.get_or_init(|| std::env::var("ACCEL_TEST_NODE_DELAY_US").ok()?.parse().ok().map(Duration::from_micros))
+}
+
 /// Tries of `complete`.
 const STEPS: u32 = 256;
 /// Tuning bounds spent on a core per test of `Priced::split`: it costs little where it does not help (S12K).
@@ -1189,6 +1195,9 @@ impl<'a> Search<'a> {
         self.sync();
         self.stopped |= self.tune.stopped || self.clock.over() || self.most.is_some_and(|m| self.nodes() >= m);
         (self.report.watch)(self);
+        if let Some(delay) = test_delay() {
+            std::thread::sleep(delay);
+        }
         self.stopped
     }
 
