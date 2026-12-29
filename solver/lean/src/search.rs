@@ -16,10 +16,9 @@ use crate::tables::Bits;
 use crate::tune::{self, best_tuning, compare_rows, Aim, Row, Tuning};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
-use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::{Relaxed, SeqCst}};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 /// Closed nodes kept for later goals; past it the next goal starts from the root instead.
 const KEEP: usize = 1 << 21;
@@ -35,12 +34,17 @@ const STEPS: u32 = 256;
 /// Tuning bounds spent on a core per test of `Priced::split`: it costs little where it does not help (S12K).
 const SPLIT_SHARE: u64 = 80;
 
+/// A question that is not done after this long gets the other threads.
+const ALONE: Duration = Duration::from_millis(2);
+
 /// What does not change from one goal to the next.
 pub struct Space<'a> {
     pub p: &'a Prepared,
     pub legality: &'a Legality,
     pub symmetry: Symmetry,
     pub packages: Option<Packages>,
+    /// Threads a search may use.
+    pub threads: usize,
 }
 
 impl Space<'_> {
@@ -97,7 +101,7 @@ pub struct Node {
     /// Its pinned tuning ran out of budget: it waits until nothing else is open.
     pub deferred: bool,
     /// Choices of open slots that no build this goal wants can hold (`Priced::refutes`).
-    ban: Rc<Vec<u64>>,
+    ban: Arc<Vec<u64>>,
     /// Choices of the next slot that lie below other nodes.
     pub elsewhere: u64,
     /// How far from its limits the best mix stays: a trade's order (`Priced::room`).
@@ -112,7 +116,7 @@ impl Node {
 
     /// For any other question: only which builds it stands for.
     pub fn bare(self) -> Node {
-        let ban = Rc::new(vec![0; self.assign.len()]);
+        let ban = Arc::new(vec![0; self.assign.len()]);
         Node { deferred: self.depth == self.assign.len(), loss: 0.0, tail: Tail::from_slice(&[0.0; 2]), pinned: false, ban, room: 0.0, ..self }
     }
 }
@@ -240,6 +244,78 @@ fn spread(rows: &HashMap<(u64, Signature), Row>, apart: usize) -> [Option<(&Sign
     out
 }
 
+type Known<T> = Arc<Mutex<HashMap<Vec<usize>, T>>>;
+
+/// What the threads of a search share. Each is a `Search` of its own, with this pool in place of its own open nodes. A thread takes
+/// up the others' rows only between two nodes (`Search::sync`), so what a proof counts on does not move under it.
+struct Crew {
+    pool: Mutex<Pool>,
+    wake: Condvar,
+    /// Open nodes, and threads that wait for one.
+    open: AtomicUsize,
+    idle: AtomicUsize,
+    /// Nodes of all threads.
+    nodes: AtomicU64,
+    /// Every row that was news to its finder, in order; `news`: how many.
+    rows: Mutex<Vec<Row>>,
+    news: AtomicUsize,
+    /// A thread is out of time, has the first row asked for, or failed: all end, and their nodes stay open.
+    stop: Arc<AtomicBool>,
+    /// The keys of the nodes at hand, for `least_open`.
+    held: Vec<AtomicU64>,
+}
+
+struct Pool {
+    open: BinaryHeap<Entry>,
+    waiting: BinaryHeap<Entry>,
+    pushed: u64,
+    /// Threads with a node at hand, which may still open others.
+    busy: usize,
+}
+
+impl Crew {
+    /// The next node for a thread; None: nothing is open and none can come, or all end.
+    fn take(&self, id: usize) -> Option<Entry> {
+        let mut pool = self.pool.lock().unwrap();
+        loop {
+            if self.stop.load(SeqCst) {
+                return None;
+            }
+            if let Some(e) = pool.open.pop().or_else(|| pool.waiting.pop()) {
+                pool.busy += 1;
+                self.open.fetch_sub(1, Relaxed);
+                self.held[id].store(e.key.0.to_bits(), Relaxed);
+                return Some(e);
+            }
+            if pool.busy == 0 {
+                return None;
+            }
+            self.idle.fetch_add(1, Relaxed);
+            pool = self.wake.wait(pool).unwrap();
+            self.idle.fetch_sub(1, Relaxed);
+        }
+    }
+
+    /// The thread is done with its node: what it left open is in the pool.
+    fn put_down(&self, id: usize) {
+        let mut pool = self.pool.lock().unwrap();
+        pool.busy -= 1;
+        self.held[id].store(f64::INFINITY.to_bits(), Relaxed);
+        if pool.busy == 0 {
+            self.wake.notify_all();
+        }
+    }
+
+    fn end(&self) {
+        // Under the lock, so that no thread goes to sleep between its test and the call.
+        let _pool = self.pool.lock().unwrap();
+        self.stop.store(true, SeqCst);
+        self.wake.notify_all();
+    }
+}
+
+fn silent(_: &Search) {}
+
 /// `watch` is called now and then with the search, for progress lines; `hook`: a host wants each better build of a preset.
 #[derive(Clone, Copy)]
 pub struct Report<'a> {
@@ -253,7 +329,7 @@ pub struct Request {
     pub first: bool,
     /// Nodes this deep are walked depth first (default: half the slots).
     pub dive: Option<usize>,
-    pub apart: Option<Rc<Apart>>,
+    pub apart: Option<Arc<Apart>>,
     /// Start from these nodes, not from the root.
     pub open: Option<Vec<Node>>,
     /// They are a trade's tree: the one with the most room goes first, and `first` keeps what it closes.
@@ -300,9 +376,9 @@ pub struct Search<'a> {
     /// End at the first row.
     pub first: bool,
     /// Only rows that differ enough from these.
-    pub apart: Option<Rc<Apart>>,
+    pub apart: Option<Arc<Apart>>,
     /// How rows are told apart, with `Later::Apart` or `apart`.
-    differ: Option<Rc<Differ>>,
+    differ: Option<Arc<Differ>>,
     pub best: Option<Row>,
     /// The first row per price; per set of counted parts where rows are told apart.
     seen: HashMap<(u64, Signature), Row>,
@@ -317,15 +393,15 @@ pub struct Search<'a> {
     held: f64,
     pushed: u64,
     s: Session<'a>,
-    pins: HashMap<Vec<usize>, Pin>,
+    pins: Known<Pin>,
     /// Per share class of cores (`Bounder::alike`): a goal none of them is below, and the bounds the last tuning took in vain.
-    classes: HashMap<Vec<usize>, (f64, u64)>,
+    classes: Known<(f64, u64)>,
     floors: HashMap<Vec<usize>, Option<(f64, f64)>>,
     priced: Priced,
     finder: Option<Finder<'a>>,
     /// `Node::ban` of the node being split.
-    ban: Rc<Vec<u64>>,
-    no_ban: Rc<Vec<u64>>,
+    ban: Arc<Vec<u64>>,
+    no_ban: Arc<Vec<u64>>,
     tune: Tuning,
     pub clock: Clock,
     report: Report<'a>,
@@ -343,18 +419,21 @@ pub struct Search<'a> {
     /// Priced bounds still to try when none closes a node, and those skipped without credit.
     credit: u32,
     skipped: u32,
+    crew: Option<Arc<Crew>>,
+    /// Of the crew's rows and of the own nodes: how many it has taken up and told.
+    synced: (usize, u64),
 }
 
 impl<'a> Search<'a> {
-    pub fn new(space: &'a Space<'a>, b: &'a Bounder, clock: Clock, later: Later, differ: Option<Rc<Differ>>, report: Report<'a>) -> Search<'a> {
-        let no_ban = Rc::new(vec![0; space.legality.groups.len()]);
+    pub fn new(space: &'a Space<'a>, b: &'a Bounder, clock: Clock, later: Later, differ: Option<Arc<Differ>>, report: Report<'a>) -> Search<'a> {
+        let no_ban = Arc::new(vec![0; space.legality.groups.len()]);
         Search {
             space, b, goal: Goal::Best, later, first: false, apart: None, differ, best: None, seen: HashMap::new(), horizon: f64::INFINITY,
             open: BinaryHeap::new(), waiting: BinaryHeap::new(), closed: Vec::new(), overflow: false, held: f64::INFINITY, pushed: 0,
-            s: space.legality.session(), pins: HashMap::new(), classes: HashMap::new(), floors: HashMap::new(),
+            s: space.legality.session(), pins: Default::default(), classes: Default::default(), floors: HashMap::new(),
             priced: Priced::new(space.p, b, space.legality), finder: None, ban: no_ban.clone(), no_ban,
             tune: Tuning { deadline: clock.deadline, stop: Some(clock.stop.clone()), ..Tuning::default() },
-            clock, report, dive: space.legality.groups.len() / 2, by_room: false, stopped: false, done: false, most: None, counts: Counts::default(), credit: CREDIT, skipped: 0,
+            clock, report, dive: space.legality.groups.len() / 2, by_room: false, stopped: false, done: false, most: None, counts: Counts::default(), credit: CREDIT, skipped: 0, crew: None, synced: (0, 0),
         }
     }
 
@@ -362,7 +441,7 @@ impl<'a> Search<'a> {
     pub fn root(legality: &Legality) -> Node {
         let n = legality.groups.len();
         Node { assign: vec![UNDECIDED; n].into(), depth: 0, cost: 0.0, open_costs: Box::default(), loss: 0.0, tail: Tail::from_slice(&[0.0; 2]), pinned: false,
-            deferred: true, ban: Rc::new(vec![0; n]), elsewhere: 0, room: 0.0 }
+            deferred: true, ban: Arc::new(vec![0; n]), elsewhere: 0, room: 0.0 }
     }
 
     /// Is this a question of a trade: a goal to reach, not a best row to beat?
@@ -373,11 +452,11 @@ impl<'a> Search<'a> {
     // ---- goals ----
 
     /// Take up a goal: the rows seen so far, and the nodes kept for it.
-    pub fn aim(&mut self, goal: Goal, later: Later, apart: Option<Rc<Apart>>) {
+    pub fn aim(&mut self, goal: Goal, later: Later, apart: Option<Arc<Apart>>) {
         (self.goal, self.later, self.apart, self.best) = (goal, later, apart, None);
         let mut rows: Vec<Row> = self.seen.values().cloned().collect();
         rows.sort_by(compare_rows);
-        rows.iter().for_each(|r| self.consider(r));
+        rows.iter().for_each(|r| { self.consider(r); });
         let kept = std::mem::take(&mut self.closed);
         if std::mem::take(&mut self.overflow) {
             return self.start(vec![Search::root(self.space.legality)]);
@@ -396,7 +475,12 @@ impl<'a> Search<'a> {
 
     /// Work until nothing is open. False: stopped before that.
     pub fn run(&mut self) -> Result<bool, String> {
+        let begun = Instant::now();
         while !self.stopped && !self.done {
+            if self.space.threads > 1 && self.open_count() > 1 && begun.elapsed() > ALONE {
+                self.share()?;
+                break;
+            }
             let Some(e) = self.open.pop().or_else(|| self.waiting.pop()) else { break };
             self.held = e.key.0;
             self.process(e.node)?;
@@ -406,13 +490,115 @@ impl<'a> Search<'a> {
         Ok(!self.stopped && !self.done)
     }
 
+    /// The rest of `run`, on all threads.
+    fn share(&mut self) -> Result<(), String> {
+        let threads = self.space.threads;
+        let pool = Pool { open: std::mem::take(&mut self.open), waiting: std::mem::take(&mut self.waiting), pushed: self.pushed, busy: 0 };
+        let crew = Arc::new(Crew { open: (pool.open.len() + pool.waiting.len()).into(), pool: Mutex::new(pool), wake: Condvar::new(), idle: 0.into(), nodes: self.counts.nodes.into(),
+            rows: Mutex::default(), news: 0.into(), stop: Arc::default(), held: (0..threads).map(|_| f64::INFINITY.to_bits().into()).collect() });
+        let (space, b, clock, hook) = (self.space, self.b, &self.clock, self.report.hook);
+        let (goal, later, first, dive, by_room, most, horizon) = (self.goal, self.later, self.first, self.dive, self.by_room, self.most, self.horizon);
+        let (apart, differ, best, seen, pins, classes) = (&self.apart, &self.differ, &self.best, &self.seen, &self.pins, &self.classes);
+        let known = (apart.clone(), differ.clone(), best.clone(), seen.clone(), pins.clone(), classes.clone(), clock.clone());
+        let (mine, others) = std::thread::scope(|scope| {
+            let others: Vec<_> = (1..threads).map(|id| {
+                let (crew, (apart, differ, best, seen, pins, classes, clock)) = (crew.clone(), known.clone());
+                scope.spawn(move || {
+                    let mut s = Search::new(space, b, clock, later, differ, Report { watch: &silent, hook });
+                    (s.goal, s.first, s.apart, s.best, s.seen, s.horizon) = (goal, first, apart, best, seen, horizon);
+                    (s.dive, s.by_room, s.most, s.pins, s.classes) = (dive, by_room, most, pins, classes);
+                    let done = s.work(id, crew);
+                    let out = done.map(|()| (std::mem::take(&mut s.closed), s.overflow, s.stopped, std::mem::take(&mut s.counts)));
+                    drop(s);
+                    crate::alloc::give_back();
+                    out
+                })
+            }).collect();
+            let mine = self.work(0, crew.clone());
+            (mine, others.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a search thread failed".into()))).collect::<Vec<_>>())
+        });
+        mine?;
+        self.sync();
+        self.crew = None;
+        let mut pool = crew.pool.lock().unwrap();
+        (self.open, self.waiting, self.pushed) = (std::mem::take(&mut pool.open), std::mem::take(&mut pool.waiting), pool.pushed);
+        for x in others {
+            let (closed, overflow, stopped, counts) = x?;
+            self.closed.extend(closed);
+            self.overflow |= overflow;
+            self.stopped |= stopped;
+            // Its tuning counts are of its own tuner; `run` sets this search's.
+            self.tune.leaves += counts.tune_leaves;
+            self.tune.bounds += counts.tune_bounds;
+            self.counts.add(&Counts { tune_leaves: 0, tune_bounds: 0, ..counts });
+        }
+        if self.overflow {
+            self.closed = Vec::new();
+        }
+        self.synced = (0, 0);
+        self.tune.crew = None;
+        Ok(())
+    }
+
+    /// One thread's share of the work.
+    fn work(&mut self, id: usize, crew: Arc<Crew>) -> Result<(), String> {
+        self.tune.crew = Some(crew.stop.clone());
+        self.synced = (0, self.counts.nodes);
+        self.crew = Some(crew.clone());
+        // Also when it panics: the others would wait for its node.
+        struct Leave<'c>(&'c Crew);
+        impl Drop for Leave<'_> {
+            fn drop(&mut self) {
+                if std::thread::panicking() {
+                    let _pool = self.0.pool.lock();
+                    self.0.stop.store(true, SeqCst);
+                    self.0.wake.notify_all();
+                }
+            }
+        }
+        let _leave = Leave(&crew);
+        let mut result = Ok(());
+        while let Some(e) = crew.take(id) {
+            result = self.process(e.node);
+            crew.put_down(id);
+            if result.is_err() || self.stopped || self.done {
+                crew.end();
+            }
+        }
+        (self.counts.tune_leaves, self.counts.tune_bounds) = (self.tune.leaves, self.tune.bounds);
+        result
+    }
+
+    /// Take up what the other threads found, and tell them the own nodes.
+    fn sync(&mut self) {
+        let Some(crew) = self.crew.clone() else { return };
+        crew.nodes.fetch_add(self.counts.nodes - self.synced.1, Relaxed);
+        self.synced.1 = self.counts.nodes;
+        self.stopped |= crew.stop.load(Relaxed);
+        if crew.news.load(SeqCst) > self.synced.0 {
+            let news = crew.rows.lock().unwrap()[self.synced.0..].to_vec();
+            self.synced.0 += news.len();
+            news.into_iter().for_each(|r| { self.adopt(r); });
+        }
+    }
+
+    /// Nodes so far, of all threads.
+    pub fn nodes(&self) -> u64 {
+        self.crew.as_ref().map_or(self.counts.nodes, |c| c.nodes.load(Relaxed))
+    }
+
     /// The least key of an open node, infinite when none is.
     pub fn least_open(&self) -> f64 {
+        if let Some(crew) = &self.crew {
+            let pool = crew.pool.lock().unwrap();
+            let held = crew.held.iter().map(|x| f64::from_bits(x.load(Relaxed)));
+            return held.chain([&pool.open, &pool.waiting].iter().filter_map(|q| q.peek()).map(|e| e.key.0)).fold(f64::INFINITY, f64::min);
+        }
         [&self.open, &self.waiting].iter().filter_map(|q| q.peek()).fold(self.held, |x, e| x.min(e.key.0))
     }
 
     pub fn open_count(&self) -> usize {
-        self.open.len() + self.waiting.len()
+        self.crew.as_ref().map_or(self.open.len() + self.waiting.len(), |c| c.open.load(Relaxed))
     }
 
     /// The nodes left open, and those closed.
@@ -519,9 +705,9 @@ impl<'a> Search<'a> {
     // ---- rows ----
 
     /// Is this row the goal's best so far?
-    fn consider(&mut self, r: &Row) {
+    fn consider(&mut self, r: &Row) -> bool {
         if self.apart.as_ref().is_some_and(|a| !a.holds(&r.config)) {
-            return;
+            return false;
         }
         let before = |x: &Row| compare_rows(r, x).is_lt();
         let better = match (self.goal, &self.best) {
@@ -535,31 +721,43 @@ impl<'a> Search<'a> {
         if better {
             self.best = Some(r.clone());
         }
+        better
     }
 
     fn offer(&mut self, row: Row) {
+        let Some(crew) = self.crew.clone() else {
+            self.adopt(row);
+            return;
+        };
+        if self.adopt(row.clone()) {
+            let mut rows = crew.rows.lock().unwrap();
+            rows.push(row);
+            crew.news.store(rows.len(), SeqCst);
+        }
+    }
+
+    /// Take up a row; is it news?
+    fn adopt(&mut self, row: Row) -> bool {
         if let Some(best) = &self.b.eval.best_so_far {
             // A side search may bring one that misses the question's goal at its price.
             if best.line.is_some() && row.tail.values()[0] > best.wanted(row.cost) {
-                return;
+                return false;
             }
         }
-        self.consider(&row);
+        let news = self.consider(&row);
         // A search that ends at its first row keeps its goal: its open nodes must cover all it was asked for.
         if let (Some(goal), Some(row), false) = (&self.b.eval.best_so_far, &self.best, self.first) {
-            let x = row.tail.values()[0];
-            if x < f64::from_bits(goal.goal.load(Relaxed)) {
-                goal.goal.store(x.to_bits(), Relaxed);
-            }
+            // Goals are above 0, so their bits are in the same order.
+            goal.goal.fetch_min(row.tail.values()[0].to_bits(), Relaxed);
         }
         self.done |= self.first && self.best.is_some();
         if matches!(self.later, Later::Nothing | Later::Trade) && self.differ.is_none() && !matches!(self.goal, Goal::Balanced(_)) {
-            return;
+            return news;
         }
         let parts = self.differ.as_ref().map_or_else(Vec::new, |d| d.config_signature(&row.config));
         let key = (if self.differ.is_some() { 0 } else { row.cost.to_bits() }, parts);
         if self.seen.get(&key).is_some_and(|old| !compare_rows(&row, old).is_lt()) {
-            return;
+            return news;
         }
         let loss = row.loss;
         self.seen.insert(key, row);
@@ -568,6 +766,7 @@ impl<'a> Search<'a> {
                 self.horizon = self.horizon.min(third.loss);
             }
         }
+        true
     }
 
     /// The results so far: Max, Min and Balanced, or Max and two alternates.
@@ -673,19 +872,20 @@ impl<'a> Search<'a> {
         // A trade proven only to a precision: cores whose parts add the same share what their tunings show, up to the order of
         // float sums (`trade.rs` allows for it). PTR-32 tuned one such core 20 times over.
         let class = self.b.eval.best_so_far.as_ref().filter(|b| plateau.is_none() && b.loss_floor.is_some() && b.precision > 1.0).map(|_| self.b.alike(&core));
-        let (above, spent) = class.as_ref().and_then(|c| self.classes.get(c)).copied().unwrap_or((f64::NEG_INFINITY, 0));
+        let (above, spent) = class.as_ref().and_then(|c| self.classes.lock().unwrap().get(c).copied()).unwrap_or((f64::NEG_INFINITY, 0));
         if class.is_some() && cutoff.is_some_and(|k| above >= k) {
             return false;
         }
         // The bounds that its last tuning took in vain.
         let mut again = None;
-        let known = match self.pins.get(&core) {
-            Some(Pin::Above(c)) if cutoff.is_none_or(|k| *c < k) => None,
+        let known = self.pins.lock().unwrap().get(&core).cloned();
+        let known = match known {
+            Some(Pin::Above(c)) if cutoff.is_none_or(|k| c < k) => None,
             Some(Pin::Open(bounds)) => {
-                again = Some(*bounds);
+                again = Some(bounds);
                 None
             }
-            x => x.cloned(),
+            x => x,
         };
         let pin = match known {
             Some(pin) => pin,
@@ -709,7 +909,8 @@ impl<'a> Search<'a> {
                 }
                 if empty {
                     if let (Some(class), Some(k)) = (class, self.cutoff(n.cost)) {
-                        let c = self.classes.entry(class).or_insert((k, 0));
+                        let mut all = self.classes.lock().unwrap();
+                        let c = all.entry(class).or_insert((k, 0));
                         c.0 = c.0.max(k);
                     }
                     return self.lift(n);
@@ -717,7 +918,7 @@ impl<'a> Search<'a> {
                 if again.is_none() && spent > 0 {
                     // A core like it ran out of budget: it waits with that one, or each of its kind would get four times the last's
                     // before anything else is tried (AK-12: 2 million bounds in one tuning, with builds a few nodes away).
-                    self.pins.insert(core, Pin::Open(spent));
+                    self.pins.lock().unwrap().insert(core, Pin::Open(spent));
                     self.counts.deferrals += 1;
                     n.deferred = true;
                     return true;
@@ -726,10 +927,11 @@ impl<'a> Search<'a> {
                 let Some(pin) = self.tune_core(n, budget) else { return true };
                 if let Some(class) = class {
                     let (above, bounds) = match pin { Pin::Above(x) | Pin::Exact(x, _) => (x, 0), Pin::Open(b) => (f64::NEG_INFINITY, b), Pin::Unscorable => (f64::NEG_INFINITY, 0) };
-                    let c = self.classes.entry(class).or_insert((above, bounds));
+                    let mut all = self.classes.lock().unwrap();
+                    let c = all.entry(class).or_insert((above, bounds));
                     *c = (c.0.max(above), c.1.max(bounds));
                 }
-                self.pins.insert(core, pin.clone());
+                self.pins.lock().unwrap().insert(core, pin.clone());
                 if let Pin::Exact(loss, _) = pin {
                     if n.depth < n.assign.len() && self.alive(&Node { loss, pinned: true, ..n.clone() }) {
                         self.propose(n, Ok(loss));
@@ -869,8 +1071,9 @@ impl<'a> Search<'a> {
             .and_then(|config| p.graph.mount(&p.model.mounts, &config).ok().map(|(mounted, cost)| (config, mounted, cost)));
         self.s.set(&n.assign);
         let (ask, ban, clock) = (self.ask(n.cost), self.ban.clone(), self.clock.clone());
+        let crew = self.crew.clone();
         let mut found = None;
-        let empty = self.priced.split(p, b, &mut self.s, n.cost, ask, &ban, tests, &|| clock.over(), &mut |mix| {
+        let empty = self.priced.split(p, b, &mut self.s, n.cost, ask, &ban, tests, &|| clock.over() || crew.as_ref().is_some_and(|c| c.stop.load(Relaxed)), &mut |mix| {
             let Some((config, mounted, cost)) = &layout else { return false };
             found = tune::polish(p, b, config, mounted, *cost, mix, best.wanted(*cost), cap).ok().flatten();
             found.is_some()
@@ -935,6 +1138,20 @@ impl<'a> Search<'a> {
     // ---- the walk ----
 
     fn push(&mut self, node: Node) {
+        if let Some(crew) = self.crew.clone() {
+            let key = self.key(&node);
+            let mut pool = crew.pool.lock().unwrap();
+            pool.pushed += 1;
+            let e = Entry { key, at: pool.pushed, node };
+            if e.node.deferred { pool.waiting.push(e) } else { pool.open.push(e) }
+            let open = crew.open.fetch_add(1, Relaxed) + 1;
+            drop(pool);
+            self.counts.peak = self.counts.peak.max(open);
+            if crew.idle.load(Relaxed) > 0 {
+                crew.wake.notify_one();
+            }
+            return;
+        }
         self.pushed += 1;
         let e = Entry { key: self.key(&node), at: self.pushed, node };
         if e.node.deferred { self.waiting.push(e) } else { self.open.push(e) }
@@ -951,7 +1168,7 @@ impl<'a> Search<'a> {
         if self.overflow || !self.wanted_later(&n) {
             return;
         }
-        if self.closed.len() >= KEEP && self.later != Later::Trade {
+        if self.closed.len() >= KEEP / self.crew.as_ref().map_or(1, |_| self.space.threads) && self.later != Later::Trade {
             (self.closed, self.overflow) = (Vec::new(), true);
             return;
         }
@@ -959,7 +1176,8 @@ impl<'a> Search<'a> {
     }
 
     fn time_up(&mut self) -> bool {
-        self.stopped |= self.tune.stopped || self.clock.over() || self.most.is_some_and(|m| self.counts.nodes >= m);
+        self.sync();
+        self.stopped |= self.tune.stopped || self.clock.over() || self.most.is_some_and(|m| self.nodes() >= m);
         (self.report.watch)(self);
         self.stopped
     }
@@ -1011,7 +1229,15 @@ impl<'a> Search<'a> {
         }
         let mut kids: Vec<((f64, f64), Node)> = self.children(&n).into_iter().map(|k| (self.key(&k), k)).collect();
         kids.sort_by(|a, b| a.0.0.total_cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
-        kids.into_iter().try_for_each(|(_, k)| self.dive(k))
+        for (i, (_, k)) in kids.into_iter().enumerate() {
+            // Others wait: they get this subtree's other branches.
+            if i > 0 && self.crew.as_ref().is_some_and(|c| c.idle.load(Relaxed) > c.open.load(Relaxed)) {
+                self.settle(k);
+            } else {
+                self.dive(k)?;
+            }
+        }
+        Ok(())
     }
 
     /// A whole layout: its best tuning.
@@ -1069,7 +1295,7 @@ impl<'a> Search<'a> {
             }
         }
         let room = self.priced.room;
-        self.ban = if ban == *n.ban { n.ban.clone() } else { Rc::new(ban) };
+        self.ban = if ban == *n.ban { n.ban.clone() } else { Arc::new(ban) };
         let mut out = self.split(n);
         // An only child says nothing new: on to its children without the priced bound, which refuted none of these. Only in a trade:
         // a plain search then finds its first row far later (M4A1 Detonation: 7.8 s to a proof, not 0.9).

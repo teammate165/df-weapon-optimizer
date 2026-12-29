@@ -1,5 +1,5 @@
 //! Freed blocks up to 8 KB are kept per thread and per power of two, and handed out again: a bound makes hundreds of short
-//! lists. A block may be freed by another thread than took it. Kept blocks go back to the system when the program ends.
+//! lists. A block may be freed by another thread than took it. A thread's blocks stay taken until it calls `give_back`.
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -29,6 +29,20 @@ unsafe fn system(l: Layout) -> *mut u8 {
 fn class(l: Layout) -> Option<usize> {
     let n = l.size().max(16).next_power_of_two().trailing_zeros() as usize;
     (n < CLASSES && l.align() <= 16).then_some(n)
+}
+
+/// Hands this thread's kept blocks back to the system: before a thread ends, or they are lost.
+pub fn give_back() {
+    let _ = FREE.try_with(|f| for (n, kept) in f.iter().enumerate() {
+        let mut p = kept.replace(std::ptr::null_mut());
+        while !p.is_null() {
+            unsafe {
+                let next = *(p as *mut *mut u8);
+                System.dealloc(p, Layout::from_size_align_unchecked(1 << n, 16));
+                p = next;
+            }
+        }
+    });
 }
 
 unsafe impl GlobalAlloc for Lists {
@@ -84,7 +98,7 @@ mod tests {
             Lists.dealloc(p, l(size));
             assert_eq!(Lists.alloc(l(32)), p, "handed out again");
             let at = p as usize;
-            std::thread::spawn(move || { Lists.dealloc(at as *mut u8, l(32)); assert_eq!(Lists.alloc(l(32)) as usize, at); }).join().unwrap();
+            std::thread::spawn(move || { Lists.dealloc(at as *mut u8, l(32)); give_back(); assert!(FREE.with(|f| f.iter().all(|x| x.get().is_null()))); }).join().unwrap();
         }
     }
 }

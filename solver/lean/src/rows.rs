@@ -9,9 +9,8 @@ use crate::kick::{self, NJ};
 use crate::legal::{Atom, Legality};
 use crate::model::Modifier;
 use crate::scorer::{chart_timing, ChartTiming, MountedNode, Prepared};
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// Most coupled target pairs.
 pub const NPAIRS: usize = 7;
@@ -561,10 +560,10 @@ pub struct Rows {
     profile_nodes: Option<Vec<usize>>,
     /// The same for any profile reference, when a limit or entry reads one (`Sched::refs`).
     ref_nodes: Option<Vec<usize>>,
-    charts: RefCell<HashMap<Vec<usize>, Timing>>,
-    refs: RefCell<HashMap<Vec<usize>, Option<Refs>>>,
+    charts: Mutex<HashMap<Vec<usize>, Timing>>,
+    refs: Mutex<HashMap<Vec<usize>, Option<Refs>>>,
     /// The parts as the priced bound reads them (`Priced::new`).
-    pub priced: std::cell::OnceCell<crate::priced::Parts>,
+    pub priced: std::sync::OnceLock<crate::priced::Parts>,
 }
 
 impl Rows {
@@ -836,7 +835,7 @@ impl Rows {
     /// the weapon's own, and no other node writes one.
     fn refs_of(&self, p: &Prepared, mut active: Vec<usize>) -> Option<Refs> {
         active.sort_by_key(|&n| self.rank[n]);
-        self.refs.borrow_mut().entry(active).or_insert_with_key(|a| self.state_of(p, a).ok().map(|state| Arc::new(state.references))).clone()
+        self.refs.lock().unwrap().entry(active).or_insert_with_key(|a| self.state_of(p, a).ok().map(|state| Arc::new(state.references))).clone()
     }
 
     /// The firing schedule when exactly the timing writers `active` are mounted.
@@ -845,7 +844,7 @@ impl Rows {
             return Timing::Unknown; // Not read (never a reason to prune), or tuning moves it.
         }
         active.sort_by_key(|&n| self.rank[n]);
-        self.charts.borrow_mut().entry(active).or_insert_with_key(|a| match self.state_of(p, a).and_then(|state| chart_timing(p, &state, 20)) {
+        self.charts.lock().unwrap().entry(active).or_insert_with_key(|a| match self.state_of(p, a).and_then(|state| chart_timing(p, &state, 20)) {
             Ok(t) => Timing::Known(Arc::new(t)),
             Err(e) if e.starts_with("Candidate scoring protocol unavailable") || e.starts_with("Invalid source firing") => Timing::Infeasible,
             Err(_) => Timing::Unknown,

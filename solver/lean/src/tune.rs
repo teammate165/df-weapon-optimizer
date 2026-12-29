@@ -96,6 +96,8 @@ pub struct Tuning {
     /// Stop early, with `stopped`: the row is then not certified.
     pub deadline: Option<Instant>,
     pub stop: Option<Arc<AtomicBool>>,
+    /// The same, from the other threads of a search.
+    pub crew: Option<Arc<AtomicBool>>,
     pub stopped: bool,
     pub leaves: u64,
     pub bounds: u64,
@@ -113,7 +115,7 @@ impl Tuning {
 
     /// Out of time or told to stop?
     fn ends(&mut self) -> bool {
-        self.stopped |= self.deadline.is_some_and(|d| Instant::now() >= d) || self.stop.as_ref().is_some_and(|s| s.load(Relaxed));
+        self.stopped |= self.deadline.is_some_and(|d| Instant::now() >= d) || self.stop.iter().chain(&self.crew).any(|s| s.load(Relaxed));
         self.stopped
     }
 }

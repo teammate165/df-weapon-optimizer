@@ -7,7 +7,7 @@ use crate::search::{Clock, Node, Report, Request, Space};
 use crate::solve::{labels, row_json, status, Outcome};
 use crate::tune::{best_tuning, Aim, Row, Tuning};
 use serde_json::{json, Map, Value};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// `Quick::quicken`: bounds per tuning, and the least relative gain worth a step.
 const BUDGET: u64 = 4_000;
@@ -55,7 +55,7 @@ impl Quick<'_> {
 
     /// Each question proves that nothing fits at value / precision, or finds a build there, which `quicken` takes as far as it can.
     /// The limit only tightens, so the next one goes on with the nodes still open.
-    fn quickest(&mut self, i: usize, apart: Option<Rc<Apart>>, place: usize, clock: &Clock, out: &mut Outcome) -> Result<Found, String> {
+    fn quickest(&mut self, i: usize, apart: Option<Arc<Apart>>, place: usize, clock: &Clock, out: &mut Outcome) -> Result<Found, String> {
         let precision = self.spec.precision;
         // Relative slack for the division by the precision; far below what it promises.
         let reach = precision * (1.0 + 1e-12);
@@ -207,7 +207,7 @@ impl Quick<'_> {
             // The second alternate is certified only when the first is, so the first may use most of the time (M249 needs 3/4); within
             // each, half goes to its least recoil.
             let share = clock.part(if place == 1 { 0.8 } else { 1.0 });
-            let apart = Some(Rc::new(Apart { differ: differ()?, from: from.clone() }));
+            let apart = Some(Arc::new(Apart { differ: differ()?, from: from.clone() }));
             let least = Request { apart: apart.clone(), ..Request::new(&share.part(0.5)) }.run(self.space, &free, self.report)?;
             out.count(&least.counts);
             let Some(row) = least.row else { return Ok((rows, least.proven)) };

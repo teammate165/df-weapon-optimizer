@@ -1913,7 +1913,7 @@ The kick enters the loss as `kick · F²`, `F = kick_fade(string_ms)` ([score](r
 | Coupled pairs, limit shaving, main-stat split, slider ends, joint kick bound, affine chart bound, goal floors and values, flat main mappings, plateau pins, `Priced::split`, `improve`, `Bounder::alike`, whole-choice tables, bans, symmetry, patch packages, dominated choices | Kept |
 | Split trades, coupled scales, shared curves, product shaving, Mult_A lattices | Gone: without all five, 64 quick, trade and tiers questions took 1.00 times the CPU |
 | Tie sets of a pinned tuning | Gone: a pin keeps the loss, and a whole layout is tuned in full below it |
-| Frontier shared by threads, parking, checkpoints, hosts as blocks | Gone with the threads |
+| Parking, checkpoints, hosts as blocks | Gone; threads stay, see "Threads" below |
 
 **The priced bound on plain and Custom searches** (`Search::ask`). `Priced::refutes` with a cap K shows that no legal build below a node within the limits has loss at most K, with a margin that covers its rounding. For Max, K is the best row's loss; for Min, the loss of its least score plus 1e-9; for Custom, the best row's first entry joins the limits, only where the goal is the least first entry and no later goal reuses the nodes. A refuted node holds neither a better row nor a tie, so dropping it leaves the answer and its tie-break as they were. Balanced uses the limits alone. How often the bound is asked (`Search::credit`) is speed only.
 
@@ -1922,6 +1922,8 @@ The kick enters the loss as `kick · F²`, `F = kick_fade(string_ms)` ([score](r
 **Alternates one after the other.** The old search held Max and both alternates at once. Now each is the question "best row among the builds that differ enough from every better result", over the nodes the one before closed. `Differ::most` never falls below what a completion can reach, so a branch it closes holds no such build. What closed a node for Max by its loss says nothing about an alternate, so those nodes are kept (`Later::Apart`).
 
 **Plateau pins that cannot help.** A plateau pin raises a node's loss to at most the least bound off the plateau. When that is no higher than the node's own bound, there is no pin (`Bounder::plateau`, `own`). Without plateau pins, questions on camera shake alone walked twice the nodes (2b51b527, c0d68d86).
+
+**Threads** (`Search::share`, `Crew`). Each thread is a search of its own on one pool of open nodes. A node is in the pool or held by one thread, and what its holder leaves open goes back before the thread lets go of it (`Crew::put_down`), so the search ends only when nothing is open anywhere. A thread takes up the others' rows only between two nodes (`Search::sync`): the best row, and so the cutoff that a proof and `lift` read, does not move within one. Only a trade's goal is shared at once; it only falls, so what was closed at a higher goal stays closed. Shared pins hold for any thread, as their keys hold all that they depend on. All rows reach all threads, and each goal has a total order, so plain and Custom results do not depend on the number of threads; quick, trade and tiers may return another build within their precision.
 
 **A leaf below a pin.** The pinned loss is the least loss of its best tuning, so the leaf is tuned with that loss as cutoff. If a rounding left nothing, it is tuned again without one, so no build is lost.
 

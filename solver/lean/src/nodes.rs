@@ -1,5 +1,5 @@
 //! The bound of a search node: the decided parts' rows, plus per open slot what its choices can still add within the budget.
-use std::rc::Rc;
+use std::sync::Arc;
 use crate::bounds::Evaluator;
 use crate::fold::{self, Tunes};
 use crate::legal::{Legality, Session, UNDECIDED};
@@ -42,11 +42,11 @@ struct Visit {
 #[derive(Clone)]
 pub struct Bounder {
     pub eval: Evaluator,
-    rows: Rc<Rows>,
+    rows: Arc<Rows>,
     pub levels: Levels,
     pub budget: f64,
     /// Per (group, slot).
-    tables: Rc<Vec<Vec<Table>>>,
+    tables: Arc<Vec<Vec<Table>>>,
     /// Every (loss, first key) a build can have, ascending, when few enough to list (`list_goal_values`).
     goal_values: Option<Vec<(f64, f64)>>,
     /// Can change no loss input at all: no loss target, no main feeding one, no firing schedule the loss reads, no profile
@@ -70,13 +70,13 @@ impl std::ops::Deref for Bounder {
 
 impl Bounder {
     /// `rows` must follow `legality` (`Rows::bind`): what it dropped is not in the tables.
-    pub fn new(p: &Prepared, legality: &Legality, rows: Rc<Rows>, eval: Evaluator, budget: f64) -> Result<Bounder, String> {
+    pub fn new(p: &Prepared, legality: &Legality, rows: Arc<Rows>, eval: Evaluator, budget: f64) -> Result<Bounder, String> {
         let mounts = &p.model.mounts;
         let bought: HashMap<(&str, &str), f64> = mounts.players.iter().zip(&legality.player_choice)
             .filter(|(player, choice)| match &player.var { Ref::Var(_) => choice.is_some(), Ref::Const(v) => *v != 0.0 })
             .filter_map(|(player, _)| Some(((player.path.as_str(), player.item.as_str()), player.cost?))).collect();
         let levels = Levels::new(bought.values().copied(), budget)?;
-        let mut b = Bounder { eval, rows, levels, budget, tables: Rc::default(), goal_values: None, loss_free: Flags::default(), goal_free: Flags::default(), main_only: Flags::default() };
+        let mut b = Bounder { eval, rows, levels, budget, tables: Arc::default(), goal_values: None, loss_free: Flags::default(), goal_free: Flags::default(), main_only: Flags::default() };
         b.goal_values = b.list_goal_values(p);
         b.flag();
         // What each node costs to mount: its price when it can be bought, nothing when it comes with its host.
@@ -87,7 +87,7 @@ impl Bounder {
         let mut tables = b.slots.iter().map(|row| vec![Table::zero(1); row.len()]).collect();
         let mut done: Vec<Option<Table>> = vec![None; b.slots.len()];
         for g in 0..b.slots.len() { b.fill(g, &costs, &mut tables, &mut done, 0); }
-        b.tables = Rc::new(tables);
+        b.tables = Arc::new(tables);
         Ok(b)
     }
 
@@ -139,7 +139,7 @@ impl Bounder {
 
     /// Follow `Legality::reorder`, before the rows are shared: only the slots and the activation variables name decisions.
     pub fn bind(&mut self, p: &Prepared, legality: &Legality) {
-        Rc::get_mut(&mut self.rows).expect("rows are shared").bind(p, legality);
+        Arc::get_mut(&mut self.rows).expect("rows are shared").bind(p, legality);
     }
 
     /// The same bounds with another budget. The rows know no price, nor any limit's value.

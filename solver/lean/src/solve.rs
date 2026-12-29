@@ -13,7 +13,7 @@ use crate::symmetry::Symmetry;
 use crate::tune::Row;
 use serde_json::{json, Map, Value};
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
 /// How to run, apart from the question.
@@ -25,6 +25,8 @@ pub struct Options {
     pub symmetry: bool,
     pub packages: bool,
     pub dominance: bool,
+    /// Threads a search may use; the result is as good with any number.
+    pub threads: usize,
     /// Tests: stop after so many nodes of this goal (0 to 2), or so many steps of the quick build (3).
     pub stop_after: Option<(usize, u64)>,
 }
@@ -76,7 +78,7 @@ pub fn prepare(q: &Question, limits: &Limits, apart: bool, dominance: bool) -> R
         legality.forbid(&lost);
         rows.bind(p, &legality);
     }
-    let mut b = Bounder::new(p, &legality, Rc::new(rows), eval, q.budget()?)?;
+    let mut b = Bounder::new(p, &legality, Arc::new(rows), eval, q.budget()?)?;
     let order = arrange(p, &legality, &mut b, apart);
     legality.reorder(&order);
     b.bind(p, &legality);
@@ -90,7 +92,7 @@ pub fn space<'a>(q: &'a Question, legality: &'a Legality, options: &Options, apa
     let packages = if options.packages {
         Packages::new(&p.model, legality, &|w| inexact.contains(&w), &request_directions(&p.model, &q.limits, &q.objective), options.dominance, apart)
     } else { None };
-    Space { p, legality, symmetry, packages }
+    Space { p, legality, symmetry, packages, threads: options.threads }
 }
 
 pub fn labels(apart: bool) -> [&'static str; 3] {
@@ -126,7 +128,7 @@ impl Reporter {
             return;
         }
         let line = progress(s, phase, apart, (self.nodes, (now - self.last.0.max(self.last.1)).as_secs_f64()), false);
-        self.nodes = s.counts.nodes;
+        self.nodes = s.nodes();
         if due {
             self.last.0 = now;
             println!("{}", serde_json::to_string(&line).unwrap());
@@ -186,14 +188,14 @@ fn progress(s: &Search, phase: usize, apart: bool, (nodes, seconds): (u64, f64),
     let bound = if done { own } else { bound };
     let upper = phase == 2 && !apart;
     Progress { t: (s.clock.started.elapsed().as_secs_f64() * 10.0).round() / 10.0, ph: if apart { "top" } else { ["max", "min", "bal"][phase] },
-        inc: own, lb: (!upper).then_some(bound), ub: upper.then_some(bound), gap: own.zip(bound).map(|(x, y)| (x - y).abs()), n: s.counts.nodes,
-        nps: (seconds > 0.0).then(|| (s.counts.nodes.saturating_sub(nodes) as f64 / seconds).round()), fr: s.open_count(), pk: s.closed.len(),
+        inc: own, lb: (!upper).then_some(bound), ub: upper.then_some(bound), gap: own.zip(bound).map(|(x, y)| (x - y).abs()), n: s.nodes(),
+        nps: (seconds > 0.0).then(|| (s.nodes().saturating_sub(nodes) as f64 / seconds).round()), fr: s.open_count(), pk: s.closed.len(),
         act: 1, df: s.counts.deferrals, done: done.then_some(1) }
 }
 
 /// Max, then Min and Balanced or two alternates: each a goal over what the one before it left.
 fn plain(space: &Space, b: &Bounder, clock: &Clock, options: &Options, max_only: bool, apart: bool, phase: &Cell<usize>, report: Report) -> Result<Outcome, String> {
-    let differ = || Differ::new(&space.p.model.mounts, space.legality).map(Rc::new);
+    let differ = || Differ::new(&space.p.model.mounts, space.legality).map(Arc::new);
     let later = if apart { Later::Apart } else if max_only { Later::Nothing } else { Later::Prices };
     let mut s = Search::new(space, b, clock.clone(), later, if apart { Some(differ()?) } else { None }, report);
     s.start(vec![Search::root(space.legality)]);
@@ -228,7 +230,7 @@ fn plain(space: &Space, b: &Bounder, clock: &Clock, options: &Options, max_only:
                 Some(_) => {
                     let d = Differ::new(&space.p.model.mounts, space.legality)?;
                     let from = rows[..goals].iter().flatten().map(|r| d.config_signature(&r.config)).collect();
-                    Some((Goal::Best, if goals == 1 { Later::Apart } else { Later::Nothing }, Some(Rc::new(Apart { differ: d, from }))))
+                    Some((Goal::Best, if goals == 1 { Later::Apart } else { Later::Nothing }, Some(Arc::new(Apart { differ: d, from }))))
                 }
                 None => None,
             },
@@ -318,7 +320,7 @@ pub fn solve(q: &Question, clock: Clock, options: &Options) -> Result<bool, Stri
         "minimum_stats": r.minimum_stats.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<Map<_, _>>(), "pattern_max": r.pattern_max, "recoil_max": r.recoil_max, "quick": out.quick,
         "proven": {names[0]: out.proven[0], names[1]: out.proven[1], names[2]: out.proven[2]}, "search_complete": all, "interrupted": out.interrupted, "resumed": false, "checkpoint": null,
         "max_lower_bound": out.max_lower, "results": results, "phases": phases, "frontier": {"open": out.left, "parked": 0, "peak": c.peak},
-        "stats": {"threads": 1, "nodes": c.nodes, "symmetry_cuts": c.symmetry_cuts,
+        "stats": {"threads": space.threads, "nodes": c.nodes, "symmetry_cuts": c.symmetry_cuts,
             "patch_packages": space.packages.as_ref().map(|k| json!({"layer1": k.layer1, "layer3": k.layer3})), "package_cuts": c.package_cuts, "package_leaf_cuts": c.package_leaf_cuts,
             "symmetry_classes": classes, "dominated_choices": prepared.dominated, "frontier_peak": c.peak, "tune_leaves": c.tune_leaves, "tune_bounds": c.tune_bounds,
             "pinned_tunings": c.pinned_tunings, "proposals": c.proposals, "deferrals": c.deferrals, "elapsed_ms": begun.elapsed().as_millis(), "prepare_ms": prepare_ms,

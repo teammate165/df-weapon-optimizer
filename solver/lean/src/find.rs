@@ -6,7 +6,7 @@ use crate::nodes::Bounder;
 use crate::priced::{banned, Ask, Priced, LOOK, NODE};
 use crate::search::Space;
 use crate::tune::{polish, Row};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// The least relative gain a trade's finder tunes for: speed only.
 const STEP: f64 = 0.001;
@@ -15,7 +15,7 @@ const STEP: f64 = 0.001;
 pub struct Finder<'a> {
     space: &'a Space<'a>,
     b: &'a Bounder,
-    apart: Option<Rc<Apart>>,
+    apart: Option<Arc<Apart>>,
     priced: Priced,
     s: Session<'a>,
     /// Partial builds it may still look at.
@@ -27,7 +27,7 @@ impl<'a> Finder<'a> {
     pub const PER_CORE: u64 = 60;
     pub const FROM_ROOT: u64 = 300;
 
-    pub fn new(space: &'a Space<'a>, b: &'a Bounder, apart: Option<Rc<Apart>>) -> Finder<'a> {
+    pub fn new(space: &'a Space<'a>, b: &'a Bounder, apart: Option<Arc<Apart>>) -> Finder<'a> {
         Finder { space, b, apart, priced: Priced::new(space.p, b, space.legality), s: space.legality.session(), left: 0 }
     }
 

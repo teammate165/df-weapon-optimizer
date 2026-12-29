@@ -12,7 +12,6 @@ use crate::solve::{labels, prepare, row_json, space, Options, Outcome};
 use crate::stats::Limits;
 use crate::tune::{compare_rows, Row};
 use serde_json::json;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
@@ -107,7 +106,7 @@ struct Trade<'a> {
     i: usize,
     /// Scores builds under the plain limits.
     b: Bounder,
-    apart: Option<Rc<Apart>>,
+    apart: Option<Arc<Apart>>,
     /// Prints each better build under this label, for hosts that stop the search from outside.
     label: Option<&'static str>,
     ask: Option<Questions>,
@@ -320,7 +319,7 @@ impl<'a> Trade<'a> {
 
 impl Questions {
     #[allow(clippy::too_many_arguments)]
-    fn seek(&mut self, space: &Space, cap: f64, first: bool, apart: Option<Rc<Apart>>, most: Option<u64>, clock: &Clock, report: Report, out: &mut Outcome) -> Result<Reply, String> {
+    fn seek(&mut self, space: &Space, cap: f64, first: bool, apart: Option<Arc<Apart>>, most: Option<u64>, clock: &Clock, report: Report, out: &mut Outcome) -> Result<Reply, String> {
         let (cutoff, precision) = { let x = self.one.eval.best_so_far.as_ref().unwrap(); (x.goal(), x.precision) };
         if self.tree.0.is_empty() {
             // Once the tree has branches, the one with the most room finds a build sooner than a leap from an empty weapon.
@@ -406,7 +405,7 @@ fn alternates(q: &Question, spec: &QuickSpec, report: Report, clock: &Clock, opt
             break;
         }
         t.label = Some(labels(true)[place]);
-        t.apart = Some(Rc::new(Apart { differ: differ()?, from: from.clone() }));
+        t.apart = Some(Arc::new(Apart { differ: differ()?, from: from.clone() }));
         // An open first alternate leaves the second open too, so the first gets most of the time.
         let x = t.best(None, &clock.part(if place == 1 { 0.8 } else { 1.0 }))?;
         out.proven[place] = x.proven;

@@ -119,7 +119,7 @@ A rewrite that solves these eight and the 28 benchmarks as fast as today has pro
 ## Decisions (user, 2026-12-29)
 
 - **New crate** beside the old solver in `solver/`. It reads the same model and request and prints the same result, so the old binary stays the control until the last gate passes.
-- **Native drops threads, checkpoints and resume.** One long local solve gets slower and cannot be continued. Sweeps can still run one process per weapon. Before the old solver goes, find what uses `--threads`, `--checkpoint` and `--resume` (`run_sweep.py`, the local server, tests) and change it.
+- **Native drops checkpoints and resume; threads stay** (first dropped, put back the same day: they matter for research). A stopped local solve cannot be continued. Sweeps can still run one process per weapon. Before the old solver goes, find what uses `--threads`, `--checkpoint` and `--resume` (`run_sweep.py`, the local server, tests) and change it.
 
 ## Tools and data (local only)
 
