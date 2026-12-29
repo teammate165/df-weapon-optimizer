@@ -1,13 +1,13 @@
 // The results of a search: the build picker, what each build gains and costs, its parts list, and its preview on the workbench.
-import {budgetBar} from './generate-run.mjs?v=3299af6f84020cfd';
-import {majorStatGroups} from './stat-definitions.js?v=3299af6f84020cfd';
-import {detailedStats} from './detailed-stats.mjs?v=3299af6f84020cfd';
-import {formatDetailed} from './detailed-limits.js?v=3299af6f84020cfd';
-import {customStatLabel} from './custom-objective.js?v=3299af6f84020cfd';
-import {tuningDisplay,tuningLabel} from './part-labels.js?v=3299af6f84020cfd';
-import {$,esc} from './ui/dom.js?v=3299af6f84020cfd';
-import {fmt} from './ui/format.js?v=3299af6f84020cfd';
-import {t} from './ui/i18n.js?v=3299af6f84020cfd';
+import {budgetBar} from './generate-run.mjs?v=1cd23faadcfd9a21';
+import {majorStatGroups} from './stat-definitions.js?v=1cd23faadcfd9a21';
+import {detailedStats} from './detailed-stats.mjs?v=1cd23faadcfd9a21';
+import {formatDetailed} from './detailed-limits.js?v=1cd23faadcfd9a21';
+import {customStatLabel} from './custom-objective.js?v=1cd23faadcfd9a21';
+import {tuningDisplay,tuningLabel} from './part-labels.js?v=1cd23faadcfd9a21';
+import {$,esc} from './ui/dom.js?v=1cd23faadcfd9a21';
+import {fmt} from './ui/format.js?v=1cd23faadcfd9a21';
+import {t} from './ui/i18n.js?v=1cd23faadcfd9a21';
 
 /** `state`: the page's; `redraw()`: its stats and graph; `equip(run,row)` and `save(build,suffix)`: Apply build and Save build. */
 export function createResults({state,evaluate,names,modeName,goalName,slotName,slotRank,mounted,controlsAt,objectiveRequest,status,setGenerateAction,scoreInfo,redraw,equip,save}){
@@ -59,12 +59,18 @@ export function createResults({state,evaluate,names,modeName,goalName,slotName,s
   const pattern=cap?`<p class="helper" id="pattern-constraint-result">${row.status==='best_found'?`${fmt(row.components.pattern)} / `:''}${fmt(cap.maximum)}</p>`:'';
   // Custom: each priority-list entry's exact value, in list order.
   const custom=run.objective&&row.objective_values?`<p class="helper" id="custom-objective-result">${run.objective.map(({stat},i)=>`${esc(customStatLabel(stat))} ${fmt(row.objective_values[i],3)}`).join(', ')}</p>`:'';
-  const versus=row.differences?.length?`<p class="helper" id="alternate-result">${esc(t('{n} main parts differ from Max. Score {score}.',{n:row.differences[0],score:fmt(solutionScore(run,row)-solutionScore(run,max))}))}</p>`:'';
+  const versus=row.differences?.length?`<p class="helper" id="alternate-result">${esc(row.trade_versus_max?t('{n} main parts differ from Max. Felt recoil × speed is {percent}% of Max\'s; lower is better.',{n:row.differences[0],percent:fmt(100*row.trade_versus_max,1)}):t('{n} main parts differ from Max. Score {score}.',{n:row.differences[0],score:fmt(solutionScore(run,row)-solutionScore(run,max))}))}</p>`:'';
   const change=row.versus_max;
   const quick=change?`<p class="helper" id="quick-result">${esc(t('Recoil feels {percent}% stronger than the lowest possible. In return, ADS time goes from {time0} to {time1} ms and ADS movement from {speed0} to {speed1} m/s.',{percent:fmt(100*(change.felt_recoil-1),1),time0:fmt(change.ads_time[0],0),time1:fmt(change.ads_time[1],0),speed0:fmt(change.ads_speed[0],2),speed1:fmt(change.ads_speed[1],2)}))}</p>`:run.quick_note?`<p class="helper" id="quick-note">${esc(t(run.quick_note))}</p>`:'';
   const round=run.all_round,stock=round?.base==='AKM'?"of a stock AKM's":'of its own stock';
   const allRound=!round?'':round.level?`<p class="helper" id="all-round-result">${esc(t(`Felt recoil is {felt}% ${stock} (limit {limit}%).`,{felt:fmt(100*(row.felt??round.felt),1),limit:fmt(100*round.level,0)}))} ${esc(round.moveGoal?t('Moves at least {speed} m/s while aiming.',{speed:fmt(round.moveGoal,2)}):t('No build that fits moves 2.15 m/s while aiming.'))}</p>`
    :`<p class="helper" id="all-round-result">${esc(!round.tried?t('All-Round leaves out bolt actions and the bow, so this is the Low Recoil result.'):t(`No steady enough build gets down to {limit}% ${stock} recoil, so this is the Low Recoil result.`,{limit:fmt(100*round.tried,0)}))}</p>`;
+  // What All-Round's certificate says: the trade is proven to 1%, and the build shown gives up the rest for steadiness.
+  const claim=!round?.level||!row.certified?'':row.label==='Balanced'?t('No build priced between Min and Max is better value by over 3% of its trade.')
+   :[row.label==='Min'?t('No cheaper build fits the limits, and the best trade at this price is proven to within 1%.'):row.differences?t('Among the builds that differ from each better result in 3 or more main parts, the best trade is proven to within 1%.'):t('The best trade itself is proven to within 1%.'),
+    t(row.steadiest?'This build is within 3% of it: the steadiest of those that trade nearly as well.':'This build is within 3% of it: the steadiest found so far of those that trade nearly as well.'),
+    t(`Steadiness counts down to {floor}% ${stock} felt recoil.`,{floor:fmt(100*round.floor,0)})].join(' ');
+  const claimMarkup=claim?`<p class="helper" id="all-round-claim">${esc(claim)}</p>`:'';
   const note=run.alternates_note?`<p class="helper" id="alternates-note">${esc(t(run.alternates_note))}</p>`:'';
   const solver=run.solver?.name==='rust'?`<p class="helper" id="rust-result">${run.solver.engine==='wasm'?'WASM':'Rust (local)'} &middot; ${esc((run.solver.stats?.nodes??0).toLocaleString())} nodes &middot; model ${esc(run.solver.stamp?.data_hash??'')} &middot; ${esc(Object.entries(run.solver.labels??{}).map(([label,status])=>`${label} ${status==='certified'?'certified':'Best found'}`).join(', '))}</p>`:'';
   const found=row.status==='best_found';
@@ -79,7 +85,7 @@ export function createResults({state,evaluate,names,modeName,goalName,slotName,s
   const gains=`<h3>${esc(t('Compared with the stock gun'))}</h3><ul id="result-gains" class="result-gains"></ul>`;
   // The tiles already show the parts, except on a phone, where they are on another screen.
   const parts=`<details id="build-list" class="build-list" ${state.partsOpen??matchMedia('(max-width:760px)').matches?'open':''}><summary>${esc(t('Parts list ({n}), to follow in the game',{n:row.config?.length??0}))}</summary><ol id="build-parts" class="build-parts"></ol></details>`;
-  $('results').innerHTML=picker+context+(round&&!round.level?allRound:'')+note+(found?`${gains}${paidMarkup}${custom}${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button type="button" class="primary" data-apply="${state.resultIndex}">${esc(t('Apply build'))}</button><button type="button" class="solution-save" id="save-result-build">${esc(t('Save build'))}</button></div>${parts}`:`<h3>${esc(t(row.status==='unavailable'?'No other build':row.status==='unresolved'?'The search did not finish':'No matching build'))}</h3><p class="helper">${esc(reason)}</p>`)+details;
+  $('results').innerHTML=picker+context+claimMarkup+(round&&!round.level?allRound:'')+note+(found?`${gains}${paidMarkup}${custom}${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button type="button" class="primary" data-apply="${state.resultIndex}">${esc(t('Apply build'))}</button><button type="button" class="solution-save" id="save-result-build">${esc(t('Save build'))}</button></div>${parts}`:`<h3>${esc(t(row.status==='unavailable'?'No other build':row.status==='unresolved'?'The search did not finish':'No matching build'))}</h3><p class="helper">${esc(reason)}</p>`)+details;
   if(found){$('build-list').ontoggle=event=>{state.partsOpen=event.target.open;};}
   document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);render();});
   const apply=$('results').querySelector('[data-apply]');setGenerateAction(Boolean(apply));

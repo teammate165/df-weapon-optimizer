@@ -1,9 +1,10 @@
 // Number and text formatting shared by the Workshop. Missing values render as an em dash.
-import {locale, t} from './i18n.js?v=3299af6f84020cfd';
+import {locale, t} from './i18n.js?v=1cd23faadcfd9a21';
 
 export function fmt(value, digits = 1) {
   if (!Number.isFinite(value)) return '—';
-  return (Math.abs(value) < 1e-12 ? 0 : value).toLocaleString(locale(), {maximumFractionDigits: digits});
+  // What rounds to 0 shows no sign.
+  return (+value.toFixed(digits) === 0 ? 0 : value).toLocaleString(locale(), {maximumFractionDigits: digits});
 }
 
 // Signed delta: "+2", "-0.5", "0".

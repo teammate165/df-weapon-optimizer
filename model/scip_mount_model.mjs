@@ -1,5 +1,5 @@
-import {LinearModel} from './scip_linear_model.mjs?v=3299af6f84020cfd';
-import {riserIds,isOptic,isSuppressor} from './optimizer_mounts.mjs?v=3299af6f84020cfd';
+import {LinearModel} from './scip_linear_model.mjs?v=1cd23faadcfd9a21';
+import {riserIds,isOptic,isSuppressor} from './optimizer_mounts.mjs?v=1cd23faadcfd9a21';
 
 // Symbolically unrolls the source resolver's mounted-item fixed point, rather
 // than assuming a static list of independent sockets.
