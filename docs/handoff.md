@@ -8,7 +8,7 @@
 
 ## Next action
 
-Review and merge the All-Round alternates (branch `teammate165/all-round-alternates`, ticket in `.scratch/tickets/`). Stop if a gun's Max changed. Releasing needs the user's approval. Then, after 03:00 UTC on 2026-12-30, check the price Worker's smaller history batches against its TODO item.
+The All-Round alternates are merged into `source` but not released: releasing needs the user's approval. After 03:00 UTC on 2026-12-30, check the price Worker's smaller history batches against its TODO item.
 
 ## Then
 
