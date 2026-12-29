@@ -198,4 +198,20 @@ const solverRequest = {weights: kick, stat_limits: {}, minimum_stats: []};
   assert.equal(shape(done), shape(native(sg, solverRequest)));
   console.log('SG 552 in a worker: identical');
 }
+{
+  // One call for All-Round's three builds: a stop keeps what is finished certified, and the open one is Best found.
+  const row = {status: 'certified', steadiest: true, config: []}, lines = [{label: 'Max', held: true, found: row},
+    {label: 'Alternate 1', held: false, found: {config: []}}, {hook: {ph: 'top', t: 1, n: 1}, results: [], proven: [false, false, false]}];
+  for (const finished of [false, true]) {
+    const controller = new AbortController();
+    const worker = {terminate() {}, postMessage: () => queueMicrotask(() => {
+      for (const line of finished ? [...lines, {label: 'Alternate 1', held: true, found: row}] : lines) worker.onmessage({data: {type: 'hook', line}});
+      controller.abort();
+    })};
+    const stopped = await solveWasm({model: {}, solverRequest: {quick: {trade: true, apart: true}}, signal: controller.signal, createWorker: () => worker});
+    assert.deepEqual(stopped.results.map(row => [row.label, row.status]), [['Max', 'certified'], ['Alternate 1', finished ? 'certified' : 'best_found']]);
+    assert.deepEqual([stopped.proven, stopped.search_complete], [{maximum: true, alternate1: finished, alternate2: false}, false]);
+  }
+  console.log('stopped alternates: finished ones stay certified');
+}
 console.log('wasm_solver: ok');

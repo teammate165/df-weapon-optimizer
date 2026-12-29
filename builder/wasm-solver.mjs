@@ -229,7 +229,9 @@ export function solveWasm({module, model, solverRequest, seconds = 0, hookMs = 2
       fn(value);
     };
     // A quick search's latest builds may come from finished steps, which the current step's hook does not list.
+    const labels = ['Max', ...(solverRequest.quick?.apart ? ['Alternate 1', 'Alternate 2'] : ['Min', 'Balanced'])];
     const stop = () => finish(resolve, stoppedResult(model, solverRequest, found.size ? {hook: last?.hook,
+      proven: labels.map(label => found.get(label)?.status === 'certified'),
       results: [...found].map(([label, row]) => ({...row, label}))} : last));
     worker.onmessage = ({data}) => {
       // A trade says on each line whether the result is finished (`held`: certified, or Detonation's). The quick build's alternates
