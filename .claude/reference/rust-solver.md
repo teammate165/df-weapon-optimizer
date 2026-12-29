@@ -78,7 +78,7 @@ A rule that forbids or allows builds lives in several places; a change is done w
 - **Decision order** goes by influence on the loss, hosts first. Operations decides the parts that count as a difference first.
 - **Pinning.** A node whose open slots cannot change the loss is pinned to its exact loss. A tuning over its budget waits until nothing else is open, then gets 4× the budget.
 - **Threads.** Others join a question after 2 ms. They share the open nodes and a log of new rows, which each takes up between two nodes only. WebAssembly has one thread. The process opts out of Windows power throttling itself.
-- **Legality** is checked only on the rows the changed group reaches (`Session::possible_after`); `ACCEL_CHECK_LEGALITY=1` compares with the full check.
+- **Legality** is checked only on the rows the changed group reaches (`Session::possible_after`).
 
 ## Requests
 

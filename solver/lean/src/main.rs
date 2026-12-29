@@ -147,9 +147,7 @@ fn read_commands(stop: Arc<AtomicBool>) {
 fn solve(args: &[String]) -> Result<i32, String> {
     let has = |name: &str| args.iter().any(|a| a == name);
     let number = |name: &str, default: f64| flag(args, name).map_or(Ok(default), |v| v.parse::<f64>().map_err(|_| format!("{name} needs a number")));
-    if let Some(name) = ["--checkpoint", "--resume"].into_iter().find(|f| has(f)) {
-        return Err(format!("{name}: this solver keeps no checkpoints"));
-    }
+    known(args)?;
     let (model, request) = if has("--stdin") {
         let line = |what: &str| {
             let mut s = String::new();
@@ -184,7 +182,27 @@ fn solve(args: &[String]) -> Result<i32, String> {
     };
     let options = Options { threads, stop_after, progress: if has("--progress") { number("--progress-seconds", 2.0)? } else { 0.0 }, hook: number("--hook-ms", 0.0)? / 1e3,
         symmetry: !has("--no-symmetry"), packages: !has("--no-packages"), dominance: !has("--no-dominance") };
-    Ok(if solver::solve::solve(&q, clock, &options)? { 0 } else { 2 })
+    let done = solver::solve::solve(&q, clock, &options)?;
+    solver::profile::print();
+    Ok(if done { 0 } else { 2 })
+}
+
+/// Every option and test switch must be known: an ignored one makes a test or a measurement pass without what it asked for.
+fn known(args: &[String]) -> Result<(), String> {
+    const VALUED: [&str; 9] = ["--model", "--request", "--seconds", "--progress-seconds", "--hook-ms", "--stop-after", "--threads", "--check-bound", "--raise"];
+    const PLAIN: [&str; 5] = ["--stdin", "--progress", "--no-symmetry", "--no-packages", "--no-dominance"];
+    const SWITCHES: [&str; 3] = ["ACCEL_PROFILE", "ACCEL_TEST_NODE_DELAY_US", "ACCEL_SCRATCH"];
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--checkpoint" | "--resume" => return Err(format!("{a}: this solver keeps no checkpoints")),
+            a if VALUED.contains(&a) => { rest.next().ok_or_else(|| format!("{a} needs a value"))?; }
+            a if PLAIN.contains(&a) => {}
+            _ => return Err(format!("unknown option {a}")),
+        }
+    }
+    let wrong = std::env::vars_os().filter_map(|x| x.0.into_string().ok()).find(|x| x.starts_with("ACCEL_") && !SWITCHES.contains(&x.as_str()));
+    wrong.map_or(Ok(()), |x| Err(format!("{x}: this solver has no such switch")))
 }
 
 /// `solver::check`, over every build: no choice is dropped.

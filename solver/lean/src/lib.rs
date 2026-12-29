@@ -27,6 +27,7 @@ pub mod objective;
 pub mod order;
 pub mod packages;
 pub mod priced;
+pub mod profile;
 pub mod quick;
 pub mod reduce;
 pub mod request;

@@ -10,7 +10,7 @@
 
 ## Project skills
 
-`.claude/skills/` holds the recurring workflows: `deploy-live`, `push-source`, `local-preview`, `arsenal-sweep` (`tools/run_sweep.py`), `diagnose-rust-stall` (Rust: `ACCEL_WHY`, `cdb` stack samples, verify and diff gates), `solver-experiment` (measure a solver idea on the Rust testbed, optionally in an Orca worker), `generate-test-build`, `in-game-check` (model against the live game; `tools/shot_times.py` for recordings), `add-attachment-overlay`, `update-game-data` (game client patch → data files, `tools/compare_client_release.py`), `handoff` (writes `docs/handoff.md`), `read-logs-efficiently` (sample long solver logs), `deltaforce-api` (api.deltaforceapi.com calls, key from `DF_API_KEY`).
+`.claude/skills/` holds the recurring workflows: `deploy-live`, `push-source`, `local-preview`, `arsenal-sweep` (`tools/run_sweep.py`), `diagnose-rust-stall` (Rust: `ACCEL_PROFILE`, `cdb` stack samples, verify and diff gates), `solver-experiment` (measure a solver idea on the Rust testbed, optionally in an Orca worker), `generate-test-build`, `in-game-check` (model against the live game; `tools/shot_times.py` for recordings), `add-attachment-overlay`, `update-game-data` (game client patch → data files, `tools/compare_client_release.py`), `handoff` (writes `docs/handoff.md`), `read-logs-efficiently` (sample long solver logs), `deltaforce-api` (api.deltaforceapi.com calls, key from `DF_API_KEY`).
 
 ## Parallel workers (UI, solver, data)
 
