@@ -4,8 +4,8 @@ Static weapon builder and experimental recoil optimizer. Calculations run in
 browser module Web Workers (one to eight, sized to the device). No backend,
 credentials, game-server API or special response headers.
 
-Weapon pictures, slot icons and the recoil mannequin are drawn from the game client's
-models and served from here. Weapon and attachment portraits load from Tencent's
+Weapon pictures, attachment pictures, slot icons and the recoil mannequin come from the
+game client and are served from here. Weapon photos and a few parts load from Tencent's
 playerhub and may become unavailable. The artwork belongs to its owners. This is an independent, unofficial project.
 
 Credit: the stat calculator in `runtime/` is by [dfttk](https://dfttk.com/), with small

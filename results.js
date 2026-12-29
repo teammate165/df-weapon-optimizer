@@ -1,13 +1,13 @@
 // The results of a search: the build picker, what each build gains and costs, its parts list, and its preview on the workbench.
-import {budgetBar} from './generate-run.mjs?v=4d83a5bb469486cd';
-import {majorStatGroups} from './stat-definitions.js?v=4d83a5bb469486cd';
-import {detailedStats} from './detailed-stats.mjs?v=4d83a5bb469486cd';
-import {formatDetailed} from './detailed-limits.js?v=4d83a5bb469486cd';
-import {customStatLabel} from './custom-objective.js?v=4d83a5bb469486cd';
-import {tuningDisplay,tuningLabel} from './part-labels.js?v=4d83a5bb469486cd';
-import {$,esc} from './ui/dom.js?v=4d83a5bb469486cd';
-import {fmt} from './ui/format.js?v=4d83a5bb469486cd';
-import {t} from './ui/i18n.js?v=4d83a5bb469486cd';
+import {budgetBar} from './generate-run.mjs?v=b6ebd50386921642';
+import {majorStatGroups} from './stat-definitions.js?v=b6ebd50386921642';
+import {detailedStats} from './detailed-stats.mjs?v=b6ebd50386921642';
+import {formatDetailed} from './detailed-limits.js?v=b6ebd50386921642';
+import {customStatLabel} from './custom-objective.js?v=b6ebd50386921642';
+import {tuningDisplay,tuningLabel} from './part-labels.js?v=b6ebd50386921642';
+import {$,esc} from './ui/dom.js?v=b6ebd50386921642';
+import {fmt} from './ui/format.js?v=b6ebd50386921642';
+import {t} from './ui/i18n.js?v=b6ebd50386921642';
 
 /** `state`: the page's; `redraw()`: its stats and graph; `equip(run,row)` and `save(build,suffix)`: Apply build and Save build. */
 export function createResults({state,evaluate,names,modeName,goalName,slotName,slotRank,mounted,controlsAt,objectiveRequest,status,setGenerateAction,scoreInfo,redraw,equip,save}){
@@ -85,7 +85,7 @@ export function createResults({state,evaluate,names,modeName,goalName,slotName,s
   const gains=`<h3>${esc(t('Compared with the stock gun'))}</h3><ul id="result-gains" class="result-gains"></ul>`;
   // The tiles already show the parts, except on a phone, where they are on another screen.
   const parts=`<details id="build-list" class="build-list" ${state.partsOpen??matchMedia('(max-width:760px)').matches?'open':''}><summary>${esc(t('Parts list ({n}), to follow in the game',{n:row.config?.length??0}))}</summary><ol id="build-parts" class="build-parts"></ol></details>`;
-  $('results').innerHTML=picker+context+claimMarkup+(round&&!round.level?allRound:'')+note+(found?`${gains}${paidMarkup}${custom}${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button type="button" class="primary" data-apply="${state.resultIndex}">${esc(t('Apply build'))}</button><button type="button" class="solution-save" id="save-result-build">${esc(t('Save build'))}</button></div>${parts}`:`<h3>${esc(t(row.status==='unavailable'?'No other build':row.status==='unresolved'?'The search did not finish':'No matching build'))}</h3><p class="helper">${esc(reason)}</p>`)+details;
+  $('results').innerHTML=picker+context+claimMarkup+(round&&!round.level&&found?allRound:'')+note+(found?`${gains}${paidMarkup}${custom}${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button type="button" class="primary" data-apply="${state.resultIndex}">${esc(t('Apply build'))}</button><button type="button" class="solution-save" id="save-result-build">${esc(t('Save build'))}</button></div>${parts}`:`<h3>${esc(t(row.status==='unavailable'?'No other build':row.status==='unresolved'?'The search did not finish':'No matching build'))}</h3><p class="helper">${esc(reason)}</p>`)+details;
   if(found){$('build-list').ontoggle=event=>{state.partsOpen=event.target.open;};}
   document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);render();});
   const apply=$('results').querySelector('[data-apply]');setGenerateAction(Boolean(apply));

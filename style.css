@@ -1803,6 +1803,12 @@ main {
 .conflict p {
   margin: 0 0 8px;
 }
+.conflict p:last-child {
+  margin-bottom: 0;
+}
+#size-conflict {
+  margin-top: 6px;
+}
 .conflict strong {
   color: var(--over);
 }

@@ -1,15 +1,15 @@
 // Host-neutral core of the Rust solver's JavaScript side: request mapping, native replay of every returned row,
 // and conversion to Exact ordinary's and the Workshop's result shapes. Shared by the Node CLI (rust_solve.mjs,
 // rust_workshop.mjs) and the browser runner (builder/wasm-solver.mjs), so it imports nothing from node:*.
-import {presets} from './optimizer_presets.mjs?v=4d83a5bb469486cd';
-import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=4d83a5bb469486cd';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=4d83a5bb469486cd';
-import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=4d83a5bb469486cd';
-import {timedRecoil} from './timed_recoil.mjs?v=4d83a5bb469486cd';
-import {detailedStats} from '../detailed-stats.mjs?v=4d83a5bb469486cd';
-import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty, STEADY_LEVELS, STOCK_PACE} from './all_round.mjs?v=4d83a5bb469486cd';
-import {firstRequest, solveQuick} from './quick_build.mjs?v=4d83a5bb469486cd';
-import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=4d83a5bb469486cd';
+import {presets} from './optimizer_presets.mjs?v=b6ebd50386921642';
+import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=b6ebd50386921642';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=b6ebd50386921642';
+import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=b6ebd50386921642';
+import {timedRecoil} from './timed_recoil.mjs?v=b6ebd50386921642';
+import {detailedStats} from '../detailed-stats.mjs?v=b6ebd50386921642';
+import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty, STEADY_LEVELS, STOCK_PACE} from './all_round.mjs?v=b6ebd50386921642';
+import {firstRequest, solveQuick} from './quick_build.mjs?v=b6ebd50386921642';
+import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=b6ebd50386921642';
 
 // The request keys the Rust solver models: Lowest Recoil with every constraint Exact ordinary accepts
 // (user ruling 2026-12-05). Anything else would change the question.
@@ -356,8 +356,9 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
   const searchComplete = out.search_complete !== false && !out.interrupted;
   if (!results.length) {
     results.push({label: 'Max', status: searchComplete ? 'not_found' : 'unresolved',
-      reason: searchComplete ? 'No qualifying build exists in the modeled ordinary domain.'
-        : 'The search stopped before a qualifying ordinary build was found.'});
+      reason: !searchComplete ? 'The search stopped before it found a build.'
+        : mode === 'sol' ? 'Raise the budget, or drop a kept slot, exclusion, must-have or limit.'
+        : 'Drop a kept slot, exclusion, must-have or limit.'});
   }
   const solver = {...converted.solver, infeasible: searchComplete && !converted.results.length};
   return {weapon_id: pack.entryId ?? pack.weaponId, mode, preset: out.objective ? 'custom' : 'recoil', search_method: 'rust', weights,

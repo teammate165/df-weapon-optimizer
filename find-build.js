@@ -1,11 +1,11 @@
 // The must-haves of the Find a build panel: fire rate, magazine size and sight. A fire-rate part or a sight is an ordinary
 // equipped part (a sight's slot is also kept), so the build itself says what is picked; only the magazine size is a rule
 // for the search. Everything offered is measured on the stock gun through `evaluate`, never read from a name.
-import {riserIds} from './part-labels.js?v=4d83a5bb469486cd';
-import {$, esc, setPressed} from './ui/dom.js?v=4d83a5bb469486cd';
-import {fmt, rateRange} from './ui/format.js?v=4d83a5bb469486cd';
-import {openDialog} from './ui/dialog.js?v=4d83a5bb469486cd';
-import {matches, t} from './ui/i18n.js?v=4d83a5bb469486cd';
+import {riserIds} from './part-labels.js?v=b6ebd50386921642';
+import {$, esc, setPressed} from './ui/dom.js?v=b6ebd50386921642';
+import {fmt, rateRange} from './ui/format.js?v=b6ebd50386921642';
+import {openDialog} from './ui/dialog.js?v=b6ebd50386921642';
+import {matches, t} from './ui/i18n.js?v=b6ebd50386921642';
 
 /** `page` is the Workshop: evaluate(request), context() {key, weapon_id, mode, allow_legacy?, hidden, category(id)},
  * build() {config, locks, rates, fireParts}, equip(async () => ({remove, add, keep})), compare(config, slotPath), names {short, full, english},
@@ -222,23 +222,38 @@ export function createFindBuild(page) {
   // Pressed before the gun is measured: the window opens as soon as it is.
   $('choose-sight').onclick = () => { if (offer?.mounts.length) chooseSight(); else asked = !offer; };
 
+  // The parts of the asked size the search may use (null: the stock size, or any), and why what is kept rules that size out.
+  const keptPaths = () => new Set([...page.build().locks, ...picks().flatMap(option => option.config.map(row => row.slotPath))]);
+  const sizeParts = held => size === null || !offer || size === offer.stock.magazineCapacity ? null :
+    [...offer.capacity].filter(([id, rounds]) => rounds === size && (held.has(id) || !page.build().fireParts.includes(id))).map(([id]) => id);
+  function sizeClash() {
+    if (size === null || !offer) return '';
+    const paths = keptPaths(), kept = page.build().config.filter(row => paths.has(row.slotPath));
+    const other = kept.find(({itemId}) => offer.capacity.has(itemId) && offer.capacity.get(itemId) !== size);
+    if (other) return t('{part} holds {n} rounds, but you asked for {size}. Change one of them.', {part: page.names.full(other.itemId), n: offer.capacity.get(other.itemId), size});
+    const held = new Set(kept.map(row => row.itemId)), ids = sizeParts(held);
+    if (!ids || ids.some(id => held.has(id))) return '';
+    // Only these slots of the stock gun take a part of that size (checked on every gun, 2026-12-29).
+    const slots = offer.slots.filter(slot => slot.options.some(id => ids.includes(id)));
+    return slots.length && slots.every(slot => paths.has(slot.slotPath)) ?
+      t('{size} rounds won\'t fit while you keep: {slot}.', {slot: slots.map(slot => page.slotName(slot)).join(', '), size}) : '';
+  }
+
   return {
-    refresh, render,
+    refresh, render, sizeClash,
     /** The slots the picks keep. */
     keeps: () => picks().flatMap(option => option.config.map(row => row.slotPath)),
     /** What the search is told: slots to keep, parts it may not add, and `one_of`, the parts of which it must mount one. */
     rules() {
-      const {config, locks, fireParts} = page.build();
+      const {config, fireParts} = page.build();
       const keep = picks().flatMap(option => option.config.map(row => row.slotPath));
       const off = [...fireParts];
       if (size === null || !offer) return {keep, off};
-      const kept = config.filter(row => locks.has(row.slotPath) || keep.includes(row.slotPath));
-      const other = kept.find(({itemId}) => offer.capacity.has(itemId) && offer.capacity.get(itemId) !== size);
-      if (other) throw Error(t('{part} holds {n} rounds, but you asked for {size}. Change one of them.', {part: page.names.full(other.itemId), n: offer.capacity.get(other.itemId), size}));
+      const clash = sizeClash();
+      if (clash) throw Error(clash);
       off.push(...[...offer.capacity].filter(([, rounds]) => rounds !== size).map(([id]) => id));
-      if (size === offer.stock.magazineCapacity) return {keep, off};
-      const held = new Set(kept.map(row => row.itemId));
-      return {keep, off, one_of: [...offer.capacity].filter(([id, rounds]) => rounds === size && (held.has(id) || !fireParts.includes(id))).map(([id]) => id)};
+      const paths = keptPaths(), one_of = sizeParts(new Set(config.filter(row => paths.has(row.slotPath)).map(row => row.itemId)));
+      return one_of ? {keep, off, one_of} : {keep, off};
     },
     /** The picks in words: what the search will do, and the short list shown over the results. */
     says() {

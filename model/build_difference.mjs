@@ -3,7 +3,7 @@
 // its cheek pad are one difference and a part moved inside its family is none. Patches, sights, mag assists and
 // lasers never count, wherever they are mounted, and a magazine counts only when it changes the capacity.
 // Host-neutral: the model exporter hands `part` to the Rust solver, and the replay and Coordinate passes use it.
-import {isOptic, riserIds} from './optimizer_mounts.mjs?v=4d83a5bb469486cd';
+import {isOptic, riserIds} from './optimizer_mounts.mjs?v=b6ebd50386921642';
 
 /** Each alternate differs from every better result in at least this many families. */
 export const MIN_DIFFERENCE = 3;
@@ -23,7 +23,7 @@ const familyOf = new Map(Object.entries({
 export function alternatesNote(found, complete) {
   return complete
     ? `No ${found ? 'third' : 'other'} build within these limits differs in ${MIN_DIFFERENCE} or more main parts.`
-    : `No ${found ? 'second' : ''} alternate that differs in ${MIN_DIFFERENCE} or more main parts was found.`.replace('  ', ' ');
+    : `The search ended before it found ${found ? 'a second alternate' : 'an alternate'} that differs in ${MIN_DIFFERENCE} or more main parts.`;
 }
 
 /** `costs`: price by item id in this mode (`shop.partCosts` in Detonation, else `prices`). */

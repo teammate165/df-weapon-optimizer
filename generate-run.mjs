@@ -1,5 +1,5 @@
-import {fmt} from './ui/format.js?v=4d83a5bb469486cd';
-import {t} from './ui/i18n.js?v=4d83a5bb469486cd';
+import {fmt} from './ui/format.js?v=b6ebd50386921642';
+import {t} from './ui/i18n.js?v=b6ebd50386921642';
 
 export function slotState(build,slotPath){
  const part=build.mounted.find(m=>m.slotPath===slotPath);
@@ -29,6 +29,21 @@ function keptRows(config, build, locks) {
 /** The kept parts that are also excluded: no search can start with one. */
 export const keptAndExcluded = (config, build, locks, forbiddenParts) =>
   keptRows(config, build, locks).filter(row => !row.keepDefault && forbiddenParts.has(row.itemId));
+
+/** The least the parts of any build can cost: the kept ones, and the cheapest of each list in `needs` (a build must mount one of
+ * them) that no kept part meets. Never too high, so a budget below it is hopeless. A part without a price counts as 0. */
+export function leastCost(config, build, locks, {costs, needs, forbiddenParts}) {
+  const kept = keptRows(config, build, locks).filter(row => !row.keepDefault).map(row => row.itemId);
+  const cheapest = ids => {
+    const known = ids.filter(id => !forbiddenParts.has(id)).map(id => costs[id] ?? 0);
+    return known.length ? Math.min(...known) : 0;
+  };
+  const open = needs.filter(ids => !ids.some(id => kept.includes(id)));
+  let extra = open.reduce((sum, ids) => sum + cheapest(ids), 0);
+  const both = open.length > 1 ? open[0].filter(id => open.every(ids => ids.includes(id))) : [];
+  if (both.length) extra = Math.min(extra, cheapest(both));  // one part can meet every need
+  return kept.reduce((sum, id) => sum + (costs[id] ?? 0), 0) + extra;
+}
 
 function prepareRequest(input, {build, locks, forbiddenParts, switchedOffParts = [], costs, name}) {
   const locked_slots = [...locks];

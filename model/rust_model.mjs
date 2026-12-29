@@ -8,26 +8,26 @@
 //   buildRustModel({pack, shop, prices, mode, modules, request, stamp}) -> model (JSON-safe object)
 //
 // Contract with the Rust side (solver/src/model.rs). Rust refuses any other schema.
-import {createDifference} from './build_difference.mjs?v=4d83a5bb469486cd';
-import {compileMounts} from './scip_mount_model.mjs?v=4d83a5bb469486cd';
-import {presets} from './optimizer_presets.mjs?v=4d83a5bb469486cd';
-import {RECOVERY_DELAY_MS} from './timed_recoil.mjs?v=4d83a5bb469486cd';
-import {KICK_FADE_RATE, KICK_TO_UNITS2, PERCEIVED_REFERENCE} from './perceived_recoil.mjs?v=4d83a5bb469486cd';
-import {defaultRecoilWeights} from '../optimizer_weights.mjs?v=4d83a5bb469486cd';
-import {createChoiceGroups} from './choice_groups.mjs?v=4d83a5bb469486cd';
-import {triggerOnly} from './recoil_span.mjs?v=4d83a5bb469486cd';
+import {createDifference} from './build_difference.mjs?v=b6ebd50386921642';
+import {compileMounts} from './scip_mount_model.mjs?v=b6ebd50386921642';
+import {presets} from './optimizer_presets.mjs?v=b6ebd50386921642';
+import {RECOVERY_DELAY_MS} from './timed_recoil.mjs?v=b6ebd50386921642';
+import {KICK_FADE_RATE, KICK_TO_UNITS2, PERCEIVED_REFERENCE} from './perceived_recoil.mjs?v=b6ebd50386921642';
+import {defaultRecoilWeights} from '../optimizer_weights.mjs?v=b6ebd50386921642';
+import {createChoiceGroups} from './choice_groups.mjs?v=b6ebd50386921642';
+import {triggerOnly} from './recoil_span.mjs?v=b6ebd50386921642';
 import {detailedStatDirections, floorStatDirections, mainStatIds, mainStatKeys, patternStatDirections, presetObjectiveReaders,
-  statRuleMatches} from './stat_directions.mjs?v=4d83a5bb469486cd';
-import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDetailedStats} from '../detailed-stats.mjs?v=4d83a5bb469486cd';
+  statRuleMatches} from './stat_directions.mjs?v=b6ebd50386921642';
+import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDetailedStats} from '../detailed-stats.mjs?v=b6ebd50386921642';
 
 // Schema 2 (milestone 2): mounts.constraints carry Exact ordinary's automatic-search policy, which Rust applies.
-// Schema 3 (milestone 3): the firing-kick profile and its scale fallbacks (Gun Stability RMS, `tools/gun_stability.mjs?v=4d83a5bb469486cd`).
+// Schema 3 (milestone 3): the firing-kick profile and its scale fallbacks (Gun Stability RMS, `tools/gun_stability.mjs?v=b6ebd50386921642`).
 // Schema 4: every registered detailed stat's computation (`detailed_stats`, from builder/detailed-stats.mjs), the
 // main-attribute bases (stat floors) and the overrides' base-stat modifiers.
-// Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs?v=4d83a5bb469486cd`).
-// Schema 6: `kick_score`, the Lowest Recoil kick coefficients (`tools/kick_score.mjs?v=4d83a5bb469486cd`); kick is absolute in the loss.
+// Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs?v=b6ebd50386921642`).
+// Schema 6: `kick_score`, the Lowest Recoil kick coefficients (`tools/kick_score.mjs?v=b6ebd50386921642`); kick is absolute in the loss.
 // Schema 7: Gun Stability RMS retired (no firing-kick profile); `row_read`, pack data by firing-animation row.
-// Schema 9: perceived recoil (`tools/perceived_recoil.mjs?v=4d83a5bb469486cd`): `perceived` scale, each recoil row's camera `shake`.
+// Schema 9: perceived recoil (`tools/perceived_recoil.mjs?v=b6ebd50386921642`): `perceived` scale, each recoil row's camera `shake`.
 // Schema 8: each recoil profile's `random`, random recoil's pattern multiplier [H, V] (the scorer's `randomMultiplier`);
 // fields the game client supplies carry its names (WeaponRecoilTable sections, WeaponAttributeTable timing fields,
 // AimingOnAnimTime), mapped here from the pack's dfttk layout. Fields with no client source keep their names.
@@ -46,9 +46,9 @@ const REFERENCE_KEYS = ['waistSpreadProfileId', 'waistRecoilProfileId', 'adsSpre
 const SCORED_TARGETS = ['GRecoil_H', 'GRecoil_V', 'GRecoil_HShake', 'GRecoil_VShake', 'GGunkickRandom', 'GGunkickSpring',
   'GAiming_ADSTime', 'GSprintToFireTime', 'FireInterval', 'GRateOfFire', 'FireRateMode', 'FireCD', 'FireDelayTime',
   'ChamberTime',
-  // Gun-kick axis scales (`tools/kick_score.mjs?v=4d83a5bb469486cd`).
+  // Gun-kick axis scales (`tools/kick_score.mjs?v=b6ebd50386921642`).
   'GGunKickH', 'GGunkickH', 'GGunKickV', 'GGunkickV',
-  // The firing-animation row that picks the kick score's coefficients (`tools/kick_score.mjs?v=4d83a5bb469486cd` FIRING_ANIM_TARGET).
+  // The firing-animation row that picks the kick score's coefficients (`tools/kick_score.mjs?v=b6ebd50386921642` FIRING_ANIM_TARGET).
   'WeaponAppearanceTable.FiringAnimId'];
 
 // 64-bit FNV-1a over UTF-16 code units, as two 32-bit lanes; a cache and checkpoint key, not a security hash.
@@ -360,11 +360,11 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
     fallbacks: {kick_random: behavior?.kickScales?.randomKickScale ?? 1, kick_spring: behavior?.kickScales?.springKickScale ?? 1,
       SprintToFireSpeed: weapon.timings.sprintToFireSeconds},
     fire_control: fireControl, pattern, baseline: scorer.baseline, mounts,
-    // Lowest Recoil kick (`tools/kick_score.mjs?v=4d83a5bb469486cd` `kickScore`): Rust repeats its operation order bit for bit.
+    // Lowest Recoil kick (`tools/kick_score.mjs?v=b6ebd50386921642` `kickScore`): Rust repeats its operation order bit for bit.
     kick_score: scorer.kickCoefficients,
-    // The recovery spring per axis [H, V], each [Hz, damping ratio] (`tools/timed_recoil.mjs?v=4d83a5bb469486cd` `recoveryFactor`).
+    // The recovery spring per axis [H, V], each [Hz, damping ratio] (`tools/timed_recoil.mjs?v=b6ebd50386921642` `recoveryFactor`).
     recovery: [weapon.recoilRecovery?.horizontal ?? [0, 0], weapon.recoilRecovery?.vertical ?? [0, 0]], recovery_delay_ms: RECOVERY_DELAY_MS,
-    // Perceived recoil (`tools/perceived_recoil.mjs?v=4d83a5bb469486cd` `perceivedSum`): the scale and the reference kick.
+    // Perceived recoil (`tools/perceived_recoil.mjs?v=b6ebd50386921642` `perceivedSum`): the scale and the reference kick.
     perceived: {pattern_scale: scorer.solverPlan.perceived.patternScale, string_ms: scorer.solverPlan.perceived.stringMs, shake_form: scorer.solverPlan.perceived.shakeForm,
       shake_scale: scorer.solverPlan.perceived.shakeScale, kick2_ref: PERCEIVED_REFERENCE.kick2, kick_to_units2: KICK_TO_UNITS2,
       stock_string_ms: scorer.solverPlan.perceived.stockStringMs, fade_ms: scorer.solverPlan.perceived.fadeMs, fade_rate: KICK_FADE_RATE,
@@ -449,6 +449,6 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
   const dataHash = modelHash(JSON.stringify(body));
   return {schema: RUST_MODEL_SCHEMA,
     stamp: {schema: RUST_MODEL_SCHEMA, runtime_hash: stamp.runtimeHash ?? null, data_version: stamp.dataVersion ?? null,
-      data_hash: dataHash, exporter: 'tools/rust_model.mjs?v=4d83a5bb469486cd'},
+      data_hash: dataHash, exporter: 'tools/rust_model.mjs?v=b6ebd50386921642'},
     ...body};
 }
