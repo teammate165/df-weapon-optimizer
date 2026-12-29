@@ -132,7 +132,7 @@ async function run() {
       assert.equal(m4.solver.interrupted, true);
       assert(m4.rows.length && m4.rows.every(row => row.proof === 'Best found' && row.status === 'best_found'), JSON.stringify(m4.rows));
       assert(m4.latency < 1000, `stop took ${m4.latency} ms`);
-      const qjb = await solve(page, stuck(), {stopAfterMs: 3000});
+      const qjb = await solve(page, stuck(), {stopAfterMs: 1000}); // the whole search takes about 3 s
       assert.equal(qjb.solver.engine, 'wasm');
       assert.equal(qjb.solver.interrupted, true);
       // Phases proven before the stop stay Proven optimal; the open phase is Best found or unresolved.
