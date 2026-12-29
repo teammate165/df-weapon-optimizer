@@ -76,6 +76,17 @@ impl Differ {
         out
     }
 
+    /// `config_signature` of a build from an earlier search, which must hold no counted part this search left out.
+    pub fn known_signature(&self, mounts: &Mounts, config: &[(String, String)]) -> Result<Signature, String> {
+        for (path, item) in config {
+            let counted = mounts.players.iter().any(|p| p.path == *path && p.item == *item && p.family.is_some());
+            if counted && !self.paths.get(path).is_some_and(|&g| self.items[g].contains_key(item)) {
+                return Err(format!("apart: part {item} at {path} is not in this search"));
+            }
+        }
+        Ok(self.config_signature(config))
+    }
+
     /// The families an undecided group can still change.
     pub fn open(&self, assign: &[u16]) -> u64 {
         assign.iter().zip(&self.touches).filter(|&(&c, _)| c == UNDECIDED).fold(0, |mask, (_, &t)| mask | t)
@@ -98,6 +109,27 @@ impl Apart {
     /// Can a completion still differ enough from each? Exact once every group is decided.
     pub fn reaches(&self, assign: &[u16]) -> bool {
         self.from.iter().all(|s| self.differ.most(assign, s) >= MIN_DIFFERENCE)
+    }
+
+    /// Bans each choice of an undecided group after which no completion differs enough: once a branch has no family to
+    /// spare, the earlier build's own parts there (`Priced::refutes` then prices the rest without them).
+    pub fn bans(&self, assign: &[u16], ban: &mut [u64]) {
+        let mut one = assign.to_vec();
+        for s in &self.from {
+            let spare = self.differ.most(assign, s).saturating_sub(MIN_DIFFERENCE);
+            for g in 0..assign.len() {
+                if assign[g] != UNDECIDED || self.differ.touches[g].count_ones() as usize <= spare {
+                    continue;
+                }
+                for c in 0..self.differ.parts[g].len().min(64) {
+                    one[g] = c as u16;
+                    if self.differ.most(&one, s) < MIN_DIFFERENCE {
+                        ban[g] |= 1 << c;
+                    }
+                }
+                one[g] = UNDECIDED;
+            }
+        }
     }
 
     pub fn holds(&self, config: &[(String, String)]) -> bool {

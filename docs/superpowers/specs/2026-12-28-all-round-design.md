@@ -18,7 +18,7 @@ If no build gets under the recoil limit, the page says so and shows the Low Reco
 
 ## What the label means
 
-- **Certified: within 3% of the best trade.** Proven: no build within the limits trades over 3% better.
+- **Certified: within 3% of the best trade.** Proven: no build within the limits trades over 3% better. The best trade itself is proven to 1%; the build shown is the steadiest of those that trade nearly as well ([what the 3% means](../../optimization/category_rules.md#all-round-in-operations-2026-12-29)).
 - **Best found.** Time ran out before that proof.
 - `all_round.steadiest` in the result says whether the tie-break is proven too: no build over 1% steadier qualifies, bar those that miss the 3% line by under 0.2%.
 
@@ -30,4 +30,5 @@ One WebAssembly thread, the site's 30 s limit. All 12 test guns prove both parts
 
 - The design is approved as built.
 - Merged into `source` on 2026-12-28 (user). The other presets there stay exhaustive. Deploying waits for the user.
+- Operations also shows up to two alternates, three builds in total (user, 2026-12-29; [rules](../../optimization/category_rules.md#all-round-in-operations-2026-12-29)).
 - Detonation also shows Min and Balanced, with the existing category rules on the trade ([rules](../../optimization/category_rules.md#all-round-in-detonation-2026-12-28)). Min is never slower than the stock weapon (user). Built 2026-12-28, not deployed.

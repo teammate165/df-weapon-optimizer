@@ -3,17 +3,21 @@
 // The trade search claims that no build within the cap has a lower felt recoil x pace, and the tie-break that no build over
 // 1% steadier trades within the slack. Plain searches look for one, at other paces and recoils. They come from --control:
 // give a build from before the change, since the default (--binary itself) shares any broken bound. Run several seeds at once.
+// Then the first alternate: the best trade among builds that differ from that one in 3 main parts. The plain searches look for a
+// better one, and for the same one, with the parts of 3 families banned instead (fixtures/apart.mjs).
 // A case is open when a search runs out of time. Exit 1: a claim was wrong, or no case was compared.
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {defaultRecoilWeights as weights} from '../builder/optimizer_weights.mjs';
-import {allRoundTries} from '../tools/all_round.mjs';
+import {allRoundTries, provenEmpty} from '../tools/all_round.mjs';
 import {exportModel} from '../tools/export_rust_model.mjs';
 import {presets} from '../tools/optimizer_presets.mjs';
 import {DEFAULT_DATA, fail, loadRuntime, parseFlags, REPO} from '../tools/proof_cli.mjs';
 import {QUICK_SWAY} from '../tools/quick_build.mjs';
 import {prepareSolve, replayRow} from '../tools/rust_core.mjs';
 import {DEFAULT_BINARY, runSolver} from '../tools/rust_solve.mjs';
+import {createDifference, MIN_DIFFERENCE} from '../tools/build_difference.mjs';
+import {apartBans, bansToward} from './fixtures/apart.mjs';
 
 const usage = 'node tests/random_trades.mjs [--control <older solver>] [--binary <solver>] [--cases <sweep case>[,...]] [--seconds 60] [--seed 1] [--mode sol|bd] [--data <export>/data]';
 const {flags} = parseFlags(process.argv.slice(2), {usage, defaults: {control: undefined, binary: DEFAULT_BINARY, cases: undefined, seconds: '60', seed: '1', mode: 'sol', data: DEFAULT_DATA}});
@@ -82,16 +86,42 @@ async function question() {
     const [other] = (await run(control, text, {...plain, recoil_max: loss, stat_limits: {...limits, snapPace: most / Math.sqrt(loss)}})).results;
     if (other && trade(other) <= most) problems.push(`steadier build: loss ${other.loss} against ${row.loss}`);
   }
+  const difference = createDifference({pack: exported.pack, mode, kernel: modules.kernel, costs: mode === 'bd' ? shop.partCosts : prices});
+  const other = await run(binary, text, {...plain, recoil_max: cap, apart: [best.config], quick: {...quick, precision: 1}}), [next] = other.results;
+  const differs = row => difference.count(row.config, best.config) >= MIN_DIFFERENCE;
+  if (next ? next.status === 'certified' : provenEmpty(other)) {
+    if (next) check(next);
+    if (next && !differs(next)) problems.push('the alternate is too close to Max');
+    const plainly = async (parts, pace) => {
+      const ask = {...request, forbidden_item_ids: [...new Set([...request.forbidden_item_ids, ...parts])]};
+      let model;
+      try { ({model} = await exportModel({weapon: entry.id, mode, data, request: ask})); } catch { return []; }
+      const out = await run(control, JSON.stringify(model), {...plain, recoil_max: cap, stat_limits: {...limits, snapPace: pace}});
+      return out.results.filter(row => differs(row)).map(row => ({...row, sure: row.status === 'certified'}));
+    };
+    const least = next ? trade(next) : Infinity, at = next?.detailedValues.snapPace ?? limits.snapPace;
+    const bans = apartBans(exported.pack, difference, best.config).sort(() => random() - 0.5).slice(0, 4);
+    for (const [i, parts] of bans.entries()) for (const row of await plainly(parts, at * [1, 0.97, 1.05, 0.9][i])) {
+      if (trade(row) < least * (1 - 1e-12)) problems.push(`better alternate: trade ${trade(row)} against ${least}`);
+    }
+    const own = next && bansToward(exported.pack, difference, best.config, next.config);
+    if (own) for (const row of (await plainly(own, at)).filter(row => row.sure)) {
+      if (row.loss !== next.loss) problems.push(`other alternate: loss ${row.loss} against ${next.loss} at the same pace`);
+      again++;
+    }
+    next ? alternates++ : noAlternate++;
+  } else open = true;
   if (problems.length) return {wrong: `${entry.weapon} ${JSON.stringify({case: entry.case, cap, loss: best.loss, goal, budget: request.budget, problems, banned: request.forbidden_item_ids})}`};
   return open ? 'open' : 'same';
 }
 
+let alternates = 0, noAlternate = 0, again = 0;
 const count = {same: 0, open: 0, none: 0, wrong: 0}, end = performance.now() + Number(flags.seconds) * 1e3;
 while (performance.now() < end) {
   const answer = await question();
   if (answer.wrong) console.log(`WRONG ${answer.wrong}`);
   count[answer.wrong ? 'wrong' : answer]++;
 }
-console.log(JSON.stringify({seed: Number(flags.seed), ...count}));
+console.log(JSON.stringify({seed: Number(flags.seed), ...count, alternates, noAlternate, foundAgain: again}));
 if (!count.same) console.log('No case was compared.');
 process.exitCode = count.wrong || !count.same ? 1 : 0;

@@ -149,6 +149,29 @@ async function run() {
       await selectWeapon(page, '18020000001', 'sol'); // MP5
       const out = await runSearch(page, {seconds: 60});  // the page's default goal
       assert.match(out.context, /Certified: within 3% of the best trade/);
+      assert.match(await page.textContent('#all-round-claim'), /^The best trade itself is proven to within 1%\. This build is within 3% of it: the steadiest of those .*Steadiness counts down to 28% of a stock AKM's felt recoil\.$/);
+      // Operations: two alternates, each with its own claim and its trade against Max's; every label is translated.
+      const labels = {en: ['Max', 'Alternate 1', 'Alternate 2'], vi: ['Max', 'Thay thế 1', 'Thay thế 2'], 'zh-Hans': ['最强', '备选 1', '备选 2']};
+      const buttons = () => page.$$eval('.result-picker button', all => all.map(b => b.firstChild.textContent));
+      assert.deepEqual(await buttons(), labels.en);
+      for (const n of [1, 2]) {
+        await page.click(`.result-picker button:nth-child(${n + 1})`);
+        assert.match(await page.textContent('.solution-context'), /Certified: within 3% of the best trade among builds that differ enough/);
+        assert.match(await page.textContent('#all-round-claim'), /differ from each better result in 3 or more main parts/);
+        assert.match(await page.textContent('#alternate-result'), /^[3-9] main parts differ from Max\. Felt recoil × speed is [\d.]+% of Max's; lower is better\.$/);
+      }
+      for (const code of ['vi', 'zh-Hans', 'en']) {
+        await page.selectOption('#language', code);
+        await page.waitForFunction(first => document.querySelector('.result-picker button')?.firstChild.textContent === first, labels[code][0]);
+        await page.waitForFunction(code => document.documentElement.lang.startsWith(code.slice(0, 2)), code);
+        assert.deepEqual(await buttons(), labels[code]);
+        await page.waitForFunction(label => document.querySelector('#stats-context').textContent.includes(label), labels[code][2]);
+        await page.click('#save-result-build');
+        assert((await page.inputValue('#save-build-name')).endsWith(` - ${labels[code][2]}`));
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('#saved-builds-dialog').open);
+      }
+      await page.click('.result-picker button:nth-child(1)');
       assert.match(await page.textContent('#all-round-result'), /Felt recoil is [\d.]+% of a stock AKM's \(limit 35%\)/);
       assert.deepEqual(errors, []);
       // A saved All-Round build loads with its goal.
@@ -162,9 +185,10 @@ async function run() {
       // Detonation: cheaper builds beside Max, each with its own recoil and claim.
       await selectWeapon(page, '18020000001', 'bd');
       await runSearch(page, {seconds: 60});
-      for (const [label, claim] of [['Min', /Certified: the lowest price at stock speed or faster/], ['Balanced', /Certified: within 3% of the best value/]]) {
+      for (const [label, claim, why] of [['Min', /Certified: the lowest price at stock speed or faster.*/s, /^No cheaper build fits the limits/], ['Balanced', /Certified: within 3% of the best value/, /^No build priced between Min and Max/]]) {
         await page.click(`.result-picker button:has-text("${label}")`);
         assert.match(await page.textContent('.solution-context'), claim);
+        assert.match(await page.textContent('#all-round-claim'), why);
         assert.match(await page.textContent('#all-round-result'), /Felt recoil is [\d.]+% of a stock AKM's \(limit 35%\)/);
       }
       // A weapon the preset leaves out gets the Low Recoil result, with the reason.
