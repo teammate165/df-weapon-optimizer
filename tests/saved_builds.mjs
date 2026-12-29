@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createSavedBuildStore,RECOIL_SCORING,savedScoringNote} from '../builder/saved-builds.js';
 
 class BrowserCookies{
@@ -20,21 +21,22 @@ class BrowserCookies{
 const build={weapon_id:'18010000001',mode:'sol',config:[{slotPath:'1',itemId:'13030000109'}],tunes:{'1':Object.fromEntries(Array.from({length:45},(_,i)=>[`authoring:part:13030000109:tune:${'dimension'.repeat(5)}:${i}`,i*.2]))},shot_count:32,locked_slots:['1']};
 const doc=new BrowserCookies(),store=createSavedBuildStore({document:doc});
 const saved=store.save(build,'M4 / ทดสอบ <saved>');
-assert(doc.data.size>3,'large builds must persist beyond a single cookie');
+assert.equal(doc.data.size,2,'one cookie per build');
+assert(!/[\s",;\\\x80-\uffff]/.test([...doc.data.values()].join('')),'only characters a cookie may hold');
 assert.deepEqual(createSavedBuildStore({document:doc}).read(saved.id).build,build);
 assert.equal(store.read(saved.id).name,'M4 / ทดสอบ <saved>');
 // Saves from before the 2026-12-21 rename name the Rust solver 'accelerated'.
 assert.equal(store.read(store.save({...build,preset:'recoil',search_method:'accelerated'},'Old').id).build.search_method,'accelerated');
-const oldCount=doc.data.size;
+const oldUsage=store.usage();
 const simpler={...build,tunes:{'1':{weight:.4}}};
 store.save(simpler,'Replaced',saved.id);
 assert.deepEqual(store.read(saved.id).build,simpler);
-assert(doc.data.size<oldCount,'replacement must release old chunks');
+assert(store.usage()<oldUsage,'replacement must release the old copy');
 doc.block=true;
 assert.throws(()=>store.save(build,'Failed replacement',saved.id),/could not save/);
 assert.equal(store.read(saved.id).name,'Replaced');
 doc.block=false;
-doc.failAt=doc.writes+2;
+doc.failAt=doc.writes+1;
 assert.throws(()=>store.save(build,'Partial write',saved.id),/could not save/);
 assert.equal(store.read(saved.id).name,'Replaced');
 doc.failAt=Infinity;
@@ -49,8 +51,8 @@ assert.equal(doc.data.get('unrelated'),'keep');
 store.remove(saved.id);
 assert(!store.list().some(row=>row.id===saved.id));
 const corrupt=store.list()[0];
-const chunk=[...doc.data.keys()].find(key=>key.includes(corrupt.id)&&!key.endsWith('_meta'));
-doc.data.delete(chunk);
+const cookie=[...doc.data.keys()].find(key=>key.includes(corrupt.id));
+doc.data.set(cookie,doc.data.get(cookie).slice(0,-9));
 assert(store.list().find(row=>row.id===corrupt.id).error);
 assert.throws(()=>store.read(corrupt.id),/incomplete or unreadable/);
 store.remove(corrupt.id);
@@ -84,4 +86,36 @@ assert.match(savedScoringNote({...stamped,recoil_scoring:'kick-felt-v1'}),/earli
 assert.equal(optimizerStore.read(optimizerStore.save(passBuild,'Agility').id).build.recoil_scoring,undefined);
 assert.match(savedScoringNote({...passBuild}),/Saved with Highest Agility, which was removed; not rescored\./);
 assert.equal(savedScoringNote(simpler),'');
-console.log('Saved builds passed: reload, Unicode, chunking, overwrite, blocked/partial/evicting writes, capacity, corruption, deletion and both search methods.');
+// Saves the released site wrote before 2026-12-29 load unchanged, and take less room once converted.
+const v1=JSON.parse(readFileSync(new URL('./fixtures/saved_builds_v1.json',import.meta.url),'utf8'));
+const oldCookies=()=>{const jar=new BrowserCookies();for(const [key,value] of Object.entries(v1.cookies))jar.data.set(key,value);return jar;};
+const plain=rows=>rows.map(({name,updated_at,build})=>JSON.parse(JSON.stringify({name,updated_at,build}))).sort((a,b)=>a.name<b.name?-1:1);
+const oldSize=Object.entries(v1.cookies).reduce((sum,[key,value])=>sum+key.length+value.length+2,0);
+const converted=oldCookies(),convertedStore=createSavedBuildStore({document:converted});
+assert.deepEqual(plain(convertedStore.list()),plain(v1.saves));
+assert(![...converted.data.keys()].some(key=>key.startsWith('dfw_saved_v1_')),'the old copies are gone');
+assert(convertedStore.usage()<oldSize/2,`${convertedStore.usage()} of ${oldSize} bytes`);
+console.log(`old saves: ${oldSize} bytes, converted: ${convertedStore.usage()}`);
+assert.deepEqual(plain(createSavedBuildStore({document:converted}).list()),plain(v1.saves),'a second visit changes nothing');
+// Where the browser refuses the new cookies, the old ones stay and load, and can still be deleted.
+const refused=oldCookies();refused.block=true;
+const refusedStore=createSavedBuildStore({document:refused});
+assert.deepEqual(plain(refusedStore.list()),plain(v1.saves));
+refused.block=false;
+const replaced=refusedStore.save(simpler,'New copy',refusedStore.list()[0].id);
+assert.equal(refusedStore.read(replaced.id).name,'New copy');
+assert.equal(refusedStore.list().length,v1.saves.length);
+refusedStore.remove(refusedStore.list().at(-1).id);
+assert.equal(refusedStore.list().length,v1.saves.length-1);
+// Stopped between writing the new copy and deleting the old one: the next visit finishes.
+const halfway=oldCookies(),erased=Object.getOwnPropertyDescriptor(BrowserCookies.prototype,'cookie');
+Object.defineProperty(halfway,'cookie',{configurable:true,get(){return erased.get.call(this);},set(text){if(!text.includes('Max-Age=0'))erased.set.call(this,text);}});
+createSavedBuildStore({document:halfway});delete halfway.cookie;
+assert.deepEqual(plain(createSavedBuildStore({document:halfway}).list()),plain(v1.saves));
+// An old save with a missing piece stays listed as unreadable, untouched.
+const broken=oldCookies();broken.data.delete([...broken.data.keys()].find(key=>key.endsWith('_0')));
+const brokenStore=createSavedBuildStore({document:broken});
+assert.equal(brokenStore.list().filter(row=>row.error).length,1);
+brokenStore.remove(brokenStore.list().find(row=>row.error).id);
+assert.equal(brokenStore.list().length,v1.saves.length-1);
+console.log('Saved builds passed: reload, Unicode, old saves, overwrite, blocked/partial/evicting writes, capacity, corruption, deletion and both search methods.');

@@ -11,11 +11,12 @@ let nested = 0, modes = 0;
 for (const {id, name} of weapons) {
   const input = loadWeapon(data, id), ask = request => executeModel({...input, action: 'evaluate', request: {mode: 'bd', config: [], ...request}}, modules);
   const {fire_options, fire_timing_parts, stats} = await ask({fire_options: true});
-  for (const {itemId, config, fireRateRpm, supportedFireModes} of fire_options) {
+  for (const {itemId, config, fireRateRpm, fire_rates, supportedFireModes} of fire_options) {
     assert(fire_timing_parts.includes(itemId) && config.at(-1).itemId === itemId && !input.shop.hiddenItemIds.includes(itemId), name);
     const alone = await ask({config});
     assert(config.every(row => alone.build.mounted.some(m => m.slotPath === row.slotPath && m.itemId === row.itemId)), `${name} ${itemId}`);
     assert.deepEqual([fireRateRpm, supportedFireModes], [alone.stats.current.weaponStats.fireRateRpm, alone.stats.current.weaponStats.supportedFireModes], `${name} ${itemId}`);
+    assert.deepEqual(fire_rates, alone.fire_rates, `${name} ${itemId}`);
     nested += config.length > 1;
     modes += String(supportedFireModes) !== String(stats.base.weaponStats.supportedFireModes);
   }
@@ -23,6 +24,10 @@ for (const {id, name} of weapons) {
     assert.equal(fire_options.length, 1);
     assert.equal((await ask({})).fire_options, undefined);
   }
+  // A firing schedule reports its first and its sustained rate (docs/mechanics/game_client_weapon_mechanics.md).
+  const rates = id => fire_options.find(option => option.itemId === id).fire_rates.map(Math.round);
+  if (name.startsWith('M250')) assert.deepEqual(rates('13120000400'), [450, 626]);
+  if (name.startsWith('SVCH')) assert.deepEqual(rates('13420000005'), [700, 600]);
   if (name.startsWith('CI-19') || name.startsWith('QCQ171')) assert(fire_options.length > 1, name);
 }
 assert(nested && modes, 'no nested part or mode change was covered');

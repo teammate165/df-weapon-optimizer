@@ -1,4 +1,4 @@
-import {attachmentBudget, budgetBar, createGenerateRun, slotState} from './generate-run.mjs';
+import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded} from './generate-run.mjs';
 import {createClient} from './deployment.js';
 import {createFindBuild} from './find-build.js';
 import {createGunWindow} from './gun-window.js';
@@ -18,7 +18,7 @@ import {familyConflict} from './detailed-stats.mjs';
 import {createDetailedLimits} from './detailed-limits.js';
 import {createCustomObjective,customStatLabel} from './custom-objective.js';
 import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js';
-import {fmt,plural,signed} from './ui/format.js';
+import {fmt,plural,signed,rateRange} from './ui/format.js';
 import {firstLanguage,gameName,language,languages,matches,setLanguage,t,translatePage} from './ui/i18n.js';
 import {recall,remember} from './ui/store.js';
 import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js';
@@ -33,7 +33,7 @@ const detailedLimits=createDetailedLimits($('detailed-limits'),()=>{
  $('detailed-limit-status').hidden=!detailedLimits.active();
  syncSearchMethod();updateLimitFeedback();updateActions();
 });
-const updateWeaponImage=createWeaponImage({canvas:$('gun-assembly'),fallback:$('gun-image'),caption:$('gun-image-caption')});
+const updateWeaponImage=createWeaponImage({canvas:$('gun-assembly'),fallback:$('gun-image'),caption:$('gun-image-caption'),name:id=>name(id)});
 const state={catalog:null,model:null,config:[],tunes:{},locks:new Set(),slot:null,preview:null,previewSerial:0,previewLoading:false,busy:false,tab:'optimizer',results:null,resultIndex:0,solutionPreview:null,solutionPreviewLoading:false};
 const forbiddenParts=new Set();
 const labels={rearGrip:'Pistol grip',barrel:'Barrel',stock:'Stock',magazine:'Magazine',scope:'Optic',muzzle:'Muzzle',foregrip:'Foregrip',functional:'Rail accessory',unique:'Component'};
@@ -332,8 +332,23 @@ function updateActions(){
  $('excluded-count').title=[...forbiddenParts].map(name).join(', ');
  $('clear-optimizer-constraints').hidden=!state.locks.size&&!forbiddenParts.size;
  $('clear-optimizer-constraints').disabled=state.busy;
- updateOptimizerSummaries();
+ showConflict();updateOptimizerSummaries();
 }
+// A part both kept and excluded stops every search: say so where either was pressed and above the search button, with the ways out.
+function showConflict(){
+ const picked=findBuild.keeps(),rows=keptAndExcluded(state.config,state.model.build,new Set([...state.locks,...picked]),forbiddenParts);
+ for(const box of document.querySelectorAll('[data-conflict]')){
+  box.hidden=!rows.length;
+  box.innerHTML=rows.map(({slotPath,itemId})=>`<p><strong>${esc(t('{part} is both kept and excluded.',{part:name(itemId)}))}</strong> ${esc(t('No search can start until you change one of them.'))}</p><div class="action-row">${picked.includes(slotPath)?'':`<button type="button" data-release="${esc(slotPath)}">${esc(t('Stop keeping it'))}</button>`}<button type="button" data-allow="${esc(itemId)}">${esc(t('Allow again'))}</button></div>`).join('');
+ }
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-release],[data-allow]');if(!button||state.busy)return;
+ const {release,allow}=button.dataset;
+ if(allow)forbiddenParts.delete(allow);
+ else for(const path of [...state.locks])if(release===path||release.startsWith(path+'/'))state.locks.delete(path);
+ refreshLocks();findBuild.render();
+});
 for(const strip of document.querySelectorAll('[data-rule]'))strip.onclick=event=>{
  const button=event.target.closest('[data-on]');if(!button)return;
  $(strip.dataset.rule).checked=Boolean(button.dataset.on);updateActions();
@@ -343,7 +358,7 @@ const findBuild=createFindBuild({
  evaluate:request=>api('evaluate',request),
  context:()=>{const base={weapon_id:$('weapon').value,mode:$('mode').value,...legacyFlag()};
   return {...base,key:JSON.stringify(base),hidden:base.mode==='bd'?state.catalog.shop.hiddenItemIds:[],category:id=>state.catalog.slots[id]};},
- build:()=>({config:state.config,locks:state.locks,rpm:state.model.stats.current.weaponStats.fireRateRpm,fireParts:state.model.fire_timing_parts}),
+ build:()=>({config:state.config,locks:state.locks,rates:state.model.fire_rates,fireParts:state.model.fire_timing_parts}),
  names:{short:shortName,full:name,english:englishName},
  slotName,
  equip:changeParts,
@@ -356,15 +371,17 @@ const findBuild=createFindBuild({
  card:(id,slotPath,entry,selected)=>partCard(id,{socketId:Number(slotPath.split('/').at(-1))},{selected,changes:`<span class="part-changes">${summaryMarkup(entry,id)}</span>`}),
  changed:()=>updateOptimizerSummaries(),
 });
-/** In one step: empty the `remove` slots, mount the `add` rows, and keep the `keep` slots. */
-async function changeParts({remove,add,keep}){
+/** In one step: empty the `remove` slots, mount the `add` rows, and keep the `keep` slots. `plan` works them out; the page is busy
+ * from the press on, so no search can start with the old parts. */
+async function changeParts(plan){
  if(state.busy)return;
- const gone=[...remove,...add.map(row=>row.slotPath)],stays=path=>!gone.some(slot=>path===slot||path.startsWith(slot+'/'));
- const next={...structuredClone(equippedRequest()),config:[...state.config.filter(row=>stays(row.slotPath)),...add]};
- next.tunes=Object.fromEntries(Object.entries(next.tunes).filter(([path])=>stays(path)));
  cancelLiveCalibration();clearPreview();if(state.results)clearResults();
  setBusy(true);status('');
  try{
+  const {remove,add,keep}=await plan();
+  const gone=[...remove,...add.map(row=>row.slotPath)],stays=path=>!gone.some(slot=>path===slot||path.startsWith(slot+'/'));
+  const next={...structuredClone(equippedRequest()),config:[...state.config.filter(row=>stays(row.slotPath)),...add]};
+  next.tunes=Object.fromEntries(Object.entries(next.tunes).filter(([path])=>stays(path)));
   const model=await api('evaluate',next);
   if(add.some(row=>!model.build.mounted.some(m=>m.slotPath===row.slotPath&&m.itemId===row.itemId)))throw Error('This attachment does not fit the current build.');
   for(const path of remove)state.locks.delete(path);
@@ -501,7 +518,7 @@ function renderStats(){
  $('weapon-facts').innerHTML=facts.map(([key,label,unit,digits])=>{
   const diff=ws[key]-reference[key],gain=diff*statDefinition('weaponStats.'+key).better,tone=!(Math.abs(diff)>1e-7)?'':gain>0?'benefit':gain<0?'loss':'neutral';
   const damage=key==='damage';
-  return `<div${damage?` title="${esc(t(pellets?'Damage per pellet {damage}, armor damage {armor}':'Damage {damage}, armor damage {armor}',{damage:fmt(ws.damage,1),armor:fmt(ws.armorDamage,1)}))}"`:''}><span>${esc(t(label))}${damage?` <button type="button" class="stat-info" id="damage-curve" aria-label="${esc(t('Damage over distance'))}" title="${esc(t('Damage over distance'))}">i</button>`:''}</span><strong>${fmt(ws[key],digits)}${damage?pellets:''} <small>${esc(t(damage&&pellets?'pellets':unit))}</small>${tone?` <em class="${tone}">${diff>0?'+':''}${fmt(diff,digits)}</em>`:''}</strong></div>`;
+  return `<div${damage?` title="${esc(t(pellets?'Damage per pellet {damage}, armor damage {armor}':'Damage {damage}, armor damage {armor}',{damage:fmt(ws.damage,1),armor:fmt(ws.armorDamage,1)}))}"`:''}><span>${esc(t(label))}${damage?` <button type="button" class="stat-info" id="damage-curve" aria-label="${esc(t('Damage over distance'))}" title="${esc(t('Damage over distance'))}">i</button>`:''}</span><strong>${key==='fireRateRpm'?rateRange(viewed().fire_rates):fmt(ws[key],digits)}${damage?pellets:''} <small>${esc(t(damage&&pellets?'pellets':unit))}</small>${tone?` <em class="${tone}">${diff>0?'+':''}${fmt(diff,digits)}</em>`:''}</strong></div>`;
  }).join('');
  $('damage-curve').onclick=()=>showStatResponse({response_damage:true});
 }

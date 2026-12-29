@@ -19,6 +19,8 @@ Known gaps left by finished items:
 ## Next
 
 - [ ] **Lean solver rewrite** (user, 2026-12-29): one bound, one question type, one copy of the score formula. Done when `replay_questions` and `diff_rust` show 0 lost and 0 different against today's solver, and `bench_wasm` loses no certificate. [Principles, numbers, plan](docs/research/2026-12-29-lean-solver-rewrite.md)
+- [ ] **Leaderboard button** (user, 2026-12-29): rank every gun by one unusual target, such as [felt recoil](docs/research/2026-12-24-weapon-recoil-ceiling.md), [hip spread](docs/research/2026-12-12-lowest-max-hip-spread.md) or [sprint to fire](docs/research/2026-12-27-sprint-to-fire.md). Done when a script builds the lists under the current scoring, each names mode, version and *certified* or *Best found*, and a click opens that build.
+- [ ] **Weapon pictures from the game client** (user, 2026-12-29): export the part layers ourselves and serve them from our site, packed per gun, in place of dfttk.com, which is slow and unreliable for testers. Done when every gun and part draws, the M250 magazine and AN-94 muzzles included, with no request to dfttk.com. [How it draws now](docs/builder/weapon_composition.md)
 - [ ] **Make the site workflow more intuitive** (user, 2026-12-28; live since 2026-12-29). Left: a speaker's review of the Vietnamese and Chinese page texts (59 items have no client name in them); check in game that tier colours match.
 
 ## Client validation (Global/Garena)
@@ -30,6 +32,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Fire rates, pictures, saves, warnings** (user, 2026-12-29): firing schedules show both rates, fire-rate parts combine in any order, lost pictures are asked for again, saves take under half the cookie space, and a part both kept and excluded says so.
 - [x] **All-Round in Operations: up to 3 builds** (user; released 2026-12-29): one solver call, 121 of 121 cases certified with Max unchanged, 328 s in place of 432, worst 20.2 s. [Numbers](docs/optimization/rust_cpu_speed.md#all-rounds-three-builds-in-one-call-2026-12-29)
 - [x] **Attachment meta analysis updated** (2026-12-29): all 2,092 results certified, prices of that morning. Detonation income, kill pay and kill classes are carried over from the same client version. Local: `.scratch/meta-20261229/report.md`.
 - [x] **Faster solver: every idea of the handoff has a verdict** (released 2026-12-29): cheaper memory takes All-Round in Detonation on the site engine from 533 to 259 s, worst gun 25.7 to 16.2 s, same proofs. Two halves and dead ends do not pay. [Numbers](docs/optimization/rust_cpu_speed.md#cheap-memory-2026-12-29)
@@ -75,9 +78,3 @@ One line each; details and older items are in the [history](docs/archive/project
 - [x] Custom: refuse opposite directions inside one substat family (2026-12-22). [Evidence](https://claude.ai/artifact/MuQi9efAreLHEpgJTUpBE4#custom)
 - [x] Workshop UI overhaul (2026-12-22). [Evidence](docs/superpowers/specs/2026-12-22-workshop-ui-overhaul-design.md)
 - [x] Builder stat displays from client data (2026-12-21). [Evidence](https://claude.ai/artifact/MuQi9efAreLHEpgJTUpBE4#builder)
-- [x] Release retro 2026-12-22 (2026-12-22).
-- [x] Worktree and subagent workflow (2026-12-04). [Evidence](.claude/reference/repo-and-workflow.md#parallel-workers-ui-solver-data)
-- [x] Recoil pattern of weapons without full auto (2026-12-22). [Evidence](docs/mechanics/game_client_weapon_mechanics.md#m16a4-burst-check-2026-12-22)
-- [x] Recoil chart of weapons without full auto (2026-12-22).
-- [x] In-game checks of the display-only stats (2026-12-23). [Evidence](docs/mechanics/game_client_weapon_mechanics.md)
-- [x] In-game checks of inferred native rules (2026-12-22). [Evidence](docs/mechanics/game_client_weapon_mechanics.md#gunsmith-panel-check-2026-12-22)

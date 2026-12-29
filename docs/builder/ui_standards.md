@@ -59,7 +59,7 @@ A user must be able to tell from the look alone whether something can be clicked
 The design and its reasons: [intuitive workflow](../superpowers/specs/2026-12-28-intuitive-workflow-design.md).
 
 - **One column, in the order a player decides:** gun, mode, what matters most, budget (Operations), must-haves, then **More options** (closed). A setting most people never change goes under More options, and `updateOptimizerSummaries()` names it on the closed row once it is set.
-- **Must-haves** come from the gun itself (`builder/find-build.js`): fire-rate parts, magazine sizes, sights with their risers, suppressor, laser. A field the gun has no use for is hidden. A fire-rate or sight pick equips and keeps the part; a magazine size is a rule for the search (`one_of`, `forbidden_item_ids`), so any magazine of that size may win.
+- **Must-haves** come from the gun itself (`builder/find-build.js`): fire-rate parts, magazine sizes, sights with their risers, suppressor, laser. A field the gun has no use for is hidden. A part with a firing schedule shows its first and sustained rate ("450→626 rpm"), here and beside the gun's name. A fire-rate or sight pick equips and keeps the part; a magazine size is a rule for the search (`one_of`, `forbidden_item_ids`), so any magazine of that size may win.
 - **`#search-says`** states in one line what the next search will do. A new must-have adds its words there and to `#find-picks`.
 - **Folding:** `foldSettings(false)` runs when results arrive: the settings become `#find-picks`, and **Change search** takes the search button's place, since the same search again finds the same build (`updateSearchButton()`). `clearResults()` reopens them.
 - **Generate and Cancel** live in `.opt-footer`, fixed to the bottom of the panel.
@@ -86,6 +86,7 @@ The design and its reasons: [intuitive workflow](../superpowers/specs/2026-12-28
 - The equipped part of the selected slot is tuned in `#calibration`, under the parts list; there is no dialog. The optimizer tunes its own builds, so Find a build shows tuning on the slot tiles, read-only.
 - `#tuning-effects` lists what the part's tuning changes against the same build with that part at default tuning. The reference build does not depend on the part's own sliders, so a drag reuses it.
 - **Keep this slot** and **Exclude** sit right under the selected card. On a part being tried, **Keep this slot** equips it and keeps it.
+- A part both kept and excluded shows a warning (`[data-conflict]`) under those buttons and above **Find best build**, with a button for each way out.
 - A card's first line is what the part does to the gun's own numbers (damage, fire rate, velocity, magazine, range), then the four totals.
 - Nothing inside `.part-card` takes the pointer. Pressing a card repaints its text, and a press on text that is replaced before release is never a click.
 - Attachment rows grow with their effects. Never clamp `.part-name` or `.part-changes`.

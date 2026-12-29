@@ -15,7 +15,7 @@ python tools/sync_weapon_layers.py --refresh
 python tools/build_github_pages.py
 ```
 
-Without `--refresh`, the metadata fetcher reuses the saved catalogs. Image tiles remain external requests and can fail independently. During loading, both the old canvas and static base image are hidden; only the loading indicator is shown. The current weapon's static base reference appears only after an actual composition failure and is clearly labeled. Failed composites can be retried with click, Enter or Space. A request serial prevents late results from replacing a newer preview. Composition cannot be exported from canvas when source images lack CORS permission; display and build JSON saves still work.
+Without `--refresh`, the metadata fetcher reuses the saved catalogs. Image tiles remain external requests and can fail independently. Each is asked for up to three times, 8 s at most each (since 2026-12-29; before, one failed tile dropped the whole picture). A part whose tile never comes is left out without a note and asked for again at the next change; without the gun's own tile the stock picture is shown. A part the catalog has no artwork for (the M250's Monolith Magazine, most AN-94 muzzles) is left out and named in the caption. During loading, both the old canvas and static base image are hidden; only the loading indicator is shown. The current weapon's static base reference appears only after an actual composition failure and is clearly labeled. Failed composites can be retried with click, Enter or Space. A request serial prevents late results from replacing a newer preview. Composition cannot be exported from canvas when source images lack CORS permission; display and build JSON saves still work.
 
 ## Validation and source limitations
 

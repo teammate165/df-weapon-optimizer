@@ -1,0 +1,211 @@
+{
+ "note": "Cookies written by builder/saved-builds.js at f616129 (format v1), and what it read back",
+ "cookies": {
+  "dfw_saved_v1_bcb67a79e1ea4572872d959ab3635d91_58d1912c4d0742c594cffb3df3321648_0": "eyJ2IjoxLCJpIjoiYmNiNjdhNzllMWVhNDU3Mjg3MmQ5NTlhYjM2MzVkOTEiLCJuIjoiTTRBMSBcIlPDum5nXCIg4oCTIOa1i-ivlSwgMTAwJTsgaXQncyEiLCJ1IjoiMjAyNi0xMi0yOVQwOToyOToyNy42NjZaIiwidyI6IjE4MDEwMDAwMDAxIiwibSI6InNvbCIsImMiOltbIjIiLCIxMzAyMDAwMDM1MSJdLFsiNSIsIjEzMTIwMDAwMzQyIl0sWyIxMSIsIjEzMjEwMDAwMDE0Il0sWyIzMSIsIjEzMTEwMDAwMDg4Il0sWyIzOCIsIjEzMDMwMDAwMTc4Il0sWyIyLzYiLCIxMzEzMDAwMDIyOSJdLFsiNC84IiwiMTMxNDAwMDAwNDQiXSxbIjQvMTciLCIxMzMyMDAwMDAyMCJdLFsiNC8xOSIsIjEzMzIwMDAwMDIwIl0sWyI0LzIwIiwiMTMzMjAwMDAwMjAiXSxbIjUvNDQiLCIxMzM0MDAwMDAwOSJdLFsiMTEvMTEiLCIxMzExMDAwMDEwMiJdXSwidCI6W1siMiIsW1siYXV0aG9yaW5nOnBhcnQ6MTMwMjAwMDAzNTE6dHVuZTpsZW5ndGg6MCIsMC42MDAwMDAwMDAwMDAwMDAxXSxbImF1dGhvcmluZzpwYXJ0OjEzMDIwMDAwMzUxOnR1bmU6d2VpZ2h0OjEiLC0zXV1dLFsiMzEiLFtbImF1dGhvcmluZzpwYXJ0OjEzMTEwMDAwMDg4OnR1bmU6ZXllUmVsaWVmOjAiLDAuNjAwMDAwMDAwMDAwMDAwMV0sWyJhdXRob3Jpbmc6cGFydDoxMzExMDAwMDA4ODp0dW5lOnpvb206MSIsLTNdXV0sWyI0LzgiLFtbImF1dGhvcmluZzpwYXJ0OjEzMTQwMDAwMDQ0OnR1bmU6d2VpZ2h0OjAiLDAuNjAwMDAwMDAwMDAwMDAwMV0sWyJhdXRob3Jpbmc6cGFydDoxMzE0MDAwMDA0NDp0dW5lOnRoaWNrbmVzczoxIiwtM11dXSxbIjExLzExIixbWyJhdXRob3Jpbmc6cGFydDoxMzExMDAwMDEwMjp0dW5lOmV5ZVJlbGllZjowIiwwLjYwMDAwMDAwMDAwMDAwMDFdLFsiYXV0aG9yaW5nOnBhcnQ6MTMxMTAwMDAxMDI6dHVuZTp6b29tOjEiLC0zXV1dXSwicyI6MjAsImwiOlsiMiIsIjUiXSwibyI6eyJwIjoicmVjb2lsIiwidyI6eyJwYXR0ZXJuIjowLjYsImNhbWVyYSI6MC4yNSwia2ljayI6MC4xNX0sImYiOiJhdXRvIiwicyI6ImV4YWN0X29yZGluYXJ5X3N0YWdlZCIsInIiOnRydWUsImsiOiJwZXJjZWl2ZWQtdjcifX0",
+  "dfw_saved_v1_bcb67a79e1ea4572872d959ab3635d91_meta": "eyJyIjoiNThkMTkxMmM0ZDA3NDJjNTk0Y2ZmYjNkZjMzMjE2NDgiLCJuIjoxfQ",
+  "dfw_saved_v1_d75e85c1a2634634a5736a8aab7f5567_3e20b7185a7c48e7b4e6a0210440cf0d_0": "eyJ2IjoxLCJpIjoiZDc1ZTg1YzFhMjYzNDYzNGE1NzM2YThhYWI3ZjU1NjciLCJuIjoiQ3VzdG9tIiwidSI6IjIwMjYtMTItMjlUMDk6Mjk6MjcuNjY5WiIsInciOiIxODAxMDAwMDAwMSIsIm0iOiJzb2wiLCJjIjpbWyIyIiwiMTMwMjAwMDAzNTEiXSxbIjUiLCIxMzEyMDAwMDM0MiJdXSwidCI6W10sInMiOjIwLCJsIjpbIjIiLCI1Il0sIm8iOnsicCI6ImN1c3RvbSIsInMiOiJjb29yZGluYXRlX3Bhc3NlcyIsIm4iOjEyLCJqIjpbeyJzdGF0IjoiaGFuZGxpbmcuYWRzVGltZU1zIiwiZGlyZWN0aW9uIjoibG93ZXIifSx7InN0YXQiOiJwYW5lbC5jb250cm9sIiwiZGlyZWN0aW9uIjoiaGlnaGVyIn1dfX0",
+  "dfw_saved_v1_d75e85c1a2634634a5736a8aab7f5567_meta": "eyJyIjoiM2UyMGI3MTg1YTdjNDhlN2I0ZTZhMDIxMDQ0MGNmMGQiLCJuIjoxfQ",
+  "dfw_saved_v1_8f93df91e7164d019415193aefc32b75_d8d80065aa5b469dbe31c5bdc966f99d_0": "eyJ2IjoxLCJpIjoiOGY5M2RmOTFlNzE2NGQwMTk0MTUxOTNhZWZjMzJiNzUiLCJuIjoiQnkgaGFuZCIsInUiOiIyMDI2LTEyLTI5VDA5OjI5OjI3LjY3MFoiLCJ3IjoiMTgwMTAwMDAwMDEiLCJtIjoic29sIiwiYyI6W1siMiIsIjEzMDIwMDAwMzUxIl0sWyI1IiwiMTMxMjAwMDAzNDIiXSxbIjExIiwiMTMyMTAwMDAwMTQiXSxbIjMxIiwiMTMxMTAwMDAwODgiXSxbIjM4IiwiMTMwMzAwMDAxNzgiXSxbIjIvNiIsIjEzMTMwMDAwMjI5Il0sWyI0LzgiLCIxMzE0MDAwMDA0NCJdLFsiNC8xNyIsIjEzMzIwMDAwMDIwIl0sWyI0LzE5IiwiMTMzMjAwMDAwMjAiXSxbIjQvMjAiLCIxMzMyMDAwMDAyMCJdLFsiNS80NCIsIjEzMzQwMDAwMDA5Il0sWyIxMS8xMSIsIjEzMTEwMDAwMTAyIl1dLCJ0IjpbWyIyIixbWyJvdGhlcjppZCIsMV1dXV0sInMiOjIwLCJsIjpbIjk5LzEiXX0",
+  "dfw_saved_v1_8f93df91e7164d019415193aefc32b75_meta": "eyJyIjoiZDhkODAwNjVhYTViNDY5ZGJlMzFjNWJkYzk2NmY5OWQiLCJuIjoxfQ"
+ },
+ "saves": [
+  {
+   "id": "bcb67a79e1ea4572872d959ab3635d91",
+   "name": "M4A1 \"Súng\" – 测试, 100%; it's!",
+   "updated_at": "2026-12-29T09:29:27.666Z",
+   "build": {
+    "weapon_id": "18010000001",
+    "mode": "sol",
+    "config": [
+     {
+      "slotPath": "2",
+      "itemId": "13020000351"
+     },
+     {
+      "slotPath": "5",
+      "itemId": "13120000342"
+     },
+     {
+      "slotPath": "11",
+      "itemId": "13210000014"
+     },
+     {
+      "slotPath": "31",
+      "itemId": "13110000088"
+     },
+     {
+      "slotPath": "38",
+      "itemId": "13030000178"
+     },
+     {
+      "slotPath": "2/6",
+      "itemId": "13130000229"
+     },
+     {
+      "slotPath": "4/8",
+      "itemId": "13140000044"
+     },
+     {
+      "slotPath": "4/17",
+      "itemId": "13320000020"
+     },
+     {
+      "slotPath": "4/19",
+      "itemId": "13320000020"
+     },
+     {
+      "slotPath": "4/20",
+      "itemId": "13320000020"
+     },
+     {
+      "slotPath": "5/44",
+      "itemId": "13340000009"
+     },
+     {
+      "slotPath": "11/11",
+      "itemId": "13110000102"
+     }
+    ],
+    "tunes": {
+     "2": {
+      "authoring:part:13020000351:tune:length:0": 0.6000000000000001,
+      "authoring:part:13020000351:tune:weight:1": -3
+     },
+     "31": {
+      "authoring:part:13110000088:tune:eyeRelief:0": 0.6000000000000001,
+      "authoring:part:13110000088:tune:zoom:1": -3
+     },
+     "4/8": {
+      "authoring:part:13140000044:tune:weight:0": 0.6000000000000001,
+      "authoring:part:13140000044:tune:thickness:1": -3
+     },
+     "11/11": {
+      "authoring:part:13110000102:tune:eyeRelief:0": 0.6000000000000001,
+      "authoring:part:13110000102:tune:zoom:1": -3
+     }
+    },
+    "shot_count": 20,
+    "locked_slots": [
+     "2",
+     "5"
+    ],
+    "preset": "recoil",
+    "recoil_scoring": "perceived-v7",
+    "weights": {
+     "pattern": 0.6,
+     "camera": 0.25,
+     "kick": 0.15
+    },
+    "firing": "auto",
+    "all_round": true,
+    "search_method": "exact_ordinary_staged"
+   }
+  },
+  {
+   "id": "d75e85c1a2634634a5736a8aab7f5567",
+   "name": "Custom",
+   "updated_at": "2026-12-29T09:29:27.669Z",
+   "build": {
+    "weapon_id": "18010000001",
+    "mode": "sol",
+    "config": [
+     {
+      "slotPath": "2",
+      "itemId": "13020000351"
+     },
+     {
+      "slotPath": "5",
+      "itemId": "13120000342"
+     }
+    ],
+    "tunes": {},
+    "shot_count": 20,
+    "locked_slots": [
+     "2",
+     "5"
+    ],
+    "preset": "custom",
+    "objective": [
+     {
+      "stat": "handling.adsTimeMs",
+      "direction": "lower"
+     },
+     {
+      "stat": "panel.control",
+      "direction": "higher"
+     }
+    ],
+    "search_method": "coordinate_passes",
+    "passes": 12
+   }
+  },
+  {
+   "id": "8f93df91e7164d019415193aefc32b75",
+   "name": "By hand",
+   "updated_at": "2026-12-29T09:29:27.670Z",
+   "build": {
+    "weapon_id": "18010000001",
+    "mode": "sol",
+    "config": [
+     {
+      "slotPath": "2",
+      "itemId": "13020000351"
+     },
+     {
+      "slotPath": "5",
+      "itemId": "13120000342"
+     },
+     {
+      "slotPath": "11",
+      "itemId": "13210000014"
+     },
+     {
+      "slotPath": "31",
+      "itemId": "13110000088"
+     },
+     {
+      "slotPath": "38",
+      "itemId": "13030000178"
+     },
+     {
+      "slotPath": "2/6",
+      "itemId": "13130000229"
+     },
+     {
+      "slotPath": "4/8",
+      "itemId": "13140000044"
+     },
+     {
+      "slotPath": "4/17",
+      "itemId": "13320000020"
+     },
+     {
+      "slotPath": "4/19",
+      "itemId": "13320000020"
+     },
+     {
+      "slotPath": "4/20",
+      "itemId": "13320000020"
+     },
+     {
+      "slotPath": "5/44",
+      "itemId": "13340000009"
+     },
+     {
+      "slotPath": "11/11",
+      "itemId": "13110000102"
+     }
+    ],
+    "tunes": {
+     "2": {
+      "other:id": 1
+     }
+    },
+    "shot_count": 20,
+    "locked_slots": [
+     "99/1"
+    ]
+   }
+  }
+ ]
+}

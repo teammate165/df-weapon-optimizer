@@ -17,14 +17,23 @@ export function attachmentBudget(total, weapon) {
 export const budgetLevel = (paid, limit) => paid > limit ? 'over' : paid > 0.8 * limit ? 'near' : 'free';
 export const budgetBar = (paid, limit) => `<i class="${budgetLevel(paid, limit)}" style="--used:${Math.min(100, 100 * paid / limit)}%"></i>`;
 
+/** What a search must keep: the parts in the kept slots and on them, or what an empty kept slot holds. */
+function keptRows(config, build, locks) {
+  const paths = [...locks];
+  const rows = config.filter(row => paths.some(path => path === row.slotPath || row.slotPath.startsWith(path + '/')));
+  for (const path of paths) {
+    if (!rows.some(row => row.slotPath === path)) rows.push(slotState(build, path));
+  }
+  return rows;
+}
+/** The kept parts that are also excluded: no search can start with one. */
+export const keptAndExcluded = (config, build, locks, forbiddenParts) =>
+  keptRows(config, build, locks).filter(row => !row.keepDefault && forbiddenParts.has(row.itemId));
+
 function prepareRequest(input, {build, locks, forbiddenParts, switchedOffParts = [], costs, name}) {
   const locked_slots = [...locks];
-  const fixed = input.config.filter(row => locked_slots.some(path =>
-    path === row.slotPath || row.slotPath.startsWith(path + '/')));
-  for (const path of locked_slots) {
-    if (!fixed.some(row => row.slotPath === path)) fixed.push(slotState(build, path));
-  }
-  const forbiddenLock = fixed.find(row => !row.keepDefault && forbiddenParts.has(row.itemId));
+  const fixed = keptRows(input.config, build, locks);
+  const [forbiddenLock] = keptAndExcluded(input.config, build, locks, forbiddenParts);
   if (forbiddenLock) {
     throw Error(t('{part} is both kept and excluded. Change one of them.', {part: name(forbiddenLock.itemId)}));
   }

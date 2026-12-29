@@ -170,6 +170,111 @@ const checks = {
       assert.equal(await page.textContent('#fire-rate'), stock, name);
       assert.equal(await page.$$eval('.slot-tile.locked, .slot-tile.mounted', tiles => tiles.length), 0, `${name}: nothing left behind`);
     }
+    // A firing schedule shows its first and sustained rate, in the list, the heading and the summary.
+    await fire('M250');
+    const ramp = firePart(page, 'Monolith');
+    assert.equal((await ramp.locator('span').last().textContent()).trim(), '450→626 rpm');
+    await ramp.click();
+    await settled(page);
+    assert.equal(await page.textContent('#fire-rate'), '450→626 rpm');
+    assert.match(await page.textContent('#search-says'), /^Keeps 450→626 rpm\./);
+    assert.match(await page.textContent('#weapon-facts'), /450→626 rpm/);
+    // The longest one, on a phone and in the longest language.
+    for (const [width, height] of [[1024, 768], [390, 844]]) {
+      const small = await open({viewport: {width, height}, locale: 'vi-VN'});
+      await gun(small, 'AN-94');
+      assert.match(await small.textContent('#weapon-facts'), /1.800→600/);
+      assert.deepEqual((await clipped(small)).cut.filter(text => /→/.test(text)), [], `${width}px`);
+    }
+  },
+
+  async 'fire-rate parts combine in either order, or the last one pressed wins'({open}) {
+    const page = await open();
+    const cases = [['M250', 'Monolith', 'Silent Suppressor', true], ['MCX LT', 'SUR Heat Shield', 'Silent Suppressor', false],
+      ['M700', 'Integrally Suppressed', 'Silent Suppressor', false]];
+    for (const [name, a, b, together] of cases) for (const order of [[a, b], [b, a]]) {
+      await gun(page, name);
+      const on = part => firePart(page, part).getAttribute('aria-pressed');
+      for (const part of order) { await firePart(page, part).click(); await page.waitForFunction(text => [...document.querySelectorAll('#fire-rows button')].find(row => row.textContent.includes(text)).getAttribute('aria-pressed') === 'true', part); await settled(page); }
+      assert.deepEqual([await on(order[0]), await on(order[1])], [String(together), 'true'], `${name}: ${order}`);
+      if (together) {
+        assert.equal(await page.textContent('#fire-rate'), '392→544 rpm');
+        assert.equal((await nextSearch(page)).request.fixed.length, 2);
+        // Without the magazine the suppressor goes back to the barrel.
+        await firePart(page, a).click();
+        await page.waitForFunction(text => [...document.querySelectorAll('#fire-rows button')].find(row => row.textContent.includes(text)).getAttribute('aria-pressed') === 'false', a);
+        await settled(page);
+        assert.equal(await on(b), 'true');
+        assert(await page.isVisible('[data-slot="2/6"].mounted'));
+      }
+      await page.click('#fire-rows [data-fire=""]');
+      await settled(page);
+      assert.deepEqual(await picked(page), ['Stock parts']);
+    }
+  },
+
+  async 'a part both kept and excluded is said before the search'({open}) {
+    const page = await open(), warning = page.locator('#builder-panel [data-conflict]');
+    await page.click('#builder-tab');
+    await page.click('[data-slot="2/6"]');
+    const conflict = async () => {
+      if (await page.getAttribute('#keep-slot', 'aria-pressed') !== 'true') await page.click('#keep-slot');
+      await page.click('#forbid-part');
+      assert(await warning.isVisible());
+    };
+    await page.dblclick('#parts-list :nth-child(2 of [data-part])');
+    await page.waitForSelector('[data-slot="2/6"].mounted');
+    await ready(page);
+    assert(await warning.isHidden());
+    await conflict();
+    assert.match(await warning.textContent(), /is both kept and excluded/);
+    await warning.locator('[data-allow]').click();
+    assert(await warning.isHidden());
+    assert.equal(await page.textContent('#forbid-part'), 'Exclude');
+    await conflict();
+    await page.click('#optimizer-tab');
+    assert(await page.isVisible('#optimizer-panel [data-conflict]'));
+    await page.click('#optimizer-panel [data-release]');
+    assert(await page.isHidden('#optimizer-panel [data-conflict]'));
+    assert.equal(await page.$$eval('.slot-tile.locked', tiles => tiles.length), 0);
+  },
+
+  async 'the gun picture survives lost images'({open}) {
+    const seen = new Map(), status = page => page.waitForFunction(() => { const {status} = document.querySelector('#gun-assembly').dataset; return status !== 'loading' && status; }, null, {timeout: 60000}).then(value => value.jsonValue());
+    const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    let lose = (url, tries) => tries === 1;
+    const page = await open({prepare: context => context.route('**/data/weapon-layers/**', route => {
+      const url = route.request().url(), tries = (seen.get(url) ?? 0) + 1;
+      seen.set(url, tries);
+      return lose(url, tries) ? route.abort() : route.fulfill({contentType: 'image/png', body: pixel});
+    })});
+    assert.equal(await status(page), 'ready', 'each image is asked for again');
+    // One part's image never comes: the rest of the gun is drawn, without a note, and the next change asks again.
+    const first = new Set(seen.keys());
+    lose = url => !first.has(url);
+    await page.click('#builder-tab');
+    await page.click('[data-slot="2/6"]');
+    await page.click('#parts-list :nth-child(2 of [data-part])');
+    await page.waitForSelector('#equip:not([disabled])');
+    assert.equal(await status(page), 'partial');
+    assert(await page.isVisible('#gun-assembly') && await page.isHidden('#gun-image'));
+    assert.equal(await page.textContent('#gun-image-caption'), '');
+    lose = () => false;
+    await page.click('#cancel-preview');
+    await page.click('#parts-list :nth-child(2 of [data-part])');
+    await page.waitForSelector('#equip:not([disabled])');
+    assert.equal(await status(page), 'ready');
+    // A part without artwork is named, and the rest is still drawn.
+    await gun(page, 'M250');
+    await page.click('#optimizer-tab');
+    await firePart(page, 'Monolith').click();
+    await settled(page);
+    await page.waitForFunction(() => /^Not shown: .*Monolith/.test(document.querySelector('#gun-image-caption').textContent), null, {timeout: 60000});
+    assert.equal(await status(page), 'ready');
+    // Nothing comes: the stock picture, as before.
+    lose = () => true;
+    await gun(page, 'AKM');
+    assert.equal(await status(page), 'fallback');
   },
 
   async 'the search is told the picks'({open}) {
