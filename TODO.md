@@ -20,7 +20,6 @@ Known gaps left by finished items:
 
 - [ ] **Lean solver rewrite** (user, 2026-12-29): one bound, one question type, one copy of the score formula. Done when `replay_questions` and `diff_rust` show 0 lost and 0 different against today's solver, and `bench_wasm` loses no certificate. [Principles, numbers, plan](docs/research/2026-12-29-lean-solver-rewrite.md)
 - [ ] **Leaderboard button** (user, 2026-12-29): rank every gun by one unusual target, such as [felt recoil](docs/research/2026-12-24-weapon-recoil-ceiling.md), [hip spread](docs/research/2026-12-12-lowest-max-hip-spread.md) or [sprint to fire](docs/research/2026-12-27-sprint-to-fire.md). Done when a script builds the lists under the current scoring, each names mode, version and *certified* or *Best found*, and a click opens that build.
-- [ ] **Weapon pictures from the game client** (user, 2026-12-29): every gun and part, the slot icons and the recoil mannequin now come from the client's own models, 28 MB on our site, nothing from dfttk.com. Built and checked locally; left: the user looks at the new pictures, then push and deploy. [How it works](docs/builder/weapon_composition.md)
 - [ ] **Make the site workflow more intuitive** (user, 2026-12-28; live since 2026-12-29). Left: a speaker's review of the Vietnamese and Chinese page texts (59 items have no client name in them); check in game that tier colours match.
 
 ## Client validation (Global/Garena)
@@ -32,6 +31,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Weapon pictures from the game client** (user; released 2026-12-29): every gun and part, slot icons and the mannequin come from the client's models, nothing from dfttk.com. [How](docs/builder/weapon_composition.md)
 - [x] **Fire rates, pictures, saves, warnings** (user, 2026-12-29): firing schedules show both rates, fire-rate parts combine in any order, lost pictures are asked for again, saves take under half the cookie space, and a part both kept and excluded says so.
 - [x] **All-Round in Operations: up to 3 builds** (user; released 2026-12-29): one solver call, 121 of 121 cases certified with Max unchanged, 328 s in place of 432, worst 20.2 s. [Numbers](docs/optimization/rust_cpu_speed.md#all-rounds-three-builds-in-one-call-2026-12-29)
 - [x] **Attachment meta analysis updated** (2026-12-29): all 2,092 results certified, prices of that morning. Detonation income, kill pay and kill classes are carried over from the same client version. Local: `.scratch/meta-20261229/report.md`.
