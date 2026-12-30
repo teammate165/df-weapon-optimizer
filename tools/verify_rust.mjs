@@ -161,8 +161,11 @@ const weapons = benchmarks.cases.filter(c => c.interface).map(c => c.weapon);
 const claims = join(out, 'claims'), tradeClaims = join(out, 'trade-claims');
 mkdirSync(claims);
 mkdirSync(tradeClaims);
+// For the solver's unit tests that need a real weapon.
+env.MODEL = join(out, 'model.json');
+execFileSync(node, ['tools/export_rust_model.mjs', '--weapon', weapons[0], '--mode', 'sol', '--data', data, '--out', env.MODEL], {cwd: REPO});
 const group = await Promise.all([
-  run('cargo-test', 'cargo', ['test', '--release'], join(REPO, 'solver')),
+  run('cargo-test', 'cargo', ['test', '--release', '--', '--include-ignored'], join(REPO, 'solver')),
   ...Array.from({length: shards}, (_, i) => run(`oracle-${i + 1}of${shards}`, node,
     ['tests/native_oracle.mjs', data, `--claims=${claims}`])),
   ...Array.from({length: TRADE_SHARDS}, (_, i) => run(`trade-${i + 1}of${TRADE_SHARDS}`, node,

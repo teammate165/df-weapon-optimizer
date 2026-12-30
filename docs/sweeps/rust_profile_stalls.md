@@ -640,4 +640,6 @@ CAR-15's Max is no slower than before. The extra time is Balanced: several price
 
 **Fix:** `time_up` also answers for a search that is done, and `settle` keeps every node of one. Counted in the search itself over 20 runs on four guns: 66 branches dropped before, none after. The MP5 case: 0 of 189 runs.
 
+**Kept caught:** `another_threads_row_drops_no_branch` (`search.rs`, run by `verify_rust.mjs`) hands a search another thread's row and a worse branch; it fails with either half of the fix taken out.
+
 **Reach:** native runs with several threads. One thread takes up nobody else's rows, and dropped none in 20 runs, so the site was never affected.

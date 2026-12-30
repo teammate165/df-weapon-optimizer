@@ -1383,3 +1383,36 @@ impl Line {
         (max.score() > min.score()).then(|| Line { score: min.score(), cost: min.cost, slope: (max.score() - min.score()) / (max.cost - min.cost), dearest: max.cost })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A search that ends at its first row leaves every branch open, also when another thread found the row: the next question
+    /// asks for more than that row, and a branch dropped as worse than it once certified a wrong alternate (2026-12-30, 1 run in 50).
+    #[test]
+    #[ignore = "needs MODEL=<exported model>; tools/verify_rust.mjs gives one"]
+    fn another_threads_row_drops_no_branch() {
+        let model = std::fs::read_to_string(std::env::var("MODEL").expect("MODEL")).unwrap();
+        let q = crate::request::Question::new(&model, r#"{"weights": {"pattern": 1}}"#).unwrap();
+        let ready = crate::solve::prepare(&q, &q.limits, false, true).unwrap();
+        let space = Space { p: &q.p, legality: &ready.legality, symmetry: Symmetry::none(ready.legality.groups.len()), packages: None, threads: 2 };
+        let clock = Clock { started: Instant::now(), deadline: None, stop: Arc::default() };
+        let report = Report { watch: &silent, hook: false };
+        let row = Request { first: true, ..Request::new(&clock) }.run(&space, &ready.b, report).unwrap().row.unwrap();
+
+        let mut s = Search::new(&space, &ready.b, clock, Later::Nothing, None, report);
+        s.first = true;
+        let crew = Arc::new(Crew { pool: Mutex::new(Pool { open: BinaryHeap::new(), waiting: BinaryHeap::new(), pushed: 0, busy: 0 }), wake: Condvar::new(),
+            open: 0.into(), idle: 0.into(), nodes: 0.into(), rows: Mutex::new(vec![row.clone()]), news: 1.into(), stop: Arc::default(), held: Vec::new() });
+        s.crew = Some(crew.clone());
+        let worse = Node { loss: row.loss + 1.0, ..Search::root(space.legality) };
+
+        assert!(s.time_up(), "the other thread's row must end this thread's work");
+        assert!(!s.alive(&worse), "the test needs a branch that is worse than the row");
+        s.settle(worse.clone());
+        assert_eq!(crew.open.load(Relaxed), 1, "settle dropped a branch");
+        s.process(worse).unwrap();
+        assert_eq!(crew.open.load(Relaxed), 2, "process dropped a branch");
+    }
+}
