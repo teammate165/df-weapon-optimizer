@@ -218,28 +218,31 @@ function renderParts(){
  $('parts-list').scrollTop=previousScroll;  // After the stat lines are painted: they change the card heights.
 }
 // Keep and Exclude leave the old card for the new one: the pressed card stays where it is and the cards below move down.
-// Where the list cannot scroll up that far, space above the first card makes up the rest until the pointer leaves.
+// Where the list cannot scroll up that far, space above the first card makes up the rest until a second press can no longer equip.
+let closeSpaceTimer,closingSpace;
 function renderPartsInPlace(id){
  const list=$('parts-list'),top=()=>[...list.children].find(card=>card.dataset.part===id)?.getBoundingClientRect().top;
- const before=top();renderParts();const after=top();
+ const before=top();clearTimeout(closeSpaceTimer);closingSpace?.cancel();renderParts();const after=top();
  if(before===undefined||after===undefined)return;
  const wanted=list.scrollTop+after-before;
- if(wanted<0)list.style.paddingTop=`${-wanted}px`;
+ if(wanted<0){list.style.paddingTop=`${-wanted}px`;closeSpaceTimer=setTimeout(closeSpace,DOUBLE_PRESS_MS);}
  list.scrollTop=Math.max(0,wanted);
 }
-$('parts-list').addEventListener('pointerleave',event=>{
- const list=$('parts-list'),space=parseFloat(list.style.paddingTop)||0;
- if(!space||event.pointerType!=='mouse'||partTooltip.contains(event.relatedTarget))return;
- const scroll=list.scrollTop;list.style.paddingTop='';list.scrollTop=Math.max(0,scroll-space);
-});
+function closeSpace(){
+ const list=$('parts-list'),left=(parseFloat(list.style.paddingTop)||0)-list.scrollTop;
+ if(!list.style.paddingTop)return;
+ list.style.paddingTop='';list.scrollTop=Math.max(0,-left);
+ if(left>0&&!matchMedia('(prefers-reduced-motion:reduce)').matches)closingSpace=list.animate([{paddingTop:`${left}px`},{paddingTop:'0px'}],{duration:150,easing:'ease-out'});
+}
 const partActions=$('part-actions');
 const partCard=(id,slot,{label=name(id),selected=false,equipped=false,changes=`<span class="part-changes" data-part-changes="${esc(id)}">${esc(t('Comparing stats…'))}</span>`}={})=>
  `<button type="button" class="part-card ${equipped?'equipped':''} ${forbiddenParts.has(id)?'excluded':''} ${selected?'selected':''}" data-part="${esc(id)}" aria-pressed="${selected}">${portrait(id,sockets[slot.socketId]??'Component',slot.socketId)}<span class="part-copy"><span class="part-name">${esc(label)}</span>${changes}<small><span>${esc(costText(id))}</span><b class="part-excluded">${esc(t('Excluded'))}</b>${equipped?`<b>${esc(t('Equipped'))}</b>`:''}</small></span></button>`;
 // A second press in the same place equips. The list may have moved under the pointer since the first one (Keep and Exclude
 // sit under the selected card), so the press counts for the card that was pressed first.
+const DOUBLE_PRESS_MS=450;
 let lastPress={id:null,at:-Infinity,x:0,y:0};
 function pressCard(card,event){
- const now=performance.now(),again=event.detail>0&&now-lastPress.at<450&&Math.hypot(event.clientX-lastPress.x,event.clientY-lastPress.y)<6;
+ const now=performance.now(),again=event.detail>0&&now-lastPress.at<DOUBLE_PRESS_MS&&Math.hypot(event.clientX-lastPress.x,event.clientY-lastPress.y)<6;
  const id=again?lastPress.id:card.dataset.part;
  lastPress={id,at:again?-Infinity:now,x:event.clientX,y:event.clientY};
  previewPart(id,again);
