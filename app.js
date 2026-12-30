@@ -1,29 +1,29 @@
-import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost} from './generate-run.mjs?v=5e7d7a01cc4e47ab';
-import {createClient} from './deployment.js?v=5e7d7a01cc4e47ab';
-import {createFindBuild} from './find-build.js?v=5e7d7a01cc4e47ab';
-import {createGunWindow} from './gun-window.js?v=5e7d7a01cc4e47ab';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=5e7d7a01cc4e47ab';
-import {createResults} from './results.js?v=5e7d7a01cc4e47ab';
-import {createSavedBuildsWindow} from './saved-builds-window.js?v=5e7d7a01cc4e47ab';
-import {decodeBuildCode,parseBuildCode} from './build-code.js?v=5e7d7a01cc4e47ab';
-import {partIcons,slotIcons} from './assets/slot-icons.js?v=5e7d7a01cc4e47ab';
-import {portraits} from './assets/portraits.js?v=5e7d7a01cc4e47ab';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=5e7d7a01cc4e47ab';
-import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=5e7d7a01cc4e47ab';
-import {createStatResponseView} from './stat-response-view.js?v=5e7d7a01cc4e47ab';
-import {createRecoilChart} from './recoil-chart.js?v=5e7d7a01cc4e47ab';
-import {createWeaponImage} from './weapon-layers.js?v=5e7d7a01cc4e47ab';
-import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=5e7d7a01cc4e47ab';
-import {familyConflict} from './detailed-stats.mjs?v=5e7d7a01cc4e47ab';
-import {createDetailedLimits} from './detailed-limits.js?v=5e7d7a01cc4e47ab';
-import {createCustomObjective,customStatLabel} from './custom-objective.js?v=5e7d7a01cc4e47ab';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=5e7d7a01cc4e47ab';
-import {fmt,plural,signed,rateRange} from './ui/format.js?v=5e7d7a01cc4e47ab';
-import {firstLanguage,gameName,language,languages,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=5e7d7a01cc4e47ab';
-import {recall,remember} from './ui/store.js?v=5e7d7a01cc4e47ab';
-import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=5e7d7a01cc4e47ab';
-import {initDialogs,openDialog} from './ui/dialog.js?v=5e7d7a01cc4e47ab';
-import {createPopover} from './ui/popover.js?v=5e7d7a01cc4e47ab';
+import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost} from './generate-run.mjs?v=cecb91cc788e6152';
+import {createClient} from './deployment.js?v=cecb91cc788e6152';
+import {createFindBuild} from './find-build.js?v=cecb91cc788e6152';
+import {createGunWindow} from './gun-window.js?v=cecb91cc788e6152';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=cecb91cc788e6152';
+import {createResults} from './results.js?v=cecb91cc788e6152';
+import {createSavedBuildsWindow} from './saved-builds-window.js?v=cecb91cc788e6152';
+import {decodeBuildCode,parseBuildCode} from './build-code.js?v=cecb91cc788e6152';
+import {partIcons,slotIcons} from './assets/slot-icons.js?v=cecb91cc788e6152';
+import {portraits} from './assets/portraits.js?v=cecb91cc788e6152';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=cecb91cc788e6152';
+import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=cecb91cc788e6152';
+import {createStatResponseView} from './stat-response-view.js?v=cecb91cc788e6152';
+import {createRecoilChart} from './recoil-chart.js?v=cecb91cc788e6152';
+import {createWeaponImage} from './weapon-layers.js?v=cecb91cc788e6152';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=cecb91cc788e6152';
+import {familyConflict} from './detailed-stats.mjs?v=cecb91cc788e6152';
+import {createDetailedLimits} from './detailed-limits.js?v=cecb91cc788e6152';
+import {createCustomObjective,customStatLabel} from './custom-objective.js?v=cecb91cc788e6152';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=cecb91cc788e6152';
+import {fmt,plural,signed,rateRange} from './ui/format.js?v=cecb91cc788e6152';
+import {firstLanguage,gameName,language,languages,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=cecb91cc788e6152';
+import {recall,remember} from './ui/store.js?v=cecb91cc788e6152';
+import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=cecb91cc788e6152';
+import {initDialogs,openDialog} from './ui/dialog.js?v=cecb91cc788e6152';
+import {createPopover} from './ui/popover.js?v=cecb91cc788e6152';
 $('language').innerHTML=Object.entries(languages).map(([code,label])=>`<option value="${code}">${label}</option>`).join('');
 await setLanguage(firstLanguage(recall('language'),navigator.languages));
 translatePage();
@@ -218,28 +218,31 @@ function renderParts(){
  $('parts-list').scrollTop=previousScroll;  // After the stat lines are painted: they change the card heights.
 }
 // Keep and Exclude leave the old card for the new one: the pressed card stays where it is and the cards below move down.
-// Where the list cannot scroll up that far, space above the first card makes up the rest until the pointer leaves.
+// Where the list cannot scroll up that far, space above the first card makes up the rest until a second press can no longer equip.
+let closeSpaceTimer,closingSpace;
 function renderPartsInPlace(id){
  const list=$('parts-list'),top=()=>[...list.children].find(card=>card.dataset.part===id)?.getBoundingClientRect().top;
- const before=top();renderParts();const after=top();
+ const before=top();clearTimeout(closeSpaceTimer);closingSpace?.cancel();renderParts();const after=top();
  if(before===undefined||after===undefined)return;
  const wanted=list.scrollTop+after-before;
- if(wanted<0)list.style.paddingTop=`${-wanted}px`;
+ if(wanted<0){list.style.paddingTop=`${-wanted}px`;closeSpaceTimer=setTimeout(closeSpace,DOUBLE_PRESS_MS);}
  list.scrollTop=Math.max(0,wanted);
 }
-$('parts-list').addEventListener('pointerleave',event=>{
- const list=$('parts-list'),space=parseFloat(list.style.paddingTop)||0;
- if(!space||event.pointerType!=='mouse'||partTooltip.contains(event.relatedTarget))return;
- const scroll=list.scrollTop;list.style.paddingTop='';list.scrollTop=Math.max(0,scroll-space);
-});
+function closeSpace(){
+ const list=$('parts-list'),left=(parseFloat(list.style.paddingTop)||0)-list.scrollTop;
+ if(!list.style.paddingTop)return;
+ list.style.paddingTop='';list.scrollTop=Math.max(0,-left);
+ if(left>0&&!matchMedia('(prefers-reduced-motion:reduce)').matches)closingSpace=list.animate([{paddingTop:`${left}px`},{paddingTop:'0px'}],{duration:150,easing:'ease-out'});
+}
 const partActions=$('part-actions');
 const partCard=(id,slot,{label=name(id),selected=false,equipped=false,changes=`<span class="part-changes" data-part-changes="${esc(id)}">${esc(t('Comparing stats…'))}</span>`}={})=>
  `<button type="button" class="part-card ${equipped?'equipped':''} ${forbiddenParts.has(id)?'excluded':''} ${selected?'selected':''}" data-part="${esc(id)}" aria-pressed="${selected}">${portrait(id,sockets[slot.socketId]??'Component',slot.socketId)}<span class="part-copy"><span class="part-name">${esc(label)}</span>${changes}<small><span>${esc(costText(id))}</span><b class="part-excluded">${esc(t('Excluded'))}</b>${equipped?`<b>${esc(t('Equipped'))}</b>`:''}</small></span></button>`;
 // A second press in the same place equips. The list may have moved under the pointer since the first one (Keep and Exclude
 // sit under the selected card), so the press counts for the card that was pressed first.
+const DOUBLE_PRESS_MS=450;
 let lastPress={id:null,at:-Infinity,x:0,y:0};
 function pressCard(card,event){
- const now=performance.now(),again=event.detail>0&&now-lastPress.at<450&&Math.hypot(event.clientX-lastPress.x,event.clientY-lastPress.y)<6;
+ const now=performance.now(),again=event.detail>0&&now-lastPress.at<DOUBLE_PRESS_MS&&Math.hypot(event.clientX-lastPress.x,event.clientY-lastPress.y)<6;
  const id=again?lastPress.id:card.dataset.part;
  lastPress={id,at:again?-Infinity:now,x:event.clientX,y:event.clientY};
  previewPart(id,again);
@@ -873,7 +876,7 @@ $('import-code-form').onsubmit=async event=>{
  event.preventDefault();setBusy(true);$('import-code-status').textContent=t('Reading the build code…');
  try{
   const {code,label,mode}=parseBuildCode($('import-code').value);
-  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=5e7d7a01cc4e47ab',location.href)});
+  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=cecb91cc788e6152',location.href)});
   await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},t('The Workshop could not mount every part of this build.'));
   $('import-code-dialog').close();$('import-code').value='';
   status(t('Imported {code} in {mode}.',{code,mode:modeName($('mode').value)})+(label&&!mode?' '+t('The mode "{mode}" is not known here, so the current one was kept.',{mode:label}):''));

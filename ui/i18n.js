@@ -34,8 +34,8 @@ export async function setLanguage(code) {
   let found = {}, names = {terms: {}, names: {}};
   if (code !== 'en') {
     [found, names] = await Promise.all([
-      import(`../languages/${code}.js?v=5e7d7a01cc4e47ab`).then(module => module.default).catch(() => ({})),
-      fetch(new URL(`../data/client_names_${code}.json?v=5e7d7a01cc4e47ab`, import.meta.url)).then(response => response.ok ? response.json() : names).catch(() => names),
+      import(`../languages/${code}.js?v=cecb91cc788e6152`).then(module => module.default).catch(() => ({})),
+      fetch(new URL(`../data/client_names_${code}.json?v=cecb91cc788e6152`, import.meta.url)).then(response => response.ok ? response.json() : names).catch(() => names),
     ]);
   }
   [current, texts, game] = [code, found, names];
