@@ -1,4 +1,4 @@
-export {nativeTimingTargets} from './stat_targets.mjs?v=09d098185be0f085';
+export {nativeTimingTargets} from './stat_targets.mjs?v=f0351753a80728cf';
 
 export function firingTimingChoices(pack, mode, choices) {
   const overrides = pack.combat?.specialFire?.itemOverrides ?? {};
@@ -18,9 +18,8 @@ export function firingTimingChoices(pack, mode, choices) {
       const operations = (pack.effectsByItemId?.[item]?.[mode] ??
         pack.effectSets?.[part?.effectSetIds?.[mode]]?.operations ?? [])
         .filter(({modifier, value}) => ['Initial', 'final'].includes(modifier) || Number(value) !== 0);
-      // Trigger delay shifts the trace without changing its inter-shot gaps.
       const changesSchedule = scheduleItems.has(item) ||
-        operations.some(({target}) => ['FireRateMode', 'FireCD', 'ChamberTime'].includes(target));
+        operations.some(({target}) => ['FireRateMode', 'FireCD', 'FireDelayTime', 'ChamberTime'].includes(target));
       const changesRate = overrides[item]?.baseStatModifiers?.fireRate ||
         operations.some(({target}) => target === 'GRateOfFire' || target === 'FireInterval');
       classified.set(item, changesSchedule ? schedules : changesRate ? rates : null);
@@ -38,7 +37,7 @@ export function firingTimingChoices(pack, mode, choices) {
  * Sweeps and solver benchmarks forbid them: slower fire wins Lowest Recoil on most weapons, so they would decide the cases. */
 export const SHARED_SUPPRESSORS = ['13130000169', '13130000181'];
 
-/** Every part that changes the weapon's fire rate, fire modes or firing schedule in this mode. */
+/** Every part that changes the weapon's fire rate, fire modes or firing schedule (the delay before the first shot included) in this mode. */
 export function fireTimingParts(pack, mode) {
   return firingTimingChoices(pack, mode, Object.keys(pack.parts).map(item => ({path: '', item})))
     .flatMap(group => [...group.get('') ?? []]);

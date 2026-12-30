@@ -187,6 +187,7 @@ export default {
   'At most': '至多',
   'At least': '至少',
   'full auto': '全自动',
+  'no firing delay': '无开火延迟',
   'burst': '连发',
   'single fire': '单发',
   '{rate} rpm': '{rate} 发/分',

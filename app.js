@@ -1,29 +1,29 @@
-import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost} from './generate-run.mjs?v=09d098185be0f085';
-import {createClient} from './deployment.js?v=09d098185be0f085';
-import {createFindBuild} from './find-build.js?v=09d098185be0f085';
-import {createGunWindow} from './gun-window.js?v=09d098185be0f085';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=09d098185be0f085';
-import {createResults} from './results.js?v=09d098185be0f085';
-import {createSavedBuildsWindow} from './saved-builds-window.js?v=09d098185be0f085';
-import {decodeBuildCode,parseBuildCode} from './build-code.js?v=09d098185be0f085';
-import {partIcons,slotIcons} from './assets/slot-icons.js?v=09d098185be0f085';
-import {portraits} from './assets/portraits.js?v=09d098185be0f085';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=09d098185be0f085';
-import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=09d098185be0f085';
-import {createStatResponseView} from './stat-response-view.js?v=09d098185be0f085';
-import {createRecoilChart} from './recoil-chart.js?v=09d098185be0f085';
-import {createWeaponImage} from './weapon-layers.js?v=09d098185be0f085';
-import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=09d098185be0f085';
-import {familyConflict} from './detailed-stats.mjs?v=09d098185be0f085';
-import {createDetailedLimits} from './detailed-limits.js?v=09d098185be0f085';
-import {createCustomObjective,customStatLabel} from './custom-objective.js?v=09d098185be0f085';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=09d098185be0f085';
-import {fmt,plural,signed,rateRange} from './ui/format.js?v=09d098185be0f085';
-import {firstLanguage,gameName,language,languages,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=09d098185be0f085';
-import {recall,remember} from './ui/store.js?v=09d098185be0f085';
-import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=09d098185be0f085';
-import {initDialogs,openDialog} from './ui/dialog.js?v=09d098185be0f085';
-import {createPopover} from './ui/popover.js?v=09d098185be0f085';
+import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost} from './generate-run.mjs?v=f0351753a80728cf';
+import {createClient} from './deployment.js?v=f0351753a80728cf';
+import {createFindBuild} from './find-build.js?v=f0351753a80728cf';
+import {createGunWindow} from './gun-window.js?v=f0351753a80728cf';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=f0351753a80728cf';
+import {createResults} from './results.js?v=f0351753a80728cf';
+import {createSavedBuildsWindow} from './saved-builds-window.js?v=f0351753a80728cf';
+import {decodeBuildCode,parseBuildCode} from './build-code.js?v=f0351753a80728cf';
+import {partIcons,slotIcons} from './assets/slot-icons.js?v=f0351753a80728cf';
+import {portraits} from './assets/portraits.js?v=f0351753a80728cf';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=f0351753a80728cf';
+import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=f0351753a80728cf';
+import {createStatResponseView} from './stat-response-view.js?v=f0351753a80728cf';
+import {createRecoilChart} from './recoil-chart.js?v=f0351753a80728cf';
+import {createWeaponImage} from './weapon-layers.js?v=f0351753a80728cf';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=f0351753a80728cf';
+import {familyConflict} from './detailed-stats.mjs?v=f0351753a80728cf';
+import {createDetailedLimits} from './detailed-limits.js?v=f0351753a80728cf';
+import {createCustomObjective,customStatLabel} from './custom-objective.js?v=f0351753a80728cf';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=f0351753a80728cf';
+import {fmt,plural,signed,rateRange} from './ui/format.js?v=f0351753a80728cf';
+import {firstLanguage,gameName,language,languages,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=f0351753a80728cf';
+import {recall,remember} from './ui/store.js?v=f0351753a80728cf';
+import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=f0351753a80728cf';
+import {initDialogs,openDialog} from './ui/dialog.js?v=f0351753a80728cf';
+import {createPopover} from './ui/popover.js?v=f0351753a80728cf';
 $('language').innerHTML=Object.entries(languages).map(([code,label])=>`<option value="${code}">${label}</option>`).join('');
 await setLanguage(firstLanguage(recall('language'),navigator.languages));
 translatePage();
@@ -373,7 +373,7 @@ const findBuild=createFindBuild({
  evaluate:request=>api('evaluate',request),
  context:()=>{const base={weapon_id:$('weapon').value,mode:$('mode').value,...legacyFlag()};
   return {...base,key:JSON.stringify(base),hidden:base.mode==='bd'?state.catalog.shop.hiddenItemIds:[],category:id=>state.catalog.slots[id]};},
- build:()=>({config:state.config,locks:state.locks,rates:state.model.fire_rates,fireParts:state.model.fire_timing_parts}),
+ build:()=>({config:state.config,slots:state.model.build.slots,locks:state.locks,rates:state.model.fire_rates,fireParts:state.model.fire_timing_parts}),
  names:{short:shortName,full:name,english:englishName},
  slotName,
  sights:()=>Object.keys(state.catalog.slots).filter(id=>state.catalog.slots[id]==='scope'),
@@ -858,7 +858,7 @@ $('import-code-form').onsubmit=async event=>{
  event.preventDefault();setBusy(true);$('import-code-status').textContent=t('Reading the build code…');
  try{
   const {code,label,mode}=parseBuildCode($('import-code').value);
-  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=09d098185be0f085',location.href)});
+  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=f0351753a80728cf',location.href)});
   await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},t('The Workshop could not mount every part of this build.'));
   $('import-code-dialog').close();$('import-code').value='';
   status(t('Imported {code} in {mode}.',{code,mode:modeName($('mode').value)})+(label&&!mode?' '+t('The mode "{mode}" is not known here, so the current one was kept.',{mode:label}):''));

@@ -1,5 +1,5 @@
-import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=09d098185be0f085';
-import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=09d098185be0f085';
+import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=f0351753a80728cf';
+import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=f0351753a80728cf';
 // One cookie per build, dfw_s2_<8 hex digits>. Saves from before 2026-12-29 (v1: base64 JSON in chunks, named by a second
 // cookie) are converted when the store opens; one that cannot be converted stays as it is.
 const PREFIX='dfw_s2_',OLD_PREFIX='dfw_saved_v1_';
