@@ -11,7 +11,7 @@
 // Dual-host: no Node-only APIs.
 
 // `kick2`: without the steady upward kick, which a chart pattern counts as climb; `kick2All`: with it, for every other pattern.
-export const PERCEIVED_REFERENCE = Object.freeze({pattern: 47.4534064242343, shake2: 0.7274450000000001, kick2: 3.2576000000000005, kick2All: 4.0001});
+export const PERCEIVED_REFERENCE = Object.freeze({pattern: 56.150365961590566, shake2: 0.7274450000000001, kick2: 3.2576000000000005, kick2All: 4.0001});
 // `kickScore` is (2·H/0.2)² + (V/0.2)²; times 0.2² it is (2·H)² + V² in units².
 export const KICK_TO_UNITS2 = 0.04;
 

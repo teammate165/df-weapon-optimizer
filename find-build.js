@@ -1,11 +1,11 @@
 // The must-haves of the Find a build panel: fire rate, magazine size and sight. A fire-rate part or a sight is an ordinary
 // equipped part (a sight's slot is also kept), so the build itself says what is picked; only the magazine size and no sight are rules
 // for the search. Everything offered is measured on the stock gun through `evaluate`, never read from a name.
-import {riserIds} from './part-labels.js?v=f0351753a80728cf';
-import {$, esc, setPressed} from './ui/dom.js?v=f0351753a80728cf';
-import {fmt, rateRange} from './ui/format.js?v=f0351753a80728cf';
-import {openDialog} from './ui/dialog.js?v=f0351753a80728cf';
-import {matches, t} from './ui/i18n.js?v=f0351753a80728cf';
+import {riserIds} from './part-labels.js?v=7386909f8bbf0ef6';
+import {$, esc, setPressed} from './ui/dom.js?v=7386909f8bbf0ef6';
+import {fmt, rateRange} from './ui/format.js?v=7386909f8bbf0ef6';
+import {openDialog} from './ui/dialog.js?v=7386909f8bbf0ef6';
+import {matches, t} from './ui/i18n.js?v=7386909f8bbf0ef6';
 
 /** `page` is the Workshop: evaluate(request), context() {key, weapon_id, mode, allow_legacy?, hidden, category(id)},
  * build() {config, slots, locks, rates, fireParts}, equip(async () => ({remove, add, keep})), compare(config, slotPath), names {short, full, english},

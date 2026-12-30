@@ -1,11 +1,11 @@
-import {createTriggerPattern,suddenDrop,TRIGGER_SIDEWAYS_WEIGHT,randomMultipliers,recoveredPoints,timedRecoil} from './timed_recoil.mjs?v=f0351753a80728cf';
-import {defaultRecoilWeights,validateWeights} from '../optimizer_weights.mjs?v=f0351753a80728cf';
-import {kickCoefficients,kickFadeSeconds,kickScore,steadyClimb} from './kick_score.mjs?v=f0351753a80728cf';
-import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs?v=f0351753a80728cf';
+import {createTriggerPattern,suddenDrop,TRIGGER_SIDEWAYS_WEIGHT,randomMultipliers,recoveredPoints,timedRecoil} from './timed_recoil.mjs?v=7386909f8bbf0ef6';
+import {defaultRecoilWeights,validateWeights} from '../optimizer_weights.mjs?v=7386909f8bbf0ef6';
+import {kickCoefficients,kickFadeSeconds,kickScore,steadyClimb} from './kick_score.mjs?v=7386909f8bbf0ef6';
+import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs?v=7386909f8bbf0ef6';
 // Each preset supplies lower-is-better normalized loss plus diagnostic components.
 // The engine is independent of the particular game metrics being optimized.
-// Sideways recoil counts this many times vertical recoil (user's in-game tests; docs/optimization/recoil_generator.md#steady-kick-as-climb-2026-12-30). `SIDEWAYS_WEIGHT` in chart.rs repeats it.
-export const SIDEWAYS_WEIGHT=6;
+// Sideways recoil counts this many times vertical recoil (user's in-game tests; docs/optimization/recoil_generator.md#sideways-8-kick-10-2026-12-30). `SIDEWAYS_WEIGHT` in chart.rs repeats it.
+export const SIDEWAYS_WEIGHT=8;
 // Climb that falls suddenly makes the player's steady pull overshoot, so it counts as sideways recoil does (user, 2026-12-28;
 // docs/optimization/recoil_generator.md#sudden-drops-2026-12-28).
 export const horizontalPatternLoss=(vertical,horizontal,drop=0)=>vertical+SIDEWAYS_WEIGHT*horizontal+SIDEWAYS_WEIGHT*drop;
@@ -16,7 +16,7 @@ const handlingLoss=(components,baseline)=>{
 export const presets = {
   recoil: {
     label:'Low Recoil',
-    description:'Perceived recoil: the 20-point ADS Recoil Pattern with the steady upward kick, ADS Camera Shake (the recoil row\'s amplitude) and Kick (units), each squared against the stock AKM as a fixed reference scale, weighted 60/25/15 by default, with slower fire leaving less kick; the loss is relative to this weapon\'s stock build. Recoil ties break by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
+    description:'Perceived recoil: the 20-point ADS Recoil Pattern with the steady upward kick, ADS Camera Shake (the recoil row\'s amplitude) and Kick (units), each squared against the stock AKM as a fixed reference scale, weighted 65/25/10 by default, with slower fire leaving less kick; the loss is relative to this weapon\'s stock build. Recoil ties break by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
     create({pack,request:r,kernel,resolve,mode,calculate,curves,recoilNorm=null}) {
       const norm = recoilNorm?.evaluate ?? Math.hypot;
       const normVersion = recoilNorm?.version ?? 'native-math-hypot';

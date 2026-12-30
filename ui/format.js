@@ -1,5 +1,5 @@
 // Number and text formatting shared by the Workshop. Missing values render as an em dash.
-import {locale, t} from './i18n.js?v=f0351753a80728cf';
+import {locale, t} from './i18n.js?v=7386909f8bbf0ef6';
 
 export function fmt(value, digits = 1) {
   if (!Number.isFinite(value)) return '—';

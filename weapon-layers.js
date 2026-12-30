@@ -1,6 +1,6 @@
 // The build's picture, put together from the side view of each part (tools/import_client_pictures.py). Every part comes
 // with its depth, so what covers what is settled pixel by pixel, whatever is mounted.
-import {t} from './ui/i18n.js?v=f0351753a80728cf';
+import {t} from './ui/i18n.js?v=7386909f8bbf0ef6';
 const FOLDER='./assets/weapon-pictures/';
 const noPicture=(slotPath,message)=>Object.assign(Error(message),{slotPath});
 const times=(a,b)=>[0,1,2].flatMap(r=>[0,1,2].map(c=>a[r*3]*b[c]+a[r*3+1]*b[3+c]+a[r*3+2]*b[6+c]));
@@ -99,7 +99,7 @@ export function resolveParts(catalog,weaponId,mounted) {
 }
 let catalogPromise;
 function catalogFor() {
- return catalogPromise??=fetch(new URL(`${FOLDER}catalog.json?v=f0351753a80728cf`,import.meta.url),{signal:AbortSignal.timeout(20000)})
+ return catalogPromise??=fetch(new URL(`${FOLDER}catalog.json?v=7386909f8bbf0ef6`,import.meta.url),{signal:AbortSignal.timeout(20000)})
   .then(r=>{if(!r.ok)throw Error('Weapon pictures unavailable');return r.json();}).catch(e=>{catalogPromise=null;throw e;});
 }
 // A stalled or failed picture is asked for again.
