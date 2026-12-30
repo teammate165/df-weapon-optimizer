@@ -34,6 +34,13 @@ class EditHookTest(unittest.TestCase):
         self.assertIn('pipefail', result.stderr)
         self.assertEqual(self.run_hook('set -o pipefail; ' + command, background=True).returncode, 0)
 
+    def test_recursive_grep_of_everything(self):
+        result = self.run_hook('cd /c/repo; grep -rnE "a|b" --include=*.mjs . 2>/dev/null | grep -v "^./.scratch"')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('git grep', result.stderr)
+        for command in ('grep -rn "a" docs tools', 'cd .scratch/x && grep -rn a .', "git grep -n a -- '*.rs'", 'grep -n a ./b.txt'):
+            self.assertEqual(self.run_hook(command).returncode, 0, command)
+
     def test_one_off_playwright(self):
         result = self.run_hook("cat > .scratch/a.cjs <<'E'\nconst {chromium}=require('../browser-qa/node_modules/playwright');\nE")
         self.assertEqual(result.returncode, 2)

@@ -60,8 +60,8 @@ if (flags.raise) {
   console.log(`--raise ${flags.raise}: found, ${found.length} violations`);
   process.exit();
 }
-assert.equal(run.status, 0, `--check-bound: status ${run.status ?? run.error?.code}, ${found.length} violations\n` +
-  (found.length ? found.slice(0, 3).map(line => line.slice(0, 600)).join('\n') : run.error ?? run.stderr?.slice(-600)));
+assert.equal(run.status, 0, `--check-bound: status ${run.status ?? run.error?.code}, ${found.length} violations: ` +  // the reason on this line: --weapon all prints only it
+  (found.length ? found.slice(0, 3).map(line => line.slice(0, 600)).join('\n') : run.error?.message ?? run.stderr?.trim().slice(-600)));
 const report = JSON.parse(run.stdout.trim().split('\n').at(-1));
 // The sampler stops after 50 tries per sample, so a limit few builds meet would pass on no samples.
 assert.equal(report.samples, Number(flags.samples), 'too few builds meet the limit');

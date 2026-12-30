@@ -28,7 +28,7 @@ import { objectiveValues } from '../tools/custom_objective.mjs';
 const mixedWeights = defaultRecoilWeights;
 
 const [data, ...options] = process.argv.slice(2);
-if (!data) throw Error('Pass a local Pages export data directory, optionally with --catalog or --full-budget-catalog');
+if (!data || data.startsWith('--')) throw Error('Pass a local Pages export data directory, optionally with --catalog or --full-budget-catalog');
 const optionValue = (name, fallback) => options.find(option => option.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 
 function read(path) {

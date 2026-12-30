@@ -60,6 +60,8 @@ Low Recoil's score lives in several places; a change is done when each has been 
 - **Priced bound** (`priced.rs`): too high a value certifies wrong builds. Run `tests/rust_bounds.mjs --weapon all --limit aimPace=100%`.
 - **Stamp:** `RECOIL_SCORING`, once per released change.
 - **Readers:** both scripts in `docs/research/weapon_*.mjs`, the help text in `builder/app.js`, `recoil_generator.md`, `tests/perceived_recoil.mjs`.
+- **All-Round's scale:** `ALL_ROUND_LEVELS` and `STEADY_LEVELS` (`tools/all_round.mjs`) are shares of a stock AKM's score, so a new score moves them.
+- **Pinned numbers:** `git grep` the old reference scale and stamp, then run `python tools/run_tests.py --data` once and update every failure in one pass: a score change reaches about 15 tests. `tests/play_tests.mjs` holds the user's verdicts, so a failure there questions the score, not the test. Changed benchmark certificates are expected: `verify_rust.mjs --accept`.
 
 ## Changing which builds are legal
 

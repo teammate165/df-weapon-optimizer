@@ -101,7 +101,9 @@ export function runSolver(binary, args, input, {onProgress, onLog = LOG, stopOnS
  * instead of one from the export in `data`; `log` gets the solver's stderr; aborting `signal` stops the search gracefully (Best found rows, gaps). */
 export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, camera: 0, kick: 0.5}, request = {},
   seconds = 0, model: modelFile, data, runtime, binary = DEFAULT_BINARY, progress = false, extraArgs = [], threads,
-  checkpoint, resume, onProgress, progressSeconds = 2, stopOnSigint = false, inline, signal, quick = false, allRound = false, log}) {
+  checkpoint, resume, onProgress, progressSeconds = 2, stopOnSigint = false, inline, signal, quick = false, allRound = false, log, ...unknown}) {
+  // `onLog` for `log` once made a solver's fault counter read 0 on every build (2026-12-30).
+  if (Object.keys(unknown).length) throw new Error(`solveRust has no option ${Object.keys(unknown).join(', ')}`);
   if (!existsSync(binary)) throw new Error(`No solver binary at ${binary}; run: cargo build --release --manifest-path solver/Cargo.toml`);
   const started = performance.now();
   let pack, shop, prices, modules, model;
