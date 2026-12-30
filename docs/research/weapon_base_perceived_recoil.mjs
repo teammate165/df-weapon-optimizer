@@ -101,7 +101,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   }
   const akm = rows.find(row => row.name.startsWith('AKM') && !row.parts.length);
   // Its kick is above the knee, so its total is above 100.
-  assert(Math.abs(akm.pattern + akm.shake - 85) < 1e-6 || mode !== 'sol', `the stock AKM is the reference scale, got ${akm.pattern} + ${akm.shake}`);
+  assert(Math.abs(akm.pattern + akm.shake - 90) < 1e-6 || mode !== 'sol', `the stock AKM is the reference scale, got ${akm.pattern} + ${akm.shake}`);
   rows.sort((a, b) => a.total - b.total);
   for (const [title, auto, legacy] of [['Full-auto', true, false], ['Single-shot and burst', false, false], ['Legacy (full-auto)', true, true]]) {
     console.log(`\n### ${title}\n\n${auto ? '| # ' : ''}| Weapon | RPM | Score | Pattern | Shake | Kick |\n${auto ? '|---:' : ''}|---|---:|---:|---:|---:|---:|`);

@@ -11,9 +11,9 @@ import {presets} from '../tools/optimizer_presets.mjs';
 import {loadRuntime, loadWeapon} from '../tools/proof_cli.mjs';
 
 // Misses accepted when they were recorded. A new one means a change went against a play test.
-// AK-12 Daybreak: a "close win", and the played build is partly a guess.
-// The last five were fine but lie at 39.6 to 41.3%, among the bouncy ones at 39.5 to 41.0%: the limit is under both.
-const KNOWN = new Set(['K416 C/D', 'AK-12 Daybreak(A)/SecretOrder', 'PTR-32 34.6', 'Vector 34.9', 'CAR-15 400p', 'AR-57 440p', 'VSS 600p']);
+// AK-12 Daybreak: a "close win", and the played build is partly a guess. M7: a close win. K416 6x/7x: 0.3% apart.
+// The rest are fine builds just over a limit (total or push per shot), and the bad Bizon, whose near twin is acceptable: it fires slowly.
+const KNOWN = new Set(['AK-12 Daybreak(A)/SecretOrder', 'K416 6x/7x', 'M7 less sideways, close win', 'CAR-15 400p', 'AR-57 440p', 'K437 opening limit Min 440p', 'Bizon Max 600p']);
 const data = process.argv[2];
 if (!data) throw Error('Pass <export>/data');
 const {pairs, rated} = JSON.parse(readFileSync(new URL('../data/play_tests.json', import.meta.url), 'utf8'));

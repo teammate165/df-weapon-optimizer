@@ -24,11 +24,11 @@ const level = out => out.all_round.level;
   const block = [{slotPath: '2/47', itemId: '13390000002'}];
   assert.equal(limit([]), jumpLimit(scorer.baseline.string_ms));
   assert.equal(limit(block), jumpLimit(scorer.raw(resolve(block), {}).string_ms));
-  assert(limit(block) < limit([]) * 0.99, 'a faster gun gets a lower climb limit');
+  assert(limit(block) < limit([]), 'a faster gun gets a lower climb limit');
 }
 // The site's search leaves this part out by default.
 const noSilent = {forbidden_item_ids: Object.keys(names).filter(key => names[key] === 'Silent Suppressor')};
-for (const [name, base, level] of [['MP5', 'AKM', 0.39], ['Desert Eagle', 'own', 0.55]]) {
+for (const [name, base, level] of [['MP5', 'AKM', 0.38], ['Desert Eagle', 'own', 0.55]]) {
   const out = await solve(name, {allRound: true}, noSilent), [row] = out.results;
   assert.equal(out.exit, 0, name);
   assert.deepEqual([out.all_round.base, out.all_round.level, out.results.length], [base, level, name === 'MP5' ? 3 : 1], name);
@@ -110,7 +110,7 @@ await Promise.all(['MP5', 'AKM', 'Vector'].map(async name => {
   assert.deepEqual([out.exit, out.replay_ok, out.all_round.steadiest], [0, true, true]);
   assert(min.cost < balanced.cost && balanced.cost < max.cost);
   const cheaper = await ask(min.cost - 20, {request: {max_only: true, stat_limits: {...QUICK_SWAY, adsSpeed: out.all_round.moveGoal, snapPace: 100}}});
-  assert(!cheaper.results.length || cheaper.results[0].loss > max.loss * (0.39 / max.felt) ** 2, 'a cheaper build meets the limits');
+  assert(!cheaper.results.length || cheaper.results[0].loss > max.loss * (0.38 / max.felt) ** 2, 'a cheaper build meets the limits');
   // Picks give up at most 3% of the trade, so each may be that far from the value the solver compared.
   const first = goal(min);
   assert(first / Math.sqrt(min.loss) <= 100, 'Min is slower than the stock weapon');

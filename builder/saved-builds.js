@@ -8,14 +8,14 @@ const YEAR=365*24*60*60;
 // The Lowest Recoil scoring a save was made under: perceived recoil, pattern, camera shake and kick (2026-12-21);
 // v3: single/burst recoil (2026-12-22); v4: steeper kick above 0.5, fire rate in pattern and kick (2026-12-25);
 // v5: the steeper kick removed (2026-12-26); v6: sideways kick counts double (2026-12-27);
-// v7: sudden drops in climb count (2026-12-28).
-export const RECOIL_SCORING='perceived-v8';
+// v7: sudden drops in climb count (2026-12-28); v8: the steady upward kick counts as climb, sideways weight 6; v9: sideways weight 8, kick 10 (2026-12-30).
+export const RECOIL_SCORING='perceived-v9';
 // A one-time note for a Lowest Recoil save made before the current scoring (its weights load as saved), or for a
 // Highest Agility save (removed 2026-12-21: its build loads, its objective does not).
 export function savedScoringNote(build){
  if(build?.preset==='agility')return ' Saved with Highest Agility, which was removed; not rescored.';
  return build?.preset==='recoil'&&build.recoil_scoring!==RECOIL_SCORING
-  ?' This build was saved under an earlier Low Recoil scoring; its saved weights load as saved (the new default is pattern 60, camera shake 25, kick 15).':'';
+  ?' This build was saved under an earlier Low Recoil scoring; its saved weights load as saved (the new default is pattern 65, camera shake 25, kick 10).':'';
 }
 
 // JSON in characters a cookie may hold: quotes become ' and commas !, the rest is percent-encoded where needed.

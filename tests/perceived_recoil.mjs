@@ -1,6 +1,6 @@
 // Lowest Recoil's perceived recoil score (docs/superpowers/specs/2026-12-21-perceived-recoil-score-design.md):
 // pattern, camera shake and kick, each squared against a fixed reference scale (the stock AKM, Operations),
-// weighted 60/25/15 by default; stock scores 100.
+// weighted 65/25/10 by default; stock scores 100.
 //
 //   node tests/perceived_recoil.mjs <export>/data
 import assert from 'node:assert/strict';
@@ -24,10 +24,10 @@ const near = (actual, expected, tolerance, message) =>
 const contextOf = (pack, request) => ({pack, kernel, curves, calculate, mode, request, resolve: config => curves.o(pack, config, mode)});
 
 // The reference scale: frozen literals, never recomputed.
-assert.deepEqual({...PERCEIVED_REFERENCE}, {pattern: 47.4534064242343, shake2: 0.7274450000000001, kick2: 3.2576000000000005, kick2All: 4.0001});
+assert.deepEqual({...PERCEIVED_REFERENCE}, {pattern: 56.150365961590566, shake2: 0.7274450000000001, kick2: 3.2576000000000005, kick2All: 4.0001});
 assert(Object.isFrozen(PERCEIVED_REFERENCE));
 assert.equal(KICK_TO_UNITS2, 0.04);
-assert.deepEqual({...defaultRecoilWeights}, {pattern: 0.6, camera: 0.25, kick: 0.15});
+assert.deepEqual({...defaultRecoilWeights}, {pattern: 0.65, camera: 0.25, kick: 0.1});
 
 // Kick term: squared at every size, like pattern and shake.
 for (const units of [0.4, 0.8, 1.6]) near(kickTerm(units * units / KICK_TO_UNITS2, 4), units * units / 4, 1e-12, `kick term at ${units}`);
@@ -60,8 +60,8 @@ const akm = load('18010000006');
   near(falls(4, 4, 4, -4, 4, 4), (8 - 1.5 * 16 / 6) / 10, 1e-12, 'sudden fall');
   assert.equal(stock.sudden_drop, 0);
   assert(barrel.sudden_drop > 0);
-  near(barrel.pattern, barrel.vertical_excursion * barrel.random_multiplier[1] + 6 * barrel.horizontal_distance * barrel.random_multiplier[0]
-    + 6 * barrel.sudden_drop * barrel.random_multiplier[1] + barrel.steady_climb, 1e-12, 'barrel pattern');
+  near(barrel.pattern, barrel.vertical_excursion * barrel.random_multiplier[1] + 8 * barrel.horizontal_distance * barrel.random_multiplier[0]
+    + 8 * barrel.sudden_drop * barrel.random_multiplier[1] + barrel.steady_climb, 1e-12, 'barrel pattern');
   // Loss is 100 · S(build) / S(stock).
   near(recoil.score(barrel), 100 * perceivedSum(barrel, defaultRecoilWeights, scale) / perceivedSum(stock, defaultRecoilWeights, scale),
     1e-12, 'barrel loss');

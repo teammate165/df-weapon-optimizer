@@ -141,9 +141,9 @@ export const detailedStats = {
     springKick('leftRight', 'H', ['springLeftRight', 'springHorizontal'])),
   springKickVertical: kickStat('Vertical spring kick', 'springKickVertical',
     springKick('up', 'V', ['springUp', 'springVertical'])),
-  // How far each of the first 12 shots pushes the aim up: the mean climb plus the steady upward kick. All-Round limits it (tools/all_round.mjs).
+  // How far each of the first 20 shots pushes the aim up: the mean climb plus the steady upward kick. All-Round limits it (tools/all_round.mjs).
   upwardJump: {label: 'Upward jump per shot', unit: 'units', direction: 'max', path: ['recoil', 'upwardJump'],
-    value: ['add', ['div', ['recoilSpan', 'y', value('GRecoil_V', num(1)), 12], num(12)], springKick('up', 'V', ['springUp', 'springVertical'])],
+    value: ['add', ['div', ['recoilSpan', 'y', value('GRecoil_V', num(1))], num(20)], springKick('up', 'V', ['springUp', 'springVertical'])],
     feeds: {control: 'higher'}, hidden: true},
   breath: {label: 'Breath sway range', unit: '°', direction: 'max', path: ['stability', 'breathRangeDeg'],
     value: value('WeaponAppearanceTable.HoldBreathId.StandBreathFactor',

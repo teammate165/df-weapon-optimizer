@@ -74,13 +74,13 @@ assert.throws(()=>optimizerStore.save({...passBuild,passes:0},'Bad passes'),/Inv
 assert.throws(()=>optimizerStore.save({...exactBuild,search_method:'unknown'},'Bad method'),/Invalid search method/);
 // Lowest Recoil saves carry the scoring they were made under (perceived recoil, 2026-12-21); an older save (none, or
 // the 2026-12-07 kick score) loads with a one-time note. Highest Agility saves below.
-assert.equal(RECOIL_SCORING,'perceived-v8');
+assert.equal(RECOIL_SCORING,'perceived-v9');
 const stamped=optimizerStore.read(optimizerStore.save(exactBuild,'Stamped').id).build;
-assert.equal(stamped.recoil_scoring,'perceived-v8');
+assert.equal(stamped.recoil_scoring,'perceived-v9');
 assert.equal(savedScoringNote(stamped),'');
 const {recoil_scoring:_,...older}=stamped;
 // Its saved weights load as saved (often kick only), so the note must not claim the new mix applies.
-assert.match(savedScoringNote(older),/saved under an earlier Low Recoil scoring; its saved weights load as saved \(the new default is pattern 60, camera shake 25, kick 15\)/);
+assert.match(savedScoringNote(older),/saved under an earlier Low Recoil scoring; its saved weights load as saved \(the new default is pattern 65, camera shake 25, kick 10\)/);
 assert.match(savedScoringNote({...stamped,recoil_scoring:'kick-felt-v1'}),/earlier Low Recoil scoring/);
 // A Highest Agility save (removed 2026-12-21) still loads, shown as from the removed preset, not rescored.
 assert.equal(optimizerStore.read(optimizerStore.save(passBuild,'Agility').id).build.recoil_scoring,undefined);

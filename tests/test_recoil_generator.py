@@ -48,15 +48,15 @@ class GeneratorTests(unittest.TestCase):
             horizontal = max(p['x'] for p in points) - min(p['x'] for p in points)
             vertical = max(p['y'] for p in points) - min(p['y'] for p in points)
             self.assertAlmostEqual(c['horizontal_span'], horizontal)
-            self.assertEqual(c['horizontal_multiplier'], 6)
+            self.assertEqual(c['horizontal_multiplier'], 8)
             distance = max(abs(p['x']) for p in points)
             self.assertAlmostEqual(c['horizontal_distance'], distance)
             mh, mv = c['random_multiplier']  # random recoil (docs/recoil/random_recoil.md#decision-2026-12-20)
             self.assertGreaterEqual(min(mh, mv), 1)
-            self.assertAlmostEqual(c['pattern'], vertical * mv + 6 * distance * mh + c['steady_climb'])
+            self.assertAlmostEqual(c['pattern'], vertical * mv + 8 * distance * mh + c['steady_climb'])
             # Perceived recoil (tools/perceived_recoil.mjs): each term squared against the stock AKM reference scale (the
             # chart pattern model, ADS shake amplitudes), the sum divided by its stock value.
-            reference = {'pattern': 47.4534064242343, 'shake2': 0.7274450000000001, 'kick2': 3.2576000000000005}
+            reference = {'pattern': 56.150365961590566, 'shake2': 0.7274450000000001, 'kick2': 3.2576000000000005}
             term = {'pattern': lambda comp: (comp['pattern'] / reference['pattern']) ** 2,
                     'camera': lambda comp: comp['shake2'] / reference['shake2'],
                     'kick': lambda comp: comp['kick'] * 0.04 / reference['kick2']}

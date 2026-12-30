@@ -52,7 +52,7 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   near(recoil.score(min), 100 * sum(min) / sum(stock), 1e-9, 'mixed loss');
 }
 
-// Pattern-only weights (captured 2026-12-30: with the steady upward kick and sideways weight 6; loss 100).
+// Pattern-only weights (captured 2026-12-30: with the steady upward kick and sideways weight 8; loss 100).
 {
   const recoil = presets.recoil.create(contextOf(akm, {weights: {pattern: 1, camera: 0, kick: 0}}));
   const stock = recoil.raw(curves.o(akm, [], mode), {});

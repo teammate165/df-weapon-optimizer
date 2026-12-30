@@ -33,6 +33,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Sideways 8, kick 10** (user; released 2026-12-30): less sideways recoil won on the PTR-32, AR-57 and M7. All-Round allows 38% and a push of 0.78 per shot over 20 shots. [Rule and tests](docs/optimization/recoil_generator.md#sideways-8-kick-10-2026-12-30)
 - [x] **Steady kick counts as climb** (user; released 2026-12-30): bounce is fixed in the felt recoil score; All-Round allows 39% and limits the opening climb; the sight can be ruled out; Saved builds saves the build on screen. [Rule and tests](docs/optimization/recoil_generator.md#steady-kick-as-climb-2026-12-30)
 - [x] **Lean solver rewrite** (user; released 2026-12-29): 1,158 recorded questions, 0 different, 0 lost; All-Round on the site engine 295 s in place of 334. [Principles, numbers](docs/research/2026-12-29-lean-solver-rewrite.md)
 - [x] **Warnings before a search, card pictures** (user; released 2026-12-29): picks over the budget, a magazine size a kept slot rules out, plain words when no build fits; attachment cards show the game's own pictures.
