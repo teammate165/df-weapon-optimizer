@@ -189,6 +189,7 @@ export default {
   'At most': 'Nhiều nhất',
   'At least': 'Ít nhất',
   'full auto': 'tự động',
+  'no firing delay': 'không trễ khi bắn',
   'burst': 'bắn loạt',
   'single fire': 'phát một',
   '{rate} rpm': '{rate} v/phút',

@@ -380,6 +380,27 @@ const checks = {
     assert(await page.isVisible('#size-options'), 'the size can be changed right there');
   },
 
+  async 'a kit that moves the optic slot still takes a sight, and is a fire-rate pick'({open}) {
+    const page = await open();
+    await gun(page, 'PKM');
+    await firePart(page, 'Bullpup').click();
+    await settled(page);
+    assert.match(await firePart(page, 'Bullpup').textContent(), /no firing delay/);
+    await page.click('#choose-sight');
+    await page.waitForFunction(() => { const cards = [...document.querySelectorAll('#sight-list [data-part]')]; return cards.length && cards.every(card => !/Comparing/.test(card.textContent)); }, null, {timeout: 10000});
+    await page.click('#sight-list [data-part]');
+    await settled(page);
+    assert.deepEqual(await page.$$eval('.slot-tile.locked', tiles => tiles.map(tile => tile.dataset.slot).sort()), ['2', '69/11']);
+    assert.equal(await page.getAttribute('#choose-sight', 'aria-pressed'), 'true');
+    // Without the kit the slot is back on the gun.
+    await firePart(page, 'Stock parts').click();
+    await settled(page);
+    await page.click('#choose-sight');
+    await page.click('#sight-list [data-part]');
+    await settled(page);
+    assert.deepEqual(await page.$$eval('.slot-tile.locked', tiles => tiles.map(tile => tile.dataset.slot)), ['11']);
+  },
+
   async 'a sight and its risers are picked, kept and cleared together'({open}) {
     const page = await open();
     await gun(page, 'M4A1');

@@ -27,6 +27,9 @@ for (const {id, name} of weapons) {
   // A firing schedule reports its first and its sustained rate (docs/mechanics/game_client_weapon_mechanics.md).
   const rates = id => fire_options.find(option => option.itemId === id).fire_rates.map(Math.round);
   if (name.startsWith('M250')) assert.deepEqual(rates('13120000400'), [450, 626]);
+  // Same rate, but the delay before the first shot is gone.
+  if (name.startsWith('PKM')) assert.equal(fire_options.find(option => option.itemId === '13020000625').no_delay, true);
+  if (name.startsWith('M4A1')) assert.equal(fire_options[0].no_delay, false);
   if (name.startsWith('SVCH')) assert.deepEqual(rates('13420000005'), [700, 600]);
   if (name.startsWith('CI-19') || name.startsWith('QCQ171')) assert(fire_options.length > 1, name);
 }

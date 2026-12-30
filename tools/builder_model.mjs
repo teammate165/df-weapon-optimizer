@@ -73,10 +73,11 @@ function fireRates(pack,build,mode,rpm,modules) {
 }
 
 /** Each part that changes how the gun fires: the purchases it needs (its parent part first), and the fire rate, the rates of
- * its firing schedule and the modes with those alone. Leaves out parts the gun or the shop does not offer. */
+ * its firing schedule, the modes and whether the delay before the first shot is gone with those alone. Leaves out parts the gun or the shop does not offer. */
 function fireOptions(pack,shop,mode,modules) {
   const {curves,calculate}=modules;
   const resolve=config=>curves.o(pack,config,mode),stock=resolve([]);
+  const delay=build=>timedRecoil(pack,build,{},{mode},modules,{abstractProfile:true}).fire_control?.triggerDelayMs??0;
   const offered=id=>mode!=='bd'||!shop.hiddenItemIds.includes(id);
   const spot=(build,id)=>build.slots.find(slot=>slot.options.includes(id))?.slotPath;
   return fireTimingParts(pack,mode).filter(offered).flatMap(itemId=>{
@@ -85,7 +86,7 @@ function fireOptions(pack,shop,mode,modules) {
     if(!config)for(const slot of stock.slots)for(const parent of slot.options.filter(offered))config??=place([{slotPath:slot.slotPath,itemId:parent}]);
     if(!config)return [];
     const {fireRateRpm,supportedFireModes}=calculate(pack,{tacticalEffective:true,mode,resolvedLoadout:resolve(config),tunes:{},preservePrecision:true}).current.weaponStats;
-    return [{itemId,config,fireRateRpm,fire_rates:fireRates(pack,resolve(config),mode,fireRateRpm,modules),supportedFireModes}];
+    return [{itemId,config,fireRateRpm,fire_rates:fireRates(pack,resolve(config),mode,fireRateRpm,modules),supportedFireModes,no_delay:delay(stock)>0&&delay(resolve(config))===0}];
   });
 }
 

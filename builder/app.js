@@ -373,7 +373,7 @@ const findBuild=createFindBuild({
  evaluate:request=>api('evaluate',request),
  context:()=>{const base={weapon_id:$('weapon').value,mode:$('mode').value,...legacyFlag()};
   return {...base,key:JSON.stringify(base),hidden:base.mode==='bd'?state.catalog.shop.hiddenItemIds:[],category:id=>state.catalog.slots[id]};},
- build:()=>({config:state.config,locks:state.locks,rates:state.model.fire_rates,fireParts:state.model.fire_timing_parts}),
+ build:()=>({config:state.config,slots:state.model.build.slots,locks:state.locks,rates:state.model.fire_rates,fireParts:state.model.fire_timing_parts}),
  names:{short:shortName,full:name,english:englishName},
  slotName,
  sights:()=>Object.keys(state.catalog.slots).filter(id=>state.catalog.slots[id]==='scope'),

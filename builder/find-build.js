@@ -8,7 +8,7 @@ import {openDialog} from './ui/dialog.js';
 import {matches, t} from './ui/i18n.js';
 
 /** `page` is the Workshop: evaluate(request), context() {key, weapon_id, mode, allow_legacy?, hidden, category(id)},
- * build() {config, locks, rates, fireParts}, equip(async () => ({remove, add, keep})), compare(config, slotPath), names {short, full, english},
+ * build() {config, slots, locks, rates, fireParts}, equip(async () => ({remove, add, keep})), compare(config, slotPath), names {short, full, english},
  * slotName(slot), sights() the ids of every sight and riser, card(id, slotPath, entry), changed(). */
 export function createFindBuild(page) {
   let offer = null, size = null, bare = false, mount = null, loading = null, asked = false;
@@ -17,38 +17,61 @@ export function createFindBuild(page) {
   const isSight = id => page.context().category(id) === 'scope' && !riserIds.has(id);
 
   // ---------- What the gun offers ----------
+  const asker = ({hidden, key, category, ...request}) => (config, extra = {}) => page.evaluate({...request, config, tunes: {}, ...extra});
+  const sightsOf = (slot, hidden) => slot.options.filter(id => isSight(id) && !hidden.includes(id));
+  /** The gun's own optic slot, not one on a riser. */
+  const sightSlot = (slots, hidden) => slots.filter(slot => sightsOf(slot, hidden).length)
+    .sort((a, b) => (b.socketId === 11) - (a.socketId === 11) || a.slotPath.split('/').length - b.slotPath.split('/').length)[0];
+  /** Where a sight can go with the `base` rows mounted: the gun's own optic slot first, then each riser, and each riser on a riser. */
+  async function sightMounts(context, base, slots) {
+    const {hidden} = context, evaluate = asker(context), own = sightSlot(slots, hidden);
+    const mounts = own ? [{id: '', config: [], sightPath: own.slotPath, sights: sightsOf(own, hidden)}] : [];
+    const add = async (config, parent, itemId) => {
+      const rows = [...config, {slotPath: parent.slotPath, itemId}], {build} = await evaluate([...base, ...rows]);
+      if (!build.mounted.some(row => row.slotPath === parent.slotPath && row.itemId === itemId)) return;
+      const slot = build.slots.find(child => child.slotPath.startsWith(parent.slotPath + '/') && sightsOf(child, hidden).length);
+      if (!slot) return;
+      mounts.push({id: rows.map(row => row.itemId).join('+'), config: rows, sightPath: slot.slotPath, sights: sightsOf(slot, hidden)});
+      for (const next of slot.options.filter(id => riserIds.has(id) && !hidden.includes(id) && !rows.some(row => row.itemId === id))) await add(rows, slot, next);
+    };
+    if (own) for (const id of own.options.filter(id => riserIds.has(id) && !hidden.includes(id))) await add([], own, id);
+    // A gun whose sight needs another part first is offered those parts as its mounts.
+    else for (const slot of slots) for (const id of slot.options.filter(id => !hidden.includes(id))) await add([], slot, id);
+    return mounts;
+  }
   async function measure(context) {
-    const {hidden, key, category, ...request} = context;
-    const evaluate = (config, extra = {}) => page.evaluate({...request, config, tunes: {}, ...extra});
+    const {key, hidden} = context, evaluate = asker(context);
     const stock = await evaluate([], {fire_options: true}), slots = stock.build.slots;
     const scans = await Promise.all(slots.map(slot => evaluate([], {compare_slot: slot.slotPath})));
     const base = stock.stats.current.weaponStats, capacity = new Map();
     for (const {itemId, available, stats} of scans.flatMap(scan => scan.comparisons)) {
       if (itemId && available && stats.weaponStats.magazineCapacity !== base.magazineCapacity) capacity.set(itemId, stats.weaponStats.magazineCapacity);
     }
-    // Where a sight can go: the gun's own optic slot first, then each riser, and each riser on a riser.
-    const sightsOf = slot => slot.options.filter(id => isSight(id) && !hidden.includes(id));
-    const own = slots.filter(slot => sightsOf(slot).length).sort((a, b) => (b.socketId === 11) - (a.socketId === 11))[0];
-    const mounts = own ? [{id: '', config: [], sightPath: own.slotPath, sights: sightsOf(own)}] : [];
-    const add = async (config, parent, itemId) => {
-      const rows = [...config, {slotPath: parent.slotPath, itemId}], {build} = await evaluate(rows);
-      if (!build.mounted.some(row => row.slotPath === parent.slotPath && row.itemId === itemId)) return;
-      const slot = build.slots.find(child => child.slotPath.startsWith(parent.slotPath + '/') && sightsOf(child).length);
-      if (!slot) return;
-      mounts.push({id: rows.map(row => row.itemId).join('+'), config: rows, sightPath: slot.slotPath, sights: sightsOf(slot)});
-      for (const next of slot.options.filter(id => riserIds.has(id) && !hidden.includes(id) && !rows.some(row => row.itemId === id))) await add(rows, slot, next);
-    };
-    if (own) for (const id of own.options.filter(id => riserIds.has(id) && !hidden.includes(id))) await add([], own, id);
-    // A gun whose sight needs another part first is offered those parts as its mounts.
-    else for (const slot of slots) for (const id of slot.options.filter(id => !hidden.includes(id))) await add([], slot, id);
+    const mounts = await sightMounts(context, [], slots), own = sightSlot(slots, hidden)?.slotPath;
     const sizeSlots = slots.filter(slot => slot.options.some(id => capacity.has(id))).map(slot => slot.slotPath);
-    return {key, stock: base, rates: stock.fire_rates, slots, fire: stock.fire_options, capacity, sizeSlots, mounts};
+    return {key, stock: base, rates: stock.fire_rates, slots, fire: stock.fire_options, capacity, sizeSlots, mounts, stockMounts: mounts, own, at: own};
+  }
+  /** Some parts move the gun's own optic slot (the PKM's bullpup kit): measure the mounts again where it is now. */
+  async function follow() {
+    const found = offer, {own} = found, {slots, config} = page.build(), context = page.context();
+    const slot = !own || slots.some(({slotPath}) => slotPath === own) ? null : sightSlot(slots, context.hidden);
+    const at = slot === null ? own : slot?.slotPath;
+    if (at === found.at) return;
+    Object.assign(found, {at, mounts: slot === null ? found.stockMounts : [], moving: Boolean(slot)});
+    if (!slot) return;
+    try {
+      const mounts = await sightMounts(context, config.filter(row => row.slotPath !== at && !row.slotPath.startsWith(at + '/')), slots);
+      if (offer !== found || found.at !== at) return;
+      Object.assign(found, {mounts, moving: false});
+      render(); page.changed();
+      if (asked) chooseSight();
+    } catch (error) { if (offer === found && found.at === at) { found.at = null; found.moving = false; render(); console.error(error); } }
   }
 
   /** Measure the gun if it changed, then draw. The size belongs to one gun in one mode. */
   async function refresh() {
     const context = page.context();
-    if (offer?.key === context.key) { render(); return; }
+    if (offer?.key === context.key) { follow(); render(); return; }
     if (loading === context.key) return;
     loading = context.key; offer = null; size = null; bare = false; asked = false;
     render();
@@ -56,8 +79,8 @@ export function createFindBuild(page) {
       const found = await measure(context);
       if (loading !== context.key) return;
       offer = found; loading = null;
-      render(); page.changed();
-      if (asked && found.mounts.length) chooseSight();
+      follow(); render(); page.changed();
+      if (asked && offer.mounts.length) chooseSight();
     } catch (error) { if (loading === context.key) { loading = null; console.error(error); } }
   }
 
@@ -75,7 +98,7 @@ export function createFindBuild(page) {
     const row = (id, label, note, rates, on) => `<button type="button" data-fire="${esc(id)}" aria-pressed="${on}"><span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</span><span>${esc(t('{rate} rpm', {rate: rateRange(rates)}))}</span></button>`;
     const slot = option => offer.slots.find(slot => slot.slotPath === option.config.at(-1).slotPath) ?? {socketId: Number(option.config.at(-1).slotPath.split('/').at(-1))};
     return row('', t('Stock parts'), '', offer.rates, !picks().length) + offer.fire.map(option =>
-      row(option.itemId, page.names.short(option.itemId), [page.slotName(slot(option)), firing(option.supportedFireModes)].filter(Boolean).join(', '),
+      row(option.itemId, page.names.short(option.itemId), [page.slotName(slot(option)), firing(option.supportedFireModes), option.no_delay && t('no firing delay')].filter(Boolean).join(', '),
         option.fire_rates, isPicked(option))).join('');
   }
   // A size that only a fire-rate part gives is offered once that part is picked: the search never adds one by itself.
@@ -158,7 +181,7 @@ export function createFindBuild(page) {
   const drawSights = () => { $('sight-list').innerHTML = sightCards(); };
   async function showMount(option) {
     mount = option; entry = null; drawMounts(); drawSights();
-    const found = await page.compare(option.config, option.sightPath).catch(() => null);
+    const found = await page.compare(option.config, option.sightPath).catch(error => ({error: error.message}));
     if (mount !== option || !$('sight-dialog').open) return;
     entry = found;
     // Only what is inside the cards changes: a card or button replaced while it is pressed would lose the click.
@@ -168,6 +191,7 @@ export function createFindBuild(page) {
     fresh.content.querySelectorAll('[data-part]').forEach((card, i) => cards[i].replaceChildren(...card.childNodes));
   }
   function chooseSight() {
+    asked = false;
     $('sight-search').value = '';
     openDialog($('sight-dialog'), '#sight-search');
     showMount(sight()?.mount ?? offer.mounts[0]);
@@ -192,10 +216,10 @@ export function createFindBuild(page) {
     const {rates} = page.build(), chosen = sight(), choices = sizes();
     if (offer && !choices.includes(size)) size = null;
     if (chosen) bare = false;  // also a sight kept on the gun itself
-    $('find-musts').setAttribute('aria-busy', String(!offer));
+    $('find-musts').setAttribute('aria-busy', String(!offer || Boolean(offer.moving)));
     $('fire-field').hidden = !offer?.fire.length;
     $('size-field').hidden = choices.length < 2;
-    $('sight-field').hidden = Boolean(offer) && !offer.mounts.length;
+    $('sight-field').hidden = Boolean(offer) && !offer.mounts.length && !offer.moving;
     if (offer?.fire.length) {
       $('fire-rate').textContent = t('{rate} rpm', {rate: rateRange(rates)});
       $('fire-rows').innerHTML = fireRows();
@@ -225,8 +249,8 @@ export function createFindBuild(page) {
     bare = id === 'no-sight' && !sight();  // still kept: the page was busy
     render(); page.changed(true);
   };
-  // Pressed before the gun is measured: the window opens as soon as it is.
-  $('choose-sight').onclick = () => { if (offer?.mounts.length) chooseSight(); else asked = !offer; };
+  // Pressed before the gun, or its moved optic slot, is measured: the window opens as soon as it is.
+  $('choose-sight').onclick = () => { if (offer?.mounts.length) chooseSight(); else asked = !offer || Boolean(offer.moving); };
 
   // The parts of the asked size the search may use (null: the stock size, or any), and why what is kept rules that size out.
   const keptPaths = () => new Set([...page.build().locks, ...picks().flatMap(option => option.config.map(row => row.slotPath))]);
