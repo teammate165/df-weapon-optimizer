@@ -112,9 +112,9 @@ pub(crate) enum BExpr {
     Floor(Box<BExpr>),
     Abs(Box<BExpr>),
     Ratio(Box<BExpr>, Option<f64>),
-    /// The 20-shot span on one axis (`StatExpr::RecoilSpan`): its scale, and per reachable ADS profile
+    /// The span of the first `shots` on one axis (`StatExpr::RecoilSpan`): its scale, and per reachable ADS profile
     /// (`Evaluator::profiles` order) the axis coefficients of each chart variant a build may plot (None: missing).
-    Span { scales: [Box<BExpr>; 2], horizontal: bool, variants: Vec<Option<Vec<(bool, Vec<f64>)>>> },
+    Span { scales: [Box<BExpr>; 2], horizontal: bool, shots: usize, variants: Vec<Option<Vec<(bool, Vec<f64>)>>> },
 }
 
 /// Interval division: corners when the divisor excludes zero.
@@ -211,7 +211,7 @@ impl BExpr {
                 Some(d) if jsmath::truthy(*d) => JIv::arith(a.eval(tb, profile, refs), JIv::point(Some(*d)), div_iv),
                 _ => JIv::point(Some(1.0)),
             },
-            BExpr::Span { scales, horizontal, variants } => {
+            BExpr::Span { scales, horizontal, shots, variants } => {
                 let s = [scales[0].eval(tb, profile, refs), scales[1].eval(tb, profile, refs)];
                 let [Some(auto), Some(trigger)] = [s[0].iv, s[1].iv] else { return JIv::full() };
                 let candidates = match profile {
@@ -227,7 +227,7 @@ impl BExpr {
                         continue;
                     };
                     for (single_or_burst, coefficients) in charts {
-                        let Some(r) = span_range(coefficients, *horizontal, if *single_or_burst { trigger } else { auto }) else { return JIv::full() };
+                        let Some(r) = span_range(coefficients, *shots, *horizontal, if *single_or_burst { trigger } else { auto }) else { return JIv::full() };
                         iv = Some(iv.map_or(r, |a| a.hull(r)));
                     }
                 }
@@ -283,7 +283,7 @@ pub(crate) fn compile(e: &StatExpr, p: &Prepared, reachable: &HashMap<String, Ve
                 _ => BExpr::Const(values.values().map(|v| JIv::point(*v)).fold(own_value, JIv::hull)),
             }
         }
-        StatExpr::RecoilSpan { axis, stock_single_only, args } => {
+        StatExpr::RecoilSpan { axis, shots, stock_single_only, args } => {
             let horizontal = axis == "x";
             let pick = |points: Vec<(f64, f64)>| points.into_iter().map(|(ch, cv)| if horizontal { ch } else { cv }).collect();
             // Every chart `stats::recoil_span` may plot for a reachable mode set: the single/burst one, the
@@ -296,29 +296,27 @@ pub(crate) fn compile(e: &StatExpr, p: &Prepared, reachable: &HashMap<String, Ve
                 let converts = |m: &Vec<String>| *stock_single_only && auto(m) && (use_single_opening || split_loop);
                 let mut charts: Vec<(bool, Vec<f64>)> = Vec::new();
                 if sets.iter().any(trigger) {
-                    charts.push((true, pick(chart::trigger_coefficients(profile, SPAN_SHOTS))));
+                    charts.push((true, pick(chart::trigger_coefficients(profile, *shots))));
                 }
                 if sets.iter().any(|m| !trigger(m) && !converts(m)) {
-                    charts.push((false, pick(chart::shot_coefficients(profile, false, SPAN_SHOTS))));
+                    charts.push((false, pick(chart::shot_coefficients(profile, false, *shots))));
                 }
                 if sets.iter().any(converts) {
                     let source = if horizontal && split_loop { crate::stats::split_horizontal_profile(profile) } else { profile.clone() };
-                    charts.push((false, pick(chart::shot_coefficients(&source, use_single_opening, SPAN_SHOTS))));
+                    charts.push((false, pick(chart::shot_coefficients(&source, use_single_opening, *shots))));
                 }
                 charts
             })).collect();
-            BExpr::Span { scales: [c(&args[0]), c(&args[1])], horizontal, variants }
+            BExpr::Span { scales: [c(&args[0]), c(&args[1])], horizontal, shots: *shots, variants }
         }
     }
 }
 
-const SPAN_SHOTS: usize = 20;
-
-/// Enclosure of the 20-shot span (`stats::recoil_span`) of one chart for an axis scale in `s`: point k is the running
+/// Enclosure of the span (`stats::recoil_span`) of one chart for an axis scale in `s`: point k is the running
 /// float sum of terms fl(fl(c·s)/10) (negated on y), each monotone in s, so sums of each term's smaller (larger)
 /// end-value enclose every point; the 5-decimal rounding and `max(0, ·) - min(0, ·)` are monotone. None when not finite.
-fn span_range(coefficients: &[f64], horizontal: bool, s: Iv) -> Option<Iv> {
-    if !(s.lo.is_finite() && s.hi.is_finite()) || coefficients.len() != SPAN_SHOTS {
+fn span_range(coefficients: &[f64], shots: usize, horizontal: bool, s: Iv) -> Option<Iv> {
+    if !(s.lo.is_finite() && s.hi.is_finite()) || coefficients.len() != shots {
         return None;
     }
     let (mut lo, mut hi) = (0.0f64, 0.0f64);

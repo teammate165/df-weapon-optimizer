@@ -2,7 +2,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 18;
+pub const SCHEMA: u32 = 19;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -175,8 +175,6 @@ pub struct RecoilProfile {
 #[derive(Deserialize, Debug)]
 pub struct Perceived {
     pub pattern_scale: f64,
-    /// The stock weapon's `Components::string_ms`, or 19 of its recoil push times if shorter.
-    pub string_ms: f64,
     /// "amplitude" (the ADS row's amplitudes times the multipliers) or "multiplier" (the multipliers alone).
     pub shake_form: String,
     pub shake_scale: f64,
@@ -338,6 +336,9 @@ pub struct KickPair {
     pub spring: f64,
     #[serde(default)]
     pub constant: f64,
+    /// What a chart pattern adds per unit of steady upward kick (`tools/kick_score.mjs` `steadyClimb`); 0 on every other axis and pattern.
+    #[serde(default)]
+    pub climb: f64,
 }
 
 /// One row's coefficients.
@@ -391,7 +392,7 @@ impl KickScore {
         let least = |f: &dyn Fn(&KickAxes) -> f64| sets.iter().map(f).fold(f64::INFINITY, f64::min);
         let pair = |h: bool| {
             let p = move |a: &KickAxes| if h { a.h } else { a.v };
-            KickPair { random: least(&|a| p(a).random), spring: least(&|a| p(a).spring), constant: least(&|a| p(a).constant) }
+            KickPair { random: least(&|a| p(a).random), spring: least(&|a| p(a).spring), constant: least(&|a| p(a).constant), climb: least(&|a| p(a).climb) }
         };
         if sets.is_empty() { None } else { Some(KickAxes { h: pair(true), v: pair(false) }) }
     }
@@ -488,9 +489,9 @@ pub enum StatExpr {
     RatioToBase { args: Vec<StatExpr>, base: Option<f64> },
     /// Product of (1 + modifier) over the applied special-fire overrides, in kernel order.
     OverrideProduct { field: String },
-    /// The 20-shot ADS chart's span on axis "x" or "y" (`tools/recoil_span.mjs`); `args` are that axis'
+    /// The ADS chart's span over its first `shots` on axis "x" or "y" (`tools/recoil_span.mjs`); `args` are that axis'
     /// recoil values for full auto and for a build with single shots or bursts only. `stock_single_only`: the stock build fires Single only (a converted weapon is replotted).
-    RecoilSpan { axis: String, stock_single_only: bool, args: Vec<StatExpr> },
+    RecoilSpan { axis: String, shots: usize, stock_single_only: bool, args: Vec<StatExpr> },
 }
 
 impl Model {

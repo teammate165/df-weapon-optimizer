@@ -9,7 +9,7 @@ const YEAR=365*24*60*60;
 // v3: single/burst recoil (2026-12-22); v4: steeper kick above 0.5, fire rate in pattern and kick (2026-12-25);
 // v5: the steeper kick removed (2026-12-26); v6: sideways kick counts double (2026-12-27);
 // v7: sudden drops in climb count (2026-12-28).
-export const RECOIL_SCORING='perceived-v7';
+export const RECOIL_SCORING='perceived-v8';
 // A one-time note for a Lowest Recoil save made before the current scoring (its weights load as saved), or for a
 // Highest Agility save (removed 2026-12-21: its build loads, its objective does not).
 export function savedScoringNote(build){

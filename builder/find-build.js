@@ -1,5 +1,5 @@
 // The must-haves of the Find a build panel: fire rate, magazine size and sight. A fire-rate part or a sight is an ordinary
-// equipped part (a sight's slot is also kept), so the build itself says what is picked; only the magazine size is a rule
+// equipped part (a sight's slot is also kept), so the build itself says what is picked; only the magazine size and no sight are rules
 // for the search. Everything offered is measured on the stock gun through `evaluate`, never read from a name.
 import {riserIds} from './part-labels.js';
 import {$, esc, setPressed} from './ui/dom.js';
@@ -9,9 +9,9 @@ import {matches, t} from './ui/i18n.js';
 
 /** `page` is the Workshop: evaluate(request), context() {key, weapon_id, mode, allow_legacy?, hidden, category(id)},
  * build() {config, locks, rates, fireParts}, equip(async () => ({remove, add, keep})), compare(config, slotPath), names {short, full, english},
- * slotName(slot), card(id, slotPath, entry), changed(). */
+ * slotName(slot), sights() the ids of every sight and riser, card(id, slotPath, entry), changed(). */
 export function createFindBuild(page) {
-  let offer = null, size = null, mount = null, loading = null, asked = false;
+  let offer = null, size = null, bare = false, mount = null, loading = null, asked = false;
   const equipped = path => page.build().config.find(row => row.slotPath === path)?.itemId;
   const mounted = rows => rows.every(row => equipped(row.slotPath) === row.itemId);
   const isSight = id => page.context().category(id) === 'scope' && !riserIds.has(id);
@@ -50,7 +50,7 @@ export function createFindBuild(page) {
     const context = page.context();
     if (offer?.key === context.key) { render(); return; }
     if (loading === context.key) return;
-    loading = context.key; offer = null; size = null; asked = false;
+    loading = context.key; offer = null; size = null; bare = false; asked = false;
     render();
     try {
       const found = await measure(context);
@@ -191,6 +191,7 @@ export function createFindBuild(page) {
   function render() {
     const {rates} = page.build(), chosen = sight(), choices = sizes();
     if (offer && !choices.includes(size)) size = null;
+    if (chosen) bare = false;  // also a sight kept on the gun itself
     $('find-musts').setAttribute('aria-busy', String(!offer));
     $('fire-field').hidden = !offer?.fire.length;
     $('size-field').hidden = choices.length < 2;
@@ -200,7 +201,8 @@ export function createFindBuild(page) {
       $('fire-rows').innerHTML = fireRows();
     }
     $('size-options').innerHTML = [null, ...choices].map(n => `<button type="button" data-size="${n ?? ''}" aria-pressed="${n === size}">${n ?? esc(t('Any'))}</button>`).join('');
-    setPressed([$('any-sight')], () => !chosen);
+    setPressed([$('any-sight')], () => !chosen && !bare);
+    setPressed([$('no-sight')], () => bare);
     setPressed([$('choose-sight')], () => chosen);
     $('choose-sight').innerHTML = chosen ? `${esc(page.names.full(chosen.id))}<small>${esc(chosen.mount.config.length ? t('on {mount}', {mount: mountName(chosen.mount)}) : t('Change sight'))}</small>` : esc(t('Choose a sight'));
   }
@@ -218,7 +220,11 @@ export function createFindBuild(page) {
     setPressed($('size-options').children, other => other === button);
     page.changed(true);
   };
-  $('any-sight').onclick = async () => { if (sight()) await change(sightRows(sight()), []); };
+  for (const id of ['any-sight', 'no-sight']) $(id).onclick = async () => {
+    if (sight()) await change(sightRows(sight()), []);
+    bare = id === 'no-sight' && !sight();  // still kept: the page was busy
+    render(); page.changed(true);
+  };
   // Pressed before the gun is measured: the window opens as soon as it is.
   $('choose-sight').onclick = () => { if (offer?.mounts.length) chooseSight(); else asked = !offer; };
 
@@ -247,7 +253,7 @@ export function createFindBuild(page) {
     rules() {
       const {config, fireParts} = page.build();
       const keep = picks().flatMap(option => option.config.map(row => row.slotPath));
-      const off = [...fireParts];
+      const off = [...fireParts, ...bare ? page.sights() : []];
       if (size === null || !offer) return {keep, off};
       const clash = sizeClash();
       if (clash) throw Error(clash);
@@ -264,8 +270,9 @@ export function createFindBuild(page) {
       const kept = offer?.sizeSlots.some(path => page.build().locks.has(path));
       if (sizes().length > 1) long.push(size !== null ? t('{n} rounds.', {n: size}) : kept ? t('Keeps your magazine.') : t('Any magazine.'));
       if (size !== null) short.push(t('{n} rounds', {n: size}));
-      if (offer?.mounts.length) long.push(chosen ? t('Keeps {part}.', {part: page.names.full(chosen.id)}) : t('Any sight, or none.'));
+      if (offer?.mounts.length) long.push(chosen ? t('Keeps {part}.', {part: page.names.full(chosen.id)}) : bare ? t('No sight.') : t('Any sight, or none.'));
       if (chosen) short.push(page.names.full(chosen.id));
+      else if (bare) short.push(t('No sight'));
       return {long, short};
     },
   };

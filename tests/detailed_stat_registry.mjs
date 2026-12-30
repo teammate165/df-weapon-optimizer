@@ -36,7 +36,7 @@ for (const [id, stat] of Object.entries(detailedStats)) {
     assert(Array.isArray(e) && kinds.has(e[0]), `${id}: bad expression ${JSON.stringify(e)}`);
     if (e[0] === 'read') assert(detailedStatSources[e[1]], `${id}: unknown source ${e[1]}`);
     else if (e[0] === 'value') walk(e[2]);
-    else if (e[0] === 'recoilSpan') { assert(['x', 'y'].includes(e[1]), `${id}: recoilSpan axis`); walk(e[2]); }
+    else if (e[0] === 'recoilSpan') { assert(['x', 'y'].includes(e[1]), `${id}: recoilSpan axis`); assert(e[3] === undefined || Number.isInteger(e[3]) && e[3] > 0, `${id}: recoilSpan shots`); walk(e[2]); }
     else if (!['num', 'overrideProduct'].includes(e[0])) e.slice(1).forEach(walk);
   };
   walk(stat.value);
@@ -65,7 +65,7 @@ function mulberry32(s) {
 }
 
 // Kick rows a part selects (every weapon that mounts one): the build reads that row, as if it were the weapon's own.
-const kickIds = Object.keys(detailedStats).filter(id => /^(random|spring)Kick/.test(id));
+const kickIds = Object.keys(detailedStats).filter(id => /^(random|spring)Kick|^upwardJump$/.test(id));
 const animTarget = detailedStatSources.firingKick.rows.target;
 let swappedBuilds = 0;
 function checkKickRows(pack, mode) {

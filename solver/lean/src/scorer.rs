@@ -252,7 +252,7 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
             }
             let [mh, mv] = profile.random;
             let drop = chart::sudden_drop(&chart::shot_coefficients(profile, timing.single, 20)) * jsmath::max(0.0, v);
-            vertical * mv + chart::SIDEWAYS_WEIGHT * (horizontal * mh) + chart::SIDEWAYS_WEIGHT * (drop * mv)
+            vertical * mv + chart::SIDEWAYS_WEIGHT * (horizontal * mh) + chart::SIDEWAYS_WEIGHT * (drop * mv) + steady_climb(p, &|id, own| state.value(id, Some(own)))?
         }
         "trigger" => {
             if m.pattern.chart == Some(true) {
@@ -287,6 +287,12 @@ pub fn components(p: &Prepared, state: &State) -> Result<Components, String> {
         ads_seconds: state.value(p.t.ads_time, Some(ads_fallback)),
         sprint_to_fire_seconds: state.value(p.t.sprint_to_fire, Some(m.fallbacks.sprint_to_fire)),
     })
+}
+
+fn steady_climb(p: &Prepared, value: &dyn Fn(u32, f64) -> f64) -> Result<f64, String> {
+    let k = &p.model.kick_score;
+    let axes = k.axes_at(value(p.t.firing_anim, k.row.as_ref().map_or(0.0, |r| r.own)))?;
+    Ok(formula::steady_climb(&axes, k.reference, &value(p.t.kick_spring, k.fallbacks.spring), [&value(p.t.gun_kick_v, k.reference), &value(p.t.gunkick_v, 1.0)]))
 }
 
 fn kick_score(p: &Prepared, value: &dyn Fn(u32, f64) -> f64) -> Result<f64, String> {

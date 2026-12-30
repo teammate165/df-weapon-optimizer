@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {FIRING_ANIM_TARGET, KICK_FELT_LEVEL, KICK_SIDEWAYS_WEIGHT, kickCoefficients, kickScore, kickScoreLower} from '../tools/kick_score.mjs';
+import {FIRING_ANIM_TARGET, KICK_FELT_LEVEL, KICK_SIDEWAYS_WEIGHT, kickCoefficients, kickScore, kickScoreLower, steadyClimb} from '../tools/kick_score.mjs';
 import {kickScoreTargets} from '../tools/stat_targets.mjs';
 import {detailedStatValues} from '../tools/detailed_stat_values.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
@@ -46,6 +46,11 @@ const unitIdentity = (config, tunes, expected) => {
   const score = kickScore(coefficients, value(state));
   near(score, (2 * h / 0.2) ** 2 + (v / 0.2) ** 2, 1e-9, 'felt form equals unit kicks squared, sideways doubled');
   near(score, expected, 0.01, 'felt form value');
+  // A chart pattern counts the steady upward kick of 19 shots as climb instead.
+  const chart = kickCoefficients(akm, stock.state, true);
+  near(kickScore(chart, value(state)), (2 * h / 0.2) ** 2 + (stats.randomKickVertical / 0.2) ** 2, 1e-9, 'chart kick leaves out the steady upward kick');
+  near(steadyClimb(chart, value(state)), 19 * stats.springKickVertical, 1e-9, 'which counts as climb');
+  assert.equal(steadyClimb(coefficients, value(state)), 0);
   return score;
 };
 unitIdentity([], {}, 100.0025);

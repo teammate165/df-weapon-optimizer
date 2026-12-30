@@ -35,8 +35,8 @@ const prepared = prepareSolve({pack, mode: 'bd', weights, modules,
   request: {pattern_reduction_percent: 10, minimum_stats: {handling: 40}, stat_limits: {adsTime: 400}}});
 // Pattern values include random recoil since 2026-12-20 (docs/recoil/random_recoil.md#built-2026-12-20).
 assert.deepEqual(prepared.solverRequest, {weights, stat_limits: {adsTime: 400}, minimum_stats: [['handling', 40]],
-  pattern_max: 22.003624196456425});
-assert.deepEqual(prepared.patternConstraint, {reference: 24.44847132939603, maximum: 22.003624196456425, reduction_percent: 10,
+  pattern_max: 26.863255669973004});
+assert.deepEqual(prepared.patternConstraint, {reference: 29.84806185552556, maximum: 26.863255669973004, reduction_percent: 10,
   pattern_model: 'ads-chart-sideways-v3'});
 // A minimum typed as the page shows it keeps its build (the M4A1's long barrel: 28.749999999999996 m).
 const {effectiveRange} = prepareSolve({pack, mode: 'bd', weights, modules, request: {stat_limits: {effectiveRange: 28.75}}}).limits;

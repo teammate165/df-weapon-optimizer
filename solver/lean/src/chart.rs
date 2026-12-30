@@ -4,7 +4,7 @@ use crate::jsmath;
 use crate::model::{Phase, RecoilProfile};
 
 /// `SIDEWAYS_WEIGHT` in `tools/optimizer_presets.mjs`: how many times vertical recoil sideways recoil counts.
-pub const SIDEWAYS_WEIGHT: f64 = 8.0;
+pub const SIDEWAYS_WEIGHT: f64 = 6.0;
 /// The same for one burst or single shot: `TRIGGER_SIDEWAYS_WEIGHT` in `tools/timed_recoil.mjs`.
 pub const TRIGGER_SIDEWAYS_WEIGHT: f64 = 4.0;
 

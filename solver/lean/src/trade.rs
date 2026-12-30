@@ -385,7 +385,7 @@ pub fn run(q: &Question, spec: &QuickSpec, space: &Space, report: Report, b: Bou
     if let (Some(row), true) = (&max.row, max.proven) {
         held(report, "Max", row, Some(max.steady));
         if let Some(most) = spec.tiers {
-            steady = Some(tiers(q, spec, space, report, &bases, clock, most, &max, t.foot, &mut out)? && max.steady);
+            steady = Some(tiers(q, spec, space, report, &bases, clock, most, &max, t.foot, std::mem::take(&mut t.seen), &mut out)? && max.steady);
         } else if spec.apart {
             others = alternates(q, spec, report, clock, options, (t.foot, t.none, std::mem::take(&mut t.seen)), &mut out)?;
         }
@@ -444,7 +444,7 @@ fn alternates(q: &Question, spec: &QuickSpec, report: Report, clock: &Clock, opt
 /// within the limits and `most` has. Balanced: what it picks at the price between Min's and Max's where the best trade is furthest
 /// below the straight line between them, trades compared to `TIER_PRECISION`. Returns whether every tie-break is proven.
 #[allow(clippy::too_many_arguments)]
-fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &Bases, clock: &Clock, most: f64, best_max: &Pick, foot: f64, out: &mut Outcome) -> Result<bool, String> {
+fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &Bases, clock: &Clock, most: f64, best_max: &Pick, foot: f64, mut seen: Vec<(Row, f64)>, out: &mut Outcome) -> Result<bool, String> {
     let i = q.quick_stat()?;
     let max = best_max.row.clone().unwrap();
     out.proven = [true, false, false];
@@ -459,14 +459,14 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
         out.count(&x.counts);
         Ok((x.row, x.proven))
     };
-    let solve = |price: f64, limits: &Limits, steady: bool, known: Option<Pick>, out: &mut Outcome| -> Result<Pick, String> {
+    // Less money or a tighter limit allows fewer builds, so what Max's search showed holds: `foot`, and no goal below Max's.
+    let solve = |price: f64, limits: &Limits, steady: bool, known: Option<Pick>, seen: &[(Row, f64)], out: &mut Outcome| -> Result<Pick, String> {
         let mut t = Trade::new(q, spec, space, report, bases, limits, price)?;
         if !steady {
             t.steady = None;
         }
-        if known.is_some() {
-            t.foot = foot;
-        }
+        (t.foot, t.none) = (foot, best_max.below);
+        t.seen = seen.iter().filter(|x| x.0.cost <= price && x.1 <= limits.stats[i].limit).cloned().collect();
         let x = t.best(known, clock)?;
         out.count(&t.out.counts);
         Ok(x)
@@ -507,7 +507,9 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
         out.proven = [true; 3];
         return Ok(true);
     }
-    let x = solve(min.cost, &fast, true, None, out)?;
+    seen.push((min.clone(), q.limited(i, &min)?));
+    let x = solve(min.cost, &fast, true, None, &seen, out)?;
+    seen.extend(x.row.iter().map(|r| (r.clone(), x.pace)));
     let (picked, mut steady) = (x.row.as_ref().map_or(f64::INFINITY, |r| goal_of(r.loss, x.pace)), x.steady);
     let min = x.row.unwrap_or(min);
     let from = min.cost;
@@ -530,7 +532,7 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
     if !settled {
         // A strong first build, so most questions end at once: the trade falls about as one over the price.
         let near = ((((from * max.cost).sqrt() - from) / step).round() as usize).clamp(1, count - 1);
-        let x = solve(price(near), limits, false, None, out)?;
+        let x = solve(price(near), limits, false, None, &seen, out)?;
         best = x.row.clone().map(|r| (merit(goal_of(r.loss, x.pace), r.cost), r)).filter(|(own, r)| r.cost > from && *own > 0.0);
         first = best.as_ref().filter(|_| x.proven).map(|_| x);
     }
@@ -557,12 +559,16 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
         }
     }
     out.proven[2] = settled;
-    if let Some((_, row)) = best {
+    if let Some((own, row)) = best {
+        // Without that proof, the one above holds at this price too: the line falls, so for less money the goal asked for was higher.
+        let below = (min_goal - own - slope * (row.cost - from)) / TIER_PRECISION * (1.0 - 1e-12);
+        let (row, pace) = t.rescored(row)?;
+        let known = first.or_else(|| settled.then(|| Pick { row: Some(row.clone()), pace, below, ..Pick::default() }));
         // The preset's own pick at that price, unless its tie-break falls back to Min.
-        let x = solve(row.cost, limits, true, first, out)?;
+        let x = solve(row.cost, limits, true, known, &seen, out)?;
         let (row, own) = match x.row.filter(|r| x.proven && r.cost > from && goal_of(r.loss, x.pace) < picked) {
             Some(r) => (r, x.steady),
-            None => (t.rescored(row)?.0, false),
+            None => (row, false),
         };
         steady &= own;
         held(report, "Balanced", &row, None);

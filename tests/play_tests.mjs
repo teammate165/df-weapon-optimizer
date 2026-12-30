@@ -1,0 +1,43 @@
+// Every build the user played (data/play_tests.json) against the felt recoil score: of two builds it must prefer the one the
+// user did, and All-Round's limits (felt recoil, upward jump per shot) must allow the builds called fine and refuse those called bad.
+//
+//   node tests/play_tests.mjs <export>/data
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {defaultRecoilWeights as weights} from '../builder/optimizer_weights.mjs';
+import {ALL_ROUND_LEVELS, jumpLimit} from '../tools/all_round.mjs';
+import {detailedStatValues} from '../tools/detailed_stat_values.mjs';
+import {presets} from '../tools/optimizer_presets.mjs';
+import {loadRuntime, loadWeapon} from '../tools/proof_cli.mjs';
+
+// Misses accepted when they were recorded. A new one means a change went against a play test.
+// AK-12 Daybreak: a "close win", and the played build is partly a guess.
+// The last five were fine but lie at 39.6 to 41.3%, among the bouncy ones at 39.5 to 41.0%: the limit is under both.
+const KNOWN = new Set(['K416 C/D', 'AK-12 Daybreak(A)/SecretOrder', 'PTR-32 34.6', 'Vector 34.9', 'CAR-15 400p', 'AR-57 440p', 'VSS 600p']);
+const data = process.argv[2];
+if (!data) throw Error('Pass <export>/data');
+const {pairs, rated} = JSON.parse(readFileSync(new URL('../data/play_tests.json', import.meta.url), 'utf8'));
+const {modules} = await loadRuntime(), limit = 100 * ALL_ROUND_LEVELS.AKM[0], missed = [];
+function measure(weapon, mode, {config, tunes}) {
+  const {pack} = loadWeapon(data, weapon), resolve = parts => modules.curves.o(pack, parts, mode), build = resolve(config);
+  assert.equal(build.config.length, config.length, `${weapon}: a played part no longer mounts`);
+  const scorer = presets.recoil.create({pack, ...modules, mode, request: {mode, weights}, resolve});
+  const stats = modules.kernel.u(pack, build, {mode, tacticalEffective: true, tunes});
+  return {most: jumpLimit(scorer.baseline.string_ms), jump: detailedStatValues(pack, mode, build, tunes, modules, stats, ['upwardJump']).upwardJump, felt: 10 * Math.sqrt(scorer.score(scorer.raw(build, tunes, stats)) * scorer.solverPlan.normalizer)};
+}
+const allowed = ({felt, jump, most}) => felt < limit + 0.1 && jump <= most, show = ({felt, jump, most}) => `${felt.toFixed(1)}% jump ${jump.toFixed(2)}/${most.toFixed(2)}`;
+const report = (name, ok, text) => { if (!ok) missed.push(name); console.log(`${ok ? 'ok  ' : 'MISS'} ${name}: ${text}`); };
+for (const {name, weapon, mode, better, a, b} of pairs) {
+  const [x, y] = [a, b].map(build => measure(weapon, mode, build)), text = `${show(x)} | ${show(y)} | user: ${better}`;
+  if (better === 'tie') { console.log(`tie  ${name}: ${text}`); continue; }
+  report(name, (x.felt < y.felt) === (better === 'a'), text);
+}
+for (const {name, weapon, mode, verdict, ...build} of rated) {
+  const m = measure(weapon, mode, build);
+  if (verdict === 'borderline') console.log(`edge ${name}: ${show(m)}`);
+  else report(name, allowed(m) === (verdict === 'ok'), `${show(m)} | user: ${verdict}`);
+}
+const unexpected = missed.filter(name => !KNOWN.has(name)), fixed = [...KNOWN].filter(name => !missed.includes(name));
+if (fixed.length) console.log(`No longer missed, take out of KNOWN: ${fixed.join(', ')}`);
+assert.deepEqual(unexpected, [], 'the score or the limits now go against these play tests');
+console.log(`PASS: ${pairs.filter(p => p.better !== 'tie').length + rated.filter(r => r.verdict !== 'borderline').length - missed.length} play tests agree, ${missed.length} known misses`);

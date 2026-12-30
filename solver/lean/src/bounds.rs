@@ -419,7 +419,7 @@ impl Evaluator {
     }
 
     /// Scored targets the loss reads at these weights (stat limits excluded). A zero-weight term reads nothing (its
-    /// targets cannot change the loss), except that a pattern cap still reads the pattern's H and V. Keeping an
+    /// targets cannot change the loss), except that a pattern cap still reads the pattern's inputs. Keeping an
     /// unread term's targets made its tunings tie in every bound, so pinned tunings enumerated them without end
     /// (pattern weight exactly 0, 2026-12-07).
     pub fn core_loss_targets(&self) -> Vec<usize> {
@@ -430,7 +430,7 @@ impl Evaluator {
             self.recoil_targets(&mut v);
         }
         if self.limits.pattern_max.is_some() && !v.contains(&H) {
-            v.extend([H, V]);
+            v.extend(self.pattern_targets().iter().filter(|t| !v.contains(t)).copied().collect::<Vec<_>>());
         }
         if self.objective.custom {
             // A span reads its own scale (in `obj_reads`), the schedule (`uses_timing`) and the profile (references);
@@ -461,14 +461,19 @@ impl Evaluator {
         &self.obj_reads
     }
 
+    /// What the pattern reads: a chart pattern counts the steady upward kick too, by the firing-animation row.
+    fn pattern_targets(&self) -> &'static [usize] {
+        if self.pattern_kind == "chart" { &[H, V, KICK_SPRING, GK_V, GKK_V, FIRE_ANIM] } else { &[H, V] }
+    }
+
     /// The perceived recoil score's inputs at these weights (a zero-weight term reads nothing).
     fn recoil_targets(&self, v: &mut Vec<usize>) {
         if self.weight("pattern") > 0.0 {
-            v.extend([H, V]);
+            v.extend(self.pattern_targets());
         }
+        // The row picks the coefficients, so a pin with it open could keep the wrong row's best tuning.
         if self.weight("kick") > 0.0 {
-            // The row picks the coefficients, so a pin with it open could keep the wrong row's best tuning.
-            v.extend([KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V, FIRE_ANIM]);
+            v.extend([KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V, FIRE_ANIM].iter().filter(|t| !v.contains(t)).copied().collect::<Vec<_>>());
         }
         if self.camera() {
             v.extend([H_SHAKE, V_SHAKE]);
@@ -776,9 +781,17 @@ impl Evaluator {
             "trigger" => hypot_lower(h.min_abs(), v.min_abs()),
             _ => f64::NEG_INFINITY,
         };
+        let k = &p.model.kick_score;
+        let row = value(FIRE_ANIM);
+        // The steady upward kick a chart pattern counts: the least over the firing-animation rows in the box.
+        let pattern = if read_pattern && self.pattern_kind == "chart" && k.reference > 0.0 {
+            let least = k.axes_in(row.lo, row.hi).iter().map(|a| formula::steady_climb(a, k.reference, &value(KICK_SPRING), [&value(GK_V), &value(GKK_V)]).lo)
+                .map(|x| if x > 0.0 { x } else { 0.0 }).fold(f64::INFINITY, f64::min);
+            if least.is_finite() { pattern + least } else { pattern }
+        } else {
+            pattern
+        };
         let kick = if self.weight("kick") > 0.0 {
-            let k = &p.model.kick_score;
-            let row = value(FIRE_ANIM);
             let gains = [GK_H, GKK_H, GK_V, GKK_V].map(value);
             // The least over the firing-animation rows in the box.
             let least = k.axes_in(row.lo, row.hi).iter()

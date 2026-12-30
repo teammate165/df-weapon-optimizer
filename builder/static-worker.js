@@ -58,13 +58,13 @@ async function rustSolve(input,runId){
     const module=await rustModule;
     const {mode}=request;
     const {weights,constraints,budget}=core.workshopConstraints(request,defaultRecoilWeights);
-    const {solverRequest,patternConstraint,limits,minimums,objective,stock}=core.prepareSolve({pack,mode,weights,request:constraints,modules});
+    const {solverRequest,patternConstraint,limits,minimums,objective,stock,fixed}=core.prepareSolve({pack,mode,weights,request:constraints,modules});
     // The runtime hash is the export's release version (?v=, a hash of every JS file and solver.wasm); an
     // unversioned local copy falls back to the data version.
     const dataVersion=provenance?.data_version??null;
     const runtimeHash=new URL(import.meta.url).searchParams.get('v')??dataVersion;
     const model=buildRustModel({pack,shop,prices,mode,modules,request:constraints,stamp:{runtimeHash,dataVersion}});
-    const out=await core.solveAndCheck({pack,mode,weights,modules,shop,prices,solverRequest,limits,minimums,patternConstraint,objective,stock,
+    const out=await core.solveAndCheck({pack,mode,weights,modules,shop,prices,solverRequest,limits,minimums,patternConstraint,objective,stock,fixed,
       quick:request.quick_build===true,allRound:request.all_round===true,seconds:request.time_limit_seconds??30,signal:controller.signal,
       solve:(solverRequest,seconds,isQuick)=>wasm.solveWasm({module,model,solverRequest,seconds,hookMs:250,signal:controller.signal,
         onProgress:line=>onProgress(core.workshopProgress({...line.hook,...core.phaseOf(isQuick,line.hook)}))})});

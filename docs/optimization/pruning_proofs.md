@@ -1772,7 +1772,7 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 **No claim from finding builds.** A tuning that runs out of budget offers its best row by its own slider positions (`TuneStats::own_tie`), scored exactly. `leap`, `improve`, `lean` and `polish` only offer builds, and each is scored exactly. A round that finds nothing proves nothing.
 
 **Tie-break.** With best trade `T` (proven to 1%) and slack `s = 1.03 / 1.01`, it asks for a build with 1% less felt recoil than the last one found, until there is none. Each cap either holds a build with `g ≤ s·T`, or a search with precision 1.002 proves there is none below `s·T / 1.002`.
-- *Claim when `steadiest` is true:* no build whose felt recoil is over 1% lower trades within the slack less 0.2%, unless the build is already at the floor (28% of a stock AKM, 44% of own stock).
+- *Claim when `steadiest` is true:* no build whose felt recoil is over 1% lower trades within the slack less 0.2%, unless the build is already at the floor (32% of a stock AKM, 44% of own stock).
 - Each question runs until it is answered or the time is up; which caps are tried never changes what is claimed.
 
 **One tree** (`search::Tree`, `trade_search`, 2026-12-28). A trade asks many questions "is there a build with recoil within cap `c` and goal below cutoff `k`?". All of them share one list of branches. A branch is a decided prefix, less the choices of its next slot that other branches hold (`Node::elsewhere`). It is open, or closed under the question `(c, k)` that closed it.
@@ -1792,6 +1792,8 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - *Claim:* no build priced between Min and Max has more merit than the one found, even with a goal 3% (`TIER_PRECISION`) worse than its own.
 - *Proof:* with best merit `m` so far, a build at price `c` needs a goal below `w(c) = (line(c) - m) / 1.03`. One search asks this for every price at once (`BestSoFar::line`, 2026-12-29). In `Priced::refutes` the trade's inequality becomes `½·ln loss + ln pace − ln w(c) ≤ 0`. `w` is a constant up to the first price and falls by a line after it, so it is concave, and `−ln w` is convex: its tangent at any price is a lower bound like the others, with the price as one more linear coordinate. Below 1% of the goal it goes on along its own tangent, which is still convex. `Priced::whole` adds the same price per point to each part. Every other test reads `w` at the first price, its greatest value.
 - *One tree:* the line stays and only `m` rises, so `w` falls at every price. A branch closed under one `m` stays closed under a greater one, as with any goal.
+- *What Max hands on (2026-12-30):* Min and Balanced have less money, and Min a tighter pace limit, so each allows a subset of Max's builds. What is proven of all of Max's holds for them: no build has less recoil than `foot`, and none a goal below Max's `below`. A build found earlier (`seen`) is a first build only if it is within the price and the pace limit; the other limits are the same. It only changes the time.
+- *The proof for every price handed on (`known`, 2026-12-30):* when a later build replaces the first one, the final search needs no proof of its own. At the found build's price `p` with merit `m`, its goal is `line(p) - m`. The search proved that no build at a price `c` has a goal below `(line(c) - m) / 1.03`; the line falls, so for `c <= p` that is at least `(line(p) - m) / 1.03`. Below the first price the search asks for the first price's goal, which is higher still. So no build for at most `p` is more than 3% better, and `below` is that number. Where the preset asks for a finer trade, `best` goes on from there.
 - *Max's proof handed on (`known`):* the first build's trade is proven for at least the money it is asked again with, and it costs no more, so the proof holds and only the tie-break is searched.
 - *Free choices:* the first build changes only the time. The foot from Max's price holds for less money.
 - *The build shown* is what the preset picks with that price as its budget: within 3% of the best trade there, then the steadiest. If time runs out it is the best trade found there, and the tie-break is reported open.
@@ -1885,9 +1887,28 @@ One solver call (`quick.apart`, `trade_alternates`) finds Max, then each alterna
 
 ## Rust solver: sudden drops (2026-12-28)
 
-The chart pattern gains `8·(D·max(0, V)·m_v)` ([score](recoil_generator.md#sudden-drops-2026-12-28)), D a constant of the profile. Both pattern bounds add the same rounded products at the box's least V. Each is monotone in V, so the sum stays a lower bound; the outward version rounds its sums down. The priced bound reads the pattern bound at (H, 0) and (0, V): the new term is linear in V and 0 at V = 0, so the split stays exact.
+The chart pattern gains `6·(D·max(0, V)·m_v)` ([score](recoil_generator.md#sudden-drops-2026-12-28)), D a constant of the profile. Both pattern bounds add the same rounded products at the box's least V. Each is monotone in V, so the sum stays a lower bound; the outward version rounds its sums down. The priced bound reads the pattern bound at (H, 0) and (0, V): the new term is linear in V and 0 at V = 0, so the split stays exact.
 
-## Rust solver: relative fire rate (2026-12-24)
+## Rust solver: steady kick as climb (2026-12-30)
+
+The chart pattern gains `g_V·(19·k·s)` ([score](recoil_generator.md#steady-kick-as-climb-2026-12-30)): `s` the spring-kick multiplier, `g_V` the product of the two vertical gun-kick gains, `k ≥ 0` the coefficient of the build's firing-animation row.
+
+- *Claim:* a box's old pattern bound plus the least of this term over its rows, clamped at 0 from below, is a lower bound of the new pattern.
+- *Proof:* the term reads neither H nor V, so the two parts are bounded apart. Interval products enclose it for each row, a member's row is one of those the box allows, and multipliers are not negative, so clamping raises no member's bound above it. The final sum is one rounded addition, monotone in both.
+- *Priced bound:* the same product enters the pattern polynomial before it is squared, with the row's coefficient as an axis, as the kick's own terms do.
+- *Pins:* a chart pattern now reads the spring kick, both vertical gains and the row, at kick weight 0 and under a pattern cap alone too (`Evaluator::pattern_targets`). Without the second, a pinned core kept a tuning that broke the cap and lost the build (oracle fixture, M4A1: range first, felt recoil second, pattern cap).
+- *Checked:* `rust_bounds --weapon all`, 69 of 69 weapons; scores bit-identical to JavaScript on nine weapons.
+
+## Rust solver: a stat that starts from another (2026-12-30)
+
+Breathing sway is target 55, whose start is 0.3825 times target 34. `Ctx::poly` took that start as a range, so its low end stood in for every build: finished AK-12 layouts at 0.55 passed a limit of 0.36. Where only factors write the outer target (no set value, no addend, only `DeltaThenScale` curves), its value is `start · (1 + ΣA) · ΠC · curves`, so the start's own products times those factors are exact, and all stay positive powers. Any other target keeps the range.
+
+- *Measured:* the 16 hardest recorded All-Round questions: 176 to 168 s for the 14 both prove, and two more proven.
+
+## Rust solver: relative fire rate (2026-12-24, removed 2026-12-30)
+
+The score no longer has this factor.
+
 
 - *Claim:* `perceived_sum` at a lower bound of the pattern and an upper bound of `string_ms` (first to 20th shot) is a lower bound of the sum ([score](recoil_generator.md#fire-rate-against-the-stock-weapon-2026-12-24)).
 - *Proof:* the factor `max(1, reference / string_ms)` is a correctly rounded division and a maximum, so it never rises with `string_ms`, and the ratio it multiplies is not negative. A box with a known schedule uses that schedule's own float. Otherwise it uses `Bounder::slowest_string`, the most over every choice of at most one timing writer per slot path. A layout mounts at most one item per path and its schedule depends on its active timing writers only (`timing_of`), so the layouts are among those choices.
@@ -1895,7 +1916,7 @@ The chart pattern gains `8·(D·max(0, V)·m_v)` ([score](recoil_generator.md#su
 
 ## Rust solver: kick fade (2026-12-25)
 
-The kick enters the loss as `kick · F²`, `F = kick_fade(string_ms)` ([score](recoil_generator.md#kick-fade-2026-12-25)). `F` is nonnegative and nonincreasing in `string_ms`: a rounded difference, products and a quotient by positive constants, `max(0, ·)` and ten squarings of a nonnegative number are each monotone under rounding. So the box's kick lower bound times `F` at an upper bound of `string_ms` is at most every member's term. That upper bound is the one the pattern's fire-rate factor already uses (the known schedule, else `slowest_ms`; infinite gives `F = 0`). Because the kick now reads the schedule, `uses_timing` holds whenever kick is weighted on a weapon with fade times: a node pins only with its schedule known, and parts that write it are no longer loss-free. Checks: `--check-bound 200` on CI-19 (also kick only), M250 and G3, no violation; scores bit-identical on 4,200 builds of 6 weapons.
+The kick enters the loss as `kick · F²`, `F = kick_fade(string_ms)` ([score](recoil_generator.md#kick-fade-2026-12-25)). `F` is nonnegative and nonincreasing in `string_ms`: a rounded difference, products and a quotient by positive constants, `max(0, ·)` and ten squarings of a nonnegative number are each monotone under rounding. So the box's kick lower bound times `F` at an upper bound of `string_ms` is at most every member's term. That upper bound is `Bounder::slowest_string` as in the section above (the known schedule, else `slowest_ms`; infinite gives `F = 0`). Because the kick now reads the schedule, `uses_timing` holds whenever kick is weighted on a weapon with fade times: a node pins only with its schedule known, and parts that write it are no longer loss-free. Checks: `--check-bound 200` on CI-19 (also kick only), M250 and G3, no violation; scores bit-identical on 4,200 builds of 6 weapons.
 
 ## Rust solver: recovery between shots (2026-12-24)
 

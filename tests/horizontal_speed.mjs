@@ -63,7 +63,7 @@ for(const {pack} of input.weapons)for(const mode of ['bd','sol','mp']) {
   const preset=presets.recoil.create(context),c=preset.baseline;
   near(preset.score(c),100);
   if(c.pattern_model==='ads-chart-sideways-v3'){
-    chart++;const [mh,mv]=c.random_multiplier;near(c.pattern,c.vertical_excursion*mv+SIDEWAYS_WEIGHT*(c.horizontal_distance*mh+c.sudden_drop*mv));
+    chart++;const [mh,mv]=c.random_multiplier;near(c.pattern,c.vertical_excursion*mv+SIDEWAYS_WEIGHT*(c.horizontal_distance*mh+c.sudden_drop*mv)+c.steady_climb);
     const expected=source.rows.find(r=>r.weapon_id===pack.weaponId&&r.mode===mode);
     const points=expected?.windows['20']?.points ??
       timedRecoil(pack,resolve([]),{},{mode,shot_count:20},{curves,kernel,calculate},{abstractProfile:true}).points;

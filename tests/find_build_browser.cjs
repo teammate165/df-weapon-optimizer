@@ -291,6 +291,11 @@ const checks = {
     const said = await page.textContent('#results');
     assert.match(said, /Raise the budget, or drop a kept slot/);
     assert.doesNotMatch(said, /this is the Low Recoil result|modeled/);
+    assert.equal(await page.textContent('#status'), 'No build meets all your limits.', 'a finished search did not run out of time');
+    await page.click('#change-settings');
+    await page.click('#more-options > summary');
+    await page.fill('#minimum-control', '100');
+    assert.match(await page.textContent('#find-picks'), /1 stat limit/, 'the results name the hidden limits');
   },
 
   async 'the gun picture survives lost images'({open}) {
@@ -391,7 +396,7 @@ const checks = {
     // Closing changes nothing.
     await page.keyboard.press('Escape');
     assert.equal(await page.$eval('#sight-dialog', d => d.open), false);
-    assert.deepEqual(await texts(page, '#sight-field [aria-pressed=true]'), ['Any, or none']);
+    assert.deepEqual(await texts(page, '#sight-field [aria-pressed=true]'), ['Any']);
     await page.click('#choose-sight');
     await listed();
     await page.locator('#sight-mount button', {hasText: 'Multi-Purpose'}).click();
@@ -416,7 +421,29 @@ const checks = {
     await ready(page);
     await page.click('#any-sight');
     await page.waitForFunction(() => !document.querySelector('.slot-tile.locked, .slot-tile.mounted'));
-    assert.deepEqual(await texts(page, '#sight-field [aria-pressed=true]'), ['Any, or none']);
+    assert.deepEqual(await texts(page, '#sight-field [aria-pressed=true]'), ['Any']);
+  },
+
+  async 'no sight: the search leaves every sight out'({open}) {
+    const page = await open();
+    await gun(page, 'M4A1');
+    await page.click('#choose-sight');
+    await page.waitForSelector('#sight-list [data-part]');
+    await page.click('#sight-list [data-part]');
+    await page.waitForSelector('#choose-sight[aria-pressed=true]');
+    await ready(page);
+    await page.click('#no-sight');
+    await page.waitForFunction(() => !document.querySelector('.slot-tile.locked, .slot-tile.mounted'));
+    assert.deepEqual(await texts(page, '#sight-field [aria-pressed=true]'), ['No sight']);
+    assert.match(await page.textContent('#search-says'), /No sight\./);
+    await page.click('#generate');
+    await page.waitForFunction(() => document.querySelector('#status').textContent === 'Search complete.', null, {timeout: 60000});
+    assert.match(await page.textContent('#find-picks'), /No sight/);
+    assert(await page.$('.slot-tile.mounted'), 'a build was found');
+    assert.equal(await page.$('.slot-tile.mounted[data-slot="11"]'), null, 'no sight on the optic slot');
+    await page.click('#change-settings');
+    await page.click('#any-sight');
+    assert.deepEqual(await texts(page, '#sight-field [aria-pressed=true]'), ['Any']);
   },
 
   async 'a sight asked for before the gun is measured opens its window'({open}) {
@@ -453,6 +480,26 @@ const checks = {
     }});
     await settled(lost);
     assert.equal(await lost.textContent('#generate'), 'Find best build');
+  },
+
+  async 'Saved builds saves the found build on screen, not the gun before the search'({open}) {
+    const page = await open();
+    await gun(page, 'M4A1');
+    await page.click('#choose-sight');
+    await page.waitForSelector('#sight-list [data-part]');
+    await page.click('#sight-list [data-part]');
+    await page.waitForSelector('#choose-sight[aria-pressed=true]');
+    await ready(page);
+    await page.click('#generate');
+    await page.waitForFunction(() => document.querySelector('#status').textContent === 'Search complete.', null, {timeout: 60000});
+    await page.waitForFunction(() => document.querySelectorAll('.slot-tile.mounted').length > 3);
+    const shown = await page.$$eval('#build-parts li', rows => rows.length);
+    await page.click('#open-saved-builds');
+    assert.match(await page.textContent('#save-build-context'), new RegExp(`, ${shown} attachments$`));
+    await page.click('#save-build-form [type=submit]');
+    await page.click('[data-load-build]');
+    await page.waitForFunction(() => !document.querySelector('#saved-builds-dialog').open);
+    assert.equal(await page.$$eval('.slot-tile.mounted', tiles => tiles.length), shown, 'every part comes back');
   },
 
   async 'a saved build comes back with its picks'({open}) {

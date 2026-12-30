@@ -613,3 +613,31 @@ One run each. No weapon is over 0.1 s slower.
 | Joint kick and the priced bound with that cap | | | 99k | 24% fewer nodes over 69 weapons, but no time saved |
 
 **Checks:** `verify_rust` 27/27. `diff_rust` against `3a13397`: Quick on 69 weapons and 234 cases (default, kick only and pattern + kick, three modes, with and without an ADS limit), 0 lost, 0 different. The site search returns the same builds on all 69 weapons. Sampled bounds: 69 of 69 weapons; a copy with the bound 10% too high fails with 252 violations on M4A1 and 403 on MP5.
+
+## 2026-12-30: All-Round slower with the new recoil score
+
+**Report:** with the steady kick counted as climb and sideways weight 6, All-Round took 279 s for 140 searches against 246 s for the live site (one thread each, side by side). Most slowed, all Detonation: CAR-15 6.1 to 14.1 s, AK-12 10.7 to 16.5 s, M249 1.8 to 5.6 s, M4A1 21.0 to 25.1 s.
+
+**Cause:** more builds nearly tie; no bound got clearly looser. Goals well below the best (0.6 to 0.9 of it) take about as many nodes as before; the last few percent take 1.3 to 5 times as many. Each part of the score adds to it (thousand nodes, medians without the climb limit):
+
+| Gun | Old score | Sideways 6 alone | Steady kick alone | Both |
+|---|---|---|---|---|
+| CAR-15 | 21 | 24 | 33 | 47 |
+| AK-12 | 24 | 45 | 58 | 58 |
+| M249 | 5 | 9 | 10 | 18 |
+
+CAR-15's Max is no slower than before. The extra time is Balanced: several prices are now almost equally good, and each must be ruled out.
+
+**Fix, in part:** Min and Balanced started from nothing. Each looked for a first build again and tried goals that Max had already ruled out. They now start from Max's findings (`pruning_proofs.md`, "What Max hands on"). On 18 guns 509 to 472 thousand nodes; CAR-15 47 to 38, K416 53 to 44, M249 21 to 25. Time: 279 to 271 s; CAR-15 14.1 to 13.0 s.
+
+**Tried without gain:** a high corner for products of three factors; the exact least recoil, or a short search for it, as the floor (up to 3 times the nodes); only a rough first build before the search for every price (M4A1 142 to 220 thousand); a short search for better builds before that proof (no change). A 5% claim for Balanced instead of 3% saves about 6%, not worth a weaker claim. The slot order does not change with the steady kick.
+
+## 2026-12-30, later: a rare wrong certificate on many threads (fixed)
+
+**Report:** `tests/quick_build.mjs` failed once: MP5 Operations, Low Recoil, Alternate 1 was certified at pace 150.007 while a build at 147.013 fits, 2.04% faster against a claim of 2%. Under load 4 of 188 runs did so, also with the solver from before that day's changes.
+
+**Cause:** a search that ends at its first row (`Request::first`) must leave every other branch open, because the next question is tighter than that row. When another thread found the row, `time_up` took it up through `sync` but did not say that the search was over. The thread went on, judged its node against the new row and dropped it (`settle`). The next question then never saw that branch.
+
+**Fix:** `time_up` also answers for a search that is done, and `settle` keeps every node of one. Counted in the search itself over 20 runs on four guns: 66 branches dropped before, none after. The MP5 case: 0 of 189 runs.
+
+**Reach:** native runs with several threads. One thread takes up nobody else's rows, and dropped none in 20 runs, so the site was never affected.

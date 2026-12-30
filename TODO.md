@@ -1,7 +1,7 @@
 # Project todo list
 
 Rules: read this at the start of project work; keep each item to its requirement, acceptance criteria and links; mark `[x]` only when the stated validation is met.
-Move dated progress, measurements and sweep tables to the linked doc or the [backlog history](docs/archive/project_todo_history.md) (latest: [2026-12-23](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo)).
+Move dated progress, measurements and sweep tables to the linked doc or the [backlog history](docs/archive/project_todo_history.md) (latest: [2026-12-30](docs/archive/project_todo_history.md#2026-12-30-moved-from-todo)).
 Preserve source IDs, game versions, price provenance and reproducible evidence; keep missing prices distinct from zero; mark provisional translations and unverified interpretations as hypotheses.
 A source-model match and a client measurement establish different things. Code import uses DeltaForceAPI (2026-12-15); code generation stays research: the API makes codes, but Garena rejected one (2026-12-28, [archive](docs/archive/weapon_import_codes.md#code-generation-through-deltaforceapi-2026-12-28)).
 
@@ -18,6 +18,10 @@ Known gaps left by finished items:
 
 ## Next
 
+- [ ] **Ship the steady kick as climb** (user, 2026-12-30: fix bounce in the felt recoil score, not in All-Round). The steady upward kick counts as climb, sideways weight 8 to 6, no fast-fire penalty, All-Round's limit 39% on the new scale. On `source` since 2026-12-30 with the climb limit, played ([evidence](docs/optimization/recoil_generator.md#steady-kick-as-climb-2026-12-30)). Done when it is live.
+- [ ] **Breathing sway bound** (throw trial, 2026-12-30): the priced bound took the sway limit too loosely; the fix is speed-neutral on five guns. Raced on the new score 2026-12-30. In commit 395a934 (`BExpr::Value` in `solver/lean/src/priced.rs`). Done when it passes the solver gates on its own and ships, or is dropped; then remove worktree `df-weapon-optimizer-throw`.
+- [ ] **Revisit All-Round for the guns it leaves out** (user, 2026-12-30). Bolt actions and the bow get no All-Round build (`allRoundTries` in `tools/all_round.mjs`): the page shows the Low Recoil build with a note. Decide what All-Round should mean for them, or hide the choice there. Done when the user has picked one and the page does it.
+- [ ] **Review All-Round's "no steady enough build" message** (user, 2026-12-30; `id="all-round-result"` in `builder/results.js`), now also shown for the Bizon in Detonation. Is it easy to see and understand, and right when the climb limit is the reason? Done when the user has approved it in all three languages.
 - [ ] **Remove the old solver** (`solver/rust`, built as `solver-old`, and `solver/lean/tests/old.rs`) once the new one has served as the control for a while.
 - [ ] **Leaderboard button** (user, 2026-12-29): rank every gun by one unusual target, such as [felt recoil](docs/research/2026-12-24-weapon-recoil-ceiling.md), [hip spread](docs/research/2026-12-12-lowest-max-hip-spread.md) or [sprint to fire](docs/research/2026-12-27-sprint-to-fire.md). Done when a script builds the lists under the current scoring, each names mode, version and *certified* or *Best found*, and a click opens that build.
 - [ ] **Make the site workflow more intuitive** (user, 2026-12-28; live since 2026-12-29). Left: a speaker's review of the Vietnamese and Chinese page texts (59 items have no client name in them); check in game that tier colours match.
@@ -63,19 +67,3 @@ One line each; details and older items are in the [history](docs/archive/project
 - [x] Part kick factors work in game at full size: the red dot moved 1.30 × (predicted 1.32, QCQ171) and 1.48 × (1.45, CI-19) (2026-12-25). [Evidence](docs/research/2026-12-25-kick-fade-and-sway-tests.md#red-dot-kick)
 - [x] Part shake factors work in game, vertical confirmed on video; the Stability panel leaves them out (2026-12-25). [Evidence](docs/research/2026-12-25-kick-fade-and-sway-tests.md#hand-stop-video)
 - [x] Breathing sway: tolerable to 0.30°, not quite at 0.34° (superseded 2026-12-26 by the recheck above; QCQ171, one tester); size and motion confirmed on video (2026-12-25). [Evidence](docs/research/2026-12-25-kick-fade-and-sway-tests.md#sway-ladder)
-- [x] Operations: Max plus two alternates, one total budget (2026-12-22). [Evidence](docs/optimization/category_rules.md#operations-max-and-alternates-2026-12-22)
-- [x] Lowest Recoil perceived recoil score (2026-12-22). [Evidence](docs/optimization/recoil_generator.md#perceived-recoil-score-2026-12-21)
-- [x] Custom objectives on the live site (2026-12-22). [Evidence](docs/superpowers/specs/2026-12-12-priority-objective-design.md)
-- [x] Node solver (Exact ordinary) retired, phase 2 (2026-12-21). [Evidence](docs/superpowers/specs/2026-12-07-live-wasm-solver-design.md)
-- [x] Adopt client data as the primary source (2026-12-20). [Evidence](.claude/reference/research.md#source-order-2026-12-20-dfttk-limited-2026-12-22)
-- [x] Packs without the dfttk snapshot (2026-12-22). [Evidence](docs/mechanics/game_client_weapon_mechanics.md)
-- [x] Random recoil in the score (2026-12-20). [Evidence](docs/recoil/random_recoil.md#built-2026-12-20)
-- [x] Solver model on the client fields (2026-12-20).
-- [x] Rust: M4A1 camera-only takes 7.4 s (2026-12-21). [Evidence](docs/sweeps/rust_profile_stalls.md#2026-12-21-perceived-recoil-custom-stall-classes-and-camera-only)
-- [x] Rust: very tight ADS limits (2026-12-23). [Evidence](docs/sweeps/rust_profile_stalls.md#2026-12-23-tight-ads-limits-and-slow-balanced-proofs-fixed)
-- [x] Rust: slow Balanced proofs (2026-12-23). [Evidence](docs/sweeps/rust_profile_stalls.md#2026-12-23-tight-ads-limits-and-slow-balanced-proofs-fixed)
-- [x] Kick stats a part brings (2026-12-23). [Evidence](docs/recoil/absolute_kick_and_sway_sources.md)
-- [x] Rust: perceived recoil stalls (2026-12-21). [Evidence](docs/sweeps/rust_profile_stalls.md#2026-12-21-perceived-recoil-custom-stall-classes-and-camera-only)
-- [x] Custom: refuse opposite directions inside one substat family (2026-12-22). [Evidence](https://claude.ai/artifact/MuQi9efAreLHEpgJTUpBE4#custom)
-- [x] Workshop UI overhaul (2026-12-22). [Evidence](docs/superpowers/specs/2026-12-22-workshop-ui-overhaul-design.md)
-- [x] Builder stat displays from client data (2026-12-21). [Evidence](https://claude.ai/artifact/MuQi9efAreLHEpgJTUpBE4#builder)

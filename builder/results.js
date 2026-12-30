@@ -95,7 +95,7 @@ export function createResults({state,evaluate,names,modeName,goalName,slotName,s
    scoreButton.onmouseenter=explain;scoreButton.onfocus=explain;scoreButton.onclick=explain;scoreButton.onmouseleave=hide;scoreButton.onblur=hide;}
   if(state.tab==='optimizer')previewSolution(run,row);
   renderGains();
-  if($('save-result-build'))$('save-result-build').onclick=()=>save({weapon_id:run.weapon_id,mode:run.mode,config:structuredClone(row.config),tunes:structuredClone(row.tunes),shot_count:run.request?.shot_count??20,locked_slots:run.request?.locked_slots??(run.request?.fixed??[]).map(f=>f.slotPath),...objectiveRequest(run.request??run)},solutionName(row));
+  if($('save-result-build'))$('save-result-build').onclick=()=>save(...shown());
  }
 
  // What the build gains and gives up: Performance's points. The rows are there before the numbers, so nothing below them moves.
@@ -119,7 +119,13 @@ export function createResults({state,evaluate,names,modeName,goalName,slotName,s
    return `<li class="${changed?'changed':''}"><span>${esc(slots.has(slotPath)?slotName(slots.get(slotPath)):'')}</span><strong>${esc(names.short(itemId))}</strong>${tuning?`<small>${esc(tuning)}</small>`:''}</li>`;
   }).join('')||`<li>${esc(t('The stock gun, with no attachments.'))}</li>`;
  }
+ /** The found build on screen and its label, or null while the gun shown is the equipped one. */
+ function shown(){
+  const run=state.results,row=run?.results[state.resultIndex];
+  if(state.tab!=='optimizer'||row?.status!=='best_found')return null;
+  return [{weapon_id:run.weapon_id,mode:run.mode,config:structuredClone(row.config),tunes:structuredClone(row.tunes),shot_count:run.request?.shot_count??20,locked_slots:run.request?.locked_slots??(run.request?.fixed??[]).map(f=>f.slotPath),...objectiveRequest(run.request??run)},solutionName(row)];
+ }
  /** Drops the previews, also one still loading. */
  function forget(){solutionPreviewSerial++;solutionPreviewCache.clear();state.solutionPreview=null;state.solutionPreviewLoading=false;}
- return {render,forget};
+ return {render,forget,shown};
 }

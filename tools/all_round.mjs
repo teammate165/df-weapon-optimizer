@@ -5,19 +5,25 @@
 // Host-neutral: no Node APIs.
 import {QUICK_SWAY} from './quick_build.mjs';
 
-// Felt recoil limits, tried in order. Full auto: shares of a stock AKM's; burst and single fire, whose patterns only
+// Felt recoil limits, tried in order. Full auto: shares of a stock AKM's (0.39: played builds, tests/play_tests.mjs); burst and single fire, whose patterns only
 // compare with the weapon's own: a share of its stock recoil.
-export const ALL_ROUND_LEVELS = Object.freeze({AKM: [0.35], own: [0.55]});
+export const ALL_ROUND_LEVELS = Object.freeze({AKM: [0.39], own: [0.55]});
 // Certified: no build that fits trades over 3% better. The best trade is proven to TRADE_PRECISION; the steadier build may
 // give up the rest.
 export const ALL_ROUND_PRECISION = 1.03;
 const TRADE_PRECISION = 1.01;
-// Felt recoil below which speed is not given up for steadiness (user, 2026-12-28: 28% of a stock AKM). `own` is the same
+// Felt recoil below which speed is not given up for steadiness (user, 2026-12-28: 28% of a stock AKM, about 32% since the score of 2026-12-30). `own` is the same
 // share of its limit, not played.
-export const STEADY_LEVELS = Object.freeze({AKM: 0.28, own: 0.44});
+export const STEADY_LEVELS = Object.freeze({AKM: 0.32, own: 0.44});
 // ADS movement speed, m/s, that gives the third-person strafe with the head bob: no bob at 2.00, full bob at 2.15 (13 recordings,
 // M4A1, 2026-12-28; docs/research/2026-12-27-one-search.md).
 export const MOVE_GOAL = 2.15;
+// Full auto: how far each of the first 12 shots may push the aim up (`upwardJump`) at 600 RPM, a little less on a faster gun: the climb must not outrun
+// the player's reaction (user, 2026-12-30: K416). A build over it feels bouncy even where little sideways
+// recoil and shake keep its felt recoil low (user, 2026-12-30: K437; docs/optimization/recoil_generator.md#upward-limit-2026-12-30).
+export const JUMP_LIMIT = 0.83;
+// `stringMs`: how long 20 shots take with the locked parts on. The page never adds a fire-rate part that is not locked.
+export const jumpLimit = stringMs => JUMP_LIMIT * ((stringMs || 1900) / 1900) ** 0.2;
 // `snapPace` of the stock weapon; higher is slower.
 export const STOCK_PACE = 100;
 // A pace every build beats.
@@ -27,15 +33,17 @@ const ANY_PACE = 1000;
  * Detonation (user, 2026-12-28): Min and Balanced too, by price (`tiers` in trade.rs). Min is
  * at least as fast as the stock weapon.
  * The tries of an All-Round search: [{base, level, moveGoal, recoilMax, limits, request}]. `scorer`: the recoil preset's scorer
- * of this weapon with the default weights. None for bolt actions and the bow, which All-Round leaves out. */
-export function allRoundTries({pack, mode, scorer, solverRequest, limits = {}}) {
+ * of this weapon with the default weights; `fixed`: the locked parts. None for bolt actions and the bow, which All-Round leaves out. */
+export function allRoundTries({pack, mode, scorer, solverRequest, limits = {}, fixed = [], modules}) {
   const {pattern_model: model} = scorer.baseline;
   const bolt = pack.display.objects[pack.weaponId].categoryId === 'sniperRifle' && pack.weapon.fireControl.sdkTiming.chamberTime > 0;
   if (bolt || model === 'single-trigger-multiplier-v2') return [];
   const base = model === 'ads-chart-sideways-v3' ? 'AKM' : 'own';
+  const locked = modules.curves.o(pack, fixed.filter(row => !row.keepDefault), mode);
+  const jump = base === 'AKM' && {upwardJump: jumpLimit(scorer.raw(locked, {}).string_ms)};
   const {alternates, ...request} = solverRequest;
   return ALL_ROUND_LEVELS[base].flatMap(level => [MOVE_GOAL, null].map(moveGoal => {
-    const own = {...QUICK_SWAY, ...limits, ...(moveGoal && {adsSpeed: Math.max(moveGoal, limits.adsSpeed ?? 0)}), snapPace: ANY_PACE};
+    const own = {...QUICK_SWAY, ...jump, ...limits, ...(moveGoal && {adsSpeed: Math.max(moveGoal, limits.adsSpeed ?? 0)}), snapPace: ANY_PACE};
     const recoilMax = 100 * level ** 2 / (base === 'AKM' ? scorer.solverPlan.normalizer : 1);
     return {base, level, moveGoal, recoilMax, limits: own, request: {...request, stat_limits: own, recoil_max: recoilMax, max_only: true,
       quick: {stat: 'snapPace', precision: TRADE_PRECISION, trade: true, ...(mode === 'bd' && {tiers: STOCK_PACE}), ...(alternates && {apart: true}),

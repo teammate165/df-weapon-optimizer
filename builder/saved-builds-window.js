@@ -5,11 +5,11 @@ import {openDialog} from './ui/dialog.js';
 import {fmt,plural} from './ui/format.js';
 import {t} from './ui/i18n.js';
 
-/** `current()`: the equipped build; `apply(build,mismatch)`: load one into the page. Returns what opens the window. */
+/** `current()`: the build on screen and what to add to its name; `apply(build,mismatch)`: load one into the page. Returns what opens the window. */
 export function createSavedBuildsWindow({name,modeName,current,apply,setBusy,status}){
  const savedBuilds=createSavedBuildStore();
  let saveDraft=null;
- function show(build=current(),suffix=''){
+ function show(build,suffix=''){
   saveDraft=structuredClone(build);
   $('save-build-name').value=[name(build.weapon_id),t(suffix)].filter(Boolean).join(' - ');
   $('save-build-context').textContent=[name(build.weapon_id),modeName(build.mode),plural(build.config.length,'{n} attachment','{n} attachments')].join(', ');
@@ -32,7 +32,7 @@ export function createSavedBuildsWindow({name,modeName,current,apply,setBusy,sta
   try{const saved=savedBuilds.read(id);await apply(saved.build,t('This build no longer matches the catalog. The saved copy was kept.'));status(`${t('Loaded {name}.',{name:saved.name})} ${t(savedScoringNote(saved.build).trim())}`);}
   catch(error){$('saved-build-status').textContent=t(error.message);}finally{setBusy(false);}
  }
- $('open-saved-builds').onclick=()=>show();
+ $('open-saved-builds').onclick=()=>show(...current());
  $('save-build-form').onsubmit=event=>{
   event.preventDefault();
   try{const saved=savedBuilds.save(saveDraft,$('save-build-name').value);renderSavedBuilds();$('saved-build-status').textContent=t('Saved {name}.',{name:saved.name});}catch(error){$('saved-build-status').textContent=t(error.message);}

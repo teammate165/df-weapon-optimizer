@@ -47,7 +47,7 @@ for (const [weapon, mode] of [['18010000006', 'sol'], ['18020000001', 'sol'], ['
     // Against the plain search's alternates (another search phase): while the quick build counts as the same parts as Max,
     // its first alternate is the least recoil here, and nothing that search finds at a quicker pace may fit.
     const first = row(plain, 'Alternate 1'), mine = row(out, 'Alternate 1');
-    if (weapon === '18010000006') assert.equal(count(max.config, quick.config), 0, `${label}: pick another weapon for this check`);
+    if (weapon === '18020000001') assert.equal(count(max.config, quick.config), 0, `${label}: pick another weapon for this check`);
     if (count(max.config, quick.config) === 0) {
       const firstCap = first.loss * QUICK_FELT_RECOIL ** 2, base = stats(first), pace = stats(mine).aimPace;
       const held = Object.fromEntries(Object.entries(QUICK_SWAY).map(([id, limit]) => [id, Math.max(limit, base[id])]));

@@ -35,11 +35,11 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
 {
   const recoil = presets.recoil.create(contextOf(akm, {weights: {pattern: 0, camera: 0, kick: 1}}));
   const stock = recoil.raw(curves.o(akm, [], mode), {});
-  near(stock.kick, 100.0025, 1e-3, 'AKM stock kick');
+  near(stock.kick, 81.44, 1e-3, 'AKM stock kick, without the steady upward kick');
   assert.equal(stock.kick_model, 'felt-v2+rows');
   near(recoil.score(stock), 100, 1e-9, 'stock loss is 100');
   const min = recoil.raw(curves.o(akm, minKick.config, mode), minKick.tunes);
-  near(recoil.score(min), 100 * kickTerm(min.kick) / kickTerm(stock.kick), 1e-9, 'min build loss');
+  near(recoil.score(min), 100 * min.kick / stock.kick, 1e-9, 'min build loss');
   assert(min.kick < stock.kick);
 }
 
@@ -48,15 +48,15 @@ tunes: {1: {'authoring:part:13030000170:tune:thickness:0': -20},
   const recoil = presets.recoil.create(contextOf(akm, {weights: {pattern: 0, camera: 1, kick: 1}}));
   const stock = recoil.raw(curves.o(akm, [], mode), {});
   const min = recoil.raw(curves.o(akm, minKick.config, mode), minKick.tunes);
-  const sum = c => c.shake2 / PERCEIVED_REFERENCE.shake2 + kickTerm(c.kick);
+  const sum = c => c.shake2 / PERCEIVED_REFERENCE.shake2 + kickTerm(c.kick, PERCEIVED_REFERENCE.kick2);
   near(recoil.score(min), 100 * sum(min) / sum(stock), 1e-9, 'mixed loss');
 }
 
-// Pattern-only weights (captured: pattern 45.70036596159056 with random recoil since 2026-12-20, loss 100).
+// Pattern-only weights (captured 2026-12-30: with the steady upward kick and sideways weight 6; loss 100).
 {
   const recoil = presets.recoil.create(contextOf(akm, {weights: {pattern: 1, camera: 0, kick: 0}}));
   const stock = recoil.raw(curves.o(akm, [], mode), {});
-  near(stock.pattern, 45.70036596159056, 1e-9, 'stock pattern');
+  near(stock.pattern, PERCEIVED_REFERENCE.pattern, 1e-9, 'stock pattern');
   near(recoil.score(stock), 100, 1e-9, 'pattern-only loss');
 }
 

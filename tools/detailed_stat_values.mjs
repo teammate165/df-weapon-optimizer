@@ -23,11 +23,11 @@ function statContext(pack,mode,build,tunes,state,{kernel,curves,calculate},share
   return {
     get state(){return nativeState();},
     baseState,
-    recoilSpan:(spanState,axis)=>{
+    recoilSpan:(spanState,axis,shots)=>{
       const trajectory=calculate?.screeningChartContract?.trajectory;
       if(typeof trajectory!=='function')throw Error('The 20-shot recoil span needs the calculator chart contract');
       shared.stockModes??=kernel.n(pack,baseState().appliedParts,1).supportedModes;
-      return recoilSpan(pack,spanState,axis,shared.stockModes,{kernel,trajectory});
+      return recoilSpan(pack,spanState,axis,shared.stockModes,{kernel,trajectory},shots);
     },
     overrides:()=>overrides??=kernel.s(pack,nativeState().appliedParts),
   };

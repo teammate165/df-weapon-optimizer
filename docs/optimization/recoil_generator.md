@@ -85,15 +85,15 @@ The user fired the [recoil isolation builds](../research/2026-12-20-recoil-isola
 
 - **P:** the pattern measure below (20-point ADS chart, sideways weight, random multipliers).
 - **Sh²:** the two ADS camera-shake amplitudes squared and summed. The amplitude follows the build's ADS recoil row: a part that swaps the row brings its shake (AKM Performance Barrel Combo halves it).
-- **K²:** the [kick score](#kick-score-2026-12-07) × 0.2², kick in units squared, [sideways counted double](#horizontal-kick-test-2026-12-27): `(2·H)² + V²`.
-- **Reference scale:** the stock AKM (Operations), frozen: `P_ref = 45.70036596159056`, `Sh_ref² = 0.7274450000000001`, `K_ref² = 4.0001` (1.6769 before sideways kick counted double). The weights are the terms' sizes on a stock AKM.
+- **K²:** the [kick score](#kick-score-2026-12-07) × 0.2², kick in units squared, [sideways counted double](#horizontal-kick-test-2026-12-27): `(2·H)² + V²`, for a chart pattern without the steady upward kick.
+- **Reference scale:** the stock AKM (Operations), frozen: `P_ref = 47.4534064242343`, `Sh_ref² = 0.7274450000000001`, `K_ref² = 3.2576` since the [steady upward kick counts as climb](#steady-kick-as-climb-2026-12-30) (45.70036596159056 and 4.0001 before). The weights are the terms' sizes on a stock AKM.
 - **Own-stock scales:** trigger-pattern and legacy patterns (other scales) use `P_n = P(stock)`; weapons without ADS shake amplitude (SR9, .357, Desert Eagle) score shake by its multipliers against their own stock.
 - **Default weights:** pattern 60, camera shake 25, kick 15 (stored as 0.6/0.25/0.15).
 - **Custom:** the entry *Perceived recoil* (`perceivedRecoil`, lower only) is this loss at the default weights.
 - **Highest Agility** was removed ([archived](../archive/agility_optimizer.md)); saves made with it load their build only.
 - **Rust solver:** it bounds each squared term from its base's lower bound.
 
-Saves were stamped `perceived-v1` (now `perceived-v6`); older Low Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/rust_scoring.mjs`.
+Saves were stamped `perceived-v1` (now `perceived-v8`); older Low Recoil saves load with a note. Validation: `node tests/perceived_recoil.mjs <export>/data`, `node tests/rust_scoring.mjs`.
 
 ### Burst and single fire (2026-12-25)
 
@@ -264,6 +264,154 @@ The pattern measure adds `8 × D`. D sums, over the first 20 chart shots, how mu
 - **Reach:** of the 206 recoil profiles in the weapon packs, D is above 0 on that barrel's and the M16A4's. The M16A4 is scored on its burst, which does not use D. Every other score keeps its bits.
 - **Result** (Operations, Holographic Sight, certified within 3%): All-Round's AKM leaves the barrel for the Practical Long Barrel Combo, at the 35% ceiling (282 ms ADS) and without one (41.0%, 209 ms). The build the user played rises from 35.0 to 36.1% felt recoil.
 - **Limits:** one barrel, one player. The new 35% AKM build is "acceptable though the ads movement speed is on the lower end" (user, 2026-12-28); no build under the ceiling reaches 2.4 m/s (proven), at 38% it is 2.79. Sudden rises are not counted (the AN-94's 1.15 was fine).
+
+## Steady kick as climb (2026-12-30)
+
+**The steady upward kick now counts as climb, not as kick.** Both lift the sight on every shot, so judging them apart let a gun be middling on both and still score well: the bouncy K437, SCAR-H and AN-94 builds ([the tests](#upward-jump-per-shot-2026-12-30)). The change is in the felt recoil score, so every preset gets it (user: recoil changes start upstream, not in All-Round).
+
+For a full-auto chart pattern:
+
+`P = climb·m_v + 6·sideways·m_h + 6·sudden drop·m_v + 19·(vertical spring kick)`, `K² = (2·H)² + V_random²`
+
+- **19:** the shots after the first of the 20 scored. The kick is not faded here; fading it changes no pair.
+- **Sideways weight 6** (was 8): with the kick moved, 5.5 to 6.5 fits the play tests; 5 and 7 lose pairs.
+- **The fast-fire penalty is gone** ([was](#fire-rate-against-the-stock-weapon-2026-12-24)): without it 2 of 235 builds changed and no play test broke.
+- **Kept:** the kick fade (without it 70 of 151 All-Round builds change and the matched CI-19 test breaks) and the sudden drop (without it the AKM goes back to the disliked barrel).
+- **Unchanged:** burst, single fire and patterns without a chart. They have no play test of this.
+- **Reference** (stock AKM, Operations): `P_ref = 47.4534064242343`, `K_ref² = 3.2576` (4.0001 for the other patterns).
+- **All-Round's limit: 35% → 39%.** The scale moved, not the strictness: the bouncy builds now read 39.5% (SCAR-H), 39.9% (AN-94) and 41.0% (K437). Steadiness counts down to 32% (was 28%).
+- **Play tests** (`data/play_tests.json`, `node tests/play_tests.mjs`): 30 pairs and 40 rated builds, rerun with every score change. Two pairs still go the wrong way (AK-12 Daybreak against Secret Order, 1.9%; K416 C against D, 0.4%), and five builds the user called fine lie just above the limit: PTR-32 41.0%, CAR-15 41.0%, AR-57 41.3%, Vector 39.6%, VSS 39.7%. The weight and the limit were chosen on these same tests, so new pairs are the real check.
+- **To play** (Detonation, Holographic Sight, 1.103.37119.29; both certified): AR-57 Max at 960 points (old 35.2%, new 32.2% on the new scale; sideways recoil 0.60 to 1.03) and M250 Max at 1,060 (44.2% to 38.9%; 0.75 to 1.25). Both bounce about 30% less and drift about 70% more, so if the old build feels better the sideways weight is too low. **Result** (user, 2026-12-30, not blind): the new build is better on both, but "the wobble kicks in strongly" after about 30 bullets.
+- **Decided: the score keeps reading 20 shots** (user, 2026-12-30: late sideways wobble looks like a deliberate penalty on long sprays; no client rule read that says so). Attachments scale a gun's whole sideways pattern alike, so its sideways weight already covers the late part in proportion, unless a part swaps the pattern. From shot 20 to 40 the new AR-57's sideways reach grows from 1.03 to 2.31 (its loop pushes five shots one way, five the other), the M250's from 1.25 to 2.78. The old builds grow by the same factor from a lower start (0.60 to 1.35, 0.75 to 1.67). On paper, at 25 to 50 shots the new build still scores better on both, and no other pair changes sides for that reason. But a longer window puts fine builds above the bouncy ones (VSS 55% and CI-19 44% at 30 shots), so one longer window for every gun does not fit the tests.
+- **Still bounces under the 39% limit** (user, 2026-12-30): the new K437 Balanced (640 points, 38.1%) is "annoying", as the earlier trial build was (38.2%). Upward push per shot (climb plus steady upward kick, share of a stock AKM's): fine builds 47 to 69%, bad ones 70 to 77%, except the M4A1 C (64%, refused by the total). No reweighting of the present terms separates them without breaking a tie or cutting the sideways weight. So All-Round got its [upward limit](#upward-limit-2026-12-30).
+- **AN-94 33.9** (user, 2026-12-30): bouncy, less than the K437 (70.2% against 71%), and "drifts sideway toward the end".
+
+## Upward limit (2026-12-30)
+
+**All-Round refuses a full-auto build that climbs faster than the player can react:** each of the first 12 shots may push the aim up by at most 0.83 units at 600 RPM (`upwardJump`: the 12-shot climb / 12 plus the steady upward kick; stock AKM 1.17), scaled by (600 / the gun's RPM)^0.2 ([code](../../tools/all_round.mjs) `jumpLimit`): 0.87 at 480, 0.79 at 780, 0.77 at 880. One total cannot catch bounce: the K437 Balanced at 38.1% felt recoil is "annoying" because little sideways recoil and shake pull its total down. The felt recoil score, which every preset uses, only ranks; All-Round is the one preset that decides what is good enough (user approved the exception, 2026-12-30).
+
+- **Why the opening and the fire rate** (user, 2026-12-30; Detonation, Holographic Sight, client 1.103.37119.29): the first version, 0.80 over 20 shots at any fire rate, allowed the K416 Min at 440 points (880 RPM). It is "clearly climbing too fast": the "initial climb is overwhelming for my reaction time, then i can comfortable control it". The VSS Balanced reads almost the same over 20 shots (0.789 against 0.793), fires at 480 RPM and feels good.
+- **Evidence:** at 600 RPM the 10 bouncy builds read 0.85 or more, the borderline M249 0.82 and every fine one 0.81 or less: 5.0% of room, against 1.1% at best over 20 shots and an overlap without the fire rate. 11 to 14 shots with a power of 0.1 to 0.25 do about as well. The shots, power and line were all picked on these builds, so a new build near the line is the real test. The M4A1 C and the Bizon are refused by their total instead.
+- **Fire rate in full does not work:** climb per second puts the fine Vector and AR-57 above most bouncy builds.
+- **Not inside the score** (672 variants on paper): replacing the score's climb with the opening climb and dropping this limit gets at best 5 play tests wrong against 9 without a limit today, and only with the sideways weight at 4, against the K416 sideways test. The kick fade cannot go either: the matched CI-19 pair breaks.
+- **Fire-rate parts:** the limit takes the fire rate with the locked parts on. The page's search never adds a fire-rate part that the user has not picked, and a picked one is locked (`builder/generate-run.mjs`).
+- **Played** (same setup): the K437 Balanced under the first version is "good", at the ADS time and movement of the annoying one. Played at 620 points, without the solved build's 20-point rail panel (left out of the list by mistake).
+- **This version played, not used for tuning** (user, 2026-12-30, same setup): the new K416 Min (460 points, 0.70 of 0.77) fixes the climb, and the K437 Min (440 points, 0.784 of 0.788) "is fine now". So the limit is not too high for the K437.
+- **First version played, not used for tuning** (user, 2026-12-30; Detonation, Holographic Sight, client 1.103.37119.29): the new Balanced of the AK-12, K416, Vector, CAR-15, AR-57 and VSS and the new Max of the PTR-32 all "feel good". They were solved under the first version and pass this one.
+- **Solved** (every weapon, sight free, Detonation and Operations, all certified): against the first version no build is lost or gained and 43 of 142 change, median ADS and felt recoil level. Against today, Detonation loses the Bizon's Max (it shows Low Recoil's build) and the PKM's, M250's and VSS's Balanced.
+- **A higher limit, tried and dropped:** at 42% for all, 100 of 142 builds change, typically 2.4 points rougher for 2% quicker ADS. At 41% only for a weapon that cannot reach 39%, just the Bizon gains a build (Detonation, 600 points, 40.4% with the Holographic Sight), and the user calls it bad (2026-12-30). It does not bounce (0.63); its sideways kick, 0.71, is the highest of all rated builds. No Bizon gets under 40.0% with that sight in Detonation.
+
+## Upward jump per shot (2026-12-30)
+
+The tests that led to [the steady kick counting as climb](#steady-kick-as-climb-2026-12-30). Percentages here are on the old scale; the jump limit and the jump term were not shipped.
+
+**The score undercounts how far one shot throws the sight up.** Climb and kick are squared apart, but both lift the sight on the same shot, so a gun that is middling on both scores well. No score change yet.
+
+- **Report** (user, 2026-12-30): the K437's All-Round Balanced build (Detonation, Holographic Sight, 560 points, 33.2% of a stock AKM's felt recoil) is bouncy.
+- **Not the 35% limit:** six builds the user called fine or manageable score 33.6 to 35.0% (AR-57, CI-19, CAR-15, PTR-32, Vector, MP5).
+- **Jump** = average climb per chart shot + vertical spring kick, both in model units. Rated builds up to 35%: the three bad ones have 0.82 (SCAR-H), 0.86 (K437), 0.89 (AN-94); all fine ones 0.77 or less. It does not explain the borderline ones (AKM, M249, M4A1 at 420 points: 0.71 to 0.73). The measure was chosen after seeing the ratings; the CAR-15, AR-57 and M4A1 (420 and 500 points) builds are solved again, not the exact ones played.
+- **Test pair** (user, not blind; installed client 1.103.37119.29; place, distance and zoom not recorded). K437, Detonation, default sliders. **Common:** Holographic Sight, Lightning Rail Stock, M7 Stable Rear Grip. The outcome rule was written before play.
+
+| | A: K1 Elite Bevel Foregrip | B: Resonant MK III Grip |
+| --- | ---: | ---: |
+| Climb / sideways | 10.97 / 1.18 | 7.46 / 1.63 |
+| Vertical / sideways kick | 0.74 / 0.45 | 0.74 / 0.49 |
+| Camera shake | 0.61 | 0.58 |
+| Breathing / movement sway | 0.43 / 0.89 | 0.40 / 0.81 |
+| Score (own stock = 100) | 93.1 | 91.6 |
+
+  **Result:** "b clearly better". The score has them level. B's slightly lower shake and sway help it a little.
+
+**Rules tried on paper** (B's score over A's; pairs rebuilt from part names at default sliders; no solves):
+
+| Pair (user's pick) | Today | Sideways weight 6 | Jump term 10 | Jump term 20 |
+| --- | ---: | ---: | ---: | ---: |
+| K437 (B clearly) | 0.98 | 0.94 | 0.91 | 0.87 |
+| ASh-12 (B) | 0.96 | 0.91 | 0.90 | 0.86 |
+| M14 (B) | 0.95 | 0.92 | 0.91 | 0.89 |
+| AK-12 sideways against vertical (tie) | 0.84 | 0.93 | 1.06 | 1.23 |
+| AK-12 Daybreak against Secret Order (A, close) | 0.92 | 0.94 | 0.97 | 1.00 |
+| M4A1 shake against recoil (near tie, B worse) | 1.00 | 1.02 | 1.05 | 1.10 |
+| CI-19 grips (B), base assumed | 0.95 | 0.99 | 1.02 | 1.08 |
+| AK-12 grips (B), base assumed | 0.88 | 0.93 | 0.97 | 1.03 |
+| K416 grips (tie), base assumed | 1.12 | 1.17 | 1.19 | 1.24 |
+| Fine builds scoring at or above the lowest bad one | 6 | 5 | 0 | 0 |
+
+- **Jump term:** `w * (jump / stock AKM jump)^2` added to the sum. About 10 fits best; 20 flips the AK-12 grips. The CI-19 and K416 grips speak against it slightly.
+- **A lower sideways weight is not enough:** even at 4, three fine builds score at or above the K437.
+- **Existing measures on their own** (user's question, same comparisons; the last number is fine builds scoring at or above the lowest bad one): pattern or kick weight x1.5 5 and 6, vertical spring kick 5 or 10 more 9, vertical kick 10 more 6, climb 10 more 1 (but it flips the AK-12 grips), climb 5 and spring kick 5 as separate terms 1 (level, 38.7% each). Climb and spring kick are both needed; adding them before squaring is only slightly better than two separate terms, too little to tell apart on these tests.
+- **No new measure is needed for the sum:** the climb the score already has (over 20 shots, with recovery) in place of the chart's average gives the same order in every pair, 0 overlaps and a slightly wider gap (38.5% against 38.7%).
+- **Second round** (user, 2026-12-30, not blind; installed client 1.103.37119.29; place, distance and zoom not recorded; Detonation, Holographic Sight). Each pair is All-Round's Balanced build (A) against the best one found with the jump term at the same price (B):
+
+| | K437 A / B | AK-12 A / B |
+| --- | ---: | ---: |
+| Felt recoil today | 33.2 / 32.8% | 34.9 / 34.9% |
+| Climb | 7.23 / 5.17 | 7.84 / 6.96 |
+| Vertical spring kick | 0.48 / 0.50 | 0.44 / 0.35 |
+| Sideways recoil | 0.93 / 1.07 | 0.77 / 1.14 |
+| Sideways kick | 0.43 / 0.45 | 0.52 / 0.47 |
+| Camera shake | 0.12 / 0.12 | 0.14 / 0.09 |
+| Breathing sway | 0.22 / 0.25 | 0.35 / 0.29 |
+| ADS time | 262 / 287 ms | 262 / 281 ms |
+
+  **Result:** K437 B "noticeably better to control" (B is not suppressed, A is); AK-12 B "much better (much less side lurches)". The second reason was not predicted: B has 48% **more** sideways recoil. Its sideways kick, shake and sway are lower, so those may be the cause, not the jump.
+- **Without a new term** (user: no new variables in the solver). 720 combinations of sideways weight 3 to 8, sideways kick 1 to 2 and the three term weights, against 12 firm pairs, 3 ties and the rated builds: none separates fine from bad builds. Sideways weight 6 alone keeps every firm pair and both grip tests that had a pick, and leaves 5 fine builds at or above the lowest bad one (today 6); at 4 it is 3, but both grip tests flip. A jump term of 5 leaves 1, of 10 none.
+- **Sideways weight 6, solved** (2026-12-30; branch and worktree `teammate165/sideways-6`, not merged; reference pattern 37.0034064242343; every weapon, All-Round and Low Recoil Max, Detonation and Operations, sight free, no alternates): all 803 results certified, replay identical, JavaScript and Rust scores bit-identical.
+  - All-Round changes parts in 28 of 41 Max, 29 of 34 Balanced and 34 of 35 Min builds (Detonation; full-auto pattern), Low Recoil in 11 of 41. Where climb or sideways recoil moved over 3%, the median All-Round build climbs 8% less, has 4% less sideways recoil and aims 4% slower; the median Low Recoil build climbs 24% less with 31% more sideways recoil and aims 9% slower.
+  - Detonation builds with a jump of 0.82 or more, among those both weights return: Max 5 to 1, Balanced 7 to 3, Min 7 to 6. The K437's Balanced only goes from 0.87 to 0.84.
+  - With the limit still at 35%, the RM277 (Detonation and Operations), QBZ95-1, Bizon and MK47 lose their All-Round build and fall back to Low Recoil, the PTR-32 and VSS lose Balanced, and the AKM one alternate: the same build reads about 1 point higher.
+  - To play: SCAR-H Balanced (climb 9.36 to 5.80, sideways 0.41 to 0.48) and K416 Balanced (7.66 to 3.10, 0.82 to 0.99, sideways kick 0.40 to 0.53), the second to see whether 6 goes too far.
+- **Third round** (user, 2026-12-30, not blind; installed client 1.103.37119.29; place, distance and zoom not recorded; Detonation Balanced, weight 8 against 6, stock barrels): SCAR-H at 6 "mildly better" (foregrip only, it also sways less); K416 at 6 "more usable but the sideway wobble is getting annoying" (sideways recoil 21%, sideways kick 33% and sway 23 to 26% higher). So 6 is about as low as it can go.
+- **6, 7 and 8 compared** (All-Round, full-auto pattern, Detonation and Operations, sight free, all certified except one build of the 36% run). Lost: against today's 146 builds.
+
+| Weight, limit | Lost | Jump 0.82 or more: Max / Balanced / Min (Detonation) |
+| --- | ---: | ---: |
+| 8, 35% | | 4 / 7 / 7 |
+| 7, 35% | 5 | 2 / 5 / 8 |
+| 6, 35% | 7 | 1 / 3 / 6 |
+| 6, 36% | 1 | 2 / 6 / 7 |
+
+  At 7 the K416's Balanced lies between (climb 5.44, sideways kick 0.43) and the MCX LT's keeps the gain (jump 0.96 to 0.80), but the SCAR-H's is almost today's build. Raising the limit to 36% gives back most lost builds and most jumpy ones too.
+- **Fourth round** (user, 2026-12-30, same client, not blind): K416 at 7 better than the K416 at 6. Weight 7 itself scores the two level.
+- **Lurch, kick plus recoil step per shot, on paper** (user's idea; 15 firm pairs, scores recomputed, nothing solved):
+  - Sideways, the step does not explain the picks, the kick does: AK-12 B has the larger step (0.068 against 0.046) and the smaller kick (0.47 against 0.52), and was the one with fewer lurches; K416 7 against 6 is step 0.086 against 0.091, kick 0.43 against 0.53. Counting the sideways step flips the AK-12 pair in most settings.
+  - Upwards, adding the step to the steady part of the kick at today's kick weight 15 flips the K416 6/7 pair. With kick 30, pattern 45 and sideways kick 1.5 it orders all 15, and 2 fine builds score at or above the lowest bad one (today 6).
+  - Constants alone come close: sideways 6, kick 20, pattern 55 (sideways kick 2 as today) orders all 15, K437 pair 5% and AK-12 pair 6% apart (today 3% and level), 5 fine builds at or above the lowest bad one. Kick 20 with sideways 7 or 8 gets the K416 8/6 pair wrong. Fine and bad overlap by 3.5 points against 1.8 today, so it orders builds of one gun better but does not make the 35% limit a cleaner line. 10 of 100 constant sets order all 15: this is a fit to few pairs, not proof.
+- **Sideways 6, kick 20, pattern 55, solved** (2026-12-30, every weapon, limit still 35%, all certified): jump 0.82 or more in 0 Max, 0 Balanced and 2 Min Detonation builds (weight 8: 4 / 7 / 7), but 13 of 146 All-Round builds are lost (AK-12, AKM and PTR-32 Balanced among them; weight 7: 5, weight 6: 7), so part of the gain is the limit biting harder. K437 Balanced 0.87 to 0.80 with the Lancer Long Barrel. K416 Balanced goes back to climb 7.41 (weight 8: 7.66, weight 7: 5.44, which the user preferred). M7 Balanced aims in 425 ms against 294. Not played.
+- **Fifth round** (user, 2026-12-30, same client, not blind, against remembered builds): K437 Balanced at sideways 6 kick 20 "slightly less [bouncy] and still annoying" (climb per 20 shots 7.23 to 7.48, kick 0.43/0.65 to 0.37/0.56, spring 0.48 to 0.41). K416 at 6/20 (D: climb 7.41, sideways 0.79, kick 0.40/0.63, shake 0.15, ADS 198 ms) "much preferred" over the one at 7 (C: 5.44, 0.94, 0.43/0.69, 0.13, 223 ms).
+  - No candidate score puts D ahead of C by even 1%: 8, 7, 6, 6/20 and 7/20 call it level to 3% worse, throw 3 to 5% worse. D came from All-Round trading recoil for speed, so its win does not support kick 20.
+  - D's recoil is close to A's (climb 7.66, sideways 0.82, kick 0.40/0.64, shake 0.10, ADS 215 ms), yet the picks run D over C over B over A. Either speed or handling was judged too, or the K416 picks are within noise. A against D settles which; until then no K416 pick should set a weight.
+- **Upward jump as a limit, not a score term** (2026-12-30, on paper; `.scratch/k437-bouncy/cap.mjs`). The user on K416 D: it "climbs just slow enough its not annoying". Climb per second does not explain it (D 5.69 units/s, the annoying K437 5.09, fine Vector 6.17); climb plus steady upward kick per shot does. Up to 0.77: K416 A 0.73, B 0.54, C 0.64, D 0.71, AK-12 B 0.72, SCAR-H B 0.67, the K437 called noticeably better 0.77, and all 18 rated fine builds at or under 35%. From 0.80: K437 kick 20 0.80 (still annoying), SCAR-H A 0.81, SCAR-H 33.6 0.82, K437 and AK-12 A 0.86, AN-94 0.89.
+  - Under the limit sideways recoil, kick and speed decide, which fits the K416 picks: a score term keeps rewarding less climb there, a limit does not.
+  - At 0.77 with today's score, 41 of 146 All-Round builds would have to change, and the ASh-12, M250 and VSS do not reach it even with Low Recoil in Detonation. The gap between 0.77 and 0.80 is thin and rests on few builds. Not solved.
+- **The jump limit, solved** (2026-12-30, worktree `df-weapon-optimizer-side6`, uncommitted; score unchanged; every weapon, All-Round, sight free). It is a detailed stat, `upwardJump` = 20-shot vertical span / 19 + vertical spring kick, limited like sway; no Rust change. It reads about 0.02 above the paper measure, so the same line is **0.80** (K437 noticeably better 0.785, K437 still annoying 0.819).
+  - At 0.80, 37 of 146 full-auto All-Round builds were over; 34 get another build under the limit and 3 are lost, all Detonation Balanced: AK-12, M250, VSS. Replays all identical; one row ran out of its 25 s uncertified. Median solve time as before (1.3 s, other load on the PC).
+  - Balanced builds that change cost 3% more and aim 4% slower (medians), Min 10% more. Large ones: MCX LT Balanced 0.99 to 0.78 (640 for 500 points), G3 Balanced 254 to 310 ms, M250 Operations 415 to 609 ms.
+  - **Counterexample at 0.80** (user, 2026-12-30): VSS All-Round Max at 600 points (Tsunami Long Barrel, Mini Hand Stop, Elite Integral Stock, 30-Round Mag; 33.5%, 480 RPM) is "totally tolerable" and reads 0.808. The user suspects its slow fire. Not separable yet: a flat line between 0.808 and 0.819 still sorts every build, and the disliked SCAR-H at 585 RPM reads 0.836. Multiplying by fire rate does worse (fine Vector and AR-57 come out above every bad build).
+- **Sixth round, the limit played** (user, 2026-12-30, same client, not blind, Holographic Sight on both, Detonation): MDR Max with the limit (jump 0.75) "better (less bouncy)" than without (0.82), though today's score slightly prefers the other (31.1 against 31.4%); it also shakes and sways less. K437 Balanced with the limit (0.79) "noticeably better" than without (0.88). **Chosen: a plain limit of 0.80, full auto, no fallback:** every gun still gets its All-Round Max, and the AK-12, M250 and VSS get no Detonation Balanced.
+- **The 3% steadiness tie-break against the jump limit** (2026-12-30; user on AK-12 B: "I would gladly use it"). B passes the limit (0.74) and All-Round can miss it because of the tie-break, the least felt recoil found within 3% of the best trade, which depends on the run: AK-12 Balanced with the limit (Holographic Sight, 720 points) came out at 289, 300 or 323 ms and 31.5 to 34.4% over 6 runs at 1 and 4 threads. Without the tie-break all 6 give about B: 34.7%, 282 ms, jump 0.74 (B: 34.9%, 281 ms). Max still varies between runs either way. Every weapon at 0.80 without it (single run, sight free): median ADS 4 to 5% quicker and felt recoil 2 to 4% higher in Max and Balanced, Min level; 40 of 142 builds aim 15 ms or more sooner, 2 later; the PKM also loses Detonation Balanced. Not played. With a sight locked the AK-12 keeps its Balanced; only the sight-free search loses it.
+- **Which score rules the play tests support** (2026-12-30, on paper, 20 firm pairs, jump limit on; `.scratch/k437-bouncy/ablate.mjs`; user asked to tidy the rules before optimizing). With today's score 19 agree (K416 C/D misses by 0.5%). Leaving out climb, shake, kick or the double sideways kick costs 1 to 4 more pairs, so they stay. Leaving out the fire-rate push, the kick fade and the sudden drop changes nothing in any pair or rating. They hardly act on these builds, so that is no evidence against them: their own tests (2026-12-24, 2026-12-25, 2026-12-28) are not in this set. Next: solve without each and count the builds that change.
+- **Throw per shot, solved and dropped** (2026-12-30, branch `teammate165/throw-score` 395a934, 17 guns): as fast as today's score, but the median build has 29 to 51% more sideways recoil and 15 or 16 of about 60 drift steadily sideways, which none does today.
+- **Throw per shot, a replacement for the whole sum** (2026-12-30, on paper only, nothing solved; `.scratch/k437-bouncy/throw.mjs`). How far one shot moves the aim, in model units, over the first 20 shots:
+
+  `throw² = mean((climb step + vertical spring kick)² + (w·sideways step)²) + (random vertical kick² + (w·sideways kick)²)/3 + shake²/2`
+
+  Steady parts add up, random ones average out (a third is the mean square of an even spread; a half that of a sine wave). No weights except `w`, the sideways multiple; no fire rate, pattern distance or drop. Assumes steps, kick and shake share a unit, which is not confirmed.
+
+| Score | Firm pairs right, of 15 | Fine builds at or above the lowest bad one, of 18 (3 bad, all at or under 35%) |
+| --- | ---: | ---: |
+| Today | 15 (two level) | 6 |
+| Throw, w = 1.5 | 14 (K416 6/7 off by 3%) | 0 |
+| Throw, w = 2 | 15 | 3 |
+| Throw, w = 1 or 2.5 | 14, 12 | 0, 4 |
+
+  Shake at 0 or 1 in place of a half moves only the M4A1 shake pair. Multiplying by fire rate, or counting random kick in full, separates fine from bad worse. At w = 1.5 one gun over the 35% limit still breaks the line: M4A1 C, bad, 0.91 to 0.92, against PTR-32, fine, 0.94. About 40 variants were tried on few ratings, so it needs a solve and new pairs. Risk: nothing in it limits a pattern that drifts steadily sideways.
+- **The gap between fine and bad is thin** at 10: 38.7% (PTR-32) against 38.8% (SCAR-H), so All-Round's limit would have to be set again.
+- **Order unchanged** under every rule tried: the AKM (3), MP5, SCAR-H, AN-94 and M4A1 shake pairs.
+- **Reach** (39 full-auto guns, All-Round in Detonation, all certified): 18 of 108 builds have a jump of 0.82 or more, among them the M250, PKM, MCX LT, G3 and AK-12.
+- **Limit of the test:** it varied climb, not spring kick, so whether spring kick belongs in the sum rests on the ratings, mostly the K437's.
+
+Scripts: `.scratch/k437-bouncy/` (`rated.mjs`, `rules.mjs`, `exposure.mjs`; local only).
 
 ## Kick score (2026-12-07)
 

@@ -40,6 +40,11 @@ pub fn kick<N: Num>(a: &KickAxes, reference: f64, random: &N, spring: &N, gains:
     axis(gains[0], gains[1], &a.h).square().plus(&axis(gains[2], gains[3], &a.v).square())
 }
 
+/// `steadyClimb`: what the steady upward kick adds to a chart pattern. `gains`: `GGunKickV`, `GGunkickV`.
+pub fn steady_climb<N: Num>(a: &KickAxes, reference: f64, spring: &N, gains: [&N; 2]) -> N {
+    gains[0].times(gains[1]).over(reference).times(&spring.scale(a.v.climb))
+}
+
 /// Camera shake squared (`tools/perceived_recoil.mjs` `shakeSquared`). `amp`: the profile's pitch and yaw; None: the multipliers alone.
 pub fn shake2<N: Num>(amp: Option<[f64; 2]>, v: &N, h: &N) -> N {
     match amp {
@@ -60,11 +65,6 @@ fn kick_fade(string_ms: f64, s: &Perceived) -> f64 {
     left
 }
 
-/// How much more a pattern counts when its 20 shots take less time than the reference's.
-pub fn haste(string_ms: f64, s: &Perceived) -> f64 {
-    if string_ms > 0.0 { jsmath::max(1.0, s.string_ms / string_ms) } else { 1.0 }
-}
-
 /// The weight of one term.
 pub fn weight(weights: &[(String, f64)], key: &str) -> f64 {
     weights.iter().find(|(k, _)| k == key).map_or(0.0, |(_, w)| *w)
@@ -76,7 +76,7 @@ pub fn felt<N: Num>(zero: N, pattern: &N, shake2: &N, kick: &N, string_ms: f64, 
     let mut sum = zero;
     let wp = weight(weights, "pattern");
     if wp != 0.0 && s.pattern_scale != 0.0 {
-        sum = sum.plus(&pattern.over(s.pattern_scale).scale(haste(string_ms, s)).square().scale(wp));
+        sum = sum.plus(&pattern.over(s.pattern_scale).square().scale(wp));
     }
     let wc = weight(weights, "camera");
     if wc != 0.0 && s.shake_scale != 0.0 {
@@ -105,7 +105,7 @@ mod tests {
         for trial in 0..20000 {
             let constant = if trial % 3 == 0 { rnd() } else { 0.0 };
             let spring = if trial % 7 == 0 { -rnd() } else { rnd() };
-            let axes = KickAxes { h: KickPair { random: 4.0 * rnd(), spring, constant }, v: KickPair { random: 2.0 * rnd(), spring: 3.0 * rnd(), constant } };
+            let axes = KickAxes { h: KickPair { random: 4.0 * rnd(), spring, constant, climb: 0.0 }, v: KickPair { random: 2.0 * rnd(), spring: 3.0 * rnd(), constant, climb: 0.0 } };
             let reference = 0.5 + rnd();
             let ranges: [Iv; 6] = std::array::from_fn(|_| { let (x, y) = (2.0 * rnd() - 0.2, 2.0 * rnd() - 0.2); Iv::new(x.min(y), x.max(y)) });
             let x = ranges.map(|r| r.lo + (r.hi - r.lo) * rnd());

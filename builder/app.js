@@ -376,6 +376,7 @@ const findBuild=createFindBuild({
  build:()=>({config:state.config,locks:state.locks,rates:state.model.fire_rates,fireParts:state.model.fire_timing_parts}),
  names:{short:shortName,full:name,english:englishName},
  slotName,
+ sights:()=>Object.keys(state.catalog.slots).filter(id=>state.catalog.slots[id]==='scope'),
  equip:changeParts,
  async compare(config,slotPath){
   const gone=path=>config.some(row=>path===row.slotPath||path.startsWith(row.slotPath+'/'));
@@ -552,7 +553,7 @@ function drawGraph(){
 const presetTemplates={
  recoil:{title:'Low Recoil',summary:'The fastest aiming build within 2% of the lowest felt recoil. For the lowest itself, use Custom with Perceived recoil.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // The Low Recoil score at its default weights, traded for speed under a limit (tools/all_round.mjs).
- allround:{title:'All-Round',summary:'The best trade of recoil for speed: at least 2.15 m/s while aiming where a build can, then ADS time and ADS movement speed equally, and sprint to fire a little. It gives up 1% more felt recoil only for over 1% more speed, prefers the steadiest of the builds that trade nearly as well (down to 28% of a stock AKM\'s recoil), and never passes 35% of a stock AKM\'s felt recoil. Burst and single fire: at most 55% of the weapon\'s own stock recoil. In Operations, two alternates follow: the best such builds that differ from the better ones in at least 3 main parts. In Detonation, Min is the cheapest build within these limits that is no slower than the stock weapon, and Balanced the best value between Min and Max. Bolt actions, the bow and weapons that can\'t reach the limit get the Low Recoil build.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
+ allround:{title:'All-Round',summary:'The best trade of recoil for speed: at least 2.15 m/s while aiming where a build can, then ADS time and ADS movement speed equally, and sprint to fire a little. It gives up 1% more felt recoil only for over 1% more speed, prefers the steadiest of the builds that trade nearly as well (down to 32% of a stock AKM\'s recoil), and never passes 39% of a stock AKM\'s felt recoil and never climbs too fast to react to in the first shots. Burst and single fire: at most 55% of the weapon\'s own stock recoil. In Operations, two alternates follow: the best such builds that differ from the better ones in at least 3 main parts. In Detonation, Min is the cheapest build within these limits that is no slower than the stock weapon, and Balanced the best value between Min and Max. Bolt actions, the bow and weapons that can\'t reach the limit get the Low Recoil build.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // No weights: the priority list (custom-objective.js) is the objective.
  custom:{title:'Custom',defaults:{},labels:{},field:'objective'}
 };
@@ -674,7 +675,7 @@ function updateOptimizerSummaries(){
  if($('exclude-lasers').checked&&state.model.laser_parts.length){long.push(t('No lasers.'));short.push(t('No lasers'));}
  $('search-says').textContent=long.join(' ');
  const mode=$('mode').value,budget=mode==='sol'?[t('Budget {price}',{price:fmt(Number($('budget-0').value),0)})]:[];
- $('find-picks').textContent=[modeName(mode),goalName(),...budget,...short].join(', ');
+ $('find-picks').textContent=[modeName(mode),goalName(),...budget,...short,$('more-summary').textContent].filter(Boolean).join(', ');
 }
 // The line above the button stays during a search, so Stop takes the place of the button that was pressed.
 function foldSettings(open){$('find-settings').hidden=!open;$('find-done').hidden=open;$('search-says').hidden=!open&&Boolean(state.results);updateSearchButton();if(open)findBuild.render();$('optimizer-panel').scrollTop=0;}
@@ -774,7 +775,7 @@ $('generate').onclick=async()=>{
   state.results={...result,results,request:r,total_budget:Number($('budget-0').value),elapsed_ms:Date.now()-started};state.resultIndex=0;
   clearInterval(progress);resultPanel.render();foldSettings(false);
   const incomplete=result.solver?.exhausted===false;
-  status(r.stat_limits&&!match?noMatch:t(result.solver?.interrupted?'Search stopped. These are the best builds found so far.':incomplete?'Time ran out. These are the best builds found so far.':'Search complete.'));
+  status(!match?noMatch:t(result.solver?.interrupted?'Search stopped. These are the best builds found so far.':incomplete?'Time ran out. These are the best builds found so far.':'Search complete.'));
  }catch(error){clearInterval(progress);const cancelled=error.name==='AbortError';foldSettings(true);feedback(cancelled?t('Search cancelled. Your build is unchanged.'):t(error.message),!cancelled);status(cancelled?t('Search cancelled.'):t(error.message),!cancelled);$('results').scrollIntoView({block:'nearest'});}
  finally{clearInterval(progress);const restoreFocus=document.activeElement===$('cancel-generate');state.searchController=null;$('cancel-generate').textContent=t('Cancel search');$('cancel-generate').removeAttribute('data-stopping');$('cancel-generate').removeAttribute('aria-disabled');setBusy(false);if(restoreFocus)$($('generate').hidden?'change-settings':'generate').focus();}
 };
@@ -817,7 +818,7 @@ window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('sc
 createGunWindow({weapons:()=>state.catalog.weapons,name,portrait:id=>portrait(id,'GUN',undefined,false),choose:id=>{$('weapon').value=id;evaluate({reset:true});}});
 $('mode').onchange=()=>evaluate({reset:true});$('reset').onclick=()=>evaluate({reset:true});$('shots').onchange=()=>evaluate();$('view').onchange=drawGraph;
 
-const showSavedBuilds=createSavedBuildsWindow({name,modeName,current:()=>({...equippedRequest(),locked_slots:[...state.locks]}),apply:applyBuild,setBusy,status});
+const showSavedBuilds=createSavedBuildsWindow({name,modeName,current:()=>resultPanel.shown()??[{...equippedRequest(),locked_slots:[...state.locks]}],apply:applyBuild,setBusy,status});
 async function applyBuild(build,mismatch){
   // Builds saved or shared before a seasonal part left the game still load, with legacy attachments allowed.
   if(build.config.some(c=>state.catalog.legacy?.includes(c.itemId)))$('allow-legacy').checked=true;

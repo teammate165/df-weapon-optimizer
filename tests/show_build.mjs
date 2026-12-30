@@ -23,5 +23,11 @@ for (const slot of modules.curves.o(pack, [], mode).slots) for (const itemId of 
   }
 }
 assert(checked > 0, 'no discrete slider found');
+const slots = modules.curves.o(pack, [], mode).slots;
+const at = (socketId, name) => slots.filter(slot => !socketId || slot.socketId === socketId)
+  .flatMap(slot => slot.options.filter(item => names[item].startsWith(name)).map(itemId => ({slotPath: slot.slotPath, itemId})))[0];
+const ordered = await describeBuild({id, mode, config: [at(0, 'PEQ-2'), at(11, 'Holographic'), at(3, ''), at(1, ''), at(2, 'AR Gabriel')]}, context);
+assert.deepEqual(ordered.parts.map(part => part.slot).slice(0, 4), ['Barrel', 'Pistol grip', 'Stock', 'Optic'], 'parts in the user\'s order');
+assert.match(ordered.parts[4].name, /^PEQ-2/, 'lasers last');
 assert((await describeBuild({id, mode, config: []}, context)).stats.adsTime > 0);
 console.log(`show_build: ${checked} sliders ok`);

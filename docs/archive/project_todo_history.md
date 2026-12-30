@@ -956,3 +956,22 @@ Closed by the user: the weights are settled for one player. Kept as two TODO ite
 - [x] Recoil chart of weapons without full auto (2026-12-22).
 - [x] In-game checks of the display-only stats (2026-12-23). [Evidence](../mechanics/game_client_weapon_mechanics.md)
 - [x] In-game checks of inferred native rules (2026-12-22). [Evidence](../mechanics/game_client_weapon_mechanics.md#gunsmith-panel-check-2026-12-22)
+
+## 2026-12-30: moved from TODO
+
+- [x] Operations: Max plus two alternates, one total budget (2026-12-22). [Evidence](../optimization/category_rules.md#operations-max-and-alternates-2026-12-22)
+- [x] Lowest Recoil perceived recoil score (2026-12-22). [Evidence](../optimization/recoil_generator.md#perceived-recoil-score-2026-12-21)
+- [x] Custom objectives on the live site (2026-12-22). [Evidence](../superpowers/specs/2026-12-12-priority-objective-design.md)
+- [x] Node solver (Exact ordinary) retired, phase 2 (2026-12-21). [Evidence](../superpowers/specs/2026-12-07-live-wasm-solver-design.md)
+- [x] Adopt client data as the primary source (2026-12-20). [Evidence](../../.claude/reference/research.md#source-order-2026-12-20-dfttk-limited-2026-12-22)
+- [x] Packs without the dfttk snapshot (2026-12-22). [Evidence](../mechanics/game_client_weapon_mechanics.md)
+- [x] Random recoil in the score (2026-12-20). [Evidence](../recoil/random_recoil.md#built-2026-12-20)
+- [x] Solver model on the client fields (2026-12-20).
+- [x] Rust: M4A1 camera-only takes 7.4 s (2026-12-21). [Evidence](../sweeps/rust_profile_stalls.md#2026-12-21-perceived-recoil-custom-stall-classes-and-camera-only)
+- [x] Rust: very tight ADS limits (2026-12-23). [Evidence](../sweeps/rust_profile_stalls.md#2026-12-23-tight-ads-limits-and-slow-balanced-proofs-fixed)
+- [x] Rust: slow Balanced proofs (2026-12-23). [Evidence](../sweeps/rust_profile_stalls.md#2026-12-23-tight-ads-limits-and-slow-balanced-proofs-fixed)
+- [x] Kick stats a part brings (2026-12-23). [Evidence](../recoil/absolute_kick_and_sway_sources.md)
+- [x] Rust: perceived recoil stalls (2026-12-21). [Evidence](../sweeps/rust_profile_stalls.md#2026-12-21-perceived-recoil-custom-stall-classes-and-camera-only)
+- [x] Custom: refuse opposite directions inside one substat family (2026-12-22). [Evidence](https://claude.ai/artifact/MuQi9efAreLHEpgJTUpBE4#custom)
+- [x] Workshop UI overhaul (2026-12-22). [Evidence](../superpowers/specs/2026-12-22-workshop-ui-overhaul-design.md)
+- [x] Builder stat displays from client data (2026-12-21). [Evidence](https://claude.ai/artifact/MuQi9efAreLHEpgJTUpBE4#builder)

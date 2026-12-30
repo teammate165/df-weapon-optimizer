@@ -5,6 +5,7 @@
 // give a build from before the change, since the default (--binary itself) shares any broken bound. Run several seeds at once.
 // Then the first alternate: the best trade among builds that differ from that one in 3 main parts. The plain searches look for a
 // better one, and for the same one, with the parts of 3 families banned instead (fixtures/apart.mjs).
+// Detonation's Min and Balanced are left out: `native_oracle.mjs --trade` checks those.
 // A case is open when a search runs out of time. Exit 1: a claim was wrong, or no case was compared.
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
@@ -35,6 +36,8 @@ const run = async (solver, text, request, seconds = '8') => {
   return out;
 };
 const ROUNDING = 1e-9, SLACK = 1.02, TRADE_PRECISION = 1.01;
+// The tie-break may leave out a steadier build that fits the slack by less than this factor (solver/lean/src/trade.rs).
+const STEADY_PRECISION = 1.002;
 
 /** One random question: 'same', 'open', 'none' (All-Round leaves the gun out, or nothing fits the bans) or {wrong}. */
 async function question() {
@@ -50,9 +53,9 @@ async function question() {
   const {shop, prices} = exported, text = JSON.stringify(exported.model);
   const scorer = presets.recoil.create({pack: exported.pack, request: {mode, weights}, ...modules, mode, resolve: config => modules.curves.o(exported.pack, config, mode)});
   const {solverRequest} = prepareSolve({pack: exported.pack, mode, weights, request, modules});
-  const [attempt] = allRoundTries({pack: exported.pack, scorer, solverRequest});
+  const [attempt] = allRoundTries({pack: exported.pack, mode, modules, fixed: request.fixed, scorer, solverRequest});
   if (!attempt) return 'none';
-  const {limits, request: {quick: {steady: _steady, apart: _apart, ...quick}, recoil_max: _cap, ...plain}} = attempt;
+  const {limits, request: {quick: {steady: _steady, apart: _apart, tiers: _tiers, ...quick}, recoil_max: _cap, ...plain}} = attempt;
   const low = await run(control, text, {...plain, stat_limits: QUICK_SWAY});
   if (low.stopped) return 'open';
   if (!low.results.length) return 'none';
@@ -82,15 +85,17 @@ async function question() {
   }
   if (!row || !steady.quick?.steadiest) open = true;
   else if (row.loss > floor) for (const factor of [0.985, 0.96, 0.9, 0.8]) {
-    const loss = row.loss * factor * factor, most = goal * SLACK * (1 - ROUNDING);
+    const loss = row.loss * factor * factor, most = goal * SLACK / STEADY_PRECISION * (1 - ROUNDING);
     const [other] = (await run(control, text, {...plain, recoil_max: loss, stat_limits: {...limits, snapPace: most / Math.sqrt(loss)}})).results;
     if (other && trade(other) <= most) problems.push(`steadier build: loss ${other.loss} against ${row.loss}`);
   }
   const difference = createDifference({pack: exported.pack, mode, kernel: modules.kernel, costs: mode === 'bd' ? shop.partCosts : prices});
   const other = await run(binary, text, {...plain, recoil_max: cap, quick: {...quick, precision: 1, apart: true}}, '24'), [own, next, last] = other.results;
-  if (JSON.stringify(own?.config) !== JSON.stringify(best.config)) problems.push('the alternates changed Max');
+  // An equally good Max at the same price is as right, but has other alternates.
+  const other_max = JSON.stringify(own?.config) !== JSON.stringify(best.config), tied = other_max && own && trade(own) === goal && own.loss === best.loss && own.cost === best.cost;
+  if (other_max && !tied) problems.push('the alternates changed Max');
   const differs = row => difference.count(row.config, best.config) >= MIN_DIFFERENCE;
-  if (other.proven.alternate1) {
+  if (other.proven.alternate1 && !tied) {
     if (next) check(next);
     if (next && !differs(next)) problems.push('the alternate is too close to Max');
     if (last && !(differs(last) && difference.count(last.config, next.config) >= MIN_DIFFERENCE && trade(last) >= trade(next) * (1 - 1e-12))) problems.push('the second alternate is too close or too good');

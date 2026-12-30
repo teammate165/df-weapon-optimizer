@@ -45,7 +45,7 @@ export function prepareSolve({pack, mode, weights, request = {}, modules}) {
     const missing = objective.find((_, i) => !Number.isFinite(values[i]));
     if (missing) throw new Error(`objective stat ${missing.stat} has no value on the stock build`);
   }
-  return {weights, settings, solverRequest, patternConstraint, limits, minimums, objective, stock};
+  return {weights, settings, fixed: request.fixed, solverRequest, patternConstraint, limits, minimums, objective, stock};
 }
 
 /** Replay one result row natively: the JS score of its build and tuning, compared bit for bit. With nativeValues

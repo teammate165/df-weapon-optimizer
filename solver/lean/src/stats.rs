@@ -93,14 +93,13 @@ pub fn value(p: &Prepared, state: &State, e: &StatExpr) -> Result<Js, String> {
                 .iter()
                 .fold(1.0, |product, o| product * (1.0 + o.base_stat_modifiers.get(field).copied().unwrap_or(0.0))),
         ),
-        StatExpr::RecoilSpan { axis, stock_single_only, .. } => recoil_span(p, state, axis == "x", *stock_single_only, [arg(0)?.num(), arg(1)?.num()])?,
+        StatExpr::RecoilSpan { axis, shots, stock_single_only, .. } => recoil_span(p, state, axis == "x", *shots, *stock_single_only, [arg(0)?.num(), arg(1)?.num()])?,
     })
 }
 
-/// `tools/recoil_span.mjs` `recoilSpan`: the span on one axis of the build's 20-shot ADS chart; `scales` are that
+/// `tools/recoil_span.mjs` `recoilSpan`: the span on one axis of the build's ADS chart over `shots`; `scales` are that
 /// axis' recoil values for full auto and for single shots or bursts. A stock Single-only weapon made automatic is replotted (`convertedRecoilPlan`).
-fn recoil_span(p: &Prepared, state: &State, horizontal: bool, stock_single_only: bool, scales: [f64; 2]) -> Result<Js, String> {
-    const SHOTS: usize = 20;
+fn recoil_span(p: &Prepared, state: &State, horizontal: bool, shots: usize, stock_single_only: bool, scales: [f64; 2]) -> Result<Js, String> {
     let m = &p.model;
     let Some(profile) = state.references.get("adsRecoilProfileId").and_then(|id| m.recoil_profiles.get(id)) else {
         return Ok(Js::Undef);
@@ -112,17 +111,17 @@ fn recoil_span(p: &Prepared, state: &State, horizontal: bool, stock_single_only:
     let converted = stock_single_only && modes.iter().any(|mode| mode == "Auto") && (use_single_opening || split_loop);
     let (h, v) = if horizontal { (scale, 1.0) } else { (1.0, scale) };
     let mut points = if trigger {
-        crate::chart::trigger_trajectory(profile, h, v, SHOTS)
+        crate::chart::trigger_trajectory(profile, h, v, shots)
     } else {
-        crate::chart::trajectory(profile, h, v, converted && use_single_opening, SHOTS)
+        crate::chart::trajectory(profile, h, v, converted && use_single_opening, shots)
     };
     if converted && split_loop {
-        let xs = crate::chart::trajectory(&split_horizontal_profile(profile), h, v, use_single_opening, SHOTS);
+        let xs = crate::chart::trajectory(&split_horizontal_profile(profile), h, v, use_single_opening, shots);
         for (point, x) in points.iter_mut().zip(xs) {
             point.0 = x.0;
         }
     }
-    if points.len() != SHOTS || points.iter().any(|q| !q.0.is_finite() || !q.1.is_finite()) {
+    if points.len() != shots || points.iter().any(|q| !q.0.is_finite() || !q.1.is_finite()) {
         return Ok(Js::Undef);
     }
     let (mut hi, mut lo) = (0.0, 0.0);

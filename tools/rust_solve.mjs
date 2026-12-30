@@ -120,7 +120,7 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
     writeFileSync(modelFile, model);
   }
   const exportMs = performance.now() - started;
-  const {solverRequest, patternConstraint, limits, minimums, objective, stock} = prepareSolve({pack, mode, weights, request, modules});
+  const {solverRequest, patternConstraint, limits, minimums, objective, stock, fixed} = prepareSolve({pack, mode, weights, request, modules});
   const args = ['solve', '--stdin', '--seconds', String(seconds), ...extraArgs];
   if (threads) args.push('--threads', String(threads));
   if (checkpoint) args.push('--checkpoint', checkpoint);
@@ -140,7 +140,7 @@ export async function solveRust({weapon, mode = 'bd', weights = {pattern: 0.5, c
     return out;
   };
   const out = await solveAndCheck({solve, quick, allRound, seconds, signal, pack, mode, weights, modules, shop, prices, solverRequest,
-    limits, minimums, patternConstraint, objective, stock});
+    limits, minimums, patternConstraint, objective, stock, fixed});
   out.solve_wall_ms = wallMs;
   out.export_ms = Math.round(exportMs);
   out.model_file = modelFile;

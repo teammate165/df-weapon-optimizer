@@ -88,12 +88,12 @@ for (const weapon of ['18020000003', '18010000013']) {
 {
   const {model} = await exportModel({weapon: '18010000006', mode: 'sol', request: {budget: 270000}, data: flags.data});
   const solverRequest = {weights: {pattern: 0.6, camera: 0.25, kick: 0.15}, stat_limits: {aimPace: 100}, minimum_stats: [], max_only: true,
-    recoil_max: 12, quick: {stat: 'aimPace', precision: 1.003}};
+    recoil_max: 16, quick: {stat: 'aimPace', precision: 1.003}};
   const expected = native(model, solverRequest), found = [];
   const out = runWasm(module, {model, solverRequest, hookMs: 250, onLine: line => line.found && found.push(line.found)});
   assert.equal(expected.results[0]?.status, 'certified');
   assert.equal(shape(out), shape(expected), 'quick build: WebAssembly differs from native');
-  assert(found.length > 0 && found.at(-1).loss <= 12);
+  assert(found.length > 0 && found.at(-1).loss <= 16);
   console.log('AKM quick build: identical');
 }
 

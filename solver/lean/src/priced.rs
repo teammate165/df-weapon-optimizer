@@ -381,6 +381,13 @@ impl Ctx<'_> {
         };
         let one = |x: Vec<Term>| if x.len() == 1 { x.into_iter().next() } else { None };
         match e {
+            BExpr::Value { slot, layer: None, fallback, .. } if matches!(**fallback, BExpr::Mul(..)) && self.raw[*slot].initial.is_none() && self.raw[*slot].addend == Iv::point(0.0)
+                && self.b.eval.mappings.iter().all(|m| m.target != *slot || m.kind == MappingType::DeltaThenScale) => {
+                // Only factors write it, so it is its start times them. As a range, the start (breathing sway: another scored
+                // value) would be at its best whatever its parts are.
+                let f = self.value(*slot, Iv::point(1.0), up)?;
+                Some(self.poly(fallback, up)?.iter().map(|t| times(t, &f)).collect())
+            }
             BExpr::Value { slot, layer, fallback, .. } => {
                 let f = fallback.eval(self.tb, self.bx.profile, self.bx.refs.as_ref());
                 let Some(start) = f.iv.filter(|x| !f.nan && !f.undef && x.lo > 0.0) else { return whole(self) };
@@ -444,6 +451,18 @@ impl Ctx<'_> {
         let zero = Poly::default();
         let value = |c: &mut Self, t: usize| Poly { terms: c.value(t, ev.fallbacks[t], false).into_iter().collect(), apart: false };
         let ids = match self.bx.profile { Some(i) => i..i + 1, None => 0..ev.profiles.len() };
+        let least = |c: &Self, t: usize| fold_box(&c.tb[t], ev.fallbacks[t]).lo;
+        // Of the firing-animation rows still possible, the least of each number; an axis that has one below 0 counts nothing.
+        let ks = &p.model.kick_score;
+        let row = fold_box(&self.tb[FIRE_ANIM], ev.fallbacks[FIRE_ANIM]);
+        let sets = ks.axes_in(row.lo, row.hi);
+        let axis = |of: fn(&KickAxes) -> &KickPair| {
+            let least = |f: fn(&KickPair) -> f64| sets.iter().map(|a| f(of(a))).fold(f64::INFINITY, f64::min);
+            let x = [least(|a| a.random), least(|a| a.spring), least(|a| a.constant), least(|a| a.climb)];
+            let [random, spring, constant, climb] = if x.iter().all(|x| *x >= 0.0 && x.is_finite()) { x } else { [0.0; 4] };
+            KickPair { random, spring, constant, climb }
+        };
+        let axes = KickAxes { h: axis(|a| &a.h), v: axis(|a| &a.v) };
         let (mut pattern, mut slack) = (zero.clone(), 0.0);
         if reads("pattern") && s.pattern_scale != 0.0 {
             let (mut ah, mut av) = (1.0, 1.0);
@@ -452,7 +471,7 @@ impl Ctx<'_> {
                 // the linear one L minus e, and wp·P² + rest ≤ 1 gives wp·L² + rest ≤ (1 + √wp·e)².
                 let side = if trigger { chart::TRIGGER_SIDEWAYS_WEIGHT } else { chart::SIDEWAYS_WEIGHT };
                 let e = 0.5001e-5 * ids.clone().filter_map(|i| p.model.recoil_profiles.get(&ev.profiles[i])).map(|q| side * q.random[0] + 2.0 * q.random[1]).fold(0.0, f64::max);
-                slack = (ev.weight("pattern") * k).sqrt() * e * formula::haste(string, s) / s.pattern_scale;
+                slack = (ev.weight("pattern") * k).sqrt() * e / s.pattern_scale;
                 k /= (1.0 + slack).powi(2);
                 let least = |h: Iv, v: Iv| if trigger { ev.trigger_lower(p, h, v, self.bx.profile) } else { ev.chart_lower(p, h, v, &self.bx.timing, self.bx.profile) };
                 let at = |h: f64, v: f64| (least(Iv::point(h), Iv::point(v)) - e).max(0.0) / 1e3;
@@ -460,6 +479,10 @@ impl Ctx<'_> {
             }
             pattern = value(self, H).scale(ah).plus(&value(self, V).scale(av));
             pattern.apart = !chart && !trigger;
+            if chart && [KICK_SPRING, GK_V, GKK_V].iter().all(|&t| least(self, t) >= 0.0) {
+                let [spring, a, b] = [KICK_SPRING, GK_V, GKK_V].map(|t| value(self, t));
+                pattern = pattern.plus(&formula::steady_climb(&axes, p.model.kick_score.reference, &spring, [&a, &b]));
+            }
         }
         let mut shake2 = zero.clone();
         if reads("camera") {
@@ -468,24 +491,12 @@ impl Ctx<'_> {
             shake2 = formula::shake2(amp, &value(self, V_SHAKE), &value(self, H_SHAKE));
         }
         let mut kick = zero.clone();
-        let least = |c: &Self, t: usize| fold_box(&c.tb[t], ev.fallbacks[t]).lo;
         // A factor that may be below 0 could turn its product either way.
         if reads("kick") && [KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V].iter().all(|&t| least(self, t) >= 0.0) {
-            let ks = &p.model.kick_score;
-            let row = fold_box(&self.tb[FIRE_ANIM], ev.fallbacks[FIRE_ANIM]);
-            // Of the firing-animation rows still possible, the least of each number; an axis that has one below 0 counts nothing.
-            let sets = ks.axes_in(row.lo, row.hi);
-            let axis = |of: fn(&KickAxes) -> &KickPair| {
-                let least = |f: fn(&KickPair) -> f64| sets.iter().map(|a| f(of(a))).fold(f64::INFINITY, f64::min);
-                let x = [least(|a| a.random), least(|a| a.spring), least(|a| a.constant)];
-                let [random, spring, constant] = if x.iter().all(|x| *x >= 0.0 && x.is_finite()) { x } else { [0.0; 3] };
-                KickPair { random, spring, constant }
-            };
-            let axes = KickAxes { h: axis(|a| &a.h), v: axis(|a| &a.v) };
             let [random, spring, a, b, c, d] = [KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V].map(|t| value(self, t));
             kick = formula::kick(&axes, ks.reference, &random, &spring, [&a, &b, &c, &d]);
         }
-        let parts = pattern.over(s.pattern_scale).scale(formula::haste(string, s)).terms;
+        let parts = pattern.over(s.pattern_scale).terms;
         let squared = if pattern.apart { 0 } else { parts.len().pow(2) };
         let group = (squared > 0).then(|| (ev.weight("pattern") * k, 2, parts.into_iter().map(|t| (t.c, t.e.into_iter().map(|x| x.0).collect())).collect()));
         let all = formula::felt(zero, &pattern, &shake2, &kick, string, &weights, s).scale(k).terms;

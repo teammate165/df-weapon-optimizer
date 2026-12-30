@@ -1175,9 +1175,10 @@ impl<'a> Search<'a> {
         self.counts.peak = self.counts.peak.max(self.open_count());
     }
 
-    /// Keep a node open, for later, or not at all.
+    /// Keep a node open, for later, or not at all. A search that ends at its first row keeps them all: the next question is tighter
+    /// than that row, so what it beats is not done with.
     fn settle(&mut self, n: Node) {
-        if self.alive(&n) { self.push(n) } else { self.close(n) }
+        if self.first && self.done || self.alive(&n) { self.push(n) } else { self.close(n) }
     }
 
     /// This goal is done with the node.
@@ -1192,6 +1193,7 @@ impl<'a> Search<'a> {
         self.closed.push(Node { ban: self.no_ban.clone(), ..n });
     }
 
+    /// Must the thread leave its node open? Also once `sync` brings another thread's row to a search that ends at its first.
     fn time_up(&mut self) -> bool {
         self.sync();
         self.stopped |= self.tune.stopped || self.clock.over() || self.most.is_some_and(|m| self.nodes() >= m);
@@ -1199,7 +1201,7 @@ impl<'a> Search<'a> {
         if let Some(delay) = test_delay() {
             std::thread::sleep(delay);
         }
-        self.stopped
+        self.stopped || self.done
     }
 
     /// One open node: tested again, then split, or walked depth first.
