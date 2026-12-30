@@ -207,7 +207,7 @@ function renderParts(){
  const rank=id=>id===equippedId()?2:id===''?1:0;
  const filtered=ids.filter(id=>!query||(id?matches(query,name(id),englishName(id),id):matches(query,emptyName(),'default none'))).sort((a,b)=>rank(b)-rank(a)||tier(b)-tier(a)||(costs[a]??Infinity)-(costs[b]??Infinity)||name(a).localeCompare(name(b)));
  $('part-count').textContent=`${filtered.length} / ${ids.length}`;
- const previousScroll=$('parts-list').scrollTop,selected=state.preview?.id??equippedId();
+ $('parts-list').style.paddingTop='';const previousScroll=$('parts-list').scrollTop,selected=state.preview?.id??equippedId();
  $('parts-list').innerHTML=filtered.map(id=>partCard(id,slot,{label:id?name(id):emptyName(),selected:id===selected,equipped:id===equippedId()})).join('')||`<p class="helper">${esc(t('No matching attachments.'))}</p>`;
  // Keep and Exclude sit under the part they act on.
  const under=[...$('parts-list').children].find(card=>card.dataset.part===selected);
@@ -217,6 +217,21 @@ function renderParts(){
  updateActions();refreshPartComparisons();
  $('parts-list').scrollTop=previousScroll;  // After the stat lines are painted: they change the card heights.
 }
+// Keep and Exclude leave the old card for the new one: the pressed card stays where it is and the cards below move down.
+// Where the list cannot scroll up that far, space above the first card makes up the rest until the pointer leaves.
+function renderPartsInPlace(id){
+ const list=$('parts-list'),top=()=>[...list.children].find(card=>card.dataset.part===id)?.getBoundingClientRect().top;
+ const before=top();renderParts();const after=top();
+ if(before===undefined||after===undefined)return;
+ const wanted=list.scrollTop+after-before;
+ if(wanted<0)list.style.paddingTop=`${-wanted}px`;
+ list.scrollTop=Math.max(0,wanted);
+}
+$('parts-list').addEventListener('pointerleave',event=>{
+ const list=$('parts-list'),space=parseFloat(list.style.paddingTop)||0;
+ if(!space||event.pointerType!=='mouse'||partTooltip.contains(event.relatedTarget))return;
+ const scroll=list.scrollTop;list.style.paddingTop='';list.scrollTop=Math.max(0,scroll-space);
+});
 const partActions=$('part-actions');
 const partCard=(id,slot,{label=name(id),selected=false,equipped=false,changes=`<span class="part-changes" data-part-changes="${esc(id)}">${esc(t('Comparing stats…'))}</span>`}={})=>
  `<button type="button" class="part-card ${equipped?'equipped':''} ${forbiddenParts.has(id)?'excluded':''} ${selected?'selected':''}" data-part="${esc(id)}" aria-pressed="${selected}">${portrait(id,sockets[slot.socketId]??'Component',slot.socketId)}<span class="part-copy"><span class="part-name">${esc(label)}</span>${changes}<small><span>${esc(costText(id))}</span><b class="part-excluded">${esc(t('Excluded'))}</b>${equipped?`<b>${esc(t('Equipped'))}</b>`:''}</small></span></button>`;
@@ -286,17 +301,17 @@ window.addEventListener('resize',hidePartTooltip);document.addEventListener('key
 const without=(config,path)=>config.filter(x=>x.slotPath!==path&&!x.slotPath.startsWith(path+'/'));
 async function previewPart(id,equipAfter=false){
  cancelLiveCalibration();
- if(state.busy)return;if(id===equippedId()){cancelPreview();return;}
+ if(state.busy)return;if(id===equippedId()){cancelPreview(()=>renderPartsInPlace(id));return;}
  const serial=++state.previewSerial;state.preview=null;state.previewLoading=true;updateActions();status(t('Comparing stats…'));
  const r=structuredClone(equippedRequest()),path=state.slot;r.config=without(r.config,path);if(id)r.config.push({slotPath:path,itemId:id});
  for(const key of Object.keys(r.tunes))if(key===path||key.startsWith(path+'/'))delete r.tunes[key];
  try{const model=await api('evaluate',r);if(serial!==state.previewSerial)return;
   if(id&&!model.build.mounted.some(m=>m.slotPath===path&&m.itemId===id))throw Error('This attachment does not fit the current build.');
-  state.preview={id,model};state.previewLoading=false;renderParts();renderTuning();renderStats();drawGraph();status(t('Trying {part}. Press Equip attachment to keep it.',{part:id?name(id):emptyName()}));
+  state.preview={id,model};state.previewLoading=false;renderPartsInPlace(id);renderTuning();renderStats();drawGraph();status(t('Trying {part}. Press Equip attachment to keep it.',{part:id?name(id):emptyName()}));
   if(equipAfter)equipPreview();
  }catch(error){if(serial!==state.previewSerial)return;state.previewLoading=false;updateActions();status(t(error.message),true);}
 }
-function cancelPreview(){clearPreview();renderParts();renderTuning();renderStats();drawGraph();updateActions();status('');}
+function cancelPreview(render=renderParts){clearPreview();render();renderTuning();renderStats();drawGraph();updateActions();status('');}
 function equipPreview(){cancelLiveCalibration();if(!state.preview||state.previewLoading)return;const model=state.preview.model;clearPreview();adopt(model);$('parts-list').scrollTop=0;status(t('Attachment equipped.'));}
 function updateActions(){
  const keep=$('keep-slot'),locked=!state.preview&&state.locks.has(state.slot);  // A part being tried is not kept yet.
@@ -432,7 +447,7 @@ $('lock').onclick=()=>{
  refreshLocks();
 };
 $('clear-optimizer-constraints').onclick=()=>{state.locks.clear();forbiddenParts.clear();refreshLocks();findBuild.render();status(t('Kept slots released and exclusions cleared.'));};
-$('equip').onclick=equipPreview;$('cancel-preview').onclick=cancelPreview;
+$('equip').onclick=equipPreview;$('cancel-preview').onclick=()=>cancelPreview();
 $('part-search').oninput=()=>{$('parts-list').scrollTop=0;renderParts();};
 // Keyboard flow: Enter previews the top match, Down arrow moves into the list.
 $('part-search').onkeydown=event=>{

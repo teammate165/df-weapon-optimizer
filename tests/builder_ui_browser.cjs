@@ -50,22 +50,33 @@ const tileLayout = () => {
     }
     checks.push('desktop/laptop/tablet socket rails reachable without overlap');
 
-    // Selecting a part keeps the list where it was.
+    // Keep and Exclude push the cards below down; the pressed part stays under the pointer.
     const scrolled = await browser.newPage({viewport: {width: 1440, height: 900}});
     await scrolled.goto(url, {waitUntil: 'domcontentloaded'}); await ready(scrolled);
     await scrolled.click('#builder-tab');
     await scrolled.click('[data-slot="3"]');
     await scrolled.waitForFunction(() => document.querySelector('#parts-list [data-part]') && !document.querySelector('#parts-list').textContent.includes('Comparing stats'));
-    const scrollBefore = await scrolled.$eval('#parts-list', list => list.scrollTop = Math.round((list.scrollHeight - list.clientHeight) / 2));
-    const midPart = await scrolled.$eval('#parts-list', list => [...list.querySelectorAll('[data-part]')]
-      .find(card => card.getBoundingClientRect().top > list.getBoundingClientRect().top + 100).dataset.part);
-    await scrolled.click(`[data-part="${midPart}"]`);
-    await scrolled.waitForSelector(`[data-part="${midPart}"].selected`);
-    await scrolled.waitForTimeout(300);
-    const scrollAfter = await scrolled.$eval('#parts-list', list => list.scrollTop);
-    assert(Math.abs(scrollAfter - scrollBefore) <= 1, `selecting a part scrolled the list from ${scrollBefore} to ${scrollAfter}`);
+    const list = scrolled.locator('#parts-list'), cardTop = id => scrolled.$eval(`#parts-list [data-part="${id}"]`, card => card.getBoundingClientRect().top);
+    const pressStays = async (id, where) => {
+      const before = await cardTop(id);
+      await scrolled.click(`#parts-list [data-part="${id}"]`);
+      await scrolled.waitForSelector(`[data-part="${id}"].selected + #part-actions`);
+      await scrolled.waitForTimeout(300);
+      const after = await cardTop(id);
+      assert(Math.abs(after - before) <= 1, `${where}: the pressed part moved from ${before} to ${after}`);
+    };
+    const ids = await list.evaluate(el => [...el.querySelectorAll('[data-part]')].map(card => card.dataset.part));
+    // At the top of the list there is nothing to scroll back: down twice, then up to the equipped part.
+    await pressStays(ids[1], 'top of the list'); await pressStays(ids[3], 'top of the list, again'); await pressStays(ids[0], 'back to the equipped part');
+    await pressStays(ids[2], 'top of the list, third');
+    await scrolled.mouse.move(5, 5);
+    assert.equal(await list.evaluate(el => el.style.paddingTop), '', 'the space above the list goes when the pointer leaves');
+    await list.evaluate(el => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2); });
+    const midPart = await list.evaluate(el => [...el.querySelectorAll('[data-part]')]
+      .find(card => card.getBoundingClientRect().top > el.getBoundingClientRect().top + 100).dataset.part);
+    await pressStays(midPart, 'middle of the list');
     await scrolled.close();
-    checks.push('selecting a part keeps the list position');
+    checks.push('a pressed part stays where it is');
 
     const mobile = await browser.newPage({viewport: {width: 390, height: 844}});
     mobile.on('pageerror', e => errors.push(e.message));
