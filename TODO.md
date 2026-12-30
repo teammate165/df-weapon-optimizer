@@ -18,7 +18,6 @@ Known gaps left by finished items:
 
 ## Next
 
-- [ ] **Take the site speed baselines of `rel-5`** (2026-12-30: refused while Delta Force runs). With the game closed: `node tools/bench_wasm.mjs --accept`, then with `--all-round`, then with `--all-round --mode bd` (never had one).
 - [ ] **Revisit All-Round for the guns it leaves out** (user, 2026-12-30). Bolt actions and the bow get no All-Round build (`allRoundTries` in `tools/all_round.mjs`): the page shows the Low Recoil build with a note. Decide what All-Round should mean for them, or hide the choice there. Done when the user has picked one and the page does it.
 - [ ] **Review All-Round's "no steady enough build" message** (user, 2026-12-30; `id="all-round-result"` in `builder/results.js`), now also shown for the Bizon in Detonation. Is it easy to see and understand, and right when the climb limit is the reason? Done when the user has approved it in all three languages.
 - [ ] **Remove the old solver** (`solver/rust`, built as `solver-old`, and `solver/lean/tests/old.rs`) once the new one has served as the control for a while.

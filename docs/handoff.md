@@ -1,15 +1,15 @@
-# Handoff: the steady kick counts as climb, live (2026-12-30)
+# Handoff: sideways 8, kick 10, All-Round at 38%, live (2026-12-30)
 
 ## State
 
 - **Solver:** `solver/lean` is released, threads kept in the native build, no checkpoints or resume. The old one stays in `solver/rust` (built as `solver-old`) until TODO.md says otherwise. [Principles and numbers](research/2026-12-29-lean-solver-rewrite.md); the worker's report, logs and answers are in `.scratch/lean-solver-20261229/` (local only).
-- **Live site:** source `11db021` (Pages `1ef8449`), verified 2026-12-30. All-Round, 30 s on one core: everything certified in Operations (121 cases, worst 26.4 s) and Detonation (120, worst 23.8 s), both timed with Delta Force running and, for Operations, other solves beside it, so they read high. Warfare not rerun.
+- **Live site:** source `d2382b1` (Pages `d17e91c`), verified 2026-12-30. All-Round on the site engine, game closed: everything certified in Operations and Detonation. Warfare not rerun. [Score and limits](optimization/recoil_generator.md#sideways-8-kick-10-2026-12-30)
 - **Live price Worker:** deployed 2026-12-28 21:32 UTC from `8ff2c9c`; the user keeps it. Refreshes took at most 9 ms of CPU in the first 3 hours (limit 10); the daily history save took up to 27, and asks 12 items a run in place of 45 since the redeploy of 2026-12-29 04:19 UTC.
-- Local copies: `.scratch/rust/rel-5.exe` and `.wasm` are the released solver (`rel-4` is the way back, with the old score), the control for the next change. The `verify_rust` baseline is `rel-5`'s; the `bench_wasm` baselines are still `rel-4`'s ([TODO](../TODO.md)). This release's check logs and sway comparison are in `.scratch/steady-kick-20261230/`.
+- Local copies: `.scratch/rust/rel-6.exe` and `.wasm` are the released solver (`rel-5` is the way back, with the old score), the control for the next change. The `verify_rust` and `bench_wasm` baselines are `rel-6`'s.
 
 ## Next action
 
-Take the `rel-5` site baselines with the game closed. Open work is in [TODO.md](../TODO.md); tight Operations budgets (120,000 to 200,000 for attachments) are the slowest searches left, and the user chose to leave them.
+Open work is in [TODO.md](../TODO.md); tight Operations budgets (120,000 to 200,000 for attachments) are the slowest searches left, and the user chose to leave them.
 
 ## Then
 
