@@ -1,4 +1,4 @@
-export {nativeTimingTargets} from './stat_targets.mjs?v=7386909f8bbf0ef6';
+export {nativeTimingTargets} from './stat_targets.mjs?v=5e7d7a01cc4e47ab';
 
 export function firingTimingChoices(pack, mode, choices) {
   const overrides = pack.combat?.specialFire?.itemOverrides ?? {};
