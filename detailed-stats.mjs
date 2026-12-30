@@ -5,7 +5,7 @@
 // Each entry:
 //   label, unit       display.
 //   direction         'max': the limit is an upper bound (value <= limit); 'min': a lower bound.
-//   path              where the calculator's attribute result (`attributes.mjs?v=b6ebd50386921642` `current`) shows the value; the
+//   path              where the calculator's attribute result (`attributes.mjs?v=09d098185be0f085` `current`) shows the value; the
 //                     builder's stat display reads it there.
 //   value             how the value is computed from a build's native kernel state, as an expression (below).
 //                     tests/detailed_stat_registry.mjs checks it bit for bit against `path` on every weapon.
@@ -32,7 +32,7 @@
 //                                 (the calculator's normalization of `current` by `base`).
 //   ['overrideProduct', field]    the product of (1 + baseStatModifiers[field]) over the applied special-fire
 //                                 overrides, in the kernel's order.
-//   ['recoilSpan', axis, scale]   the 20-shot ADS chart's span on axis 'x' or 'y' (`tools/recoil_span.mjs?v=b6ebd50386921642`), `scale`
+//   ['recoilSpan', axis, scale, shots = 20]   the ADS chart's span over its first shots on axis 'x' or 'y' (`tools/recoil_span.mjs?v=09d098185be0f085`), `scale`
 //                                 being that axis' recoil value; the chart's profile and fire modes come from the
 //                                 build state. The builder's "20-shot ... recoil" rows show this value.
 //
@@ -141,6 +141,10 @@ export const detailedStats = {
     springKick('leftRight', 'H', ['springLeftRight', 'springHorizontal'])),
   springKickVertical: kickStat('Vertical spring kick', 'springKickVertical',
     springKick('up', 'V', ['springUp', 'springVertical'])),
+  // How far each of the first 12 shots pushes the aim up: the mean climb plus the steady upward kick. All-Round limits it (tools/all_round.mjs).
+  upwardJump: {label: 'Upward jump per shot', unit: 'units', direction: 'max', path: ['recoil', 'upwardJump'],
+    value: ['add', ['div', ['recoilSpan', 'y', value('GRecoil_V', num(1)), 12], num(12)], springKick('up', 'V', ['springUp', 'springVertical'])],
+    feeds: {control: 'higher'}, hidden: true},
   breath: {label: 'Breath sway range', unit: '°', direction: 'max', path: ['stability', 'breathRangeDeg'],
     value: value('WeaponAppearanceTable.HoldBreathId.StandBreathFactor',
       ['mul', read('weapon', 'sway', 'baseBreathRangeDegrees'), value('GBreathScale', num(1))]),
@@ -175,7 +179,7 @@ export const limitChoiceIds = () => customChoiceIds().filter(id => detailedStats
 // Stat families, the groups of both stat menus: the client's WeaponMainAttributeTable curving items, plus Weapon.
 export const statFamilies = {
   control: ['vertical', 'horizontal', 'randomKickHorizontal', 'randomKickVertical', 'springKickHorizontal',
-    'springKickVertical', 'gunKickHorizontal', 'gunKickVertical'],
+    'springKickVertical', 'upwardJump', 'gunKickHorizontal', 'gunKickVertical'],
   handling: ['adsTime', 'adsSpeed', 'aimPace', 'snapPace'],
   stability: ['breath', 'movementSway', 'hitCameraSway', 'adsCameraShakeVertical', 'adsCameraShakeHorizontal',
     'hipCameraShakeVertical', 'hipCameraShakeHorizontal', 'hitGunSway'],
@@ -228,7 +232,7 @@ const freeze = value => {
 freeze(detailedStats);
 
 // Pack data an expression reads (`read`): a profile table chosen by one of the build's resolved references, or a
-// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=b6ebd50386921642` P).
+// fixed object. `referenceTargets`: the operation targets that replace the reference, by mode (`kernel.mjs?v=09d098185be0f085` P).
 // `rows`: rows that parts swap in by an attribute's value. `data`: what the source holds, for the user.
 export const detailedStatSources = {
   aiming: {reference: 'aimingProfileId', table: ['handling', 'aimingProfiles'], referenceTargets: {}},
@@ -323,7 +327,7 @@ export function evaluateDetailedStat(pack, expression, context) {
       case 'overrideProduct':
         return context.overrides().reduce((product, {override}) =>
           product * (1 + (Number(override.baseStatModifiers?.[e[1]]) || 0)), 1);
-      case 'recoilSpan': return context.recoilSpan(state, e[1]);
+      case 'recoilSpan': return context.recoilSpan(state, e[1], e[3]);
       default: throw Error('Unknown detailed-stat expression ' + e[0]);
     }
   };

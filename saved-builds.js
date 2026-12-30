@@ -1,5 +1,5 @@
-import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=b6ebd50386921642';
-import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=b6ebd50386921642';
+import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=09d098185be0f085';
+import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=09d098185be0f085';
 // One cookie per build, dfw_s2_<8 hex digits>. Saves from before 2026-12-29 (v1: base64 JSON in chunks, named by a second
 // cookie) are converted when the store opens; one that cannot be converted stays as it is.
 const PREFIX='dfw_s2_',OLD_PREFIX='dfw_saved_v1_';
@@ -9,7 +9,7 @@ const YEAR=365*24*60*60;
 // v3: single/burst recoil (2026-12-22); v4: steeper kick above 0.5, fire rate in pattern and kick (2026-12-25);
 // v5: the steeper kick removed (2026-12-26); v6: sideways kick counts double (2026-12-27);
 // v7: sudden drops in climb count (2026-12-28).
-export const RECOIL_SCORING='perceived-v7';
+export const RECOIL_SCORING='perceived-v8';
 // A one-time note for a Lowest Recoil save made before the current scoring (its weights load as saved), or for a
 // Highest Agility save (removed 2026-12-21: its build loads, its objective does not).
 export function savedScoringNote(build){

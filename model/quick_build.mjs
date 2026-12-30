@@ -1,8 +1,8 @@
 // The quick build of a Lowest Recoil search (user, 2026-12-26; docs/optimization/category_rules.md#quick-build-2026-12-26):
 // the fastest aiming build (`aimPace`: ADS time and ADS movement speed) whose recoil feels about the same as Max's,
-// within the sway the user accepts. The solver bisects the pace (`quick_search`, solver/rust/src/main.rs).
+// within the sway the user accepts. The solver bisects the pace (solver/lean/src/quick.rs).
 // Host-neutral: no Node APIs.
-import {detailedStatValues} from './detailed_stat_values.mjs?v=b6ebd50386921642';
+import {detailedStatValues} from './detailed_stat_values.mjs?v=09d098185be0f085';
 
 // Felt recoil goes with the square root of the loss, so a share of it means the same on every weapon and at every score.
 export const QUICK_FELT_RECOIL = 1.02;

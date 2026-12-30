@@ -3,6 +3,7 @@
 //   gH = (GGunKickH * GGunkickH) / reference          (likewise gV)
 //   H  = gH * ((h.random * R + h.spring * S) + h.constant)    R = GGunkickRandom, S = GGunkickSpring
 //   kick = H * H + V * V, the h coefficients already times KICK_SIDEWAYS_WEIGHT
+//   climb = gV * (v.climb * S)       chart patterns only: the steady upward kick of 19 shots, in chart units
 //
 // Felt form (weapons with a firing-kick profile): the coefficients turn R and S into the registry's unit kicks
 // (builder/detailed-stats.mjs randomKick/springKick) divided by the felt level L, so kick = (2·H/L)² + (V/L)²; the
@@ -19,6 +20,9 @@ export const KICK_FELT_LEVEL = 0.2;
 // Sideways kick against vertical, from in-game AKM pairs (docs/optimization/recoil_generator.md#horizontal-kick-test-2026-12-27).
 // Carried by the coefficients, so the Rust solver gets it with the model.
 export const KICK_SIDEWAYS_WEIGHT = 2;
+// The steady upward kick pushes the aim up with every shot, as the chart's climb does, so a chart pattern counts it there and not as
+// kick (user, 2026-12-30: docs/optimization/recoil_generator.md#steady-kick-as-climb-2026-12-30). Shots after the first of 20.
+const CLIMB_SHOTS = 19;
 export const FIRING_ANIM_TARGET = 'WeaponAppearanceTable.FiringAnimId';
 
 const behaviorOf = pack => pack.handling?.weaponBehaviorProfiles?.[pack.weapon?.references?.weaponBehaviorProfileId];
@@ -56,8 +60,9 @@ export function kickFadeSeconds(pack) {
   return size > 0 ? sum / size : 0;
 }
 
-/** Per-weapon coefficients of the kick score. `stockState` is the kernel state of the stock build. */
-export function kickCoefficients(pack, stockState) {
+/** Per-weapon coefficients of the kick score. `stockState` is the kernel state of the stock build; `chart`: the steady upward kick
+ * counts as climb (`steadyClimb`) instead of kick. */
+export function kickCoefficients(pack, stockState, chart = false) {
   const {reference, fallbacks} = base(pack);
   const own = pack.firingKickProfile?.randomKick ? pack.firingKickProfile : null;
   const value = (target, fallback) => stockState.value(target, fallback);
@@ -65,9 +70,10 @@ export function kickCoefficients(pack, stockState) {
   const constant = {h: gun('GGunKickH', 'GGunkickH'), v: gun('GGunKickV', 'GGunkickV')};
   const sideways = ({random, spring, constant}) => ({random: random * KICK_SIDEWAYS_WEIGHT, spring: spring * KICK_SIDEWAYS_WEIGHT,
     constant: constant * KICK_SIDEWAYS_WEIGHT});
+  const upward = ({random, spring, constant}) => chart ? {random, spring: 0, constant, climb: CLIMB_SHOTS * KICK_FELT_LEVEL * spring} : {random, spring, constant};
   const axes = profile => profile
     ? {h: sideways({...feltAxis(profile, 'yaw', 'randomYaw', 'leftRight', ['springLeftRight', 'springHorizontal']), constant: constant.h}),
-      v: {...feltAxis(profile, 'pitch', 'randomPitch', 'up', ['springUp', 'springVertical']), constant: constant.v}}
+      v: upward({...feltAxis(profile, 'pitch', 'randomPitch', 'up', ['springUp', 'springVertical']), constant: constant.v})}
     : {h: sideways({random: 0, spring: 0, constant: constant.h}), v: {random: 0, spring: 0, constant: constant.v}};
   const c = {form: own ? 'felt' : 'gunkick', reference, fallbacks, ...axes(own)};
   const rows = Object.entries(pack.firingKickRows ?? {});
@@ -97,6 +103,13 @@ export function kickScore(c, value) {
   const h = gH * ((k.h.random * random + k.h.spring * spring) + k.h.constant);
   const v = gV * ((k.v.random * random + k.v.spring * spring) + k.v.constant);
   return h * h + v * v;
+}
+
+/** How far 19 shots' steady upward kick pushes the aim up, in the chart's units; 0 unless the coefficients are a chart pattern's. */
+export function steadyClimb(c, value) {
+  const {climb = 0} = rowCoefficients(c, value).v;
+  const gV = (value('GGunKickV', c.reference) * value('GGunkickV', 1)) / c.reference;
+  return gV * (climb * value('GGunkickSpring', c.fallbacks.spring));
 }
 
 /** The coefficients of every row a box can select (`range` of the row target). */

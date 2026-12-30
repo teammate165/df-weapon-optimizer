@@ -55,20 +55,20 @@ export function recoilPoints(trajectory, profile, stockModes, modes, horizontal,
     : trajectory(profile, horizontal, vertical, false, count);
 }
 
-/** Span of the first 20 chart points on one axis ('x' or 'y'), or undefined without 20 finite points. */
-export function pointSpan(points, axis) {
-  const first = points?.slice(0, recoilSpanShots);
-  if (first?.length !== recoilSpanShots || first.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return undefined;
+/** Span of the first `shots` chart points on one axis ('x' or 'y'), or undefined without that many finite points. */
+export function pointSpan(points, axis, shots = recoilSpanShots) {
+  const first = points?.slice(0, shots);
+  if (first?.length !== shots || first.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return undefined;
   const values = first.map(point => point[axis]);
   return Math.max(0, ...values) - Math.min(0, ...values);
 }
 
 /** The span on one axis of a build state's ADS chart. `stockModes`: the stock build's supported fire modes. */
-export function recoilSpan(pack, state, axis, stockModes, {kernel, trajectory}) {
+export function recoilSpan(pack, state, axis, stockModes, {kernel, trajectory}, shots = recoilSpanShots) {
   const profile = pack.handling?.recoilProfiles?.[state.references?.adsRecoilProfileId];
   if (!profile) return undefined;
   const modes = kernel.n(pack, state.appliedParts, 1).supportedModes;
   const scale = recoilMultiplier(state, modes, axis === 'x' ? 'H' : 'V', kernel);
   const [horizontal, vertical] = axis === 'x' ? [scale, 1] : [1, scale];
-  return pointSpan(recoilPoints(trajectory, profile, stockModes, modes, horizontal, vertical, recoilSpanShots), axis);
+  return pointSpan(recoilPoints(trajectory, profile, stockModes, modes, horizontal, vertical, shots), axis, shots);
 }

@@ -1,13 +1,13 @@
 // The results of a search: the build picker, what each build gains and costs, its parts list, and its preview on the workbench.
-import {budgetBar} from './generate-run.mjs?v=b6ebd50386921642';
-import {majorStatGroups} from './stat-definitions.js?v=b6ebd50386921642';
-import {detailedStats} from './detailed-stats.mjs?v=b6ebd50386921642';
-import {formatDetailed} from './detailed-limits.js?v=b6ebd50386921642';
-import {customStatLabel} from './custom-objective.js?v=b6ebd50386921642';
-import {tuningDisplay,tuningLabel} from './part-labels.js?v=b6ebd50386921642';
-import {$,esc} from './ui/dom.js?v=b6ebd50386921642';
-import {fmt} from './ui/format.js?v=b6ebd50386921642';
-import {t} from './ui/i18n.js?v=b6ebd50386921642';
+import {budgetBar} from './generate-run.mjs?v=09d098185be0f085';
+import {majorStatGroups} from './stat-definitions.js?v=09d098185be0f085';
+import {detailedStats} from './detailed-stats.mjs?v=09d098185be0f085';
+import {formatDetailed} from './detailed-limits.js?v=09d098185be0f085';
+import {customStatLabel} from './custom-objective.js?v=09d098185be0f085';
+import {tuningDisplay,tuningLabel} from './part-labels.js?v=09d098185be0f085';
+import {$,esc} from './ui/dom.js?v=09d098185be0f085';
+import {fmt} from './ui/format.js?v=09d098185be0f085';
+import {t} from './ui/i18n.js?v=09d098185be0f085';
 
 /** `state`: the page's; `redraw()`: its stats and graph; `equip(run,row)` and `save(build,suffix)`: Apply build and Save build. */
 export function createResults({state,evaluate,names,modeName,goalName,slotName,slotRank,mounted,controlsAt,objectiveRequest,status,setGenerateAction,scoreInfo,redraw,equip,save}){
@@ -95,7 +95,7 @@ export function createResults({state,evaluate,names,modeName,goalName,slotName,s
    scoreButton.onmouseenter=explain;scoreButton.onfocus=explain;scoreButton.onclick=explain;scoreButton.onmouseleave=hide;scoreButton.onblur=hide;}
   if(state.tab==='optimizer')previewSolution(run,row);
   renderGains();
-  if($('save-result-build'))$('save-result-build').onclick=()=>save({weapon_id:run.weapon_id,mode:run.mode,config:structuredClone(row.config),tunes:structuredClone(row.tunes),shot_count:run.request?.shot_count??20,locked_slots:run.request?.locked_slots??(run.request?.fixed??[]).map(f=>f.slotPath),...objectiveRequest(run.request??run)},solutionName(row));
+  if($('save-result-build'))$('save-result-build').onclick=()=>save(...shown());
  }
 
  // What the build gains and gives up: Performance's points. The rows are there before the numbers, so nothing below them moves.
@@ -119,7 +119,13 @@ export function createResults({state,evaluate,names,modeName,goalName,slotName,s
    return `<li class="${changed?'changed':''}"><span>${esc(slots.has(slotPath)?slotName(slots.get(slotPath)):'')}</span><strong>${esc(names.short(itemId))}</strong>${tuning?`<small>${esc(tuning)}</small>`:''}</li>`;
   }).join('')||`<li>${esc(t('The stock gun, with no attachments.'))}</li>`;
  }
+ /** The found build on screen and its label, or null while the gun shown is the equipped one. */
+ function shown(){
+  const run=state.results,row=run?.results[state.resultIndex];
+  if(state.tab!=='optimizer'||row?.status!=='best_found')return null;
+  return [{weapon_id:run.weapon_id,mode:run.mode,config:structuredClone(row.config),tunes:structuredClone(row.tunes),shot_count:run.request?.shot_count??20,locked_slots:run.request?.locked_slots??(run.request?.fixed??[]).map(f=>f.slotPath),...objectiveRequest(run.request??run)},solutionName(row)];
+ }
  /** Drops the previews, also one still loading. */
  function forget(){solutionPreviewSerial++;solutionPreviewCache.clear();state.solutionPreview=null;state.solutionPreviewLoading=false;}
- return {render,forget};
+ return {render,forget,shown};
 }
