@@ -18,7 +18,7 @@ Known gaps left by finished items:
 
 ## Next
 
-- [ ] **Ship the steady kick as climb** (user, 2026-12-30: fix bounce in the felt recoil score, not in All-Round). The steady upward kick counts as climb, sideways weight 8 to 6, no fast-fire penalty, All-Round's limit 39% on the new scale. On `source` since 2026-12-30 with the climb limit, played ([evidence](docs/optimization/recoil_generator.md#steady-kick-as-climb-2026-12-30)). Done when it is live.
+- [ ] **Take the site speed baselines of `rel-5`** (2026-12-30: refused while Delta Force runs). With the game closed: `node tools/bench_wasm.mjs --accept`, then with `--all-round`, then with `--all-round --mode bd` (never had one).
 - [ ] **Revisit All-Round for the guns it leaves out** (user, 2026-12-30). Bolt actions and the bow get no All-Round build (`allRoundTries` in `tools/all_round.mjs`): the page shows the Low Recoil build with a note. Decide what All-Round should mean for them, or hide the choice there. Done when the user has picked one and the page does it.
 - [ ] **Review All-Round's "no steady enough build" message** (user, 2026-12-30; `id="all-round-result"` in `builder/results.js`), now also shown for the Bizon in Detonation. Is it easy to see and understand, and right when the climb limit is the reason? Done when the user has approved it in all three languages.
 - [ ] **Remove the old solver** (`solver/rust`, built as `solver-old`, and `solver/lean/tests/old.rs`) once the new one has served as the control for a while.
@@ -33,6 +33,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Steady kick counts as climb** (user; released 2026-12-30): bounce is fixed in the felt recoil score; All-Round allows 39% and limits the opening climb; the sight can be ruled out; Saved builds saves the build on screen. [Rule and tests](docs/optimization/recoil_generator.md#steady-kick-as-climb-2026-12-30)
 - [x] **Lean solver rewrite** (user; released 2026-12-29): 1,158 recorded questions, 0 different, 0 lost; All-Round on the site engine 295 s in place of 334. [Principles, numbers](docs/research/2026-12-29-lean-solver-rewrite.md)
 - [x] **Warnings before a search, card pictures** (user; released 2026-12-29): picks over the budget, a magazine size a kept slot rules out, plain words when no build fits; attachment cards show the game's own pictures.
 - [x] **Weapon pictures from the game client** (user; released 2026-12-29): every gun and part, slot icons and the mannequin come from the client's models, nothing from dfttk.com. [How](docs/builder/weapon_composition.md)
