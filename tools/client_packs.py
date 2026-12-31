@@ -297,8 +297,6 @@ def build_pack(weapon_id):
             parts[item]['tuneIds'].append(tuning)
             tunes[tuning] = {**{k: copy.deepcopy(tune[k]) for k in ('sliderType', 'meshType', 'range', 'labels')}, 'functions': [],
                              'availability': availability(tune, notches.get(f'{item}:{index}', {}))}
-            if item in extra.get('untunable', ()):  # the game offers no calibration for it, whatever its TuneIds say
-                tunes[tuning]['availability']['default']['enabled'] = False
             for n, function in enumerate(tune['functions']):
                 curve = f'{tuning}:curve:{n}'
                 curves[curve] = {'points': copy.deepcopy(function['points'])}

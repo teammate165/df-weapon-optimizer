@@ -415,6 +415,46 @@ const tileLayout = () => {
     await page.keyboard.press('Escape');
     checks.push('WASM result saves to the cookie library');
 
+    // A code for the found build. The stub answers as the API does: the build it got, plus the built-in parts of its empty slots.
+    const codeMap = JSON.parse(require('node:fs').readFileSync('data/deltaforceapi_map.json', 'utf8'));
+    let codeFails = false;
+    await page.route('**/build', route => {
+      const headers = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'};
+      if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+      if (codeFails) return route.fulfill({status: 502, headers, json: {error: 'DeltaForceAPI could not make a code for this build.'}});
+      const {config, region} = route.request().postDataJSON(), used = config.guests.map(part => part.socketId);
+      const empty = Object.keys({...codeMap.sockets[codeMap.items[config.itemId]], ...codeMap.socketsAny}).filter(id => !used.includes(id));
+      config.guests.push(...empty.map(socketId => ({itemId: 'built-in', socketId})));
+      return route.fulfill({headers, json: {sharingCode: `Gun-Operations-${region.toUpperCase()}`, weaponBuildConfig: config}});
+    });
+    await page.click('#get-build-code');
+    await page.selectOption('#code-region', 'global');
+    await page.click('#get-code-form button[type=submit]');
+    await page.waitForSelector('#made-code:not([hidden])');
+    assert.equal(await page.inputValue('#made-code-text'), 'Gun-Operations-GLOBAL');
+    await page.selectOption('#code-region', 'garena');
+    assert(await page.isHidden('#made-code'), 'a code of the other server is taken away');
+    codeFails = true;
+    await page.click('#get-code-form button[type=submit]');
+    await page.waitForFunction(() => /could not make a code/.test(document.querySelector('#get-code-status').textContent));
+    await page.keyboard.press('Escape');
+    // A save gets a code by itself; one that failed offers to try again; the same build is not asked for twice.
+    await page.click('#save-result-build');
+    await page.fill('#save-build-name', 'Coded'); await page.click('#save-build');
+    await page.waitForFunction(() => /^No code for Coded/.test(document.querySelector('#saved-build-status').textContent));
+    codeFails = false;
+    await page.click('[data-make-code]:enabled');
+    await page.waitForSelector('[data-copy-code]');
+    assert.equal(await page.getAttribute('[data-copy-code]', 'title'), 'Gun-Operations-GARENA');
+    codeFails = true;
+    await page.click('[data-delete-build]');
+    await page.click('#save-build');
+    await page.waitForSelector('[data-copy-code]');
+    await page.click('[data-delete-build]');
+    await page.keyboard.press('Escape');
+    await page.unroute('**/build');
+    checks.push('get code: per server, cleared on a server change, errors in the dialog');
+
     // Build-code import (the Worker's /build is stubbed with a recorded reply) and the Legacy toggle,
     // on a page whose live prices fail to load, so the built-in prices stand in.
     const fixture = require('./fixtures/an94_build_code.json');

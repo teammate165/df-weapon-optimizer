@@ -86,6 +86,13 @@ assert.match(savedScoringNote({...stamped,recoil_scoring:'kick-felt-v1'}),/earli
 assert.equal(optimizerStore.read(optimizerStore.save(passBuild,'Agility').id).build.recoil_scoring,undefined);
 assert.match(savedScoringNote({...passBuild}),/Saved with Highest Agility, which was removed; not rescored\./);
 assert.equal(savedScoringNote(simpler),'');
+// An in-game code is kept with its save, and goes when the build is replaced.
+const coded=optimizerStore.save(exactBuild,'Coded'),code={region:'global',text:'AN-94 Assault Rifle-Operations-6M6JFB407BHG7VECLTQNF'};
+optimizerStore.addCode(coded,code);
+assert.deepEqual(optimizerStore.read(coded.id),{...coded,code});
+optimizerStore.addCode({...coded,updated_at:'2020-01-01T00:00:00.000Z'},{...code,text:'late'});
+assert.equal(optimizerStore.read(coded.id).code.text,code.text,'a code made for an older copy is dropped');
+assert.equal(optimizerStore.save(simpler,'Coded',coded.id).code,undefined);
 // Saves the released site wrote before 2026-12-29 load unchanged, and take less room once converted.
 const v1=JSON.parse(readFileSync(new URL('./fixtures/saved_builds_v1.json',import.meta.url),'utf8'));
 const oldCookies=()=>{const jar=new BrowserCookies();for(const [key,value] of Object.entries(v1.cookies))jar.data.set(key,value);return jar;};

@@ -2170,7 +2170,7 @@ dialog::backdrop {
   color: var(--muted);
   font-size: 12px;
 }
-:is(#save-build-form,#import-code-form) label {
+:is(#save-build-form,#import-code-form,#get-code-form,#made-code) label {
   display: block;
   margin-bottom: 5px;
   color: var(--muted);
@@ -2179,8 +2179,18 @@ dialog::backdrop {
   display: flex;
   gap: 7px;
 }
-.save-build-fields input {
+.save-build-fields :is(input,select) {
   flex: 1;
+}
+.saved-code-region {
+  display: flex;
+  align-items: center;
+  margin-top: 10px;
+  color: var(--muted);
+  gap: 8px;
+}
+#made-code {
+  margin-top: 12px;
 }
 #saved-build-list {
   display: flex;

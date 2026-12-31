@@ -636,6 +636,7 @@ const checks = {
     const open = async ({viewport = {width: 1440, height: 900}, prepare, ...options} = {}) => {
       const context = await browser.newContext({viewport, ...options});
       contexts.push(context);
+      await context.route('**/build', route => route.abort());  // A save asks the live Worker for a code.
       await prepare?.(context);
       const {page, errors: seen} = await openWorkshop({newPage: () => context.newPage()}, url, viewport);
       errors.push(seen);

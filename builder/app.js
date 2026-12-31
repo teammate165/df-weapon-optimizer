@@ -5,7 +5,7 @@ import {createGunWindow} from './gun-window.js';
 import {imageLoaded,prepareImageCache} from './image-loading.js';
 import {createResults} from './results.js';
 import {createSavedBuildsWindow} from './saved-builds-window.js';
-import {decodeBuildCode,parseBuildCode} from './build-code.js';
+import {createBuildCode,decodeBuildCode,parseBuildCode} from './build-code.js';
 import {partIcons,slotIcons} from './assets/slot-icons.js';
 import {portraits} from './assets/portraits.js';
 import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js';
@@ -815,7 +815,7 @@ const resultPanel=createResults({state,evaluate:request=>api('evaluate',request)
   state.appliedObjective=objectiveRequest(run.request??run);
   state.config=structuredClone(row.config);state.tunes=structuredClone(row.tunes);tab('builder');evaluate().then(()=>status(t('Build equipped.')));pane('weapon');
  },
- save:(...build)=>showSavedBuilds(...build)});
+ save:(...build)=>showSavedBuilds(...build),getCode:build=>openGetCode(build)});
 function showAccuracyInfo(button,objective){
  if(objective.preset==='custom'){
   const list=objective.objective.map(({stat,direction})=>`${customStatLabel(stat)} (${t(direction==='lower'?'Lower':'Higher')})`).join(', ')||t('Add at least one stat to the priority list.');
@@ -836,7 +836,7 @@ window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('sc
 createGunWindow({weapons:()=>state.catalog.weapons,name,portrait:id=>portrait(id,'GUN',undefined,false),choose:id=>{$('weapon').value=id;evaluate({reset:true});}});
 $('mode').onchange=()=>evaluate({reset:true});$('reset').onclick=()=>evaluate({reset:true});$('shots').onchange=()=>evaluate();$('view').onchange=drawGraph;
 
-const showSavedBuilds=createSavedBuildsWindow({name,modeName,current:()=>resultPanel.shown()??[{...equippedRequest(),locked_slots:[...state.locks]}],apply:applyBuild,setBusy,status});
+const showSavedBuilds=createSavedBuildsWindow({name,modeName,current:()=>resultPanel.shown()??[{...equippedRequest(),locked_slots:[...state.locks]}],apply:applyBuild,makeCode,copy:copyCode,setBusy,status});
 async function applyBuild(build,mismatch){
   // Builds saved or shared before a seasonal part left the game still load, with legacy attachments allowed.
   if(build.config.some(c=>state.catalog.legacy?.includes(c.itemId)))$('allow-legacy').checked=true;
@@ -871,12 +871,46 @@ $('allow-legacy').onchange=()=>{
  }
  evaluate();
 };
+let codeBuild=null;
+const mapUrl=new URL('./data/deltaforceapi_map.json',location.href);
+const madeCodes=new Map();  // One request per build and server.
+const codeRegion=()=>recall('code-region')==='global'?'global':'garena';
+function showCodeRegion(){$('code-region').value=$('saved-code-region').value=codeRegion();}
+showCodeRegion();
+function makeCode(build,region=codeRegion()){
+ const key=JSON.stringify([region,build.weapon_id,build.config,build.tunes]);
+ if(!madeCodes.has(key)){
+  const made=(async()=>{
+   const model=await api('evaluate',{...build,...legacyFlag()}),{mounted}=model.build;
+   if(build.config.some(c=>!mounted.some(m=>m.slotPath===c.slotPath&&m.itemId===c.itemId)))throw Error('DeltaForceAPI could not make a code for this build.');
+   return {region,text:await createBuildCode({weapon_id:build.weapon_id,mounted,tunes:model.tunes},region,{mapUrl})};
+  })();
+  madeCodes.set(key,made);made.catch(()=>madeCodes.delete(key));
+ }
+ return madeCodes.get(key);
+}
+async function copyCode(text,note){
+ try{await navigator.clipboard.writeText(text);note.textContent=t('Copied.');return true;}catch{note.textContent=t('The browser blocked copying: {code}',{code:text});return false;}
+}
+function clearCode(){$('made-code').hidden=true;$('get-code-status').textContent='';}
+function openGetCode(build){codeBuild=build;clearCode();openDialog($('get-code-dialog'));}
+for(const id of ['code-region','saved-code-region'])$(id).onchange=()=>{remember('code-region',$(id).value);showCodeRegion();clearCode();};
+$('get-code-form').onsubmit=async event=>{
+ event.preventDefault();
+ const build=codeBuild,region=$('code-region').value,button=event.submitter,current=()=>codeBuild===build&&$('code-region').value===region;
+ clearCode();$('get-code-status').textContent=t('Creating the code…');button.disabled=true;
+ try{
+  const {text}=await makeCode(build,region);
+  if(current()){$('made-code-text').value=text;$('made-code').hidden=false;$('get-code-status').textContent='';}
+ }catch(error){if(current())$('get-code-status').textContent=t(error.message);}finally{button.disabled=false;}
+};
+$('copy-code').onclick=async()=>{if(!await copyCode($('made-code-text').value,$('get-code-status')))$('made-code-text').select();};
 $('open-import-code').onclick=()=>{$('import-code-status').textContent='';openDialog($('import-code-dialog'));$('import-code').focus();};
 $('import-code-form').onsubmit=async event=>{
  event.preventDefault();setBusy(true);$('import-code-status').textContent=t('Reading the build code…');
  try{
   const {code,label,mode}=parseBuildCode($('import-code').value);
-  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json',location.href)});
+  const decoded=await decodeBuildCode(code,{mapUrl});
   await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},t('The Workshop could not mount every part of this build.'));
   $('import-code-dialog').close();$('import-code').value='';
   status(t('Imported {code} in {mode}.',{code,mode:modeName($('mode').value)})+(label&&!mode?' '+t('The mode "{mode}" is not known here, so the current one was kept.',{mode:label}):''));

@@ -80,6 +80,20 @@ class DeltaForceApiMapTests(unittest.TestCase):
         amap = json.loads((ROOT / 'data/deltaforceapi_map.json').read_text('utf-8'))
         self.assertEqual(amap['builtInSockets'], build_deltaforceapi_map.built_in_sockets(set(amap['items'].values())))
 
+    def test_built_in_slots_that_carry_attachments_are_mapped(self):
+        """The AUG's top rail: without its slot, codes with a sight on it neither import nor get made (2026-12-31)."""
+        amap = json.loads((ROOT / 'data/deltaforceapi_map.json').read_text('utf-8'))
+        mapped, numbers, missing = set(amap['items'].values()), set(amap['socketsAny'].values()), set()
+        for w in builder_server.catalog()['weapons']:
+            providers = builder_server.pack(w['id'])['assembly']['socketProviders']
+            for host, provider in providers.items():
+                for s in provider['sockets']:
+                    carries = any(mapped & set(child['optionItemIds']) for i in s['optionItemIds'] if i not in mapped
+                                  for child in providers.get(i, {}).get('sockets', []))
+                    if carries and s['socketId'] not in numbers | set(amap['sockets'].get(host, {}).values()):
+                        missing.add((host, s['socketId']))
+        self.assertEqual(sorted(missing), [])
+
     def test_changed_slots_reports_lost_and_moved_slots(self):
         old = {'sockets': {'w': {'a': 1, 'b': 2, 'c': 3}}, 'socketsAny': {'a': 1}}
         new = {'sockets': {'w': {'b': 9}}, 'socketsAny': {'a': 1}}

@@ -2,6 +2,7 @@
 // The API key never reaches the browser; the API also sends no CORS headers, so the page can't call it directly.
 //
 //   POST /build        {code}  -> {weaponBuildConfig}           (GetWeaponBuild)
+//                      {config, region: 'garena' | 'global'} -> {sharingCode, weaponBuildConfig}: a new code for that server
 //   GET  /prices.json          -> {updated_at, region, prices: {catalogId: average of the last hour's trades}}
 //   GET  /status.json          -> the last price run: {finished_at, items, priced, failed: {catalogId: reason},
 //                                 history: {date, ok, saved: last saved day, from, to, failed: count}}
@@ -29,7 +30,10 @@ export async function callApi(env, method, body) {
     body: JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(Error(data.message || `DeltaForceAPI ${response.status}`), {status: response.status});
+  if (!response.ok) {
+    const reasons = (data.details ?? []).flatMap(d => d.debug?.fieldViolations ?? []).map(v => `${v.field}: ${v.description}`);
+    throw Object.assign(Error([data.message || `DeltaForceAPI ${response.status}`, ...reasons].join('; ')), {status: response.status});
+  }
   return data;
 }
 
@@ -41,6 +45,33 @@ function cors(request, env) {
 
 const log = (event, fields) => console.log(JSON.stringify({event, ...fields}));
 const json = (body, status, headers) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json', ...headers}});
+
+const REGIONS = {garena: 'REGION_GARENA', global: 'REGION_GLOBAL'};
+
+/** A code belongs to one server, and its text does not say which: ask Garena, then Global. */
+async function decode(env, sharingCode) {
+  try {
+    return await callApi(env, 'GetWeaponBuild', {sharingCode, region: REGIONS.garena});
+  } catch (error) {
+    if (error.status !== 400 && error.status !== 404) throw error;
+    return callApi(env, 'GetWeaponBuild', {sharingCode, region: REGIONS.global});
+  }
+}
+
+async function encode(env, {config, region}, headers) {
+  if (!Object.hasOwn(REGIONS, region) || typeof config?.itemId !== 'string' || JSON.stringify(config).length > 20000) {
+    log('build-refused', {status: 400, reason: 'malformed build'});
+    return json({error: 'This build could not be read.'}, 400, headers);
+  }
+  try {
+    const {sharingCode, weaponBuildConfig} = await callApi(env, 'GetWeaponBuild', {weaponBuildConfig: config, region: REGIONS[region]});
+    return json({sharingCode, weaponBuildConfig}, 200, headers);
+  } catch (error) {
+    log('encode-failed', {status: 502, apiStatus: error.status ?? null, region, weapon: config.itemId, message: error.message});
+    // 400 and 500 come back for the same build every time; 429 and gateway errors pass.
+    return json({error: [400, 500].includes(error.status) ? 'DeltaForceAPI could not make a code for this build.' : 'The build service is unavailable; try again later.'}, 502, headers);
+  }
+}
 
 export async function handleRequest(request, env) {
   const url = new URL(request.url), headers = cors(request, env);
@@ -77,13 +108,14 @@ export async function handleRequest(request, env) {
       return json({error: 'Too many build codes; wait a minute and try again.'}, 429, headers);
     }
   }
-  const {code} = await request.json().catch(() => ({}));
+  const body = await request.json().catch(() => null) ?? {}, {code} = body;
+  if (body.config) return encode(env, body, headers);
   if (typeof code !== 'string' || !/^[A-Z0-9]{10,40}$/.test(code)) {
     log('build-refused', {status: 400, reason: 'malformed code'});
     return json({error: 'Paste the build code exactly as the game shows it.'}, 400, headers);
   }
   try {
-    const {weaponBuildConfig} = await callApi(env, 'GetWeaponBuild', {sharingCode: code});
+    const {weaponBuildConfig} = await decode(env, code);
     return json({weaponBuildConfig}, 200, headers);
   } catch (error) {
     const status = error.status === 400 || error.status === 404 ? 400 : 502;

@@ -22,7 +22,13 @@ globalThis.fetch = async (url, init) => {
   }
   const body = JSON.parse(init.body);
   if (allowed-- <= 0) return Response.json({message: 'slow down'}, {status: 429});
-  if (url.endsWith('GetWeaponBuild')) return Response.json({weaponBuildConfig: {itemId: body.sharingCode}});
+  if (url.endsWith('GetWeaponBuild')) {
+    if (!body.region) return Response.json({message: 'region: cannot be blank'}, {status: 400});
+    if (body.weaponBuildConfig?.itemId === 'broken') return Response.json({message: 'internal server error'}, {status: 500});
+    if (body.weaponBuildConfig) return Response.json({sharingCode: `code-${body.region}`, weaponBuildConfig: body.weaponBuildConfig, id: 'x'});
+    if (body.sharingCode.startsWith('GLOBAL') && body.region !== 'REGION_GLOBAL') return Response.json({message: 'invalid argument'}, {status: 400});
+    return Response.json({weaponBuildConfig: {itemId: body.sharingCode}});
+  }
   if (url.endsWith('Series')) {
     if (body.itemId === blip) { blip = null; return Response.json({message: 'blip'}, {status: 502}); }
     if (seriesDown) return Response.json({message: 'down'}, {status: 503});
@@ -149,6 +155,12 @@ assert.equal((await post('6M6JFB407BHG7VECLTQNF', 'https://evil')).status, 403);
 assert.equal((await post('bad code!')).status, 400);
 assert.ok(!JSON.stringify(logs).includes('6M6JFB407BHG7VECLTQNF'), 'build codes stay out of the logs');
 assert.deepEqual(logs.filter(l => l.event === 'build-refused').map(l => l.status), [403, 400]);
+assert.equal((await post('GLOBAL407BHG7VECLTQNF')).status, 200, 'a code of the Global server is found too');
+const create = body => handleRequest(new Request('https://w/build', {method: 'POST', headers: {Origin: 'https://site'}, body: JSON.stringify(body)}), env);
+assert.deepEqual(await (await create({config: {itemId: 'gun'}, region: 'global'})).json(), {sharingCode: 'code-REGION_GLOBAL', weaponBuildConfig: {itemId: 'gun'}});
+assert.equal((await create({config: {itemId: 'gun'}, region: 'cn'})).status, 400);
+assert.equal((await create({config: {itemId: 'x'.repeat(20001)}, region: 'garena'})).status, 400);
+assert.equal((await create({config: {itemId: 'broken'}, region: 'garena'})).status, 502);
 const priced = await handleRequest(new Request('https://w/prices.json', {headers: {Origin: 'https://site'}}), env);
 assert.equal(priced.headers.get('Access-Control-Allow-Origin'), 'https://site');
 process.stdout.write('dfapi_worker: ok\n');

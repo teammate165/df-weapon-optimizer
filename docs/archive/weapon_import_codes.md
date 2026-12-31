@@ -8,6 +8,12 @@ Investigated 2026-11-13. No actual-client import, publication, calibration round
 
 `GetWeaponBuild` with a `weaponBuildConfig` returns a new `sharingCode`: two M4A1 builds got codes whose time field is that day, and decoding the second returned the same stock and both slider values (possibly from the API's cache). The user's Garena game rejected the second code as invalid, then two more made the same day (one stock with no slider values, the same with both sliders at 10), while an official Garena code pasted the same way loaded. So neither copying nor slider values explain it. The request has no region field, while the API decodes official codes of both the Global and Garena lists. Likely cause, not tested on a Global client: the API creates codes on the Global server only. Export stays blocked for Garena until a code made this way loads there. The API also refuses configs holding hidden default parts: send only the selected parts.
 
+Update 2026-12-31: every `GetWeaponBuild` call now needs `region` (`REGION_GARENA` or `REGION_GLOBAL`), decoding included, though the published spec does not list it. The result's **Get code** button uses it (`createBuildCode` in `builder/build-code.js`): it reads the ids of built-in parts that carry attachments from the API's first answer, and shows a code only when the answer holds the same attachments and sliders. A Garena code loaded in the user's game the same day. A saved build gets a code too, kept with it. Known limits, all on the API's side:
+
+- Codes always say "Operations"; the API takes no mode.
+- AN-94 and Compound Bow fail with HTTP 500, even bare, and AN-94 codes no longer decode.
+- It refuses some attachments our client data allows: FS-12 magazines, and some lights and panels on the built-in handguards of CAR-15, SG552 and MDR.
+
 ## Integration conclusion
 
 No verified offline encoder from arbitrary attachments/tuning to working game codes was found. The official website copies supplied codes and retrieves published schemes by a separate catalog ID. Known official codes can supply attachment layouts, but the fetched records omit calibration. Arbitrary-code resolution and generation remain unsupported by the inspected evidence. Decimal acceptance in the game remains unverified.

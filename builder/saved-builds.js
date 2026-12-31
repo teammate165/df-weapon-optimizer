@@ -25,23 +25,24 @@ const fromCookie=text=>JSON.parse(decodeURIComponent(text.replaceAll("'",'"').re
 const packId=id=>String(Number(id))===id?Number(id):id;
 const tunePrefix=item=>`authoring:part:${item}:tune:`;
 const OPTIONS={p:'preset',k:'recoil_scoring',w:'weights',a:'objective_weights',f:'firing',j:'objective',r:'all_round',s:'search_method',n:'passes'};
-function pack({name,updated_at,build}){
+function pack({name,updated_at,build,code}){
  const items=Object.fromEntries(build.config.map(c=>[c.slotPath,c.itemId]));
  // A calibration id repeats its part's id: '-' stands for that prefix, '=' marks an id kept whole.
  const tunes=Object.entries(build.tunes).map(([slot,values])=>[slot,...Object.entries(values).flatMap(([id,value])=>{
   const prefix=tunePrefix(items[slot]);return [id.startsWith(prefix)?`-${id.slice(prefix.length)}`:`=${id}`,value];})]);
  const options=Object.entries(OPTIONS).filter(([,key])=>build[key]!==undefined).map(([short,key])=>[short,build[key]]);
+ if(code)options.push(['c',[code.region,code.text]]);
  return toCookie([name,Date.parse(updated_at),packId(build.weapon_id),build.mode,build.shot_count,build.config.flatMap(c=>[c.slotPath,packId(c.itemId)]),tunes,build.locked_slots,Object.fromEntries(options)]);
 }
 function unpack(text){
- const [name,updated,weapon,mode,shot_count,parts,tunes,locked_slots,options]=fromCookie(text);
+ const [name,updated,weapon,mode,shot_count,parts,tunes,locked_slots,{c:code,...options}]=fromCookie(text);
  if(typeof name!=='string'||!name.trim()||name.length>80)throw Error();
  const config=Array.from({length:parts.length/2},(_,i)=>({slotPath:parts[2*i],itemId:String(parts[2*i+1])})),items=Object.fromEntries(config.map(c=>[c.slotPath,c.itemId]));
  const build={weapon_id:String(weapon),mode,config,tunes:Object.fromEntries(tunes.map(([slot,...values])=>[slot,Object.fromEntries(Array.from({length:values.length/2},(_,i)=>{
    const id=values[2*i];return [(id[0]==='-'?tunePrefix(items[slot]):'')+id.slice(1),values[2*i+1]];}))])),
   shot_count,locked_slots,...Object.fromEntries(Object.entries(options).map(([short,value])=>[OPTIONS[short],value]))};
  validate(build);
- return {name,updated_at:new Date(updated).toISOString(),build};
+ return {name,updated_at:new Date(updated).toISOString(),build,...(code?{code:{region:String(code[0]),text:String(code[1])}}:{})};
 }
 function decode(value){
  const raw=atob(value.replaceAll('-','+').replaceAll('_','/'));
@@ -114,12 +115,19 @@ export function createSavedBuildStore({document:doc=globalThis.document,secure=g
   // Replacing a save still in the old format: the new copy first, then the old one goes.
   if(isOld(id)){const fresh=save(build,name);remove(id);return fresh;}
   const {recoil_scoring:_,...rest}=build;
-  const text=pack({name,updated_at:new Date().toISOString(),build:{...rest,...(build.preset==='recoil'?{recoil_scoring:RECOIL_SCORING}:{})}});
+  put(id,pack({name,updated_at:new Date().toISOString(),build:{...rest,...(build.preset==='recoil'?{recoil_scoring:RECOIL_SCORING}:{})}}));
+  return read(id);
+ }
+ function put(id,text){
   if(PREFIX.length+id.length+text.length>MAX_COOKIE)throw Error('This build is too large for cookie storage. Download the JSON instead.');
   const old=jar().get(PREFIX+id),room=old===undefined?PREFIX.length+id.length+2:-old.length;
   if(usage()+room+text.length>MAX_STORAGE||old===undefined&&owned().length>=MAX_BUILDS)throw Error('Cookie storage is full. Delete a saved build or download the JSON instead.');
   store(id,text);
-  return read(id);
+ }
+ /** Keeps an in-game code with a save, unless that save was replaced since. */
+ function addCode({id,updated_at},code){
+  const {id:_,error,...saved}=read(id);
+  if(saved.updated_at===updated_at)put(id,pack({...saved,code}));
  }
  function remove(id){
   checkId(id);
@@ -137,5 +145,5 @@ export function createSavedBuildStore({document:doc=globalThis.document,secure=g
   if(taken===undefined)store(fresh,text);
   remove(id);
  }catch{/* The old copy still loads. */}
- return {list,read,save,remove,usage,capacity:MAX_STORAGE};
+ return {list,read,save,addCode,remove,usage,capacity:MAX_STORAGE};
 }

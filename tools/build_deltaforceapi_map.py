@@ -43,6 +43,14 @@ NOT_PRICED = {
 SIDES = {'Upper Rail': 17, 'Lower Rail': 18, 'Left Rail': 19, 'Right Rail': 20,
          'Upper Patch': 32, 'Lower Patch': 33, 'Left Patch': 34, 'Right Patch': 35}
 
+# Slot types that hold only built-in parts, so no shared part can pair them. Read off the 9 guns that have them (2026-12-31).
+BUILT_IN_SLOTS = {
+    '019f7881-8a54-72a1-92f6-62ed7dba82d6': 21,  # Mount: AUG, VSS, Desert Eagle
+    '019f7881-8a54-7393-99e3-01fc2950916b': 65,  # Handguard: ASh-12, M249
+    '019f7881-8a54-79a1-896b-5d085c3dc573': 69,  # Riser Optic: MP7, PKM
+    '019f7881-8a54-706f-b042-aab46db1a3ca': 72,  # Barrel: QJB201, 93R
+}
+
 
 def norm(text):
     return re.sub(r'[^a-z]', '', text.lower())
@@ -189,7 +197,7 @@ def main():
     for host_map in sockets.values():
         for sid, n in host_map.items():
             votes[sid][n] += 1
-    sockets_any = {sid: c.most_common(1)[0][0] for sid, c in votes.items()}
+    sockets_any = BUILT_IN_SLOTS | {sid: c.most_common(1)[0][0] for sid, c in votes.items()}
     # A slot only a bundled part has gets no vote (the rear grip of the PKM's bullpup handguard): ask for that part.
     lone = {aid: cid for aid, cid in internal.items()
             if any(opts & mapped and number not in sockets_any.values() for number, opts in sockets_by_host.get(cid, {}).items())}
