@@ -1,29 +1,29 @@
-import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost} from './generate-run.mjs?v=cecb91cc788e6152';
-import {createClient} from './deployment.js?v=cecb91cc788e6152';
-import {createFindBuild} from './find-build.js?v=cecb91cc788e6152';
-import {createGunWindow} from './gun-window.js?v=cecb91cc788e6152';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=cecb91cc788e6152';
-import {createResults} from './results.js?v=cecb91cc788e6152';
-import {createSavedBuildsWindow} from './saved-builds-window.js?v=cecb91cc788e6152';
-import {decodeBuildCode,parseBuildCode} from './build-code.js?v=cecb91cc788e6152';
-import {partIcons,slotIcons} from './assets/slot-icons.js?v=cecb91cc788e6152';
-import {portraits} from './assets/portraits.js?v=cecb91cc788e6152';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=cecb91cc788e6152';
-import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=cecb91cc788e6152';
-import {createStatResponseView} from './stat-response-view.js?v=cecb91cc788e6152';
-import {createRecoilChart} from './recoil-chart.js?v=cecb91cc788e6152';
-import {createWeaponImage} from './weapon-layers.js?v=cecb91cc788e6152';
-import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=cecb91cc788e6152';
-import {familyConflict} from './detailed-stats.mjs?v=cecb91cc788e6152';
-import {createDetailedLimits} from './detailed-limits.js?v=cecb91cc788e6152';
-import {createCustomObjective,customStatLabel} from './custom-objective.js?v=cecb91cc788e6152';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=cecb91cc788e6152';
-import {fmt,plural,signed,rateRange} from './ui/format.js?v=cecb91cc788e6152';
-import {firstLanguage,gameName,language,languages,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=cecb91cc788e6152';
-import {recall,remember} from './ui/store.js?v=cecb91cc788e6152';
-import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=cecb91cc788e6152';
-import {initDialogs,openDialog} from './ui/dialog.js?v=cecb91cc788e6152';
-import {createPopover} from './ui/popover.js?v=cecb91cc788e6152';
+import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost} from './generate-run.mjs?v=90aa25cd262d3159';
+import {createClient} from './deployment.js?v=90aa25cd262d3159';
+import {createFindBuild} from './find-build.js?v=90aa25cd262d3159';
+import {createGunWindow} from './gun-window.js?v=90aa25cd262d3159';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=90aa25cd262d3159';
+import {createResults} from './results.js?v=90aa25cd262d3159';
+import {createSavedBuildsWindow} from './saved-builds-window.js?v=90aa25cd262d3159';
+import {createBuildCode,decodeBuildCode,parseBuildCode} from './build-code.js?v=90aa25cd262d3159';
+import {partIcons,slotIcons} from './assets/slot-icons.js?v=90aa25cd262d3159';
+import {portraits} from './assets/portraits.js?v=90aa25cd262d3159';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=90aa25cd262d3159';
+import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=90aa25cd262d3159';
+import {createStatResponseView} from './stat-response-view.js?v=90aa25cd262d3159';
+import {createRecoilChart} from './recoil-chart.js?v=90aa25cd262d3159';
+import {createWeaponImage} from './weapon-layers.js?v=90aa25cd262d3159';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=90aa25cd262d3159';
+import {familyConflict} from './detailed-stats.mjs?v=90aa25cd262d3159';
+import {createDetailedLimits} from './detailed-limits.js?v=90aa25cd262d3159';
+import {createCustomObjective,customStatLabel} from './custom-objective.js?v=90aa25cd262d3159';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=90aa25cd262d3159';
+import {fmt,plural,signed,rateRange} from './ui/format.js?v=90aa25cd262d3159';
+import {firstLanguage,gameName,language,languages,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=90aa25cd262d3159';
+import {recall,remember} from './ui/store.js?v=90aa25cd262d3159';
+import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=90aa25cd262d3159';
+import {initDialogs,openDialog} from './ui/dialog.js?v=90aa25cd262d3159';
+import {createPopover} from './ui/popover.js?v=90aa25cd262d3159';
 $('language').innerHTML=Object.entries(languages).map(([code,label])=>`<option value="${code}">${label}</option>`).join('');
 await setLanguage(firstLanguage(recall('language'),navigator.languages));
 translatePage();
@@ -815,7 +815,7 @@ const resultPanel=createResults({state,evaluate:request=>api('evaluate',request)
   state.appliedObjective=objectiveRequest(run.request??run);
   state.config=structuredClone(row.config);state.tunes=structuredClone(row.tunes);tab('builder');evaluate().then(()=>status(t('Build equipped.')));pane('weapon');
  },
- save:(...build)=>showSavedBuilds(...build)});
+ save:(...build)=>showSavedBuilds(...build),getCode:build=>openGetCode(build)});
 function showAccuracyInfo(button,objective){
  if(objective.preset==='custom'){
   const list=objective.objective.map(({stat,direction})=>`${customStatLabel(stat)} (${t(direction==='lower'?'Lower':'Higher')})`).join(', ')||t('Add at least one stat to the priority list.');
@@ -836,7 +836,7 @@ window.addEventListener('resize',hideAccuracyInfo);document.addEventListener('sc
 createGunWindow({weapons:()=>state.catalog.weapons,name,portrait:id=>portrait(id,'GUN',undefined,false),choose:id=>{$('weapon').value=id;evaluate({reset:true});}});
 $('mode').onchange=()=>evaluate({reset:true});$('reset').onclick=()=>evaluate({reset:true});$('shots').onchange=()=>evaluate();$('view').onchange=drawGraph;
 
-const showSavedBuilds=createSavedBuildsWindow({name,modeName,current:()=>resultPanel.shown()??[{...equippedRequest(),locked_slots:[...state.locks]}],apply:applyBuild,setBusy,status});
+const showSavedBuilds=createSavedBuildsWindow({name,modeName,current:()=>resultPanel.shown()??[{...equippedRequest(),locked_slots:[...state.locks]}],apply:applyBuild,makeCode,copy:copyCode,setBusy,status});
 async function applyBuild(build,mismatch){
   // Builds saved or shared before a seasonal part left the game still load, with legacy attachments allowed.
   if(build.config.some(c=>state.catalog.legacy?.includes(c.itemId)))$('allow-legacy').checked=true;
@@ -871,12 +871,46 @@ $('allow-legacy').onchange=()=>{
  }
  evaluate();
 };
+let codeBuild=null;
+const mapUrl=new URL('./data/deltaforceapi_map.json?v=90aa25cd262d3159',location.href);
+const madeCodes=new Map();  // One request per build and server.
+const codeRegion=()=>recall('code-region')==='global'?'global':'garena';
+function showCodeRegion(){$('code-region').value=$('saved-code-region').value=codeRegion();}
+showCodeRegion();
+function makeCode(build,region=codeRegion()){
+ const key=JSON.stringify([region,build.weapon_id,build.config,build.tunes]);
+ if(!madeCodes.has(key)){
+  const made=(async()=>{
+   const model=await api('evaluate',{...build,...legacyFlag()}),{mounted}=model.build;
+   if(build.config.some(c=>!mounted.some(m=>m.slotPath===c.slotPath&&m.itemId===c.itemId)))throw Error('DeltaForceAPI could not make a code for this build.');
+   return {region,text:await createBuildCode({weapon_id:build.weapon_id,mounted,tunes:model.tunes},region,{mapUrl})};
+  })();
+  madeCodes.set(key,made);made.catch(()=>madeCodes.delete(key));
+ }
+ return madeCodes.get(key);
+}
+async function copyCode(text,note){
+ try{await navigator.clipboard.writeText(text);note.textContent=t('Copied.');return true;}catch{note.textContent=t('The browser blocked copying: {code}',{code:text});return false;}
+}
+function clearCode(){$('made-code').hidden=true;$('get-code-status').textContent='';}
+function openGetCode(build){codeBuild=build;clearCode();openDialog($('get-code-dialog'));}
+for(const id of ['code-region','saved-code-region'])$(id).onchange=()=>{remember('code-region',$(id).value);showCodeRegion();clearCode();};
+$('get-code-form').onsubmit=async event=>{
+ event.preventDefault();
+ const build=codeBuild,region=$('code-region').value,button=event.submitter,current=()=>codeBuild===build&&$('code-region').value===region;
+ clearCode();$('get-code-status').textContent=t('Creating the code…');button.disabled=true;
+ try{
+  const {text}=await makeCode(build,region);
+  if(current()){$('made-code-text').value=text;$('made-code').hidden=false;$('get-code-status').textContent='';}
+ }catch(error){if(current())$('get-code-status').textContent=t(error.message);}finally{button.disabled=false;}
+};
+$('copy-code').onclick=async()=>{if(!await copyCode($('made-code-text').value,$('get-code-status')))$('made-code-text').select();};
 $('open-import-code').onclick=()=>{$('import-code-status').textContent='';openDialog($('import-code-dialog'));$('import-code').focus();};
 $('import-code-form').onsubmit=async event=>{
  event.preventDefault();setBusy(true);$('import-code-status').textContent=t('Reading the build code…');
  try{
   const {code,label,mode}=parseBuildCode($('import-code').value);
-  const decoded=await decodeBuildCode(code,{mapUrl:new URL('./data/deltaforceapi_map.json?v=cecb91cc788e6152',location.href)});
+  const decoded=await decodeBuildCode(code,{mapUrl});
   await applyBuild({...decoded,mode:mode??$('mode').value,shot_count:Number($('shots').value)||20,locked_slots:[]},t('The Workshop could not mount every part of this build.'));
   $('import-code-dialog').close();$('import-code').value='';
   status(t('Imported {code} in {mode}.',{code,mode:modeName($('mode').value)})+(label&&!mode?' '+t('The mode "{mode}" is not known here, so the current one was kept.',{mode:label}):''));

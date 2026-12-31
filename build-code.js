@@ -1,5 +1,5 @@
-// In-game build sharing codes: the Worker decodes a code with DeltaForceAPI GetWeaponBuild; this turns the
-// decoded tree of API ids into a Workshop build with data/deltaforceapi_map.json (tools/build_deltaforceapi_map.py).
+// In-game build sharing codes: the Worker decodes and makes codes with DeltaForceAPI GetWeaponBuild; this turns
+// its tree of API ids into a Workshop build, and a Workshop build into that tree, with data/deltaforceapi_map.json (tools/build_deltaforceapi_map.py).
 export const DFAPI_WORKER='https://dfwo-api.nguyentuan41221.workers.dev';  // cloudflare/deploy.mjs
 
 // Mode labels are localized; match the words each language uses (accents removed, lower case). An unknown label
@@ -42,11 +42,69 @@ export function buildFromApiConfig(root,map){
  return {weapon_id,config,tunes};
 }
 
+async function askWorker(body,fetchImpl){
+ const response=await fetchImpl(`${DFAPI_WORKER}/build`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const answer=await response.json().catch(()=>({}));
+ if(!response.ok)throw answer.error?Error(answer.error):Error('The build service is unavailable; try again later.');
+ return answer;
+}
+const loadMap=(mapUrl,fetchImpl)=>fetchImpl(mapUrl).then(r=>{if(!r.ok)throw Error('Could not load the build-code map.');return r.json();});
+
 export async function decodeBuildCode(code,{fetchImpl=fetch,mapUrl}={}){
- const [response,map]=await Promise.all([
-  fetchImpl(`${DFAPI_WORKER}/build`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})}),
-  fetchImpl(mapUrl).then(r=>{if(!r.ok)throw Error('Could not load the build-code map.');return r.json();})]);
- const body=await response.json().catch(()=>({}));
- if(!response.ok)throw Error(body.error??`The build code could not be decoded (${response.status}).`);
+ const [body,map]=await Promise.all([askWorker({code},fetchImpl),loadMap(mapUrl,fetchImpl)]);
  return buildFromApiConfig(body.weaponBuildConfig,map);
+}
+
+const flip=object=>Object.fromEntries(Object.entries(object??{}).map(([key,value])=>[value,key]));
+
+/** The API's tree for an evaluated build. A built-in part (bundled handguard) needs an API id only to carry attachments: `builtIn`
+ * holds those known, by slot path, and `waiting` lists the attachments whose host has none yet. */
+export function toApiConfig(weapon_id,mounted,tunes,map,builtIn={}){
+ const api=flip(map.items),anySocket=flip(map.socketsAny),root={itemId:api[weapon_id],guests:[]},nodes={'':root},waiting=[];
+ if(!root.itemId)throw Error('DeltaForceAPI could not make a code for this build.');
+ for(const part of [...mounted].sort((a,b)=>a.slotPath.split('/').length-b.slotPath.split('/').length)){
+  const chosen=part.source==='equipped',itemId=chosen?api[part.itemId]:builtIn[part.slotPath];
+  const host=nodes[part.slotPath.split('/').slice(0,-1).join('/')],socketId=flip(map.sockets[part.hostItemId])[part.socketId]??anySocket[part.socketId];
+  if(chosen&&(!itemId||!socketId))throw Error('DeltaForceAPI could not make a code for this build.');
+  if(!host||!itemId||!socketId){if(chosen)waiting.push(part.slotPath);continue;}
+  const values=tunes[part.slotPath]??{};
+  const node={itemId,socketId,tunes:chosen?Object.entries(map.tunes[part.itemId]??{}).filter(([,key])=>key in values).map(([tuneId,key])=>({tuneId,value:values[key]})):[],guests:[]};
+  host.guests.push(node);nodes[part.slotPath]=node;
+ }
+ return {config:root,waiting};
+}
+
+/** The nodes of the API's tree by slot path. */
+function nodesByPath(root,weapon_id,mounted,map){
+ const itemAt=Object.fromEntries(mounted.map(part=>[part.slotPath,part.itemId])),nodes={};
+ const walk=(node,host,path)=>{for(const guest of node.guests??[]){
+  const socket=map.sockets[host]?.[guest.socketId]??map.socketsAny[guest.socketId]??guest.socketId,slotPath=path?`${path}/${socket}`:String(socket);
+  nodes[slotPath]=guest;walk(guest,itemAt[slotPath],slotPath);
+ }};
+ walk(root,weapon_id,'');
+ return nodes;
+}
+
+/** Makes a code for one server ('garena' or 'global') from an evaluated build. The API adds the built-in parts itself, so the first
+ * answer names those that carry attachments and the next request hangs the attachments on them. */
+export async function createBuildCode({weapon_id,mounted,tunes},region,{fetchImpl=fetch,mapUrl}={}){
+ const map=await loadMap(mapUrl,fetchImpl);
+ let made=toApiConfig(weapon_id,mounted,tunes,map),answer,nodes;
+ for(;;){
+  answer=await askWorker({config:made.config,region},fetchImpl);
+  nodes=nodesByPath(answer.weaponBuildConfig??{},weapon_id,mounted,map);
+  if(!made.waiting.length)break;
+  const next=toApiConfig(weapon_id,mounted,tunes,map,Object.fromEntries(Object.entries(nodes).map(([path,node])=>[path,node.itemId])));
+  if(next.waiting.length>=made.waiting.length)throw Error('DeltaForceAPI could not make a code for this build.');
+  made=next;
+ }
+ // Never hand out a code for another build: every attachment and calibration must come back, and no other attachment.
+ const itemAt=Object.fromEntries(mounted.map(part=>[part.slotPath,part.itemId]));
+ const same=answer.sharingCode&&mounted.every(part=>{
+  if(part.source!=='equipped')return true;
+  const node=nodes[part.slotPath],got=Object.fromEntries((node?.tunes??[]).map(tune=>[map.tunes[part.itemId]?.[tune.tuneId],tune.value??0]));
+  return map.items[node?.itemId]===part.itemId&&Object.entries(tunes[part.slotPath]??{}).every(([key,value])=>Math.abs((got[key]??0)-value)<1e-3);
+ })&&Object.entries(nodes).every(([path,node])=>!map.items[node.itemId]||map.items[node.itemId]===itemAt[path]);
+ if(!same)throw Error('The code that came back does not match this build, so it is not shown.');
+ return answer.sharingCode;
 }

@@ -1,16 +1,16 @@
 // The results of a search: the build picker, what each build gains and costs, its parts list, and its preview on the workbench.
-import {budgetBar} from './generate-run.mjs?v=cecb91cc788e6152';
-import {majorStatGroups} from './stat-definitions.js?v=cecb91cc788e6152';
-import {detailedStats} from './detailed-stats.mjs?v=cecb91cc788e6152';
-import {formatDetailed} from './detailed-limits.js?v=cecb91cc788e6152';
-import {customStatLabel} from './custom-objective.js?v=cecb91cc788e6152';
-import {tuningDisplay,tuningLabel} from './part-labels.js?v=cecb91cc788e6152';
-import {$,esc} from './ui/dom.js?v=cecb91cc788e6152';
-import {fmt} from './ui/format.js?v=cecb91cc788e6152';
-import {t} from './ui/i18n.js?v=cecb91cc788e6152';
+import {budgetBar} from './generate-run.mjs?v=90aa25cd262d3159';
+import {majorStatGroups} from './stat-definitions.js?v=90aa25cd262d3159';
+import {detailedStats} from './detailed-stats.mjs?v=90aa25cd262d3159';
+import {formatDetailed} from './detailed-limits.js?v=90aa25cd262d3159';
+import {customStatLabel} from './custom-objective.js?v=90aa25cd262d3159';
+import {tuningDisplay,tuningLabel} from './part-labels.js?v=90aa25cd262d3159';
+import {$,esc} from './ui/dom.js?v=90aa25cd262d3159';
+import {fmt} from './ui/format.js?v=90aa25cd262d3159';
+import {t} from './ui/i18n.js?v=90aa25cd262d3159';
 
 /** `state`: the page's; `redraw()`: its stats and graph; `equip(run,row)` and `save(build,suffix)`: Apply build and Save build. */
-export function createResults({state,evaluate,names,modeName,goalName,slotName,slotRank,mounted,controlsAt,objectiveRequest,status,setGenerateAction,scoreInfo,redraw,equip,save}){
+export function createResults({state,evaluate,names,modeName,goalName,slotName,slotRank,mounted,controlsAt,objectiveRequest,status,setGenerateAction,scoreInfo,redraw,equip,save,getCode}){
  let solutionPreviewSerial=0;
  const solutionPreviewCache=new Map();
  async function previewSolution(run,row){
@@ -85,7 +85,7 @@ export function createResults({state,evaluate,names,modeName,goalName,slotName,s
   const gains=`<h3>${esc(t('Compared with the stock gun'))}</h3><ul id="result-gains" class="result-gains"></ul>`;
   // The tiles already show the parts, except on a phone, where they are on another screen.
   const parts=`<details id="build-list" class="build-list" ${state.partsOpen??matchMedia('(max-width:760px)').matches?'open':''}><summary>${esc(t('Parts list ({n}), to follow in the game',{n:row.config?.length??0}))}</summary><ol id="build-parts" class="build-parts"></ol></details>`;
-  $('results').innerHTML=picker+context+claimMarkup+(round&&!round.level&&found?allRound:'')+note+(found?`${gains}${paidMarkup}${custom}${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button type="button" class="primary" data-apply="${state.resultIndex}">${esc(t('Apply build'))}</button><button type="button" class="solution-save" id="save-result-build">${esc(t('Save build'))}</button></div>${parts}`:`<h3>${esc(t(row.status==='unavailable'?'No other build':row.status==='unresolved'?'The search did not finish':'No matching build'))}</h3><p class="helper">${esc(reason)}</p>`)+details;
+  $('results').innerHTML=picker+context+claimMarkup+(round&&!round.level&&found?allRound:'')+note+(found?`${gains}${paidMarkup}${custom}${renderedDetailedLimits(row,run.stat_limits)}<div class="solution-actions"><button type="button" class="primary" data-apply="${state.resultIndex}">${esc(t('Apply build'))}</button><button type="button" class="solution-save" id="save-result-build">${esc(t('Save build'))}</button><button type="button" id="get-build-code">${esc(t('Get code'))}</button></div>${parts}`:`<h3>${esc(t(row.status==='unavailable'?'No other build':row.status==='unresolved'?'The search did not finish':'No matching build'))}</h3><p class="helper">${esc(reason)}</p>`)+details;
   if(found){$('build-list').ontoggle=event=>{state.partsOpen=event.target.open;};}
   document.querySelectorAll('[data-result]').forEach(button=>button.onclick=()=>{state.resultIndex=Number(button.dataset.result);render();});
   const apply=$('results').querySelector('[data-apply]');setGenerateAction(Boolean(apply));
@@ -96,6 +96,7 @@ export function createResults({state,evaluate,names,modeName,goalName,slotName,s
   if(state.tab==='optimizer')previewSolution(run,row);
   renderGains();
   if($('save-result-build'))$('save-result-build').onclick=()=>save(...shown());
+  if($('get-build-code'))$('get-build-code').onclick=()=>getCode(shown()[0]);
  }
 
  // What the build gains and gives up: Performance's points. The rows are there before the numbers, so nothing below them moves.

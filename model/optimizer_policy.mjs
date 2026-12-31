@@ -1,7 +1,7 @@
 // Presets own objective semantics; the search owns mounting, tuning and costs.
-import {detailedStats} from '../detailed-stats.mjs?v=cecb91cc788e6152';
-import {presets} from './optimizer_presets.mjs?v=cecb91cc788e6152';
-import {validateObjective} from './custom_objective.mjs?v=cecb91cc788e6152';
+import {detailedStats} from '../detailed-stats.mjs?v=90aa25cd262d3159';
+import {presets} from './optimizer_presets.mjs?v=90aa25cd262d3159';
+import {validateObjective} from './custom_objective.mjs?v=90aa25cd262d3159';
 export const statIds = {control:'3', handling:'5', stability:'6', accuracy:'4'};
 /** Validate a request's constraints. `custom: true` (the Rust front door only) admits the Custom preset; every
  * other engine refuses it. */

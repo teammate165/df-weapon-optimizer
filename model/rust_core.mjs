@@ -1,15 +1,15 @@
 // Host-neutral core of the Rust solver's JavaScript side: request mapping, native replay of every returned row,
 // and conversion to Exact ordinary's and the Workshop's result shapes. Shared by the Node CLI (rust_solve.mjs,
 // rust_workshop.mjs) and the browser runner (builder/wasm-solver.mjs), so it imports nothing from node:*.
-import {presets} from './optimizer_presets.mjs?v=cecb91cc788e6152';
-import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=cecb91cc788e6152';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=cecb91cc788e6152';
-import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=cecb91cc788e6152';
-import {timedRecoil} from './timed_recoil.mjs?v=cecb91cc788e6152';
-import {detailedStats} from '../detailed-stats.mjs?v=cecb91cc788e6152';
-import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty, STEADY_LEVELS, STOCK_PACE} from './all_round.mjs?v=cecb91cc788e6152';
-import {firstRequest, solveQuick} from './quick_build.mjs?v=cecb91cc788e6152';
-import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=cecb91cc788e6152';
+import {presets} from './optimizer_presets.mjs?v=90aa25cd262d3159';
+import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=90aa25cd262d3159';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=90aa25cd262d3159';
+import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=90aa25cd262d3159';
+import {timedRecoil} from './timed_recoil.mjs?v=90aa25cd262d3159';
+import {detailedStats} from '../detailed-stats.mjs?v=90aa25cd262d3159';
+import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty, STEADY_LEVELS, STOCK_PACE} from './all_round.mjs?v=90aa25cd262d3159';
+import {firstRequest, solveQuick} from './quick_build.mjs?v=90aa25cd262d3159';
+import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=90aa25cd262d3159';
 
 // The request keys the Rust solver models: Lowest Recoil with every constraint Exact ordinary accepts
 // (user ruling 2026-12-05). Anything else would change the question.
