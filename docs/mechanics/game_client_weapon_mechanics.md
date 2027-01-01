@@ -169,6 +169,47 @@ So these weapons have only gun kick (`GunKickId` 103, 104, 201 or 202) in the ta
 - **M700:** the frame about halves the stock gun's movement. The score gives it no credit for that. The stock gun's direction varies, which fits `WeaponFiringAnimSingleTable` row 21 picking one of its three tracks per shot (inferred).
 - **No common scale yet:** rows 47 and 71 predict 0.85 and 1.15 model units of vertical kick but show 13.1 and 10.9 px, so pixels cannot be turned into the score's units from these clips.
 
+<a id="shared-kick-row-70-2027-01-02"></a>**AR-57 and Thompson share the Thompson's kick row (user recordings, 2027-01-02; firing range, client 1.103.37119.29, 60 FPS).** Two `WeaponFiringAnimTable` rows have `FiringAnimId` 70: `AR57` (15th in the table) and `汤姆逊` (Thompson, 65th). Asked for: Operations, default parts and sliders, the same red dot, no mouse input; 15 single aimed shots a gun, about 1 s apart. The mounted parts were not read back. The M4A1 is the reference: its row (id 1) has the same random and spring ranges as the `AR57` row. Measured as in the recordings above, from the dot.
+
+| | `AR57` row | Thompson row | M4A1 | AR-57 | Thompson |
+|---|---:|---:|---:|---:|---:|
+| Random yaw range | −0.12 to 0.3 | −0.24 to 0 | | | |
+| Shots that first move left (50 to 117 ms) | 29% expected | all expected | 3 of 15 | 15 of 15 | 15 of 15 |
+| Length of the sideways path against the M4A1's (yaw fade 0.4 s, 0.3 s) | 1.00 | 0.75 | 1 | 0.75 (95%: 0.71 to 0.80) | 0.74 (0.68 to 0.77) |
+
+- **One row:** the mean paths of the AR-57 and the Thompson correlate at 0.99 sideways and vertically, though the two rows differ in nearly every field.
+- **It is the Thompson's:** direction and length both fit it and rule out the `AR57` row. Our AR-57 kick was too high (springs 0.5 to 0.6, now 0.3 to 0.4); the importer takes the last row since the same day.
+- **Not measured:** the size of the vertical springs. The muzzle flash hides the dot for the first 2 to 3 frames, and the later vertical path is about the same on all three guns.
+- **Effect on the AR-57** (default requests, all certified; no other pack changes): best builds change in Detonation (Max, Balanced, Min) and Operations (Alternate 2); All-Round's Max changes in all three modes, its felt recoil from 30.6 to 26.4% (Detonation), 31.5 to 28.0% (Operations) and 33.4 to 28.4% (Warfare) of the stock AKM's. Of its four play tests, `AR-57 440p` now agrees and `AR-57 old/new score` no longer does (26.7 against 27.0%; was 32.1 against 30.8%). The score was not fitted again.
+- **Other repeated kick ids** (every weapon table searched): 65 in the base table (the ASh-12's high-damage barrel row, and the later `M4A1腰射枪管`, which `13020000569` uses); 71 (`M700全自动` for the M700's Whirlwind Frame; SVCH) and 72 (`MG3`; RM277), each once in the base table and once in the operator table. Within one table the last row counts (70 and 65, both recorded); which table wins for 71 and 72 is open. The M700 clip of 2026-12-26 does not decide it: the shared wobble hides the random part. Repeats in the gun kick, fire shake, appearance and main-stat tables are one row per trigger, skin or stat.
+- **Recorded 2027-01-02** (single aimed shots, red dot, 60 FPS; 15 each, SVCH 8): only id 65 changed. Path length against the M4A1's: AR-57 0.78, Thompson 0.80 (expected 0.75), M4A1 against itself 0.98. Same-row test: RMS between two median vertical paths, 150 to 500 ms: AR-57 against Thompson 0.05 px, M700 against its December clip 0.34 px.
+  - **65, settled: the last row, `M4A1腰射枪管`** (third ASh-12 clip, 16 shots; the spray's 150 ms per shot, 400 RPM, shows the heavy barrel is fitted). Fitting each shot's deviation from the clip's mean with the row's own return curve gives the yaw life and size. Life: M4A1 0.44 s (row 0.4), AR-57 0.32 and Thompson 0.34 (0.3), ASh-12 0.60 (95% 0.52 to 0.65): 0.5 in the last row, 0.3 in the first row and the gun's own. Size (SD, at about 25 px per unit as on the M4A1 and Thompson): 5.5 px, last row 5.9, first 1.5, own 4.4. At a life of 0.3 it would be 9.2 px. The shots go right though the row is centred: the [fixed path](#fixed-kick-path-2027-01-02). The clips before this one (barrel not confirmed) look the same.
+  - **"Advanced Recoil System"** (effect text 100115) is on two parts only, this barrel and the AKM Practical Long Barrel Combo `13020000357`. What sets the recoil of both is the same: they swap the hip and aimed recoil rows and the firing kick row, all in the model. No further rule carries the name (inferred from the client's rules, not tested alone).
+  - **Effect on the ASh-12** (all certified; no other pack changes): best builds keep their parts in Detonation and Operations and change two in Warfare's Max.
+  - **71, points to two different rows, as we have it; not proven** (the [fixed path](#fixed-kick-path-2027-01-02) agrees)**:** the SVCH and M700 paths differ by 1.4 px, and sideways the M700 swings 22 px where the SVCH moves under 1. The frame also sets `AdditiveAnimId` 5552, which could cause that swing alone, and from about 280 ms the two vertical paths nearly match.
+  - **72, very likely the RM277's own row, as we have it:** by the [fixed path](#fixed-kick-path-2027-01-02), 3 of its 15 shots are outside what `MG3` allows and none outside its own. Against it: the path's length (0.90, 95% 0.82 to 1.19) and shape fit `MG3`'s 0.4 s life better than its own 0.3 s.
+  - **Does not work:** fitting the wobble curves to the mean path. With free time and size the curves of other guns fit as well.
+
+<a id="fixed-kick-path-2027-01-02"></a>**A fixed sideways path adds to the random kick (2027-01-02)**
+
+- **Cause of "always right":** `RandomKick.GunKickTrans.KickTransItems` names a path curve and a size. Read at its start, as for an isolated shot, it moves the sight by a fixed amount: start value times size. In row units, right positive: RM277 0.25, `MG3` 0.03, ASh-12 barrel (last row) 0.26, first row 0.10, ASh-12 own 0.60, SVCH 0.18; M4A1, Thompson and M700 0.
+- **Test** (the clips above; size of the row's return curve in each shot, 25.5 px per unit, start 30 ms; predicted is the middle of the random range plus the path):
+
+| Clip | Measured mean | Predicted, row used | Predicted, other rows | Shots outside the range, row used / other rows |
+|---|---|---|---|---|
+| M4A1 | 0.16 ± 0.07 | 0.09 | | 0 of 15 |
+| AR-57 | -0.13 ± 0.04 | -0.12 (Thompson) | 0.09 | 0 / 4 of 15 |
+| Thompson | -0.17 ± 0.04 | -0.12 | | 0 of 15 |
+| RM277 | 0.21 ± 0.03 | 0.25 | 0.03 (`MG3`) | 0 / 3 of 15 |
+| ASh-12, three clips | 0.18 to 0.20 | 0.26 (last row) | 0.10 (first), 1.10 (own) | 0 / 19 and 47 of 47 |
+| SVCH | 0.00 ± 0.05 | 0.05 | -0.10 (M700) | 0 / 1 of 8 |
+| M700 with the frame | -0.15 ± 0.07 | -0.10 | 0.05 (SVCH) | 4 / 0 of 15: its 22 px swing blurs single shots |
+
+- **Spread between shots** (SD, 25.5 px per unit): right on the M4A1, AR-57 and Thompson. The RM277's is smaller than its row's, 0.05 against 0.12 (1.3 against 2.9 px, 15 shots), not explained. The ASh-12's depends on the fit: 0.10 to 0.15 here, 0.17 to 0.21 with the timing jitter removed, against 0.23, so it may not differ.
+- **Not scored:** the kick score leaves the path out ([kick fade tests](../research/2026-12-25-kick-fade-and-sway-tests.md)). How it moves in a spray was not measured here.
+- **Gun kick 202** (five of our shotguns): two rows with the same trigger, two curves, 0.7 and 0.9. Whether the game adds them or picks one is unknown. Nothing of ours reads the id, and no part swaps it, so no result depends on it.
+- **Fire shake 8009:** two rows, used by no weapon and no part. The AWM-type rifles use 8012 and 8014.
+
 **Part rules that swap firing animation or shake** (`PartsFunctionDataTable`, all modes unless noted):
 
 | Part | Swap |
@@ -186,8 +227,8 @@ So these weapons have only gun kick (`GunKickId` 103, 104, 201 or 202) in the ta
 
 Every target row is in the client's `WeaponFiringAnimTable`. Rows 21, 47, 60, 63 and 65 are missing from dfttk. Since 2026-12-20, the kick score follows these swaps:
 - `tools/import_client_firing_anim.py` writes `data/client_firing_anim.json`, covering the always-on rules only.
-- It also writes each weapon's own kick (`weapons`) and kick intensities from the client since 2026-12-22; all 60 profiles and 69 intensity sets equal the dfttk values they replaced. A weapon in the CombinationTables reads its row there first (AN-94, RM277, SVCH); AR-57 and Thompson share id 70, and each takes the row named in its client name. Both readings are inferred.
-- Two base rows reuse an id: 65 (ASh-12 high-damage barrel, M4A1 hip-fire barrel) and 71 (`M700全自动`, the SVCH combination row). For 65 the first row is kept. For 71 the base row is used, reading the combination rows as scoped to their own weapon. Both choices are inferred.
+- It also writes each weapon's own kick (`weapons`) and kick intensities from the client since 2026-12-22; all 60 profiles and 69 intensity sets equal the dfttk values they replaced. A weapon in the CombinationTables reads its row there first (AN-94, RM277, SVCH); AR-57 and Thompson share id 70, and both take the later row, the Thompson's ([recorded](#shared-kick-row-70-2027-01-02), 2027-01-02). The first reading is inferred.
+- Two base rows reuse an id: 65 (ASh-12 high-damage barrel, M4A1 hip-fire barrel) and 71 (`M700全自动`, the SVCH combination row). For 65 the last row counts ([recorded](#shared-kick-row-70-2027-01-02)). For 71 the base row is used, reading the combination rows as scoped to their own weapon (inferred).
 - The detailed random/spring kick stats follow the swaps too. On a weapon with no kick of its own (M700, .357) the swap is not scored or shown: kick is *Not measured* there (user, 2026-12-23). Gun Stability RMS was retired (2026-12-20).
 - Not modeled: the `FireShakerID` swaps. `WeaponFireShakeTable` rows ("ROLL抖动") jitter the gun model by roll and translation; 8003's pitch and yaw values are 0. No stat or score reads them.
 

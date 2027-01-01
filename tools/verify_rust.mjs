@@ -40,7 +40,7 @@ import {createHash} from 'node:crypto';
 import {copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, closeSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
-import {holdChecks} from './checks_lock.mjs';
+import {gameRunning, holdChecks} from './checks_lock.mjs';
 import {DEFAULT_BINARY} from './rust_solve.mjs';
 import {DEFAULT_DATA, fail, parseFlags, readJson, REPO, warnIfCpuBusy} from './proof_cli.mjs';
 
@@ -88,6 +88,7 @@ function acceptBaseline(summary) {
 
 function printCheck(r) {
   const slow = r.seconds > BUDGET_SECONDS;
+  if (slow && !flags['allow-slow'] && gameRunning()) console.log('Delta Force is running and takes about four cores: close it, or rerun with --allow-slow');
   if (slow && !flags['allow-slow']) r.code ||= 1;
   console.log(`${r.code === 0 ? 'PASS' : 'FAIL'}  ${r.name.padEnd(24)} ${r.seconds.toFixed(1).padStart(6)} s` +
     (r.killed ? `  KILLED at --max-minutes ${flags['max-minutes']}` : slow ? `  TOO SLOW (budget ${BUDGET_SECONDS} s)` : '') + (r.code === 0 ? '' : `  ${r.log}`));

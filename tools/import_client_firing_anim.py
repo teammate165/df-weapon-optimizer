@@ -54,23 +54,19 @@ def convert(row):
     }
 
 
-def own_row(weapon_id, name, appearance, tables):
+def own_row(weapon_id, appearance, tables):
     """The WeaponFiringAnimTable row a weapon fires with, None when it has no continuous firing animation.
 
-    A weapon in the operator CombinationTables reads its row there first. When several rows share the id (AR-57 and
-    Thompson, 70), the row named in the weapon's client name is its own. Both readings are inferred; the lookup is native."""
+    A weapon in the operator CombinationTables reads its row there first (inferred). When several rows of a table share
+    the id, the last one counts: the AR-57 and the Thompson both fire with the later row 70 (recorded in game 2027-01-02)."""
     row_id = appearance['FiringAnimId']
     if not row_id or not appearance['FiringAnimMode'].endswith('::Continue'):
         return None
     for table in tables:
         found = {key: row for key, row in table.items() if row['FiringAnimId'] == row_id}
-        if len(found) > 1:
-            found = {key: row for key, row in found.items() if key in name}
-        if len(found) == 1:
-            return next(iter(found.values()))
         if found:
-            break
-    raise SystemExit(f'No single WeaponFiringAnimTable row {row_id} for {weapon_id} {name}')
+            return list(found.values())[-1]
+    raise SystemExit(f'No WeaponFiringAnimTable row {row_id} for {weapon_id}')
 
 
 def own_kicks(content):
@@ -78,8 +74,6 @@ def own_kicks(content):
     paths = table_paths(content)
     appearances, anims = ([(path, load_rows(paths[path])) for path in variants(paths, name)]
                           for name in ('WeaponAppearanceTable', 'WeaponFiringAnimTable'))
-    names = {row['ItemID']: row['Name']['SourceString'] for row in rows(content, 'R13N/Common/Base/DataTables/GameItem.json').values()
-             if row['Name'].get('SourceString')}
     weapons = {}
     for weapon_id in json.loads((ROOT / 'data' / 'client_weapons.json').read_text(encoding='utf-8'))['weapons']:
         path, appearance = next(((path, table[weapon_id]) for path, table in appearances if weapon_id in table), (None, None))
@@ -87,7 +81,7 @@ def own_kicks(content):
             raise SystemExit(f'WeaponAppearanceTable has no row {weapon_id}')
         combination = 'CombinationTable' in path
         tables = [table for _, table in sorted(anims, key=lambda item: ('CombinationTable' in item[0]) != combination)]
-        row = own_row(weapon_id, names.get(weapon_id, ''), appearance, tables if combination else tables[:1])
+        row = own_row(weapon_id, appearance, tables if combination else tables[:1])
         weapons[weapon_id] = {'kickScales': {'randomKickScale': appearance['RandomKickIntensity'],
                                              'springKickScale': appearance['SpringKickIntensity'],
                                              'gunKickScale': appearance['GunKickIntensity']},
@@ -101,16 +95,14 @@ def build(content, version):
     for row in rows(content, 'DataTables/WeaponPart/PartsFunctionDataTable.json').values():
         functions[row['FunctionId']].append(row)
     # Base rows only: the combination table holds per-weapon dataset rows (AN94 74, RM277 72, SVCH 71), read as
-    # scoped to their own weapon. Base row 71 is "M700全自动", the row the M700 Whirlwind frame selects. Ids 65 and 71
-    # each name two base rows; which one an id lookup returns is native, so keep the first in table order (for 65 it is
-    # also the row named after the part, ASh-12's high-damage barrel). Both readings are inferred.
+    # scoped to their own weapon. Base row 71 is "M700全自动", the row the M700 Whirlwind frame selects. Base id 65
+    # has two rows, and the last counts, as in own_row: the ASh-12's heavy barrel fires with it (recorded 2027-01-02).
     table = rows(content, 'DataTables/WeaponAppearance/WeaponFiringAnimTable.json')
     anim, duplicates = {}, defaultdict(list)
     for name, row in table.items():
         if row['FiringAnimId'] in anim:
             duplicates[row['FiringAnimId']].append(name)
-        else:
-            anim[row['FiringAnimId']] = row
+        anim[row['FiringAnimId']] = row
 
     swaps = {}
     for part in parts.values():
@@ -132,8 +124,8 @@ def build(content, version):
     converted = {str(row): convert(anim[row]) for row in selected}
 
     return {'source': {'client': version, 'tables': ['PartsDataTable', 'PartsFunctionDataTable', 'WeaponFiringAnimTable',
-                                                         'WeaponAppearanceTable', 'GameItem'],
-                       'duplicateIdsKeptFirst': {str(row): names for row, names in sorted(duplicates.items()) if row in selected}},
+                                                         'WeaponAppearanceTable'],
+                       'duplicateIdsTookLast': {str(row): names for row, names in sorted(duplicates.items()) if row in selected}},
             'weapons': own_kicks(content), 'swaps': dict(sorted(swaps.items())), 'rows': converted}
 
 
