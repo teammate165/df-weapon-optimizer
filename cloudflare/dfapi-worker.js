@@ -7,7 +7,7 @@
 //   GET  /status.json          -> the last price run: {finished_at, items, priced, failed: {catalogId: reason},
 //                                 history: {date, ok, saved: last saved day, from, to, failed: count}}
 //   GET  /history/<YYYY-MM-DD>.json -> that day's trades: {catalogId: [low, average, high, reference]}
-//   scheduled                  -> asks a sixth of the prices every 2 minutes and publishes them every 12; between,
+//   scheduled                  -> asks a seventh of the prices every 2 minutes and publishes them every 14; between,
 //                                 once a day, saves the price history of the days that ended since the last save, in small batches (free plan: 10 ms of CPU per run)
 //
 // Deploy: node cloudflare/deploy.mjs (bindings PRICES KV, ALLOWED_ORIGINS, MAP_URL, DF_API_KEY secret, BUILD_LIMIT
@@ -82,7 +82,7 @@ export async function handleRequest(request, env) {
       : json({error: 'No prices yet'}, 404, headers);
   }
   if (url.pathname === '/status.json' && request.method === 'GET') {
-    const last = [await env.PRICES.get('run', 'json'), ...await readGroups(env)].map(state => state?.last).filter(Boolean)
+    const last = (await readGroups(env)).map(state => state?.last).filter(Boolean)
       .sort((a, b) => a.finished_at < b.finished_at ? 1 : -1)[0];
     return last ? json({...last, history: await env.PRICES.get('lastHistory', 'json')}, 200, {'Cache-Control': 'no-store', ...headers})
       : json({error: 'No finished run yet'}, 404, headers);
@@ -143,12 +143,13 @@ function takeAnswers(run, batch, results) {
   return answered;
 }
 
-/** The latest trade of each item, {itemId: price}: up to 100 items per call, all in the stream's first messages. */
+/** The latest trade of each item, {itemId: price}: up to 100 items per call, all in the stream's first message. The API sends that at its
+ *  next tick, the same for every stream: 3 to 18 s away (2027-01-01). A limit of 20 s lost 67 of a day's 719 rounds; waiting costs no CPU. */
 export async function latestTrades(env, itemIds) {
   const body = new TextEncoder().encode(JSON.stringify({itemIds, region: 'REGION_GARENA'})), framed = new Uint8Array(5 + body.length);
   new DataView(framed.buffer).setUint32(1, body.length);  // Connect streams: a flag byte, the length, then the message.
   framed.set(body, 5);
-  const response = await fetch(API + 'StreamItemAuctionPrices', {method: 'POST', body: framed, signal: AbortSignal.timeout(20000),
+  const response = await fetch(API + 'StreamItemAuctionPrices', {method: 'POST', body: framed, signal: AbortSignal.timeout(50000),
     headers: {...HEADERS(env), 'Content-Type': 'application/connect+json'}});
   if (!response.ok) throw Error(`API ${response.status}`);
   const found = {}, reader = response.body.getReader();
@@ -175,17 +176,18 @@ export async function latestTrades(env, itemIds) {
   return found;
 }
 
-// Every EVERY minutes one of GROUPS groups of items, in turn, so each item every 12 minutes. A price is the average of the item's last
-// RECENT trades, so of the last hour: single trades jump by a third within seconds. Against the next hour's trades a 9-part build
+// Every EVERY minutes one of GROUPS groups of items, in turn, so each item every 14 minutes. A price is the average of the item's last
+// RECENT trades, so of about the last hour: single trades jump by a third within seconds. Against the next hour's trades a 9-part build
 // priced by the last hour is 2.3% off (median, all 642 items over 12 days), by the game's weekly reference price 7.5%; 6 samples
 // come within 1.4% of the average of an hour's 870 trades (2026-12-29). An item without an answer keeps its trades. The page
 // tells visitors what a price is in `#price-note` (builder/index.html, builder/languages/).
+// Seven groups of about 92 items need one call each (the one of 101 two), six needed two each.
 // The free plan allows 10 ms of CPU a run and 1,000 KV writes a day. Asking half of the items took 10 to 17 ms: streams, KV state and
-// averages each cost a share that grows with the items, so a run reads, asks and writes one small group ('group:<n>', one
-// write), and another run joins the groups' price texts into 'prices' without parsing a price: 720 + 120 writes a day.
-// 'run' holds the day's item list, for the groups and the history, in the form versions before 2026-12-29 kept all their state in.
-const STREAM = 100, EVERY = 2, GROUPS = 6, RECENT = 6;
-const readGroups = env => Promise.all(Array.from({length: GROUPS}, (_, n) => env.PRICES.get(`group:${n}`, 'json')));
+// averages each cost a share that grows with the items, so a run reads, asks and writes one small group ('group7:<n>', one
+// write), and another run joins the groups' price texts into 'prices' without parsing a price: 720 + 103 writes a day.
+// 'run' holds the day's item list, for the groups and the history.
+const STREAM = 100, EVERY = 2, GROUPS = 7, RECENT = 6, groupKey = n => `group${GROUPS}:${n}`;
+const readGroups = env => Promise.all(Array.from({length: GROUPS}, (_, n) => env.PRICES.get(groupKey(n), 'json')));
 
 /** The group's part of the published JSON: "id":price,... */
 function priceText({items, recent}) {
@@ -203,20 +205,22 @@ async function newDay(env, n, day, old) {
   if (run?.day !== day) {
     const response = await fetch(env.MAP_URL);
     if (!response.ok) throw Error(`map ${response.status}`);
-    // The older Worker's trades are copied to the groups on the first day; later they would only be stale.
-    run = {day, items: Object.entries((await response.json()).priced), recent: old ? {} : run?.recent ?? {}, last: run?.last};
+    run = {day, items: Object.entries((await response.json()).priced)};
     await env.PRICES.put('run', JSON.stringify(run));
   }
+  if (!old) {  // The first round after an update: the trades are in the six groups of the Worker before 2027-01-02, which a rollback still reads.
+    const six = await Promise.all([0, 1, 2, 3, 4, 5].map(k => env.PRICES.get(`group:${k}`, 'json')));
+    old = {updated_at: six[n % 6]?.updated_at, last: six[n % 6]?.last, recent: Object.assign({}, ...six.map(g => g?.recent))};
+  }
   const group = {...old, day, items: run.items.filter(([, id]) => id % GROUPS === n), recent: {}};
-  const trades = old?.recent ?? run.recent ?? {};
-  for (const [, id] of group.items) if (trades[id]) group.recent[id] = trades[id];
+  for (const [, id] of group.items) if (old.recent[id]) group.recent[id] = old.recent[id];
   group.text = priceText(group);
-  await env.PRICES.put(`group:${n}`, JSON.stringify(group));
+  await env.PRICES.put(groupKey(n), JSON.stringify(group));
 }
 
 export async function refreshPrices(env) {
   const now = new Date(Date.now()).toISOString(), day = iso(Date.now()), n = Math.floor(Date.now() / 6e4 / EVERY) % GROUPS;
-  const group = await env.PRICES.get(`group:${n}`, 'json');
+  const group = await env.PRICES.get(groupKey(n), 'json');
   if (group?.day !== day) return newDay(env, n, day, group);
   const {items, recent} = group, parts = [];
   for (let i = 0; i < items.length; i += STREAM) parts.push(items.slice(i, i + STREAM).map(([apiId]) => apiId));
@@ -232,7 +236,7 @@ export async function refreshPrices(env) {
   if (missed) log('prices-missed', {items: missed, errors});
   if (missed < items.length) [group.updated_at, group.text] = [now, priceText(group)];
   group.last = {finished_at: now, items: items.length, priced: items.length - missed, failed};
-  await env.PRICES.put(`group:${n}`, JSON.stringify(group));
+  await env.PRICES.put(groupKey(n), JSON.stringify(group));
 }
 
 /** Joins the groups' prices for /prices.json, once every group has its trades. */
@@ -279,9 +283,9 @@ export async function saveHistory(env) {
     }
   } else if (!run.done) {
     const batch = run.items.slice(run.cursor, run.cursor + BATCH);
-    // Ask for 7 days and keep the days needed: shorter windows come back in hourly or 15-minute slices.
+    // Ask for 4 days and keep the days needed: shorter windows come back in hourly or finer slices.
     const results = await Promise.allSettled(batch.map(([apiId]) => callApi(env, 'GetItemAuctionPriceSeries',
-      {itemId: apiId, region: 'REGION_GARENA', startTime: `${iso(Date.parse(run.to) - 6 * DAY)}T00:00:00Z`, endTime: `${run.to}T23:59:59Z`})));
+      {itemId: apiId, region: 'REGION_GARENA', startTime: `${iso(Date.parse(run.to) - 3 * DAY)}T00:00:00Z`, endTime: `${run.to}T23:59:59Z`})));
     for (const [[, id], r] of takeAnswers(run, batch, results)) {
       const prices = r.value?.prices ?? [];
       if (r.status === 'rejected' || new Set(prices.map(p => p.createdAt.slice(0, 10))).size < prices.length) { run.failed++; continue; }
