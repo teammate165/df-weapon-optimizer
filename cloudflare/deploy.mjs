@@ -14,8 +14,8 @@ const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i
 const NAME = arg('--name', 'dfwo-api');
 const ORIGINS = 'https://teammate165.github.io,http://127.0.0.1:8766,http://127.0.0.1:8770';
 const MAP_URL = 'https://teammate165.github.io/df-weapon-optimizer/data/deltaforceapi_map.json';
-// Every 2 minutes one run asks the prices of a sixth of the ~650 items, and every 12 one publishes them; the minutes between save the
-// history of the UTC day that just ended (16-18 runs), else only read KV. About 870 KV writes a day: the free plan allows 1,000.
+// Every 2 minutes one run asks the prices of a seventh of the ~650 items, and every 15 one publishes them; the minutes between save the
+// history of the UTC day that just ended (about 55 runs), else only read KV. About 830 KV writes a day: the free plan allows 1,000.
 const CRON = '* * * * *';
 
 function secret(name) {
