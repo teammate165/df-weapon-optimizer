@@ -204,7 +204,7 @@ So these weapons have only gun kick (`GunKickId` 103, 104, 201 or 202) in the ta
 | SVCH | 0.00 ± 0.05 | 0.05 | -0.10 (M700) | 0 / 1 of 8 |
 | M700 with the frame | -0.15 ± 0.07 | -0.10 | 0.05 (SVCH) | 4 / 0 of 15: its 22 px swing blurs single shots |
 
-- **Not explained:** the spread on the RM277 and ASh-12 is about half the row's (0.05 against 0.12, 0.10 to 0.15 against 0.23); on the M4A1, AR-57 and Thompson it is right.
+- **Spread between shots** (SD, 25.5 px per unit): right on the M4A1, AR-57 and Thompson. The RM277's is smaller than its row's, 0.05 against 0.12 (1.3 against 2.9 px, 15 shots), not explained. The ASh-12's depends on the fit: 0.10 to 0.15 here, 0.17 to 0.21 with the timing jitter removed, against 0.23, so it may not differ.
 - **Not scored:** the kick score leaves the path out ([kick fade tests](../research/2026-12-25-kick-fade-and-sway-tests.md)). How it moves in a spray was not measured here.
 - **Gun kick 202** (five of our shotguns): two rows with the same trigger, two curves, 0.7 and 0.9. Whether the game adds them or picks one is unknown. Nothing of ours reads the id, and no part swaps it, so no result depends on it.
 - **Fire shake 8009:** two rows, used by no weapon and no part. The AWM-type rifles use 8012 and 8014.
