@@ -12,6 +12,9 @@ Update 2026-12-31: every `GetWeaponBuild` call now needs `region` (`REGION_GAREN
 
 - Codes always say "Operations"; the API takes no mode.
 - AN-94: the API leaves out the handguard its barrels bring, and lists no such part, so a build with attachments on it gets no code (2027-01-02). Other AN-94 builds do. On 2026-12-31 the AN-94 and the Compound Bow failed altogether; both work again.
+- M4A1, AKM, AK-12, PTR-32, MP5, K416 (2027-01-02): the API adds the built-in magazine (M4A1: `M4STANGMAG30-Round Mag Void`) to its answer, then refuses it as "expired or hidden" when sent back, even in its own stock answer. We sent it back on the second request, so a part on the handguard meant no code. Now an empty built-in magazine is left out. The other built-in parts must stay: without the stock barrel the API answers HTTP 500 (RM277, MCX LT, MK47, MK4).
+- PKM (2027-01-02): like the AN-94, the API leaves out a built-in part (slot 69, `13210000018`, comes with an attachment), so parts on it get no code. ASh-12 parts on `13050000407` (slot 65) get HTTP 500, cause unknown.
+- Checked with one build per built-in part the API never listed (15 guns) and five other guns, Garena, sliders at default. The other 49 guns have no such part and were not tried.
 - It refuses some attachments our client data allows: FS-12 magazines, and some lights and panels on the built-in handguards of CAR-15, SG552 and MDR.
 
 ## Integration conclusion

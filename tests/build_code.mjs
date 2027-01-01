@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
-import {buildFromApiConfig,createBuildCode,parseBuildCode} from '../builder/build-code.js';
+import {buildFromApiConfig,createBuildCode,parseBuildCode,toApiConfig} from '../builder/build-code.js';
 import {executeModel} from '../tools/builder_model.mjs';
 import * as curves from '../.scratch/calibration-check/curves.mjs';
 import * as kernel from '../.scratch/calibration-check/kernel.mjs';
@@ -87,4 +87,15 @@ await assert.rejects(createBuildCode({weapon_id:'18010000052',mounted:[
 ],tunes:{}},'global',{fetchImpl:stranded,mapUrl:'map'}),
 /built-in parts, so there is no code/);
 assert.equal(strandedRequests,1,'the generator stops after the API omits the forced host');
+// The API adds the M4A1's built-in magazine to its answer but refuses it when sent (2027-01-02). The stock barrel must go along, or the API fails.
+const [socket2,socket4,socket5,socket8]=[2,4,5,8].map(n=>Object.keys(map.socketsAny).find(id=>map.socketsAny[id]===n));
+const m4=toApiConfig('18010000001',[
+ {slotPath:'5',socketId:5,itemId:'magazine',hostItemId:'18010000001',source:'forced'},
+ {slotPath:'2',socketId:2,itemId:'barrel',hostItemId:'18010000001',source:'default'},
+ {slotPath:'4',socketId:4,itemId:'handguard',hostItemId:'18010000001',source:'forced'},
+ {slotPath:'4/8',socketId:8,itemId:'13140000044',hostItemId:'handguard',source:'equipped'},
+],{},map,{5:'api-magazine',2:'api-barrel',4:'api-handguard'});
+assert.deepEqual(m4.config.guests.map(g=>g.itemId),['api-barrel','api-handguard']);
+assert.equal(map.items[m4.config.guests[1].guests[0].itemId],'13140000044');
+assert.ok(socket2&&socket4&&socket5&&socket8);
 console.log('build_code: ok');

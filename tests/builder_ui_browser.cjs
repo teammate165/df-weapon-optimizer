@@ -407,10 +407,12 @@ const tileLayout = () => {
     assert(await page.isVisible('#fire-rows'), 'Change reopens the settings');
     assert(await page.isVisible('[data-apply]'), 'and keeps the result');
     checks.push('progress bar, settings fold, solution preview on workbench, relative score info');
+    await page.route('**/build', route => route.abort());  // A save asks the live Worker for a code, and the Garena step below would wait for it.
     await page.click('#save-result-build');
     await page.fill('#save-build-name', 'UI audit exact result');
     await page.click('#save-build');
-    assert.match(await page.textContent('#saved-build-status'), /^Saved UI audit exact result/);
+    await page.waitForFunction(() => /^No code for UI audit exact result/.test(document.querySelector('#saved-build-status').textContent));  // The list is drawn again then.
+    assert.equal(await page.$$eval('[data-delete-build]', all => all.length), 1);
     for (const button of await page.$$('[data-delete-build]')) await button.click();
     await page.keyboard.press('Escape');
     checks.push('WASM result saves to the cookie library');
