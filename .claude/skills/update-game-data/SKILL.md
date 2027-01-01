@@ -25,6 +25,7 @@ Game data comes from the installed client only ([client-data](../client-data/SKI
 5. **Check the stat formulas.** Our stats come from a saved copy of dfttk's calculator; the client export holds numbers, not formulas, so a formula change gives wrong stats without an error.
    - Patch notes: list every item that changes how a stat works (a new stat, a new kind of attachment effect, stacking, damage or fire-mode rules).
    - `python tools/check_calculator.py` (under a minute) runs dfttk's current calculator and our copy on the same builds. It never changes our copy. A new field alone is not a formula change.
+   - If step 2 lists `WeaponDataModifierRuleSummaryFastTable` as changed, the game shipped newly calculated builds: run `python tools/function_id_hash.py --out <json>` to name their parts, and compare their stats and fields with our calculator. Unchanged through 1.103.37119.29, where it is an older balance patch: don't compare against that one.
    - For each item or difference, look for the rule in the client first ([source order](../client-data/SKILL.md#source-order)), else propose an [in-game check](../in-game-check/SKILL.md). Change the calculator and the Rust solver together, only after the user agrees.
 
    Done when every item and every differing stat is explained, or listed in TODO.md with its weapons. Known since 2026-12-22: recoil patterns of six weapons without full auto (TODO.md).

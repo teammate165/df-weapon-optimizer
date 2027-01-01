@@ -1,6 +1,6 @@
 # The FunctionIdListHash is solved (2027-01-02)
 
-`WeaponOffline/WeaponDataModifierRuleSummaryFastTable` holds 373 builds the game's makers computed in advance: resolved stats and final field values, under a key `<weaponId>_<FunctionIdListHash>`. The hash can now be computed and, for most rows, undone: **263 of 373 rows have their parts named**, 253 of them confirmed. No GPU search is needed.
+`WeaponOffline/WeaponDataModifierRuleSummaryFastTable` holds 373 builds the game's makers computed in advance: resolved stats and final field values, under a key `<weaponId>_<FunctionIdListHash>`. The hash can now be computed and, for most rows, undone: **275 of 373 rows have their parts named**, 265 of them confirmed. No GPU search is needed.
 
 **What it is good for:** the hash holds no formula. It is a label that says which parts a row was computed for. The rows are the game's own outputs, so parts plus outputs test a formula. **But the table is an old snapshot** (below), so it cannot correct today's numbers.
 
@@ -17,16 +17,19 @@ Hash: Unreal Engine 4's `FCrc::Strihash_DEPRECATED` (the old string `GetTypeHash
 ## Evidence
 
 - **One fixed scheme.** It was found on weapons without parts. It then matched 145 rows from bare weapons and the client's own preset builds (`GunDescTable`), which were not used to find it.
-- **The other 118 named rows** differ by one part from a named build. A row is confirmed when its new id is used by that weapon's presets or by another named row: 108 are, 10 are not.
+- **The other 130 named rows** are the old AKS-74 factory build or differ by one part from a named build. A row is confirmed when its new id is used by that weapon's presets or by another named row: 120 are, 10 are not.
 - **Chance matches, measured:** with all 373 hashes replaced by random numbers (two runs), the tool named 1 row per run, unconfirmed both times, and no confirmed row.
-- **The stats agree independently.** If the parts are right, each of the five main stats must be the gun's base plus one fixed value per part. Over the confirmed rows with main stats (181 to 186 per stat) that leaves 42 equations to spare, and 0 rows are off. With the stats shuffled between rows, 79 or 80 are off.
+- **The stats agree independently.** If the parts are right, each of the five main stats must be the gun's base plus one fixed value per part. Over the confirmed rows with main stats (193 to 198 per stat) that leaves 51 equations to spare, and 0 rows are off. With the stats shuffled between rows, 92 to 96 are off.
 
-**Not named: 110 rows.** They have no match within one part of a named build. They probably hold two or more parts the presets do not use (hypothesis). Searching all parts of a gun is hopeless whatever the hardware: up to 3e13 builds per gun against 4.3e9 hash values gives thousands of chance matches per row.
+**Not named: 98 rows**, clustered by gun: 35 of 67 guns are fully named, while the SCAR-H has 0 of 11. The AKS-74 shows one cause: factory parts that have changed since. None of its presets has the old pair 120138 (AK Solid Wood Rear Grip Void, today on the AKM and SVD) and 150244 (AKS-74 30-Round Polymer Mag Void, today on the AK-12), yet that pair explained five rows at once. Added to the tool as a starting build, it names 11 more rows, one of them that bare factory build.
+
+- The same cause on other guns is a hypothesis. The same search for a recurring pair found none on the SCAR-H, SV-98, `18010000031` and `18010000023`; they may have three or more changed parts, or ids the client no longer has.
+- A blind search over all parts of a gun cannot work on any hardware: up to 3e13 builds per gun against 4.3e9 hash values gives thousands of chance matches per row. Only ids that recur across a gun's rows separate a real match from chance: on random hashes no pair recurred.
 
 ## What the rows say about the formulas
 
 - **It is an old balance patch.** None of the 96 preset rows compared has the main stats that today's base and part values give. The file is byte-identical in client versions .20, .28 and .29.
-- **Main stats add up:** base plus one value per part, no exceptions (the 42-equation check).
+- **Main stats add up:** base plus one value per part, no exceptions (the 51-equation check).
 - **Each field checked follows one main stat.** Rows of the same gun with the same stat have the same value:
 
 | Field | Main stat | Rows that agree |
