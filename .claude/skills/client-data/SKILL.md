@@ -71,7 +71,7 @@ Keys as `client_table.py` names them: under `DataTables/`, or the `R13N/Common/{
 | Per-weapon limits (meaning inferred) | `WeaponBase/WeaponAttributeLimitTable` |
 | Part effects per mode | `R13N/Common/Base/WeaponPart/PartsDataTable` (`FunctionId_SOL`/`_Breakthrough`/`_BombDefusal`) → `WeaponPart/PartsFunctionDataTable` (Param1 target, Param2 modifier, Param3 value, `PartFunctionDynamicType`) |
 | Calibration sliders | `WeaponPart/TunePartFunctionTable`, `WeaponPart/PartTuneCurve` |
-| Kick, firing animation, shake | `WeaponAppearance/WeaponAppearanceTable` → `WeaponFiringAnimTable`, `WeaponGunKickTable`, `WeaponFireShakeTable` |
+| Kick, firing animation, shake | `WeaponAppearance/WeaponAppearanceTable` → `WeaponFiringAnimTable`, `WeaponGunKickTable`, `WeaponFireShakeTable`. Firing rows that share an id within one table: the last counts ([recorded](../../../docs/mechanics/game_client_weapon_mechanics.md#shared-kick-row-70-2027-01-02)) |
 | Recoil, spread, bullet | `R13N/Common/PC/WeaponBase/WeaponRecoilTable`, `WeaponBase/WeaponSpreadTable`, `WeaponBase/WeaponBulletTable` |
 | Base prices | `ItemPriceTable` (not market prices) |
 | Builds the game calculated itself (old balance patch, never ground truth) | `WeaponOffline/WeaponDataModifierRuleSummaryFastTable`; parts named by `tools/function_id_hash.py` ([evidence](../../../docs/research/2027-01-02-function-id-hash.md)) |
