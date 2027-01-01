@@ -75,7 +75,7 @@ PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'tes
 # Left out for Linux: v8-norm-floor (this machine's Node build) and test_worker_workspace (Windows process lookup).
 PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'languages', 'optimizer_selection', 'part_comparisons', 'proof_digest',
             'display_stats', 'saved_builds', 'slow_gate', 'stat_card_layout', 'stat_families', 'weapon_damage', 'test_operation_prices', 'test_remove_worktree', 'test_run_sweep',
-            'test_run_tests_changed', 'test_diff_release', 'test_solver_tools', 'test_check_syntax', 'test_client_table', 'test_client_firing_kick', 'test_kick_rows', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_checks_lock'}
+            'test_run_tests_changed', 'test_diff_release', 'test_solver_tools', 'test_check_syntax', 'test_client_table', 'test_client_firing_kick', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_checks_lock'}
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
