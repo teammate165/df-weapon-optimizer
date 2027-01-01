@@ -37,7 +37,7 @@ Steps 5 and 7 to 9 only wait on each other: once step 4 is reviewed, run them as
    ```
    It serves the export and runs every browser test, one long check at a time. Done when all pass: they fail on console errors and on a page that never finishes loading.
    When a test fails, fix it, move the source worktree to the new commit, rebuild, and rerun only the failed tests and those the fix reaches (`run_tests.py --changed <commit tested before>`), side by side.
-6. **Deploy the price Worker first, when `cloudflare/` changed since its last deploy.** `node cloudflare/deploy.mjs` from the source worktree. A new cron can take 15 minutes to start. Done when `/status.json` shows a finished run and `node cloudflare/logs.mjs --minutes 15 --limit 500` shows two price runs `ok` under 10 ms of CPU: this PC measures about a quarter of the CPU time Cloudflare does.
+6. **Deploy the price Worker first, when `cloudflare/` changed since its last deploy.** `node cloudflare/deploy.mjs` from the source worktree. A new cron can take 15 minutes to start. Done when `/status.json` shows a finished run and `node cloudflare/logs.mjs --minutes 15 --limit 500` shows two price runs `ok` under 10 ms of CPU: this PC measures about a quarter of the CPU time Cloudflare does. A refresh that gets no prices still ends `ok`: a day later, `node cloudflare/logs.mjs --summary` counts those.
 7. **Commit and push `main`.**
    ```powershell
    git -C .scratch/pages-release-$sha add -A

@@ -130,6 +130,24 @@ def to_yaml(o, pad=""):
     return "\n".join(lines)
 
 
+def spec_names(text):
+    """The methods, and the fields of each schema, in a spec written by to_yaml."""
+    names, at = set(), []  # at: (indent, key) of the lines above
+    for indent, key in re.findall(r'(?m)^( *)("(?:[^"\\\\]|\\\\.)*"|[^\s:-][^\s:]*):', text):
+        at = [(i, k) for i, k in at if i < len(indent)] + [(len(indent), key.strip('"'))]
+        keys = [k for _, k in at]
+        if len(keys) == 2 and keys[0] == "paths":
+            names.add(keys[1])
+        elif len(keys) == 5 and keys[:2] == ["components", "schemas"] and keys[3] == "properties":
+            names.add(f"{keys[2]}.{keys[4]}")
+    return names
+
+
+def spec_changes(old, new):
+    old, new = spec_names(old), spec_names(new)
+    return [f"new: {n}" for n in sorted(new - old)] + [f"gone: {n}" for n in sorted(old - new)]
+
+
 def refresh_spec():
     html = fetch(DOCS)
     js = fetch(DOCS + re.search(r'src="/(assets/index-[^"]+\.js)"', html).group(1))
@@ -141,8 +159,9 @@ def refresh_spec():
     for name, spec in (("api.yaml", js_object(js[api.start():])), ("auth.yaml", json.loads(fetch(DOCS + auth[0])))):
         # The docs' example key trips GitHub push protection.
         text = re.sub(r"sk_live_\w+", "sk_live_EXAMPLE", to_yaml(spec)) + "\n"
+        before = (REFERENCE / name).read_text("utf-8") if (REFERENCE / name).exists() else ""
         (REFERENCE / name).write_text(text, encoding="utf-8", newline="\n")
-        print(f"wrote {REFERENCE / name} ({len(text)} chars, {len(spec['paths'])} methods)")
+        print(f"wrote {REFERENCE / name} ({len(text)} chars, {len(spec['paths'])} methods)", *spec_changes(before, text) or ["no new or removed methods or fields"], sep="\n  ")
 
 
 def main(argv):

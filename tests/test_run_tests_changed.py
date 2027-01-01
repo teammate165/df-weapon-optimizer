@@ -56,6 +56,14 @@ class GatesTest(unittest.TestCase):
         self.assertEqual(out.getvalue().strip().splitlines()[-1], f'OK; STILL TO RUN: {self.BROWSER}')
 
 
+class InputsTest(unittest.TestCase):
+    def test_only_the_picked_tests_need_inputs(self):
+        with mock.patch.object(run_tests.local_inputs, 'report', return_value=False):
+            run_tests.need_inputs([('languages', []), ('test_dfapi', [])])
+            with self.assertRaises(SystemExit):
+                run_tests.need_inputs([('languages', []), ('kick_score', [])])
+
+
 class RerunTest(unittest.TestCase):
     def test_names_only_the_failed_tests_and_what_they_need(self):
         self.assertEqual(run_tests.rerun(['languages']), 'python tools/run_tests.py languages')

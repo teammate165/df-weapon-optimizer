@@ -223,7 +223,8 @@ async function run() {
       const wall = (Date.now() - t) / 1e3;
       assert.equal(out.solver.engine, 'wasm');
       assert(wall < 1 + 3, `ran ${wall} s against a 1 s limit`);
-      assert(out.rows.length && out.rows.some(row => row.proof !== 'Proven optimal'), JSON.stringify(out.rows));
+      // Max may already be proven, alone, when the limit ends the run: the run as a whole must still be Best found.
+      assert(out.rows.length && out.rows.every(row => row.status === 'best_found'), JSON.stringify(out.rows));
       assert.deepEqual(errors, []);
       console.log(`time limit mid-search: QJB 201 ended after ${wall.toFixed(1)} s of 1 s; ${out.rows.map(row => row.status).join(',')}`);
       await page.close();

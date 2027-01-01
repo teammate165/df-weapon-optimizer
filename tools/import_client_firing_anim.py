@@ -54,6 +54,22 @@ def convert(row):
     }
 
 
+# Ids that two different rows of the base table share; the last row was recorded in game for both
+# (docs/mechanics/game_client_weapon_mechanics.md#shared-kick-row-70-2027-01-02).
+CHECKED_REPEATS = {65, 70}
+
+
+def check_repeats(table):
+    """Stop on a newly repeated id: that the last row counts was recorded for a few ids only."""
+    seen, new = {}, set()
+    for row in table.values():
+        if seen.setdefault(row['FiringAnimId'], row) != row:
+            new.add(row['FiringAnimId'])
+    if new := sorted(new - CHECKED_REPEATS):
+        raise SystemExit(f'WeaponFiringAnimTable repeats id {new} with different rows: record a gun that fires with it in game '
+                         '(tools/kick_rows.py), then add the id to CHECKED_REPEATS')
+
+
 def own_row(weapon_id, appearance, tables):
     """The WeaponFiringAnimTable row a weapon fires with, None when it has no continuous firing animation.
 
@@ -98,6 +114,7 @@ def build(content, version):
     # scoped to their own weapon. Base row 71 is "M700全自动", the row the M700 Whirlwind frame selects. Base id 65
     # has two rows, and the last counts, as in own_row: the ASh-12's heavy barrel fires with it (recorded 2027-01-02).
     table = rows(content, 'DataTables/WeaponAppearance/WeaponFiringAnimTable.json')
+    check_repeats(table)
     anim, duplicates = {}, defaultdict(list)
     for name, row in table.items():
         if row['FiringAnimId'] in anim:

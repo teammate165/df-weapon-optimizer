@@ -81,7 +81,8 @@ def variants(paths, name, mode='sol'):
 
 def merged(paths, name, key, mode='sol'):
     """Rows of every variant table keyed by field `key`; a later table only fills ids it lacks, and a differing
-    duplicate is recorded in CONFLICTS."""
+    duplicate is recorded in CONFLICTS. Within a table the first row counts: WeaponAppearanceTable lists a gun's skins
+    under the gun's id after its own row. WeaponFiringAnimTable is the opposite, see import_client_firing_anim.py."""
     out = {}
     for path in variants(paths, name, mode):
         for row in load_rows(paths[path]).values():

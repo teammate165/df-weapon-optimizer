@@ -19,8 +19,10 @@ One coordinator session directs workers through the `orchestration` skill:
 - **Commit first.** A new worktree starts from a commit, so uncommitted work is missing from it.
 - **One worktree per worker**, also for a second session you open by hand: `worker-start --worktree new-child --name <area> --keep-open --spec-file <ticket>`, the ticket under `.scratch/` with its deliverables and, as step 1, the setup below. Two sessions in one checkout break each other's builds, test logs and commits.
 - **`--keep-open` keeps the worker's terminal.** Without it Orca closes the terminal about 2 minutes after the worker reports done; `orca orchestration send` to its `dispatch:<id>` reopens the conversation. `worker-release --dispatch <id>` closes a kept one.
-- **Split by files:** UI `builder/`; solver `solver/`, `tools/rust_*.mjs`; data `data/`, `tools/import_client_*.py`, `tools/client_*.py`. Shared scoring and stat modules in `tools/*.mjs` belong to one worker at a time, named in its ticket. Only the coordinator edits `TODO.md`: workers report their lines.
+- **Split by files:** UI `builder/`; solver `solver/`, `tools/rust_*.mjs`; data `data/`, `tools/import_client_*.py`, `tools/client_*.py`. Shared scoring and stat modules in `tools/*.mjs` belong to one worker at a time, named in its ticket. Only the coordinator edits `TODO.md`: workers report their lines. Asked to close an item, a worker sends the coordinator the finished line.
+- **After `worker_done`**, work the user gives a worker directly is reported to the user; message the coordinator when the user says so.
 - **Long checks queue by themselves** (`tools/checks_lock.py`), across worktrees too.
+- **`source` checked out with uncommitted edits:** merge with `python tools/merge_to_source.py`, which keeps them; it stops when one clashes.
 - **Merge one branch at a time**, and run the checks its files need after each merge.
 
 ## Subagent worktrees

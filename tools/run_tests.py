@@ -14,7 +14,7 @@ Data-dependent tests need a current Pages export (python tools/build_github_page
 --output .scratch/<dir>); a stale export trips the oracle's fixture
 self-checks. --browser builds .scratch/browser-export, serves it and runs the browser tests
 instead (Playwright and Chrome: tests/README.md).
-The gitignored inputs are checked first (tools/local_inputs.py).
+The gitignored inputs are checked before the tests that read them (tools/local_inputs.py).
 --changed follows each test's imports and the scripts it spawns (a test that reaches the Rust binary also
 depends on solver/); its last line names the gates it does not run (STILL TO RUN: verify/diff, site benchmark, browser suite).
 A test over twice its last passing time is reported SLOW, and one over four times (2 min at least) is stopped as TOO SLOW;
@@ -70,12 +70,12 @@ RUST_BINARY = ROOT / 'solver/target/release' / ('solver.exe' if sys.platform == 
 PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'test_operation_prices',
           'test_scoring_runtime', 'test_shared_runtime', 'test_exhaustive_stream', 'test_recoil_generator',
           'test_special_effects', 'test_remove_worktree', 'test_worker_workspace', 'test_rust_ctrl_c', 'test_run_sweep',
-          'test_run_tests_changed', 'test_diff_release', 'test_solver_tools', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_client_names', 'test_client_firing_kick', 'test_kick_rows', 'test_client_packs', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_build_github_pages', 'test_shot_times', 'test_checks_lock', 'test_recoil_climb', 'test_edit_hook']
+          'test_run_tests_changed', 'test_diff_release', 'test_solver_tools', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_client_names', 'test_client_firing_kick', 'test_kick_rows', 'test_client_packs', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_build_github_pages', 'test_shot_times', 'test_checks_lock', 'test_recoil_climb', 'test_edit_hook', 'test_function_id_hash', 'test_dfapi', 'test_merge_to_source']
 # Tests that pass in a bare clone, without the gitignored inputs, on Linux too: CI runs them (.github/workflows/check.yml).
 # Left out for Linux: v8-norm-floor (this machine's Node build) and test_worker_workspace (Windows process lookup).
 PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'languages', 'optimizer_selection', 'part_comparisons', 'proof_digest',
             'display_stats', 'saved_builds', 'slow_gate', 'stat_card_layout', 'stat_families', 'weapon_damage', 'test_operation_prices', 'test_remove_worktree', 'test_run_sweep',
-            'test_run_tests_changed', 'test_diff_release', 'test_solver_tools', 'test_check_syntax', 'test_client_table', 'test_client_firing_kick', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_checks_lock'}
+            'test_run_tests_changed', 'test_diff_release', 'test_solver_tools', 'test_check_syntax', 'test_client_table', 'test_client_firing_kick', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_checks_lock', 'test_dfapi', 'test_merge_to_source'}
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
 # fail the run. Browser tests are listed too, though this runner does not start them.
 # When you fix one, delete its entry; `--known` prints the list.
@@ -144,20 +144,23 @@ def main():
         return
     if args.status:
         return status()
-    if not args.portable and not local_inputs.report():
-        sys.exit('Set up the missing inputs first: python tools/local_inputs.py')
     if args.filter and not (args.browser or args.all):
         return run(args, default_data)
     with checks_lock.hold('run_tests ' + ' '.join(sys.argv[1:])):
         run(args, default_data)
 
 
+def need_inputs(jobs):
+    """Stop when a picked test reads gitignored inputs that are missing here."""
+    if any(name not in PORTABLE for name, _ in jobs) and not local_inputs.report():
+        sys.exit('Set up the missing inputs first: python tools/local_inputs.py')
+
+
 def run(args, default_data):
     if args.changed and not args.data:
         args.data = default_data
-    if args.data == default_data:
-        # The default export is never refreshed by anything else and goes stale; rebuilding takes ~15 s.
-        subprocess.run([sys.executable, 'tools/build_github_pages.py'], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    if args.browser or args.all:
+        need_inputs([('browser', [])])
     if args.browser:
         # A given export may differ from this tree, so its run neither uses nor leaves a stamp.
         stamp = None if args.site else green_stamp(['browser', *args.filter], None)
@@ -194,6 +197,12 @@ def run(args, default_data):
     gates = []
     if args.changed:
         jobs, gates = changed_jobs(jobs, args.changed)
+    need_inputs(jobs)
+    if not args.all and not any(name in NODE_DATA + NEEDS_SOLVER for name, _ in jobs):
+        args.data = None
+    if args.data == default_data:
+        # The default export is never refreshed by anything else and goes stale; rebuilding takes ~15 s.
+        subprocess.run([sys.executable, 'tools/build_github_pages.py'], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     if split_unbuilt(jobs)[1]:
         build_solver()
     jobs, not_run = split_unbuilt(jobs)

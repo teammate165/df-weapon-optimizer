@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from import_client_firing_anim import own_row  # noqa: E402
+from import_client_firing_anim import check_repeats, own_row  # noqa: E402
 
 CONTINUOUS = 'EFiringAnimMode::Continue'
 BASE = {'AR57': {'FiringAnimId': 70}, '汤姆逊': {'FiringAnimId': 70}, 'MG3': {'FiringAnimId': 72}}
@@ -30,6 +30,12 @@ class OwnRowTests(unittest.TestCase):
     def test_weapons_without_a_continuous_animation_have_none(self):
         self.assertIsNone(self.pick(0))
         self.assertIsNone(self.pick(70, mode='EFiringAnimMode::Single'))
+
+    def test_a_newly_repeated_id_stops_the_import(self):
+        row = lambda row_id, kick: {'FiringAnimId': row_id, 'RandomKick': kick}
+        check_repeats({'a': row(70, 1), 'b': row(70, 2), 'c': row(99, 1), 'same': row(99, 1)})
+        with self.assertRaises(SystemExit):
+            check_repeats({'a': row(99, 1), 'b': row(99, 2)})
 
     def test_unresolved_rows_stop_the_import(self):
         with self.assertRaises(SystemExit):

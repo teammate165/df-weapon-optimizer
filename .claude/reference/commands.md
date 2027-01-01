@@ -41,6 +41,9 @@ python tools/shot_times.py <video> [--sheet <dir>]   # shot times and ammo-count
 python tools/kick_rows.py <video> --rows A,B   # which firing-kick row (WeaponFiringAnimTable) a gun uses, from single aimed shots with a red dot
 python tools/recoil_climb.py <video> --pull START:END [--shots a,b,c]   # camera climb of a trigger pull in a recording, share after each shot
 python tools/client_table.py part <id> [...]         # a part's effects (switched-on ones marked ON) and the weapons that take it
+python tools/merge_to_source.py [<branch>]           # fast-forward `source` in the primary checkout and keep its uncommitted edits (push-source skill)
+node cloudflare/logs.mjs --summary                   # the price Worker's last day: runs and CPU by kind, refreshes that lost answers
+node cloudflare/bench.mjs <workerd.exe> [--old <ref>]   # the price Worker's CPU time per run, cold, against an older commit, ~20 s
 python tools/function_id_hash.py [--out <json>]      # names the parts behind the client's precomputed-build rows (docs/research/2027-01-02-function-id-hash.md), ~30 s
 python tools/stat_relationships.py collect|analyze   # minor-stat relationship study (docs/mechanics/minor_stat_relationships.md), ~2 min
 ```

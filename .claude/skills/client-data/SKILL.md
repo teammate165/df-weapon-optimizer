@@ -67,6 +67,7 @@ Keys as `client_table.py` names them: under `DataTables/`, or the `R13N/Common/{
 | Data | Table |
 |---|---|
 | Weapon base stats, fire control | `WeaponBase/WeaponAttributeTable` (+ per-weapon `_AN94`-style subtables) |
+| Preset and factory builds, with their parts | `WeaponPart/GunPresetTable` (`RecId` the weapon, `DescId`) → `WeaponPart/GunDescTable` rows with that `DesId`, one per part (`Index` order, the weapon first). 319 of 4,280 presets have no parts there (1.103.37119.29) |
 | Main-stat curves, display clamps | `WeaponBase/WeaponMainAttributeTable` (`FloatCurve` Operations, `FloatCurve_MP` Warfare), `WeaponBase/MainAttributeCurve` |
 | Per-weapon limits (meaning inferred) | `WeaponBase/WeaponAttributeLimitTable` |
 | Part effects per mode | `R13N/Common/Base/WeaponPart/PartsDataTable` (`FunctionId_SOL`/`_Breakthrough`/`_BombDefusal`) → `WeaponPart/PartsFunctionDataTable` (Param1 target, Param2 modifier, Param3 value, `PartFunctionDynamicType`) |

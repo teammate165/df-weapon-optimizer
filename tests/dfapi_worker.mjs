@@ -1,6 +1,20 @@
 // cloudflare/dfapi-worker.js against a fake DeltaForceAPI and KV: price rounds and publishing, state from and for the older Worker, price history, origin check, code check.
 import assert from 'node:assert/strict';
-import {handleRequest, scheduledRun} from '../cloudflare/dfapi-worker.js';
+import * as worker from '../cloudflare/dfapi-worker.js';
+import {summarize} from '../cloudflare/log_summary.mjs';
+
+const {handleRequest, scheduledRun} = worker;
+// Cloudflare takes only functions and handler objects as a Worker's exports; Node would take a plain number too.
+for (const [name, value] of Object.entries(worker)) assert.equal(typeof value, name === 'default' ? 'object' : 'function', `export ${name}`);
+
+{ // logs.mjs --summary: a refresh that lost its answers ends ok, and is counted all the same.
+  const run = (minute, cpuTimeMs, outcome = 'ok') => ({$workers: {eventType: 'scheduled', event: {scheduledTime: minute * 60}, cpuTimeMs, outcome}});
+  const note = source => ({source, $workers: {eventType: 'scheduled', event: {scheduledTime: 0}}});
+  assert.deepEqual(summarize([run(0, 3), run(2, 12), run(14, 1), run(15, 5), run(1, 2, 'exceededCpu'), note({event: 'prices-missed', errors: ['timeout'], items: 90}),
+    note({event: 'prices-missed', errors: [], items: 1}), note({event: 'history-done'}), {$workers: {eventType: 'fetch', cpuTimeMs: 50}}]), [
+    'price refresh: 3 runs, CPU median 5 ms, maximum 12 ms, 1 at 10 ms or more, 0 not ok', 'publish: 1 runs, CPU median 1 ms, maximum 1 ms, 0 at 10 ms or more, 0 not ok',
+    'history: 1 runs, CPU median 2 ms, maximum 2 ms, 0 at 10 ms or more, 1 not ok', 'refreshes that lost answers: 1 of 3; with single items unpriced: 1', 'other events: history-done 1']);
+}
 
 const store = new Map(), expires = new Map(), cat = i => String(13020000000 + i);  // cat(i) is in group i % 7
 const items = Object.fromEntries(Array.from({length: 250}, (_, i) => [`api-${i}`, cat(i)]));
