@@ -18,7 +18,7 @@ The reader is another agent that has never seen this session. They should be abl
 
 ## TODO.md
 
-TODO.md is a backlog, not a changelog. Keep its structure: rules → Now → Solver → Modeling & catalog → Client validation → Done.
+TODO.md is a backlog, not a changelog. Keep its structure, one `##` header per category (user, 2027-01-02): rules → Now (known gaps) → UI and workflow → API and data → Solver and optimization → Client validation → Done. Put a new item under its category; there is no "Next" section.
 
 - An open item holds its goal, acceptance test and a link to its doc. Measurements and run logs go in the linked doc, never in TODO.md.
 - Mark an item done only when its acceptance test passed. Move it to Done as one line with an evidence link.

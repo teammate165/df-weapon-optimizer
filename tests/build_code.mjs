@@ -71,4 +71,20 @@ for(const {weapon_id,config,tunes} of [build,k437]){
  await assert.rejects(make(worker(sent=>{sent.guests.find(g=>g.tunes?.length).tunes[0].value+=1;})),/does not match/,'a changed slider');
  await assert.rejects(make(worker(sent=>{sent.guests.splice(sent.guests.findIndex(g=>map.items[g.itemId]),1);})),/does not match/,'a lost attachment');
 }
+
+// The API can generate a code while omitting attachments hosted by a client-forced component.
+// Refuse that lossy code and report the missing host clearly instead of blaming API generation.
+let strandedRequests=0;
+const stranded=async(url,init)=>{
+ if(!init)return Response.json(map);
+ strandedRequests++;
+ return Response.json({sharingCode:'CODE',weaponBuildConfig:{itemId:Object.entries(map.items).find(([,id])=>id==='18010000052')[0],guests:[]}});
+};
+await assert.rejects(createBuildCode({weapon_id:'18010000052',mounted:[
+ {slotPath:'4',itemId:'13050000436',hostItemId:'18010000052',source:'forced'},
+ {slotPath:'4/8',socketId:8,itemId:'13140000029',hostItemId:'13050000436',source:'equipped'},
+ {slotPath:'4/17',socketId:17,itemId:'13160000009',hostItemId:'13050000436',source:'equipped'},
+],tunes:{}},'global',{fetchImpl:stranded,mapUrl:'map'}),
+/built-in parts, so there is no code/);
+assert.equal(strandedRequests,1,'the generator stops after the API omits the forced host');
 console.log('build_code: ok');

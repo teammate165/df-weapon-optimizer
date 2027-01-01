@@ -11,7 +11,7 @@ Investigated 2026-11-13. No actual-client import, publication, calibration round
 Update 2026-12-31: every `GetWeaponBuild` call now needs `region` (`REGION_GARENA` or `REGION_GLOBAL`), decoding included, though the published spec does not list it. The result's **Get code** button uses it (`createBuildCode` in `builder/build-code.js`): it reads the ids of built-in parts that carry attachments from the API's first answer, and shows a code only when the answer holds the same attachments and sliders. A Garena code loaded in the user's game the same day. A saved build gets a code too, kept with it. Known limits, all on the API's side:
 
 - Codes always say "Operations"; the API takes no mode.
-- AN-94 and Compound Bow fail with HTTP 500, even bare, and AN-94 codes no longer decode.
+- AN-94: the API leaves out the handguard its barrels bring, and lists no such part, so a build with attachments on it gets no code (2027-01-02). Other AN-94 builds do. On 2026-12-31 the AN-94 and the Compound Bow failed altogether; both work again.
 - It refuses some attachments our client data allows: FS-12 magazines, and some lights and panels on the built-in handguards of CAR-15, SG552 and MDR.
 
 ## Integration conclusion

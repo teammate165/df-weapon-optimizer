@@ -436,6 +436,7 @@ export default {
   'The browser blocked copying: {code}': '浏览器阻止了复制：{code}',
   'Server for build codes': '改枪码服务器',
   'DeltaForceAPI could not make a code for this build.': 'DeltaForceAPI 无法为此配装生成改枪码。',
+  'DeltaForceAPI cannot include the attachments on this gun\'s built-in parts, so there is no code.': 'DeltaForceAPI 无法包含装在此枪内置部件上的配件，因此无法生成改枪码。',
   'The code that came back does not match this build, so it is not shown.': '返回的改枪码与此配装不符，因此不显示。',
   'The build service is unavailable; try again later.': '改枪码服务暂时不可用，请稍后再试。',
   'Paste a weapon build code copied from the game\'s Gunsmith. The build opens in the code\'s game mode.': '粘贴从游戏改枪台复制的改枪码。配装会在该码对应的模式中打开。',

@@ -95,7 +95,7 @@ export async function createBuildCode({weapon_id,mounted,tunes},region,{fetchImp
   nodes=nodesByPath(answer.weaponBuildConfig??{},weapon_id,mounted,map);
   if(!made.waiting.length)break;
   const next=toApiConfig(weapon_id,mounted,tunes,map,Object.fromEntries(Object.entries(nodes).map(([path,node])=>[path,node.itemId])));
-  if(next.waiting.length>=made.waiting.length)throw Error('DeltaForceAPI could not make a code for this build.');
+  if(next.waiting.length>=made.waiting.length)throw Error("DeltaForceAPI cannot include the attachments on this gun's built-in parts, so there is no code.");
   made=next;
  }
  // Never hand out a code for another build: every attachment and calibration must come back, and no other attachment.

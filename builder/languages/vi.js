@@ -438,6 +438,7 @@ export default {
   'The browser blocked copying: {code}': 'Trình duyệt chặn sao chép: {code}',
   'Server for build codes': 'Máy chủ của mã cấu hình',
   'DeltaForceAPI could not make a code for this build.': 'DeltaForceAPI không tạo được mã cho cấu hình này.',
+  'DeltaForceAPI cannot include the attachments on this gun\'s built-in parts, so there is no code.': 'DeltaForceAPI không thể đưa các phụ kiện gắn trên bộ phận có sẵn của súng này vào mã, nên không có mã.',
   'The code that came back does not match this build, so it is not shown.': 'Mã nhận về không khớp với cấu hình này nên không được hiển thị.',
   'The build service is unavailable; try again later.': 'Dịch vụ mã cấu hình đang không hoạt động; hãy thử lại sau.',
   'Paste a weapon build code copied from the game\'s Gunsmith. The build opens in the code\'s game mode.': 'Dán mã cấu hình súng sao chép từ phần Cải tạo súng trong game. Cấu hình mở ở chế độ chơi của mã.',
