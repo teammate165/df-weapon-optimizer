@@ -998,3 +998,12 @@ Closed by the user: the weights are settled for one player. Kept as two TODO ite
 - [x] Part kick factors work in game at full size: the red dot moved 1.30 × (predicted 1.32, QCQ171) and 1.48 × (1.45, CI-19) (2026-12-25). [Evidence](../research/2026-12-25-kick-fade-and-sway-tests.md#red-dot-kick)
 - [x] Part shake factors work in game, vertical confirmed on video; the Stability panel leaves them out (2026-12-25). [Evidence](../research/2026-12-25-kick-fade-and-sway-tests.md#hand-stop-video)
 - [x] Breathing sway: tolerable to 0.30°, not quite at 0.34° (superseded 2026-12-26 by the recheck above; QCQ171, one tester); size and motion confirmed on video (2026-12-25). [Evidence](../research/2026-12-25-kick-fade-and-sway-tests.md#sway-ladder)
+
+## 2027-01-02, moved from TODO
+
+- [x] **Stock part named on its row, `app.js` split** (released 2026-12-29): results and saved builds are in `builder/results.js` and `builder/saved-builds-window.js`.
+- [x] **Site in Vietnamese and Chinese** (2026-12-29): the choice is remembered; names come from the game client.
+- [x] **All-Round at different prices in Detonation** (user, 2026-12-28): Min and Balanced beside Max; Min is never slower than the stock weapon. [Rules](../optimization/category_rules.md#all-round-in-detonation-2026-12-28), [numbers](../research/2026-12-27-one-search.md#cheaper-builds-in-detonation-2026-12-28)
+- [x] **Effective range as a sub stat** (user, 2026-12-28): a limit and a Custom goal, `effectiveRange` in `builder/detailed-stats.mjs`.
+- [x] **Suppressed only switch** (user, 2026-12-28): every build carries a suppressor; the three switches now share a Part rules list. [Design](../superpowers/specs/2026-12-28-suppressed-only-design.md)
+- [x] Full-auto first shot reads the full-auto pattern, not the single-shot value (M14, 2026-12-28). [Evidence](../mechanics/game_client_weapon_mechanics.md#m14-first-shot-check-2026-12-28)

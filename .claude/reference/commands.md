@@ -37,6 +37,7 @@ node tools/solve_at.mjs --all-round --weapon <name>[,...] [--sight "Holographic 
 node tools/show_build.mjs <solve_at --out json> [<more>]   # each build as the game shows it (parts, slider steps), then every stat of a weapon's builds side by side with stock
 node tools/score_impact.mjs '<name>=<file>::<old>::<new>' ...   # what a score or limit change does to every gun and every play test (tune-score skill)
 node tools/find_test_pair.mjs --weapon <name> --more shake [--less climb,sideways] [--hold score]   # two builds that differ only in the named measures (in-game-check skill)
+node tools/simulated_player.mjs <pairs.json> | --played   # which pairs of builds need a play test: run it before asking the user to play any (in-game-check skill)
 python tools/shot_times.py <video> [--sheet <dir>]   # shot times and ammo-counter changes in an in-game recording (in-game-check skill)
 python tools/kick_rows.py <video> --rows A,B   # which firing-kick row (WeaponFiringAnimTable) a gun uses, from single aimed shots with a red dot
 python tools/recoil_climb.py <video> --pull START:END [--shots a,b,c]   # camera climb of a trigger pull in a recording, share after each shot

@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 SCALE, START_MS, MARGIN = 25.5, 30, 0.05  # px per row unit; kick start after the ammo counter; row units
 BOX, FRAMES, WINDOW = 240, 36, slice(4, 32)
 EXPORTER = Path.home() / 'df-gamedata/exporter/bin/Release/net10.0/dfx.exe'
-CURVES = Path(__file__).resolve().parents[1] / '.scratch/kick-curves'
+CURVES = Path(__file__).resolve().parents[1] / '.scratch/kick-curves'  # one folder per client version
 
 
 def dots(frame):
@@ -97,12 +97,14 @@ def sizes(paths, curve, life):
 
 def load_curve(asset):
     """The keys of a client curve asset; the first call exports every kick curve (a few seconds)."""
-    if not CURVES.exists():
-        subprocess.run([EXPORTER, 'json', r'Curve/Weapon_Fire/(huitan|lujing)/.*\.uasset$', CURVES], check=True, stdout=subprocess.DEVNULL)
+    from client_table import export_root
+    folder = CURVES / export_root().parts[-3]
+    if not folder.exists():
+        subprocess.run([EXPORTER, 'json', r'Curve/Weapon_Fire/(huitan|lujing)/.*\.uasset$', folder], check=True, stdout=subprocess.DEVNULL)
     tail = asset.split('.')[0].split('/Weapon_Fire/')[1]
-    hits = list(CURVES.rglob(tail + '.json'))
+    hits = list(folder.rglob(tail + '.json'))
     if not hits:
-        sys.exit(f'No curve {asset} in {CURVES}: delete that folder after a game update')
+        sys.exit(f'No curve {asset} in {folder}')
     data = json.loads(hits[0].read_text('utf-8'))
     data = data[0] if isinstance(data, list) else data
     curves = data.get('Properties', data)

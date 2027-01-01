@@ -5,6 +5,8 @@ Writes data/client_firing_anim.json:
   animation) and its kick intensities (`kickScales`), from its WeaponAppearanceTable and WeaponFiringAnimTable rows.
 - `swaps`, `rows`: per part, the row it selects by mode (always-on rules only), and each selected row's kick
   ([client mechanics](../docs/mechanics/game_client_weapon_mechanics.md)).
+And data/client_kick_curves.json, the curves that play those kicks back, for tools/simulated_player.mjs: `weapons` and `rows`
+name a curve and its length in seconds per kick part, `curves` holds the keys.
 
     python tools/import_client_firing_anim.py [--content <export>/DeltaForce/Content] --version 1.103.37119.20
 """
@@ -20,6 +22,7 @@ from client_table import export_root, load_rows, table_paths, variants  # noqa: 
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'data' / 'client_firing_anim.json'
+CURVES_OUT = ROOT / 'data' / 'client_kick_curves.json'
 MODES = {'sol': 'FunctionId_SOL', 'mp': 'FunctionId_Breakthrough', 'bd': 'FunctionId_BombDefusal'}
 AXIS = {'randomYaw': 'GunkickRandomYawScale', 'randomPitch': 'GunkickRandomPitchScale',
         'randomHorizontal': 'GunkickRandomHorizontalScale', 'randomVertical': 'GunkickRandomVerticalScale',
@@ -54,6 +57,15 @@ def convert(row):
     }
 
 
+def curve_names(row):
+    """Each kick part's return curve asset and length; a part without a curve is left out."""
+    random = row['RandomKick']
+    parts = {'yaw': random['CurveBlendOutYaw'], 'pitch': random['CurveBlendOutPitch'],
+             'up': row['SpringKick']['CurveBlendOutConfig'], 'side': row['SpringKickLeftRight']['CurveBlendOutConfig']}
+    return {name: {'seconds': part['LifeSpan'], 'curve': part['CurveFloat']['AssetPathName'].split('.')[0]}
+            for name, part in parts.items() if part['LifeSpan'] and part['CurveFloat']['AssetPathName'] != 'None'}
+
+
 # Ids that two different rows of the base table share; the last row was recorded in game for both
 # (docs/mechanics/game_client_weapon_mechanics.md#shared-kick-row-70-2027-01-02).
 CHECKED_REPEATS = {65, 70}
@@ -86,11 +98,11 @@ def own_row(weapon_id, appearance, tables):
 
 
 def own_kicks(content):
-    """Each modeled weapon's own kick profile and intensities."""
+    """Each modeled weapon's own kick profile and intensities, and its kick curves."""
     paths = table_paths(content)
     appearances, anims = ([(path, load_rows(paths[path])) for path in variants(paths, name)]
                           for name in ('WeaponAppearanceTable', 'WeaponFiringAnimTable'))
-    weapons = {}
+    weapons, curves = {}, {}
     for weapon_id in json.loads((ROOT / 'data' / 'client_weapons.json').read_text(encoding='utf-8'))['weapons']:
         path, appearance = next(((path, table[weapon_id]) for path, table in appearances if weapon_id in table), (None, None))
         if appearance is None:
@@ -102,10 +114,13 @@ def own_kicks(content):
                                              'springKickScale': appearance['SpringKickIntensity'],
                                              'gunKickScale': appearance['GunKickIntensity']},
                               **({'profile': convert(row)} if row else {})}
-    return weapons
+        if row:
+            curves[weapon_id] = curve_names(row)
+    return weapons, curves
 
 
 def build(content, version):
+    from kick_rows import load_curve  # needs numpy, which the tests of this file do without
     parts = rows(content, 'R13N/Common/Base/DataTables/WeaponPart/PartsDataTable.json')
     functions = defaultdict(list)
     for row in rows(content, 'DataTables/WeaponPart/PartsFunctionDataTable.json').values():
@@ -139,11 +154,16 @@ def build(content, version):
     if missing:
         raise SystemExit(f'WeaponFiringAnimTable has no row {missing}')
     converted = {str(row): convert(anim[row]) for row in selected}
+    weapons, curves = own_kicks(content)
+    used = {'weapons': curves, 'rows': {str(row): curve_names(anim[row]) for row in selected}}
+    names = sorted({part['curve'] for group in used.values() for parts in group.values() for part in parts.values()})
+    keys = {name: [[key[field] for field in ('Time', 'Value', 'ArriveTangent', 'LeaveTangent')] for key in load_curve(name)] for name in names}
 
     return {'source': {'client': version, 'tables': ['PartsDataTable', 'PartsFunctionDataTable', 'WeaponFiringAnimTable',
                                                          'WeaponAppearanceTable'],
                        'duplicateIdsTookLast': {str(row): names for row, names in sorted(duplicates.items()) if row in selected}},
-            'weapons': own_kicks(content), 'swaps': dict(sorted(swaps.items())), 'rows': converted}
+            'weapons': weapons, 'swaps': dict(sorted(swaps.items())), 'rows': converted}, {
+                'source': {'client': version, 'keys': 'time as a share of the length, value, arrive and leave tangent'}, **used, 'curves': keys}
 
 
 def main():
@@ -151,8 +171,9 @@ def main():
     parser.add_argument('--content', type=Path, default=None, help='the export\'s DeltaForce/Content folder')
     parser.add_argument('--version', required=True, help='client version of the export')
     args = parser.parse_args()
-    data = build(args.content or export_root(), args.version)
+    data, curves = build(args.content or export_root(), args.version)
     OUT.write_text(json.dumps(data, indent=1, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
+    CURVES_OUT.write_text(json.dumps(curves, separators=(',', ':')).replace('},"', '},\n"') + '\n', encoding='utf-8', newline='\n')
     print(f'{len(data["weapons"])} weapons, {sum("profile" in w for w in data["weapons"].values())} with a kick profile, '
           f'{len(data["swaps"])} parts, {len(data["rows"])} rows')
 

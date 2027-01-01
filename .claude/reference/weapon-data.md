@@ -14,7 +14,7 @@ Look up client values and run importers through the [client-data skill](../skill
 | Value | Source |
 | --- | --- |
 | Fire control, ammo, timings, base stats | `data/client_weapons.json` (`tools/import_client_weapons.py`) |
-| Camera shake | `cameraShake` in `data/client_rows.json` |
+| Camera shake | `cameraShake` in `data/client_rows.json`: the random amplitudes. The client's second set (`RecoilShake…WithCurve`, on by `bUseManualCurveEffect` in 138 of 206 rows) is not imported; which one plays is [unproven](../../docs/research/2027-01-02-simulated-test-player.md#tool) |
 | Socket options, extra occupancy, Detonation shop (tiers, gunsmith limits, prices, part costs), default and forced mounts (`assembly.coupling`) | `data/client_gunsmith.json` (`tools/import_client_gunsmith.py`) |
 | Profiles a part swaps in | `swaps` in `data/client_rows.json` |
 | Base damage and pellets per mode | the pack's `damageByMode` |

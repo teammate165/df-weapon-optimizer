@@ -4,12 +4,13 @@
 // Suppressor included).
 //
 //   node tools/find_test_pair.mjs --weapon <name or id> [--case <sweep case>] [--mode sol] [--more shake] [--less climb,sideways]
-//        [--ratio 1.3] [--hold <measures>] [--tolerance 5] [--sight "VMX Frameless Sight"] [--seconds 20] [--any-row] [--data <dir>] [--out <json>]
+//        [--ratio 1.3] [--hold <measures>] [--tolerance 5] [--sight "VMX Frameless Sight"] [--seconds 20] [--any-row] [--same-flash] [--data <dir>] [--out <json>]
 //
 // Build B has at least --ratio times the --more measures of build A, and A at least that of B's --less ones. The held measures
 // (default: climb, sideways, kick, shake and breath, without the varied ones) agree within --tolerance %. Fire rate always
 // matches, and the recoil row too without `--any-row` (then the pattern's size matches, not its shape). `--hold` adds to that default: `--more shake --less climb,sideways --hold score` finds a trade the
 // score calls even. `--more kick-side --less kick-up` trades horizontal for vertical kick at the same total.
+// `--same-flash`: both builds have the same barrel and the same suppressor, so muzzle flash, which is not in the model, cannot decide.
 // Prints the pair with the largest difference, as a share of the stock gun's value, for each number of changed parts (at most 4), as Markdown to mount from. Exit 1: no pair.
 import {spawnSync} from 'node:child_process';
 import {writeFileSync} from 'node:fs';
@@ -21,9 +22,9 @@ import {KICK_TO_UNITS2} from './perceived_recoil.mjs';
 import {DEFAULT_DATA, fail, loadRuntime, loadWeapon, parseFlags, readJson, REPO} from './proof_cli.mjs';
 
 const usage = `node tools/find_test_pair.mjs --weapon <name or id> [--case <sweep case>] [--mode sol] [--more <measures>]
-  [--less <measures>] [--ratio 1.3] [--hold <measures>] [--tolerance 5] [--sight <name>] [--seconds 20] [--any-row] [--data <dir>] [--out <json>]
+  [--less <measures>] [--ratio 1.3] [--hold <measures>] [--tolerance 5] [--sight <name>] [--seconds 20] [--any-row] [--same-flash] [--data <dir>] [--out <json>]
 measures: climb, sideways, kick, shake, breath, score, kick-side, kick-up`;
-const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['any-row'], defaults: {weapon: undefined, case: undefined, mode: 'sol', more: '', less: '',
+const {flags} = parseFlags(process.argv.slice(2), {usage, booleans: ['any-row', 'same-flash'], defaults: {weapon: undefined, case: undefined, mode: 'sol', more: '', less: '',
   ratio: '1.3', hold: '', tolerance: '5', sight: 'VMX Frameless Sight', seconds: '20', data: DEFAULT_DATA, out: undefined}});
 const MEASURES = ['climb', 'sideways', 'kick', 'shake', 'breath'], OPTIONAL = ['score', 'kick-side', 'kick-up'];
 const list = text => text.split(',').map(name => name.trim()).filter(Boolean);
@@ -83,9 +84,10 @@ for (const end = Date.now() + Number(flags.seconds) * 1000; Date.now() < end;) {
     for (const tried = new Set(config.map(row => row.slotPath)); ;) {
       const open = resolve(config).slots.filter(slot => RECOIL_SLOT.test(slot.slotPath) && !tried.has(slot.slotPath));
       if (!open.length) break;
-      const slot = pick(open), options = slot.options.filter(buyable);
+      const slot = pick(open), muzzle = flags['same-flash'] && slot.slotPath.endsWith('/6');
+      const options = slot.options.filter(id => buyable(id) && (!muzzle || names[id]?.includes('Suppressor')));
       tried.add(slot.slotPath);
-      if (options.length && random() > 0.15) config.push({slotPath: slot.slotPath, itemId: pick(options)});
+      if (options.length && (muzzle || random() > 0.15)) config.push({slotPath: slot.slotPath, itemId: pick(options)});
     }
     // Resolving can drop a part another one blocks: keep only builds that mount all of theirs.
     const mounted = new Map(resolve(config).config.map(row => [row.slotPath, row.itemId]));
@@ -97,7 +99,8 @@ for (const end = Date.now() + Number(flags.seconds) * 1000; Date.now() < end;) {
 const near = (a, b) => Math.abs(a - b) <= tolerance * Math.max(Math.abs(a), Math.abs(b));
 const item = (build, path) => build.config.find(row => row.slotPath === path)?.itemId;
 const changes = (a, b) => [...new Set([...a.config, ...b.config].map(row => row.slotPath))].filter(path => item(a, path) !== item(b, path));
-const sortBy = held[0], builds = [...found.values()].sort((a, b) => a[sortBy] - b[sortBy]), best = new Map();
+const flash = build => build.config.filter(row => row.slotPath === '2' || row.slotPath.endsWith('/6')).map(row => row.itemId).sort().join();
+const sortBy = held[0], builds = [...found.values()].filter(build => !flags['same-flash'] || build.config.some(row => row.slotPath.endsWith('/6'))).sort((a, b) => a[sortBy] - b[sortBy]), best = new Map();
 // Ranked by the difference as a share of the stock gun's value: a large ratio between two tiny values can't be felt.
 const stock = measure([...fixed]);
 const felt = (a, b) => Math.min(...varied.map(name => Math.abs(a[name] - b[name]) / (stock[name] || 1)));
@@ -106,6 +109,7 @@ const gap = (a, b) => Math.min(...more.map(name => b[name] / a[name]), ...less.m
 for (let i = 0; i < builds.length; i++) for (let j = i + 1; j < builds.length && near(builds[i][sortBy], builds[j][sortBy]); j++) {
   const p = builds[i], q = builds[j];
   if (!flags['any-row'] && p.row !== q.row || p.string_ms !== q.string_ms || !held.every(name => near(p[name], q[name]))) continue;
+  if (flags['same-flash'] && flash(p) !== flash(q)) continue;
   const [a, b] = gap(p, q) >= gap(q, p) ? [p, q] : [q, p], size = gap(a, b);
   if (!(size >= ratio) || !Number.isFinite(size)) continue;
   const share = felt(a, b), changed = changes(a, b);

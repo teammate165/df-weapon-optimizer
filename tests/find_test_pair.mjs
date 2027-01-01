@@ -28,6 +28,14 @@ for (const [weapon, id] of [['M4A1', '18010000001'], ['M16A4', '18010000014']]) 
     for (const {itemId} of [...a.config, ...b.config]) assert(!banned.has(itemId), `${weapon}: ${itemId} changes fire rate`);
   }
 }
+const quiet = '.scratch/test-logs/find_test_pair-flash.json', flashRun = find('--weapon', 'M4A1', '--more', 'kick', '--less', 'climb', '--ratio', '1.1', '--tolerance', '10', '--same-flash', '--out', quiet);
+assert.equal(flashRun.status, 0, flashRun.stderr + flashRun.stdout);
+const names = JSON.parse(readFileSync(join(data, 'catalog.json'), 'utf8')).names;
+for (const {a, b} of JSON.parse(readFileSync(quiet, 'utf8'))) {
+  const [x, y] = [a, b].map(build => build.config.filter(row => row.slotPath === '2' || row.slotPath.endsWith('/6')).map(row => row.itemId).sort());
+  assert.deepEqual(x, y, 'same barrel and muzzle');
+  assert(x.some(id => names[id].includes('Suppressor')), 'suppressed');
+}
 assert.equal(find('--weapon', 'M4A1', '--more', 'recoil').status, 2, 'unknown measure');
 assert.equal(find('--weapon', 'M4A1').status, 2, 'nothing to vary');
 console.log('find_test_pair: ok');

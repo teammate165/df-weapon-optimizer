@@ -314,6 +314,19 @@ For a full-auto chart pattern:
 - **Solved** (every weapon, sight free, Detonation and Operations, all certified): against the first version no build is lost or gained and 43 of 142 change, median ADS and felt recoil level. Against today, Detonation loses the Bizon's Max (it shows Low Recoil's build) and the PKM's, M250's and VSS's Balanced.
 - **A higher limit, tried and dropped:** at 42% for all, 100 of 142 builds change, typically 2.4 points rougher for 2% quicker ADS. At 41% only for a weapon that cannot reach 39%, just the Bizon gains a build (Detonation, 600 points, 40.4% with the Holographic Sight), and the user calls it bad (2026-12-30). It does not bounce (0.63); its sideways kick, 0.71, is the highest of all rated builds. No Bizon gets under 40.0% with that sight in Detonation.
 
+<a id="climb-weight-2027-01-02"></a>
+## Climb weight (2027-01-02, no change)
+
+**Question:** the user preferred the build with 35% less climb on the AK-12 and 26% less on the M7, the score the other one, by 8 and 6% ([tests](../research/2027-01-02-simulated-test-player.md#m7-repeat)). Does climb count too little?
+
+**Tried:** every firm pair (41) and rated build scored again with other weights, no solves, each rebased to the stock AKM. Sideways 3 to 8 with pattern 55 to 90%, shake to kick kept at 25:10; then sideways 6 to 9 with shake 5 to 25% and kick 0 to 15%.
+
+- **Sideways counted less** (4 or below) fixes the AK-12 and breaks the PTR-32, AR-57 and M4A1 sideways pairs and the K416 C/D.
+- **Kick at 4** fixes the M7 by 0.2% and breaks the matched CI-19 pair by 2.8%. No setting of kick or shake alone fixes the AK-12.
+- **Best of the grid:** 5 wrong against 8 today (sideways 7, shake 5, kick 15). It fixes neither of the two pairs. Picked without the gun it is judged on, the grid's best gets 9.2 wrong, so the gain is fitting, not finding.
+- **Rated builds:** 3 wrong today and at best.
+- **Kept:** sideways 8, pattern 65, shake 25, kick 10. All four builds of the two pairs are over All-Round's upward limit, so All-Round offers none of them; Low Recoil has no such limit.
+
 ## Upward jump per shot (2026-12-30)
 
 The tests that led to [the steady kick counting as climb](#steady-kick-as-climb-2026-12-30). Percentages here are on the old scale; the jump limit and the jump term were not shipped.

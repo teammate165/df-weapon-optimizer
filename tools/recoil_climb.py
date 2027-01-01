@@ -7,6 +7,9 @@ camera roll. The areas must show wall or scenery only, no gun, hands or HUD: che
 two crops that disagree by more than a few pixels once the gun has settled. --pull is START:END in seconds, START just
 before the first shot and END before the mouse moves. --shots are the shots' times after START (shot_times.py, or the first
 frame that jumps): it prints the climb held after each shot and its share of the total, which tells recoil rules apart.
+Pixels per degree depend on the clip's field of view and sight (21 and 25 seen at 1080p): measure them per clip, never reuse.
+It reads up and down only. The camera also tilts 1 to 2 degrees per shot, which an area above the centre shows as a sideways
+jerk: for sideways movement solve turn and roll together from matched scene points.
 """
 import argparse
 import subprocess
