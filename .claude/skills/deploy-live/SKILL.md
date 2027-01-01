@@ -13,6 +13,8 @@ Finish the deploy once asked. Unrelated dirty files are not a reason to stop: co
 
 ## Steps
 
+Steps 5 and 7 to 9 only wait on each other: once step 4 is reviewed, run them as one background command that stops at the first failure. With the game closed and `solver/` or the score changed, put `node tools/bench_wasm.mjs --all-round --wasm <export>/solver.wasm` before the push.
+
 1. **Commit and push source.** Run the [push-source](../push-source/SKILL.md) skill for the changes being released. Done when `git rev-list --count origin/source..source` is 0 and `git status --short -- builder tools docs/optimization data` shows nothing that the release needs.
 2. **Clean source worktree and fresh Pages checkout.** Another session's uncommitted work in the primary checkout must not reach live, so build from a worktree of the pushed commit:
    ```powershell

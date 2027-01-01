@@ -47,7 +47,7 @@ RUNTIME = '.scratch/calibration-check'
 NODE = [
     'build_code', 'dfapi_worker', 'choice_groups',
     'deterministic-recoil-norm', 'generate_run', 'languages',
-    'display_stats', 'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'saved_builds', 'slow_gate', 'stat_card_layout', 'stat_families',
+    'display_stats', 'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'saved_builds', 'score_impact', 'slow_gate', 'stat_card_layout', 'stat_families',
     'weapon_damage',
 ]
 NODE_WITH_ARGS = {'calibration_reference': [RUNTIME]}

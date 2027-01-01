@@ -77,7 +77,9 @@ for (const text of flags.weapon.split(',')) {
     const claim = !row ? 'no build found in time' : round.level === null ? `Low Recoil, ${status}`
       : `${(100 * round.felt).toFixed(1)}% of ${round.base} | trade ${status}, tie-break ${round.steadiest ? 'proven' : 'open'}`;
     console.log(`${weapon.name} | All-Round | ${claim} | ${took.toFixed(1)} s`);
-    rows.push({weapon: weapon.name, id: weapon.id, mode, status, all_round: round, cost: row?.cost, seconds: took, config: row?.config, tunes: row?.tunes ?? {}});
+    // Every tier the preset gives: Max first, then Balanced and Min (Detonation) or the alternates.
+    for (const tier of row ? out.results : [{}]) rows.push({weapon: weapon.name, id: weapon.id, mode, label: tier.label, status: tier.status === 'certified' ? 'certified' : 'Best found', all_round: round,
+      cost: tier.cost, seconds: took, config: tier.config, tunes: tier.tunes ?? {}});
     continue;
   }
   const scorer = presets.recoil.create({pack, request: {mode, weights}, ...modules, mode, resolve: config => modules.curves.o(pack, config, mode)});
