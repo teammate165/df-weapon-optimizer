@@ -5,8 +5,7 @@
    "PartsDataTable",
    "PartsFunctionDataTable",
    "WeaponFiringAnimTable",
-   "WeaponAppearanceTable",
-   "GameItem"
+   "WeaponAppearanceTable"
   ],
   "duplicateIdsKeptFirst": {
    "65": [
@@ -1516,43 +1515,43 @@
     "firingAnimId": 70,
     "randomKick": {
      "yaw": {
-      "min": -0.12,
-      "max": 0.3
+      "min": -0.24,
+      "max": 0.0
      },
      "pitch": {
-      "min": -0.05,
-      "max": 0.05
+      "min": -0.03,
+      "max": 0.03
      },
      "stepYaw": {
-      "min": -0.24,
-      "max": 0.24
+      "min": -0.2,
+      "max": 0.1
      },
      "stepPitch": {
-      "min": -0.25,
-      "max": 0.25
+      "min": -0.15,
+      "max": 0.15
      },
-     "yawFadeSeconds": 0.4,
-     "pitchFadeSeconds": 0.45
+     "yawFadeSeconds": 0.3,
+     "pitchFadeSeconds": 0.5
     },
     "springKicks": {
      "up": {
       "kicksPerFire": 1,
       "absRange": {
-       "min": 0.5,
-       "max": 0.6
+       "min": 0.3,
+       "max": 0.4
       },
-      "fadeSeconds": 0.5
+      "fadeSeconds": 0.6
      },
      "down": {
       "kicksPerFire": 1,
       "absRange": {
-       "min": 0.5,
-       "max": 0.6
+       "min": 0.3,
+       "max": 0.4
       },
-      "fadeSeconds": 0.5
+      "fadeSeconds": 0.6
      },
      "leftRight": {
-      "kicksPerFire": 1,
+      "kicksPerFire": 2,
       "absRange": {
        "min": 0.0,
        "max": 0.1

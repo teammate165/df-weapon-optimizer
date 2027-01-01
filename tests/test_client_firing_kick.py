@@ -12,24 +12,22 @@ COMBINATION = {'RM277': {'FiringAnimId': 72}}
 
 
 class OwnRowTests(unittest.TestCase):
-    def pick(self, row_id, name, tables=(BASE,), mode=CONTINUOUS):
-        return own_row('1', name, {'FiringAnimId': row_id, 'FiringAnimMode': mode}, tables)
+    def pick(self, row_id, tables=(BASE,), mode=CONTINUOUS):
+        return own_row('1', {'FiringAnimId': row_id, 'FiringAnimMode': mode}, tables)
 
-    def test_shared_id_takes_the_row_in_the_weapon_name(self):
-        self.assertIs(self.pick(70, 'AR57突击步枪'), BASE['AR57'])
-        self.assertIs(self.pick(70, '汤姆逊冲锋枪'), BASE['汤姆逊'])
+    def test_shared_id_takes_the_last_row(self):
+        self.assertIs(self.pick(70), BASE['汤姆逊'])
 
     def test_combination_row_comes_before_the_base_row(self):
-        self.assertIs(self.pick(72, 'RM277突击步枪', (COMBINATION, BASE)), COMBINATION['RM277'])
+        self.assertIs(self.pick(72, (COMBINATION, BASE)), COMBINATION['RM277'])
 
     def test_weapons_without_a_continuous_animation_have_none(self):
-        self.assertIsNone(self.pick(0, 'QSZ92G'))
-        self.assertIsNone(self.pick(70, 'M700', mode='EFiringAnimMode::Single'))
+        self.assertIsNone(self.pick(0))
+        self.assertIsNone(self.pick(70, mode='EFiringAnimMode::Single'))
 
     def test_unresolved_rows_stop_the_import(self):
-        for row_id, name in ((70, 'Unknown'), (99, 'AR57突击步枪')):
-            with self.assertRaises(SystemExit):
-                self.pick(row_id, name)
+        with self.assertRaises(SystemExit):
+            self.pick(99)
 
 
 if __name__ == '__main__':
