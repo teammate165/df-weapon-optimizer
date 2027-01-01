@@ -96,15 +96,13 @@ def build(content, version):
         functions[row['FunctionId']].append(row)
     # Base rows only: the combination table holds per-weapon dataset rows (AN94 74, RM277 72, SVCH 71), read as
     # scoped to their own weapon. Base row 71 is "M700全自动", the row the M700 Whirlwind frame selects. Base id 65
-    # has two rows; the first, named after the ASh-12's high-damage barrel, is kept until a recording shows whether the
-    # last one counts here too, as it does for id 70 (own_row). Both readings are inferred.
+    # has two rows, and the last counts, as in own_row: the ASh-12's heavy barrel fires with it (recorded 2027-01-02).
     table = rows(content, 'DataTables/WeaponAppearance/WeaponFiringAnimTable.json')
     anim, duplicates = {}, defaultdict(list)
     for name, row in table.items():
         if row['FiringAnimId'] in anim:
             duplicates[row['FiringAnimId']].append(name)
-        else:
-            anim[row['FiringAnimId']] = row
+        anim[row['FiringAnimId']] = row
 
     swaps = {}
     for part in parts.values():
@@ -127,7 +125,7 @@ def build(content, version):
 
     return {'source': {'client': version, 'tables': ['PartsDataTable', 'PartsFunctionDataTable', 'WeaponFiringAnimTable',
                                                          'WeaponAppearanceTable'],
-                       'duplicateIdsKeptFirst': {str(row): names for row, names in sorted(duplicates.items()) if row in selected}},
+                       'duplicateIdsTookLast': {str(row): names for row, names in sorted(duplicates.items()) if row in selected}},
             'weapons': own_kicks(content), 'swaps': dict(sorted(swaps.items())), 'rows': converted}
 
 

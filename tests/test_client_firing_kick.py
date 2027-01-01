@@ -1,4 +1,5 @@
 """How the firing-kick importer picks a weapon's own animation row (tools/import_client_firing_anim.py)."""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -17,6 +18,11 @@ class OwnRowTests(unittest.TestCase):
 
     def test_shared_id_takes_the_last_row(self):
         self.assertIs(self.pick(70), BASE['汤姆逊'])
+
+    def test_part_swap_takes_the_last_row_too(self):
+        data = json.loads((Path(__file__).resolve().parents[1] / 'data/client_firing_anim.json').read_text(encoding='utf8'))
+        # Id 65: the first row's sideways kick is 0.1 wide, the last one's 0.4.
+        self.assertEqual(data['rows']['65']['randomKick']['yaw']['max'], 0.4)
 
     def test_combination_row_comes_before_the_base_row(self):
         self.assertIs(self.pick(72, (COMBINATION, BASE)), COMBINATION['RM277'])
