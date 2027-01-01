@@ -48,8 +48,8 @@ const env = {DF_API_KEY: 'k', MAP_URL: 'map', ALLOWED_ORIGINS: 'https://site',
 
 const table = () => JSON.parse(store.get('prices'));
 const state = k => JSON.parse(store.get(k)), KV_DAY = 1000;
-// The 14 minutes from group 0 to publishing: the clock first moves on to the start of a round.
-const cycle = async () => { while (now / 6e4 % 14) now += 6e4; for (let i = 0; i < 14; i++) { calls = 0; await scheduledRun(env); assert.ok(calls <= 12); now += 6e4; } };
+// The quarter hour from group 0 to publishing: the clock first moves on to the start of a round.
+const cycle = async () => { while (now / 6e4 % 15) now += 6e4; for (let i = 0; i < 15; i++) { calls = 0; await scheduledRun(env); assert.ok(calls <= 12); now += 6e4; } };
 // Left by the Worker of six groups: its trades, one of an item since taken off the map, and its published prices.
 const map = Object.entries(items), recent = {...Object.fromEntries(map.map(([, id]) => [id, [1000, 1400]])), 77: [5]};
 delete recent[cat(8)];
@@ -64,8 +64,8 @@ store.set('run', JSON.stringify({day: day(0), items: map}));
 store.set('prices', JSON.stringify({updated_at: 'old', region: 'garena', prices: {[cat(0)]: 1200}}));
 store.set('historyRun', JSON.stringify({date: day(0), done: true}));  // No history in these rounds.
 const status = async () => (await handleRequest(new Request('https://w/status.json'), env)).json();
-now += 48e4; await scheduledRun(env);  // One group only.
-now += 78e4; await scheduledRun(env); now -= 126e4;
+await scheduledRun(env);  // One group only.
+now += 84e4; await scheduledRun(env); now -= 84e4;
 assert.equal(table().updated_at, 'old', 'nothing is published before every group has its trades');
 assert.match((await status()).finished_at, /^2026-12-27T23:5/, 'and the older status stands');
 store.delete('group7:0');
@@ -87,26 +87,26 @@ assert.equal((await status()).finished_at, group(6).last.finished_at, 'the statu
 const later = async price => { trade = price; await cycle(); return table().prices[cat(0)]; };
 assert.equal(await later(2400), 1500, 'a price is the average of its trades');
 for (let i = 0; i < 5; i++) await later(1800);
-assert.equal(await later(3000), 2000, 'of the last six');
+assert.equal(await later(3000), 2040, 'of the last five');
 streamDown = true;
 const {updated_at} = table();
-assert.equal(await later(9000), 2000);
+assert.equal(await later(9000), 2040);
 assert.equal(table().updated_at, updated_at, 'a round without any answer is not a newer price');
 assert.equal(group(0).last.failed[cat(0)], 'API 503');
 streamDown = false;
-assert.equal(await later(3000), 2200, 'and loses no trades');
+assert.equal(await later(3000), 2280, 'and loses no trades');
 
 // A new day: every group reads its items again and keeps its trades; an item taken off the map loses its price.
 now = Date.parse(day(1)); store.set('historyRun', JSON.stringify({date: day(0), done: true}));
 delete items['api-3'];
 await cycle();
-assert.equal(table().prices[cat(0)], 2200);
+assert.equal(table().prices[cat(0)], 2280);
 assert.ok(!(cat(3) in table().prices));
 assert.equal(state('run').day, day(0));
 assert.equal(state('run').items.length, 249, 'the older Worker can go on from run');
 items['api-3'] = cat(3);
 writes = 0;
-for (let i = 0; i < 103; i++) await cycle();
+for (let i = 0; i < 96; i++) await cycle();
 assert.ok(writes <= 0.9 * KV_DAY, `${writes} KV writes in a day of prices`);
 trade = 1200; now = Date.parse('2026-12-28T00:00:00Z');
 store.delete('historyRun'); store.delete('lastHistory');
@@ -145,7 +145,7 @@ assert.equal(calls, 0, 'a finished night makes no more calls');
 now -= 6e4;
 // Rate limited: the items are asked again after a growing wait, and none is lost or counted as failed.
 now += 864e5;
-const minute = async limit => { do now += 6e4; while (now / 6e4 % 2 === 0 || now / 6e4 % 14 === 13); calls = 0; allowed = limit; await scheduledRun(env); return calls; };
+const minute = async limit => { do now += 6e4; while (now / 6e4 % 15 % 2 === 0); calls = 0; allowed = limit; await scheduledRun(env); return calls; };
 assert.deepEqual([await minute(5), await minute(0), await minute(0), await minute(0), await minute(0), await minute(0)],
   [12, 12, 12, 0, 12, 0], 'waits 1, 2, then 4 minutes, with history every other minute');
 assert.equal(JSON.parse(store.get('historyRun')).cursor, 5, 'the answered items are kept');

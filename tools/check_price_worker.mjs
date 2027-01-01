@@ -25,7 +25,7 @@ export async function checkPriceWorker(apiKey, count = 20) {
     // clock before it waits for anything, so a round's groups can run together.
     const clock = Date.now, noon = Date.parse(`${day(0)}T12:00:00Z`);
     for (let round = 0; round < 2; round++) await Promise.all(Array.from({length: 7}, (_, n) => {
-      Date.now = () => noon + (round * 7 + n) * 12e4;
+      Date.now = () => noon + (round * 15 + n * 2) * 6e4;
       try { return refreshPrices(env); } finally { Date.now = clock; }
     }));
     await publishPrices(env);

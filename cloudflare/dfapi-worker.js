@@ -7,7 +7,7 @@
 //   GET  /status.json          -> the last price run: {finished_at, items, priced, failed: {catalogId: reason},
 //                                 history: {date, ok, saved: last saved day, from, to, failed: count}}
 //   GET  /history/<YYYY-MM-DD>.json -> that day's trades: {catalogId: [low, average, high, reference]}
-//   scheduled                  -> asks a seventh of the prices every 2 minutes and publishes them every 14; between,
+//   scheduled                  -> asks a seventh of the prices every 2 minutes and publishes them every 15; between,
 //                                 once a day, saves the price history of the days that ended since the last save, in small batches (free plan: 10 ms of CPU per run)
 //
 // Deploy: node cloudflare/deploy.mjs (bindings PRICES KV, ALLOWED_ORIGINS, MAP_URL, DF_API_KEY secret, BUILD_LIMIT
@@ -176,17 +176,17 @@ export async function latestTrades(env, itemIds) {
   return found;
 }
 
-// Every EVERY minutes one of GROUPS groups of items, in turn, so each item every 14 minutes. A price is the average of the item's last
-// RECENT trades, so of about the last hour: single trades jump by a third within seconds. Against the next hour's trades a 9-part build
-// priced by the last hour is 2.3% off (median, all 642 items over 12 days), by the game's weekly reference price 7.5%; 6 samples
-// come within 1.4% of the average of an hour's 870 trades (2026-12-29). An item without an answer keeps its trades. The page
+// On the even minutes of each quarter hour one of GROUPS groups of items, in turn, so each item every 15 minutes. A price is the average of the item's last
+// RECENT trades, so of the last hour: single trades jump by a third within seconds. Against the next hour's trades a 9-part build
+// priced by the last hour is 2.3% off (median, all 642 items over 12 days), by the game's weekly reference price 7.5%; 5 samples
+// are 0.3% off the past hour's average (median, 24 items over 7 hours, 2027-01-01). An item without an answer keeps its trades. The page
 // tells visitors what a price is in `#price-note` (builder/index.html, builder/languages/).
 // Seven groups of about 92 items need one call each (the one of 101 two), six needed two each.
 // The free plan allows 10 ms of CPU a run and 1,000 KV writes a day. Asking half of the items took 10 to 17 ms: streams, KV state and
 // averages each cost a share that grows with the items, so a run reads, asks and writes one small group ('group7:<n>', one
-// write), and another run joins the groups' price texts into 'prices' without parsing a price: 720 + 103 writes a day.
+// write), and another run joins the groups' price texts into 'prices' without parsing a price: 672 + 96 writes a day.
 // 'run' holds the day's item list, for the groups and the history.
-const STREAM = 100, EVERY = 2, GROUPS = 7, RECENT = 6, groupKey = n => `group${GROUPS}:${n}`;
+const STREAM = 100, GROUPS = 7, CYCLE = 15, RECENT = 5, groupKey = n => `group${GROUPS}:${n}`;
 const readGroups = env => Promise.all(Array.from({length: GROUPS}, (_, n) => env.PRICES.get(groupKey(n), 'json')));
 
 /** The group's part of the published JSON: "id":price,... */
@@ -219,7 +219,7 @@ async function newDay(env, n, day, old) {
 }
 
 export async function refreshPrices(env) {
-  const now = new Date(Date.now()).toISOString(), day = iso(Date.now()), n = Math.floor(Date.now() / 6e4 / EVERY) % GROUPS;
+  const now = new Date(Date.now()).toISOString(), day = iso(Date.now()), n = Math.floor(Date.now() / 6e4) % CYCLE / 2;
   const group = await env.PRICES.get(groupKey(n), 'json');
   if (group?.day !== day) return newDay(env, n, day, group);
   const {items, recent} = group, parts = [];
@@ -305,10 +305,10 @@ export async function saveHistory(env) {
   await env.PRICES.put('historyRun', JSON.stringify(run));
 }
 
-// Each minute: a group of prices when due; else, after the last group, all of them published; else a batch of history if some is missing.
+// Each quarter hour: a group of prices on minutes 0, 2, ... 12, all of them published on 14, and on the odd ones a batch of history if some is missing.
 export async function scheduledRun(env) {
-  const minute = Math.floor(Date.now() / 6e4);
-  await (minute % EVERY === 0 ? refreshPrices : minute % (EVERY * GROUPS) === EVERY * GROUPS - 1 ? publishPrices : saveHistory)(env);
+  const minute = Math.floor(Date.now() / 6e4) % CYCLE;
+  await (minute % 2 ? saveHistory : minute / 2 < GROUPS ? refreshPrices : publishPrices)(env);
 }
 
 export default {
