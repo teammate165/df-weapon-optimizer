@@ -50,6 +50,7 @@ Documents marked *generated* are written by a script; refresh them through that 
 - [Special effects and lasers](mechanics/special_effects_and_lasers.md): laser stacking policy and special-effect coverage gaps
 - [DFTTK builder capabilities](mechanics/dfttk_builder_capabilities.md) and [main-stat effects](mechanics/dfttk_stat_effects_source.md)
 - [Minor stat relationships](mechanics/minor_stat_relationships.md): which detailed stats move together, trade off, or are fixed copies, measured over every single change and random builds on all weapons
+- [Simulated test player](research/2027-01-02-simulated-test-player.md): a mouse-motion model fires the played builds; it does not beat the felt recoil score
 - [Lean solver rewrite](research/2026-12-29-lean-solver-rewrite.md): principles behind the solver, what each rule is worth in CPU cycles, and the plan for a smaller one
 - [Recoil isolation builds](research/2026-12-20-recoil-isolation-builds.md): which recoil stats move together, and AKM and M4A1 builds that move one element (pattern size, pattern shape, kick, shake) with the rest within ±5%, for in-game testing
 - [Weapon base perceived recoil](research/2026-12-24-weapon-base-perceived-recoil.md): absolute perceived recoil score of every stock weapon, and of each weapon with the parts that change its fire rate, fire mode or firing schedule
