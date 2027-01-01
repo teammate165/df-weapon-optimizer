@@ -14,18 +14,18 @@ export async function checkPriceWorker(apiKey, count = 20) {
   const items = all.filter((_, i) => i % step === 0).slice(0, count);
   const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), yesterday = day(-1);
   const store = new Map([
-    ['run', JSON.stringify({day: day(0), items, recent: {}})],
+    ['run', JSON.stringify({day: day(0), items})],
     ['historyRun', JSON.stringify({saved: day(-2)})]]);
   const env = {DF_API_KEY: apiKey, PRICES: {put: async (k, v) => store.set(k, v),
     get: async (k, type) => store.has(k) ? (type === 'json' ? JSON.parse(store.get(k)) : store.get(k)) : null}};
   const log = console.log;
   console.log = () => {};
   try {
-    // Two rounds of the six groups, which the Worker takes in turn by the clock: the first only hands out the items. A run reads the
+    // Two rounds of the seven groups, which the Worker takes in turn by the clock: the first only hands out the items. A run reads the
     // clock before it waits for anything, so a round's groups can run together.
     const clock = Date.now, noon = Date.parse(`${day(0)}T12:00:00Z`);
-    for (let round = 0; round < 2; round++) await Promise.all(Array.from({length: 6}, (_, n) => {
-      Date.now = () => noon + (round * 6 + n) * 12e4;
+    for (let round = 0; round < 2; round++) await Promise.all(Array.from({length: 7}, (_, n) => {
+      Date.now = () => noon + (round * 15 + n * 2) * 6e4;
       try { return refreshPrices(env); } finally { Date.now = clock; }
     }));
     await publishPrices(env);

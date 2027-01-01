@@ -39,6 +39,7 @@ node tools/find_test_pair.mjs --weapon <name> --more shake [--less climb,sideway
 python tools/shot_times.py <video> [--sheet <dir>]   # shot times and ammo-counter changes in an in-game recording (in-game-check skill)
 python tools/recoil_climb.py <video> --pull START:END [--shots a,b,c]   # camera climb of a trigger pull in a recording, share after each shot
 python tools/client_table.py part <id> [...]         # a part's effects (switched-on ones marked ON) and the weapons that take it
+python tools/function_id_hash.py [--out <json>]      # names the parts behind the client's precomputed-build rows (docs/research/2027-01-02-function-id-hash.md), ~30 s
 python tools/stat_relationships.py collect|analyze   # minor-stat relationship study (docs/mechanics/minor_stat_relationships.md), ~2 min
 ```
 

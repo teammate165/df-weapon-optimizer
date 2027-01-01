@@ -27,7 +27,6 @@ Known gaps left by finished items:
 
 - [ ] **Improve price fetching** (user, 2027-01-01): a method with fewer calls and less processing. Today: `StreamItemAuctionPrices`, a sixth of 642 items every 2 minutes, shaped by the free plan's 10 ms of CPU and 1,000 KV writes a day ([how](docs/mechanics/catalog_sync_and_prices.md#price-worker-cpu-time-2026-12-29)); `GetItemAuctionPrices` takes one item per call. The published spec had not changed on 2027-01-02, but it can lag (it lacks the now required `region`). Done when calls and CPU time are compared with today's.
 - [ ] **Check the API's weapon stats for anything new** (user, 2027-01-01): fetch a batch and compare it with the full sweep of 2026-12-17 ([what it lacked](.claude/skills/deltaforce-api/reference/stats_comparison.md): ammo, fire-rate ramps, a data version, spring kick). The client stays the source for stats. Done when new fields and values are recorded there with the date.
-- [ ] **Crack the hash to expose raw formulas** (user, 2027-01-01). Probably the attachment-set hash of `WeaponDataModifierRuleSummaryFastTable`, 373 precomputed builds ([checked 2026-12-19](docs/mechanics/game_client_weapon_mechanics.md#what-this-confirms-or-changes-in-our-model)): confirm with the user. Then: computed in native code, absent from the Lua, and nothing says which parts a row holds. New since: build codes can be made for any build. The table's recoil and shake are out of date. Done when a row's parts can be named, or the reason why not is recorded.
 
 ## Solver and optimization
 
@@ -48,6 +47,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **Hash of the precomputed builds cracked** (user, 2027-01-02): 275 of 373 rows have their parts named. The table is an older balance patch: it confirms our ADS time, range and hip spread, and cannot check today's recoil. [Evidence](docs/research/2027-01-02-function-id-hash.md)
 - [x] **Sideways 8, kick 10** (user; released 2026-12-30): less sideways recoil won on the PTR-32, AR-57 and M7. All-Round allows 38% and a push of 0.78 per shot over 20 shots. [Rule and tests](docs/optimization/recoil_generator.md#sideways-8-kick-10-2026-12-30)
 - [x] **Steady kick counts as climb** (user; released 2026-12-30): bounce is fixed in the felt recoil score; All-Round allows 39% and limits the opening climb; the sight can be ruled out; Saved builds saves the build on screen. [Rule and tests](docs/optimization/recoil_generator.md#steady-kick-as-climb-2026-12-30)
 - [x] **Lean solver rewrite** (user; released 2026-12-29): 1,158 recorded questions, 0 different, 0 lost; All-Round on the site engine 295 s in place of 334. [Principles, numbers](docs/research/2026-12-29-lean-solver-rewrite.md)

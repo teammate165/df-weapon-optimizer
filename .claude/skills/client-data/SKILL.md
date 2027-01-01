@@ -74,6 +74,7 @@ Keys as `client_table.py` names them: under `DataTables/`, or the `R13N/Common/{
 | Kick, firing animation, shake | `WeaponAppearance/WeaponAppearanceTable` → `WeaponFiringAnimTable`, `WeaponGunKickTable`, `WeaponFireShakeTable` |
 | Recoil, spread, bullet | `R13N/Common/PC/WeaponBase/WeaponRecoilTable`, `WeaponBase/WeaponSpreadTable`, `WeaponBase/WeaponBulletTable` |
 | Base prices | `ItemPriceTable` (not market prices) |
+| Builds the game calculated itself (old balance patch, never ground truth) | `WeaponOffline/WeaponDataModifierRuleSummaryFastTable`; parts named by `tools/function_id_hash.py` ([evidence](../../../docs/research/2027-01-02-function-id-hash.md)) |
 | Mode overrides | `RedirectDataTables/BP` (Detonation), `/MP` (Warfare) |
 | Which attributes a rule key modifies | `WeaponDisplay/PartsFunctionGroupDataTable` (e.g. `BehitGunSway` → `CameraSwayBeHitScale`) |
 | Stock, default and forced mounts | `WeaponPart/VoidPartsTable` (+ RecDataSet variants), `RecFunctionTable.DefaultPreset` |

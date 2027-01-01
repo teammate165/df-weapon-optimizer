@@ -101,19 +101,48 @@ def call_all(method, body):
         body["pageToken"] = token
 
 
+def js_object(js):
+    """The object literal js starts with, as data: the minified bundle's own spelling of JSON."""
+    # The minifier writes a long list of words as `a.b`.split(`.`).
+    js = re.sub(r"([`\"])([\w.]+)\1\.split\(([`\"])\.\3\)", lambda m: json.dumps(m[2].split(".")), js)
+    out, depth = [], 0
+    for m in re.finditer(r'`((?:[^`\\]|\\.)*)`|("(?:[^"\\]|\\.)*")|!([01])|([\w$]+)(?=:)|([{\[])|([}\]])|[,:.\s-]+|\w+', js, re.S):
+        text, quoted, flag01, key, opens, closes = m.groups()
+        if text is not None:  # a template literal: \` \$ and the usual escapes
+            out.append(json.dumps(re.sub(r"\\(.)", lambda e: {"n": "\n", "t": "\t", "r": "\r"}.get(e[1], e[1]), text, flags=re.S)))
+        else:
+            out.append(json.dumps(key) if key else {"0": "true", "1": "false"}[flag01] if flag01 else m[0])
+        depth += bool(opens) - bool(closes)
+        if closes and not depth:
+            break
+    return json.loads("".join(out))
+
+
+def to_yaml(o, pad=""):
+    """Block YAML, one field per line, so the specs can be searched and diffed."""
+    lines = []
+    for k, v in o.items() if isinstance(o, dict) else ((None, v) for v in o):
+        head = pad + ("-" if k is None else (k if re.fullmatch(r"[\w./$-]*[A-Za-z][\w./$-]*", k) else json.dumps(k)) + ":")
+        if isinstance(v, (dict, list)) and v:
+            lines += [head, to_yaml(v, pad + "  ")]
+        else:
+            lines.append(f"{head} {v if isinstance(v, str) and re.fullmatch(r'[A-Z][A-Za-z_]{5,}', v) else json.dumps(v, ensure_ascii=False)}")
+    return "\n".join(lines)
+
+
 def refresh_spec():
     html = fetch(DOCS)
-    bundle = re.search(r'src="(/assets/index-[^"]+\.js)"', html).group(1)
-    js = fetch(DOCS + bundle.lstrip("/"))
-    end = re.compile(r"(?<!\\)`")  # each spec is a JS template literal
-    REFERENCE.mkdir(exist_ok=True)
-    for m in re.finditer(r"openapi: 3\.1\.0", js):
-        spec = js[m.start():end.search(js, m.end()).start()].replace("\\`", "`").replace("\\\\", "\\")
-        name = "auth.yaml" if "AuthService/" in spec else "api.yaml"
+    js = fetch(DOCS + re.search(r'src="/(assets/index-[^"]+\.js)"', html).group(1))
+    # The API's spec is an object in the bundle, the auth service's a file beside it (seen 2027-01-02; before, both were YAML texts).
+    api = re.search(r"\{openapi:`3\.1\.0`,info:\{title:`[^`]*`\},paths:\{\"/deltaforceapi", js)
+    auth = re.search(r"assets/auth_service\.openapi-[\w-]+\.json", js)
+    if not api or not auth:
+        sys.exit("The docs site no longer carries its specs the way this script reads them: nothing was refreshed.")
+    for name, spec in (("api.yaml", js_object(js[api.start():])), ("auth.yaml", json.loads(fetch(DOCS + auth[0])))):
         # The docs' example key trips GitHub push protection.
-        spec = re.sub(r"sk_live_\w+", "sk_live_EXAMPLE", spec)
-        (REFERENCE / name).write_text(spec, encoding="utf-8", newline="\n")
-        print(f"wrote {REFERENCE / name} ({len(spec)} chars)")
+        text = re.sub(r"sk_live_\w+", "sk_live_EXAMPLE", to_yaml(spec)) + "\n"
+        (REFERENCE / name).write_text(text, encoding="utf-8", newline="\n")
+        print(f"wrote {REFERENCE / name} ({len(text)} chars, {len(spec['paths'])} methods)")
 
 
 def main(argv):
@@ -159,6 +188,7 @@ def self_test():
     assert get(doc, ["item", "missing"]) is None
     assert slim(doc)["item"]["tunes"][0] == {"name": "A"}
     assert outline({"a": [1, 2], "b": "x"}, 9999).endswith('{"a": 5, "b": 3}')
+    assert js_object('{a:`x\\`"y`,"b/c":[!0,!1,null,-1.5],200:{},e:`F.G`.split(`.`)},e={f:1}') == {"a": 'x`"y', "b/c": [True, False, None, -1.5], "200": {}, "e": ["F", "G"]}
     print("ok")
 
 
