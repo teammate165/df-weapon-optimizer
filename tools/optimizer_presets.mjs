@@ -4,7 +4,7 @@ import {kickCoefficients,kickFadeSeconds,kickScore,steadyClimb} from './kick_sco
 import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs';
 // Each preset supplies lower-is-better normalized loss plus diagnostic components.
 // The engine is independent of the particular game metrics being optimized.
-// Sideways recoil counts this many times vertical recoil (user's in-game tests; docs/optimization/recoil_generator.md#sideways-8-kick-10-2026-12-30). `SIDEWAYS_WEIGHT` in chart.rs repeats it.
+// Sideways recoil counts this many times vertical recoil (user's in-game tests; docs/optimization/recoil_generator.md#sideways-weight-2026-12-25). `SIDEWAYS_WEIGHT` in chart.rs repeats it.
 export const SIDEWAYS_WEIGHT=8;
 // Climb that falls suddenly makes the player's steady pull overshoot, so it counts as sideways recoil does (user, 2026-12-28;
 // docs/optimization/recoil_generator.md#sudden-drops-2026-12-28).
@@ -16,7 +16,7 @@ const handlingLoss=(components,baseline)=>{
 export const presets = {
   recoil: {
     label:'Low Recoil',
-    description:'Perceived recoil: the 20-point ADS Recoil Pattern with the steady upward kick, ADS Camera Shake (the recoil row\'s amplitude) and Kick (units), each squared against the stock AKM as a fixed reference scale, weighted 65/25/10 by default, with slower fire leaving less kick; the loss is relative to this weapon\'s stock build. Recoil ties break by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
+    description:'Perceived recoil: the 20-point ADS Recoil Pattern, ADS Camera Shake (the recoil row\'s amplitude) and Kick (units), each squared against the stock AKM as a fixed reference scale, weighted 60/25/15 by default, with slower fire leaving less kick; the loss is relative to this weapon\'s stock build. Recoil ties break by Handling. Short magazines use the same abstract chart. Burst and single fire score one trigger pull while using the same stability components and Handling tiebreaker. Unsupported firing protocols use a legacy multiplier proxy. Source model, pending client validation.',
     create({pack,request:r,kernel,resolve,mode,calculate,curves,recoilNorm=null}) {
       const norm = recoilNorm?.evaluate ?? Math.hypot;
       const normVersion = recoilNorm?.version ?? 'native-math-hypot';
@@ -41,7 +41,7 @@ export const presets = {
       // (tools/kick_score.mjs). It is never divided by the stock baseline in `score`.
       const kickModel=(pack.firingKickProfile?.randomKick?'felt-v2':'gunkick-v1')+(pack.firingKickRows?'+rows':'');
       const stockState=kernel.u(pack,stock,{tacticalEffective:true,mode,tunes:{}});
-      const kickParams=kickCoefficients(pack,stockState,chartPattern&&!triggerPattern);
+      const kickParams=kickCoefficients(pack,stockState);
       // Camera shake: the ADS row's amplitudes, or the multipliers alone on a weapon with no ADS shake amplitude.
       const shakeForm=shakeSquared(pack,stockState.references,(t,f)=>stockState.value(t,f),'amplitude')>0?'amplitude':'multiplier';
       const otherComponents = s => {
@@ -93,8 +93,11 @@ export const presets = {
       const baseline=raw(stock,{});
       // Perceived recoil (tools/perceived_recoil.mjs): each term squared against the reference scale, the sum divided
       // by its stock value, so stock scores 100.
+      // Firing faster than this 20-shot time raises the pattern term; slower fire counts through recovery in the pattern
+      // itself. 19 push times of the weapon's own recoil row, or the stock time where it is shorter.
+      const pushMs=19000*(pack.handling.recoilProfiles?.[kernel.u(pack,stock,{mode,tacticalEffective:true,tunes:{}}).references.adsRecoilProfileId]?.easeSeconds??Infinity);
       const perceived={patternScale:patternModel==='ads-chart-sideways-v3'?PERCEIVED_REFERENCE.pattern:baseline.pattern,
-        kickReference:patternModel==='ads-chart-sideways-v3'?PERCEIVED_REFERENCE.kick2:PERCEIVED_REFERENCE.kick2All,stockStringMs:baseline.string_ms,fadeMs:19000*kickFadeSeconds(pack),shakeForm,shakeScale:shakeForm==='amplitude'?PERCEIVED_REFERENCE.shake2:baseline.shake2};
+        stringMs:Math.min(baseline.string_ms,pushMs),stockStringMs:baseline.string_ms,fadeMs:19000*kickFadeSeconds(pack),shakeForm,shakeScale:shakeForm==='amplitude'?PERCEIVED_REFERENCE.shake2:baseline.shake2};
       const weightedSum=components=>perceivedSum(components,weights,perceived);
       const normalizer=weightedSum(baseline);
       if(!(normalizer>0)||!Number.isFinite(normalizer))throw Error('Cannot normalize zero baseline');

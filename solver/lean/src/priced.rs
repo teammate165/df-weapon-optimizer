@@ -471,7 +471,7 @@ impl Ctx<'_> {
                 // the linear one L minus e, and wp·P² + rest ≤ 1 gives wp·L² + rest ≤ (1 + √wp·e)².
                 let side = if trigger { chart::TRIGGER_SIDEWAYS_WEIGHT } else { chart::SIDEWAYS_WEIGHT };
                 let e = 0.5001e-5 * ids.clone().filter_map(|i| p.model.recoil_profiles.get(&ev.profiles[i])).map(|q| side * q.random[0] + 2.0 * q.random[1]).fold(0.0, f64::max);
-                slack = (ev.weight("pattern") * k).sqrt() * e / s.pattern_scale;
+                slack = (ev.weight("pattern") * k).sqrt() * e * formula::haste(string, s) / s.pattern_scale;
                 k /= (1.0 + slack).powi(2);
                 let least = |h: Iv, v: Iv| if trigger { ev.trigger_lower(p, h, v, self.bx.profile) } else { ev.chart_lower(p, h, v, &self.bx.timing, self.bx.profile) };
                 let at = |h: f64, v: f64| (least(Iv::point(h), Iv::point(v)) - e).max(0.0) / 1e3;
@@ -496,7 +496,7 @@ impl Ctx<'_> {
             let [random, spring, a, b, c, d] = [KICK_RANDOM, KICK_SPRING, GK_H, GKK_H, GK_V, GKK_V].map(|t| value(self, t));
             kick = formula::kick(&axes, ks.reference, &random, &spring, [&a, &b, &c, &d]);
         }
-        let parts = pattern.over(s.pattern_scale).terms;
+        let parts = pattern.over(s.pattern_scale).scale(formula::haste(string, s)).terms;
         let squared = if pattern.apart { 0 } else { parts.len().pow(2) };
         let group = (squared > 0).then(|| (ev.weight("pattern") * k, 2, parts.into_iter().map(|t| (t.c, t.e.into_iter().map(|x| x.0).collect())).collect()));
         let all = formula::felt(zero, &pattern, &shake2, &kick, string, &weights, s).scale(k).terms;

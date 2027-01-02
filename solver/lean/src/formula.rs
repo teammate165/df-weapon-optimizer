@@ -65,6 +65,11 @@ fn kick_fade(string_ms: f64, s: &Perceived) -> f64 {
     left
 }
 
+/// How much more a pattern counts when its 20 shots take less time than the reference's.
+pub fn haste(string_ms: f64, s: &Perceived) -> f64 {
+    if string_ms > 0.0 { jsmath::max(1.0, s.string_ms / string_ms) } else { 1.0 }
+}
+
 /// The weight of one term.
 pub fn weight(weights: &[(String, f64)], key: &str) -> f64 {
     weights.iter().find(|(k, _)| k == key).map_or(0.0, |(_, w)| *w)
@@ -76,7 +81,7 @@ pub fn felt<N: Num>(zero: N, pattern: &N, shake2: &N, kick: &N, string_ms: f64, 
     let mut sum = zero;
     let wp = weight(weights, "pattern");
     if wp != 0.0 && s.pattern_scale != 0.0 {
-        sum = sum.plus(&pattern.over(s.pattern_scale).square().scale(wp));
+        sum = sum.plus(&pattern.over(s.pattern_scale).scale(haste(string_ms, s)).square().scale(wp));
     }
     let wc = weight(weights, "camera");
     if wc != 0.0 && s.shake_scale != 0.0 {

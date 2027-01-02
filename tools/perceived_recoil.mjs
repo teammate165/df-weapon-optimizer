@@ -1,8 +1,9 @@
 // Lowest Recoil's perceived recoil score (docs/superpowers/specs/2026-12-21-perceived-recoil-score-design.md):
 //
-//   S = w_p·(P/P_n)² + w_s·(Sh²/Sh_n²) + w_k·(K²/K_ref²),   K = kick·F,   loss = 100·S(build)/S(stock)
+//   S = w_p·(P/P_n·R)² + w_s·(Sh²/Sh_n²) + w_k·(K²/K_ref²),   K = kick·F,   loss = 100·S(build)/S(stock)
 //
-// P is the pattern measure: in the chart pattern with recovery between shots and the steady upward kick (`steadyClimb`); Sh² the two ADS camera-shake amplitudes squared and summed, K² = kickScore·0.04 the kick in
+// P is the pattern measure, with recovery between shots in the chart pattern; R how much faster than the reference 20-shot
+// time (`stringMs` below) the build fires, never below 1, and 1 without a firing schedule (user, 2026-12-24); Sh² the two ADS camera-shake amplitudes squared and summed, K² = kickScore·0.04 the kick in
 // units squared, and F the kick fade: kick left over when the next shot
 // fires, relative to the stock fire rate (`kickFade`; user, 2026-12-25). The reference scale is the stock AKM (Operations), frozen here. P_n is the reference pattern for the chart pattern model and the weapon's own stock pattern otherwise
 // (trigger and legacy patterns are on other scales); Sh_n² is the reference shake, or the weapon's own stock shake in
@@ -10,8 +11,7 @@
 // The operation order is part of the contract: the Rust solver (scorer.rs) repeats it bit for bit.
 // Dual-host: no Node-only APIs.
 
-// `kick2`: without the steady upward kick, which a chart pattern counts as climb; `kick2All`: with it, for every other pattern.
-export const PERCEIVED_REFERENCE = Object.freeze({pattern: 56.150365961590566, shake2: 0.7274450000000001, kick2: 3.2576000000000005, kick2All: 4.0001});
+export const PERCEIVED_REFERENCE = Object.freeze({pattern: 45.70036596159056, shake2: 0.7274450000000001, kick2: 4.0001});
 // `kickScore` is (2·H/0.2)² + (V/0.2)²; times 0.2² it is (2·H)² + V² in units².
 export const KICK_TO_UNITS2 = 0.04;
 
@@ -29,23 +29,25 @@ export function kickFade(stringMs, {stockStringMs, fadeMs}) {
   return left;
 }
 
-/** The kick term of S before its weight, from `kickScore` and the reference kick. Nondecreasing, which the Rust bounds rely on. */
-export function kickTerm(kick, reference) {
-  return kick * KICK_TO_UNITS2 / reference;
+/** The kick term of S before its weight, from `kickScore`. Nondecreasing, which the Rust bounds rely on. */
+export function kickTerm(kick) {
+  return kick * KICK_TO_UNITS2 / PERCEIVED_REFERENCE.kick2;
 }
 
 /** S of components `c = {pattern, shake2, kick}` (kick: `kickScore`; `string_ms`: first to 20th shot, 0 without a firing
- * schedule); `scale = {patternScale, shakeScale, kickReference}`, and `stockStringMs`, `fadeMs` for `kickFade`. */
+ * schedule); `scale = {patternScale, shakeScale, stringMs}` (`stringMs`: the stock weapon's `string_ms`,
+ * or 19 push times if shorter; only a faster string raises the pattern term, slower fire recovers within `pattern`), and
+ * `stockStringMs`, `fadeMs` for `kickFade`. */
 export function perceivedSum(c, weights, scale) {
   let sum = 0;
   if (weights.pattern !== 0 && scale.patternScale !== 0) {
-    const ratio = c.pattern / scale.patternScale;
+    const ratio = c.pattern / scale.patternScale * (c.string_ms > 0 ? Math.max(1, scale.stringMs / c.string_ms) : 1);
     sum += weights.pattern * (ratio * ratio);
   }
   if (weights.camera !== 0 && scale.shakeScale !== 0) sum += weights.camera * (c.shake2 / scale.shakeScale);
   if (weights.kick !== 0) {
     const fade = kickFade(c.string_ms, scale);
-    sum += weights.kick * kickTerm(c.kick * (fade * fade), scale.kickReference);
+    sum += weights.kick * kickTerm(c.kick * (fade * fade));
   }
   return sum;
 }

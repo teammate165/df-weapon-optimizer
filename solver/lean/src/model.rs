@@ -2,7 +2,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const SCHEMA: u32 = 19;
+pub const SCHEMA: u32 = 20;
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Stamp {
@@ -175,6 +175,8 @@ pub struct RecoilProfile {
 #[derive(Deserialize, Debug)]
 pub struct Perceived {
     pub pattern_scale: f64,
+    /// The stock weapon's `Components::string_ms`, or 19 of its recoil push times if shorter.
+    pub string_ms: f64,
     /// "amplitude" (the ADS row's amplitudes times the multipliers) or "multiplier" (the multipliers alone).
     pub shake_form: String,
     pub shake_scale: f64,

@@ -1,6 +1,6 @@
 // Lowest Recoil's perceived recoil weights (tools/perceived_recoil.mjs; user's in-game ranking, 2026-12-21): fractions like
 // every builder weight, each term measured against the stock AKM.
-export const defaultRecoilWeights=Object.freeze({pattern:0.65,camera:0.25,kick:0.1});
+export const defaultRecoilWeights=Object.freeze({pattern:0.6,camera:0.25,kick:0.15});
 
 // Allocate whole slider points while preserving the requested total.
 export function distributeWeightPoints(weights,total) {

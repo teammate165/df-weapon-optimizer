@@ -21,7 +21,8 @@ export const KICK_FELT_LEVEL = 0.2;
 // Carried by the coefficients, so the Rust solver gets it with the model.
 export const KICK_SIDEWAYS_WEIGHT = 2;
 // The steady upward kick pushes the aim up with every shot, as the chart's climb does, so a chart pattern counts it there and not as
-// kick (user, 2026-12-30: docs/optimization/recoil_generator.md#steady-kick-as-climb-2026-12-30). Shots after the first of 20.
+// kick, when the caller asks for it (`chart` below). No preset does since 2027-01-02 (docs/optimization/recoil_generator.md#back-to-60-25-15-2027-01-02).
+// Shots after the first of 20.
 const CLIMB_SHOTS = 19;
 export const FIRING_ANIM_TARGET = 'WeaponAppearanceTable.FiringAnimId';
 
@@ -61,7 +62,7 @@ export function kickFadeSeconds(pack) {
 }
 
 /** Per-weapon coefficients of the kick score. `stockState` is the kernel state of the stock build; `chart`: the steady upward kick
- * counts as climb (`steadyClimb`) instead of kick. */
+ * of a chart pattern counts as climb (`steadyClimb`) instead of kick. */
 export function kickCoefficients(pack, stockState, chart = false) {
   const {reference, fallbacks} = base(pack);
   const own = pack.firingKickProfile?.randomKick ? pack.firingKickProfile : null;
