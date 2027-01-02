@@ -273,12 +273,15 @@ export function createFindBuild(page) {
     refresh, render, sizeClash,
     /** The slots the picks keep. */
     keeps: () => picks().flatMap(option => option.config.map(row => row.slotPath)),
-    /** What the search is told: slots to keep, parts it may not add, and `one_of`, the parts of which it must mount one. */
-    rules() {
+    /** Which of these are picked: a fire-rate part, a magazine size, no sight. */
+    inUse: () => [picks().length && 'fire', size !== null && 'size', bare && 'sight'].filter(Boolean),
+    /** What the search is told: slots to keep, parts it may not add, and `one_of`, the parts of which it must mount one.
+     * `without`: picks to leave out, by their `inUse` names. */
+    rules(without = new Set()) {
       const {config, fireParts} = page.build();
-      const keep = picks().flatMap(option => option.config.map(row => row.slotPath));
-      const off = [...fireParts, ...bare ? page.sights() : []];
-      if (size === null || !offer) return {keep, off};
+      const keep = without.has('fire') ? [] : picks().flatMap(option => option.config.map(row => row.slotPath));
+      const off = [...fireParts, ...bare && !without.has('sight') ? page.sights() : []];
+      if (size === null || !offer || without.has('size')) return {keep, off};
       const clash = sizeClash();
       if (clash) throw Error(clash);
       off.push(...[...offer.capacity].filter(([, rounds]) => rounds !== size).map(([id]) => id));

@@ -45,7 +45,7 @@ export function leastCost(config, build, locks, {costs, needs, forbiddenParts}) 
   return kept.reduce((sum, id) => sum + (costs[id] ?? 0), 0) + extra;
 }
 
-function prepareRequest(input, {build, locks, forbiddenParts, switchedOffParts = [], costs, name}) {
+export function prepareRequest(input, {build, locks, forbiddenParts, switchedOffParts = [], costs, name}) {
   const locked_slots = [...locks];
   const fixed = keptRows(input.config, build, locks);
   const [forbiddenLock] = keptAndExcluded(input.config, build, locks, forbiddenParts);

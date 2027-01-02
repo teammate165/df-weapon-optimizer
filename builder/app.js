@@ -700,7 +700,7 @@ const goalName=()=>t(presetTemplates[selectedPreset()].title);
 function updateOptimizerSummaries(){
  if(!state.model)return;
  showConflict();
- const minimums=['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').length,limits=$('limit-rows').children.length;
+ const minimums=STAT_MINIMUMS.filter(k=>$('minimum-'+k).value!=='').length,limits=$('limit-rows').children.length;
  $('more-summary').textContent=[minimums+limits&&plural(minimums+limits,'{n} stat limit','{n} stat limits'),state.locks.size&&plural(state.locks.size,'{n} slot kept','{n} slots kept'),forbiddenParts.size&&plural(forbiddenParts.size,'{n} part excluded','{n} parts excluded')].filter(Boolean).join(', ');
  const {long,short}=findBuild.says();
  if(suppressedOnly()){long.push(t('Suppressed.'));short.push(t('Suppressed'));}
@@ -731,6 +731,38 @@ function syncSearchMethod(){
  $('optimizer-pass-options').hidden=!coordinate;
 }
 $('optimizer-search-method').onchange=()=>{syncSearchMethod();updateSearchNote();};
+
+const STAT_MINIMUMS=['control','handling','stability','accuracy'];
+const NO_CAP=10_000_000; // above every build's price
+/** The settings that limit the next search, by key. */
+function settingsInUse(){
+ const fire=new Set(findBuild.keeps());
+ return [
+  ...detailedLimits.active()?Object.keys(detailedLimits.values()).map(id=>'limit:'+id):[],
+  ...STAT_MINIMUMS.filter(k=>$('minimum-'+k).value!=='').map(k=>'minimum:'+k),
+  $('mode').value==='sol'&&'budget',
+  [...state.locks].some(path=>!fire.has(path))&&'kept',
+  forbiddenParts.size&&'excluded',
+  ...findBuild.inUse(),
+  suppressedOnly()&&'suppressor',
+  $('exclude-lasers').checked&&state.model.laser_parts.length&&'laser',
+ ].filter(Boolean);
+}
+/** What the page asks for, without goal, method or time: the input and context of `prepareRequest`. `without`: settings to leave out. */
+function searchInput(without=new Set()){
+ const rules=findBuild.rules(without),fire=new Set(findBuild.keeps()),input=request();
+ const limits=Object.entries(detailedLimits.values()).filter(([id])=>!without.has('limit:'+id));
+ input.minimum_stats=Object.fromEntries(STAT_MINIMUMS.filter(k=>$('minimum-'+k).value!==''&&!without.has('minimum:'+k)).map(k=>[k,Number($('minimum-'+k).value)]));
+ if(limits.length)input.stat_limits=Object.fromEntries(limits);
+ if(suppressedOnly()&&!without.has('suppressor'))input.suppressed=true;
+ if(rules.one_of)input.one_of=rules.one_of;
+ if(input.mode==='sol')input.budget=without.has('budget')?NO_CAP:attachmentBudget(Number($('budget-0').value),{name:name(input.weapon_id),price:state.catalog.weapons.find(w=>w.id===input.weapon_id).price});
+ // A picked fire-rate part's slot is also a kept slot: it goes with the pick.
+ const kept=[...state.locks].filter(path=>!without.has(fire.has(path)?'fire':'kept'));
+ return {input,context:{build:state.model.build,locks:new Set([...kept,...rules.keep]),forbiddenParts:without.has('excluded')?new Set():forbiddenParts,
+  switchedOffParts:[...rules.off,...$('exclude-lasers').checked&&!without.has('laser')?state.model.laser_parts:[]],
+  costs:input.mode==='bd'?state.catalog.shop.partCosts:state.catalog.prices,name}};
+}
 
 $('generate').onclick=async()=>{
  if(state.busy||!state.model)return;
@@ -769,24 +801,18 @@ $('generate').onclick=async()=>{
  };
  try{
   cancelLiveCalibration();clearPreview();clearResults();
-  const rules=findBuild.rules();
+  const {input:asks,context}=searchInput();
   foldSettings(false);setBusy(true);renderStats();drawGraph();
   $('cancel-generate').focus();
-  const input={...request(),...currentObjective(),
+  const input={...asks,...currentObjective(),
    ...(coordinate?{search_method:'coordinate_passes',passes:Number($('optimizer-passes').value)}:{
     search_method:rust?'rust':'exact_ordinary_staged',
     time_limit_seconds:timeLimit,
     ...(selectedPreset()==='recoil'?{quick_build:true}:{}),
     ...(run.runId?{run_id:run.runId}:{}),
    }),
-   minimum_stats:Object.fromEntries(['control','handling','stability','accuracy'].filter(k=>$('minimum-'+k).value!=='').map(k=>[k,Number($('minimum-'+k).value)])),
   };
-  if(suppressedOnly())input.suppressed=true;
-  if(rules.one_of)input.one_of=rules.one_of;
-  if(detailedLimits.active())input.stat_limits=detailedLimits.values();
-  if(input.mode==='sol')input.budget=attachmentBudget(Number($('budget-0').value),{name:name(input.weapon_id),price:state.catalog.weapons.find(w=>w.id===input.weapon_id).price});
-  const costs=input.mode==='bd'?state.catalog.shop.partCosts:state.catalog.prices;
-  const {result,request:r}=await run.execute(input,{build:state.model.build,locks:new Set([...state.locks,...rules.keep]),forbiddenParts,switchedOffParts:[...rules.off,...$('exclude-lasers').checked?state.model.laser_parts:[]],costs,name},{
+  const {result,request:r}=await run.execute(input,context,{
    onSearch(){
     started=Date.now();
     status(t('Searching. You can stop at any time.'));

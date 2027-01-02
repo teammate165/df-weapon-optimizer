@@ -362,6 +362,36 @@ const checks = {
     assert.equal((await nextSearch(page)).request.fixed.length, 0);
   },
 
+  async 'the search asks for every pick'({open}) {
+    const page = await open();
+    await gun(page, 'M4A1');
+    await page.click('[data-mode=sol]');
+    await settled(page);
+    const plain = (await nextSearch(page)).request;
+    assert.deepEqual([plain.stat_limits, plain.suppressed, plain.one_of, plain.minimum_stats], [undefined, undefined, undefined, {}]);
+    await page.click('#size-options [data-size="60"]');
+    await page.click('#no-sight');
+    await page.click('[data-rule="require-suppressor"] [data-on]:not([data-on=""])');
+    await page.click('[data-rule="exclude-lasers"] [data-on]:not([data-on=""])');
+    await page.click('#more-options summary');
+    await page.fill('#minimum-control', '40');
+    await page.click('#add-limit');
+    await page.selectOption('#stat-picker', 'adsTime');
+    await page.fill('#limit-adsTime', '400');
+    const {request} = await nextSearch(page);
+    assert.deepEqual(request.stat_limits, {adsTime: 400});
+    assert.deepEqual(request.minimum_stats, {control: 40});
+    assert.equal(request.suppressed, true);
+    assert.equal(request.one_of.length, 2, 'either 60-round magazine');
+    assert(request.budget > 0 && request.budget < 500000, 'the gun is paid from the budget');  // its price is live
+    assert.equal(request.budget, plain.budget);
+    assert.deepEqual(request.fixed, []);
+    const added = request.forbidden_item_ids.filter(id => !plain.forbidden_item_ids.includes(id)).length;
+    assert(plain.forbidden_item_ids.every(id => request.forbidden_item_ids.includes(id)), 'fire-rate parts stay out');
+    assert(added > 30, `sights, lasers and the other magazines are left out: ${added}`);
+    assert(!request.one_of.some(id => request.forbidden_item_ids.includes(id)));
+  },
+
   async 'a kept magazine of another size is explained'({open}) {
     const page = await open();
     await gun(page, 'M4A1');

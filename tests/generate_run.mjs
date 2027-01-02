@@ -1,5 +1,5 @@
 ﻿import assert from 'node:assert/strict';
-import {attachmentBudget, budgetBar, budgetLevel, createGenerateRun, leastCost} from '../builder/generate-run.mjs';
+import {attachmentBudget, budgetBar, budgetLevel, createGenerateRun, leastCost, prepareRequest} from '../builder/generate-run.mjs';
 
 const input = {mode:'bd', config:[{slotPath:'2/6',itemId:'part'}], stat_limits:{adsTime:1}};
 const context = {build:{mounted:[]}, locks:new Set(['2']), forbiddenParts:new Set(), costs:{part:0}, name:id=>id};
@@ -14,6 +14,7 @@ const mutable = structuredClone(input);
 const result = await run.execute(mutable,context,{onSearch(){mutable.config.length=0;}});
 assert.deepEqual(result.request.fixed.map(row=>row.slotPath),['2/6','2']);
 assert.equal(result.request.config.length,1);
+assert.deepEqual(prepareRequest(input,context),result.request);
 assert.equal(calls.length,1);
 assert.equal(calls[0].signal,run.signal);
 assert.deepEqual(calls[0].request.stat_limits,input.stat_limits);
