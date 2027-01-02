@@ -41,6 +41,42 @@ All-Round returns Max, Balanced and Min too (user, 2026-12-28). They follow the 
 - **Certified:** Min has the lowest price, and its trade is within 3% of the best there. Balanced: no price between does better, even with a trade 3% worse than its own ([proof](pruning_proofs.md#rust-solver-all-round-trades-2026-12-28)).
 - Weapons that fall back to Low Recoil keep its Min and Balanced.
 
+## All-Round for bolt actions (2027-01-02)
+
+SV-98, R93, M700 and AWM use the same search as every other gun (least felt recoil × speed, sway limits, 2.15 m/s if a build can, steadiest within 3%), with no recoil limit: no scope blacked out on the AWM ([recordings](../mechanics/game_client_weapon_mechanics.md#scope-shadow-2027-01-02)). No scope or laser is preset (user: special treatment). Every Max build takes a laser or the OLIGHT multi-function light by itself.
+
+Native, no locks, every result certified with its tie-break. "Fastest" is the same question on speed alone (`snapPace`). Felt recoil is the share of the gun's own stock.
+
+| Gun | Mode | All-Round: ADS time, felt recoil | Fastest: ADS time, felt recoil |
+|---|---|---:|---:|
+| SV-98 | Operations | 287 ms, 72% | 287 ms, 72% |
+| R93 | Operations | 256 ms, 93% | 256 ms, 93% |
+| M700 | Operations | 212 ms, 31% | 150 ms, 95% |
+| AWM | Operations | 270 ms, 103% | 263 ms, 106% |
+| SV-98 | Detonation | 293 ms, 71% | 287 ms, 72% |
+| R93 | Detonation | 256 ms, 93% | 256 ms, 93% |
+| M700 | Detonation | 227 ms, 32% | 156 ms, 100% |
+| AWM | Detonation | 327 ms, 72% | 263 ms, 106% |
+| SV-98 | Warfare | 344 ms, 73% | 329 ms, 89% |
+| R93 | Warfare | 314 ms, 94% | 314 ms, 94% |
+| M700 | Warfare | 249 ms, 34% | 189 ms, 89% |
+| AWM | Warfare | 344 ms, 84% | 308 ms, 106% |
+
+**Player feedback (relayed by the user, 2027-01-02):** the fastest build is overkill; both M700 test builds (movement sway 0.58 and 0.62) have a wobbly reticle while moving; players want suppressors. The goal becomes steadiness for holding a corner against quickness. Certified, Operations, 3/7 locked, budget 400,000, speed alone (`snapPace`) under a movement sway limit, ADS time:
+
+| Gun | ≤ 0.8 | ≤ 0.5 | ≤ 0.45 | ≤ 0.4 | ≤ 0.35 |
+|---|---:|---:|---:|---:|---:|
+| SV-98 | 299 ms | 311 | 317 | 344 | 356 |
+| R93 | 305 ms | 305 | 311 | 317 | 334 |
+| M700 | 160 ms | 177 | 183 | 190 | 192 |
+| AWM | 327 ms | 327 | 327 | 333 | 339 |
+
+These runs allowed fire-rate barrels, which the site leaves out unless locked. **Under the site's default part rules** (any sight, default budget): SV-98 287 ms at ≤ 0.8 and 305 at ≤ 0.45; M700 150 and 167; AWM 263 and 277; R93 256 ms at ≤ 0.8, 277 at ≤ 0.7, 367 at ≤ 0.65, 399 at ≤ 0.5 and **no build at ≤ 0.45** (lowest 0.499; the Fission Long Barrel takes it to 0.344).
+
+**Decided (user, 2027-01-02):** keep All-Round's own 0.8 ("so we can reuse existing code, its not that bad"), after ".45 seems usable" turned out to leave the R93 without a build. So the search above stands, recoil trade included, and nothing was added. If wobble comes up again: speed alone (`quick` on `snapPace`, 1% precision) under 0.45 proves the M700's Max in 2.1 s on one WebAssembly thread; the same goal as a Custom list takes 19 s and leaves its Operations alternates open at 30 s.
+
+**Known oddity:** in Detonation the R93's Balanced costs more than Min and aims slower (390 against 339 ms), because it buys less recoil. A speed-only goal would avoid that, but Min, Balanced and the alternates exist only for the trade (`solver/lean/src/trade.rs`).
+
 ## All-Round in Operations (2026-12-29)
 
 All-Round returns up to three builds in total: Max and two alternates (user, 2026-12-22 and 2026-12-29).

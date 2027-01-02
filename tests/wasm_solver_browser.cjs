@@ -192,13 +192,13 @@ async function run() {
         assert.match(await page.textContent('#all-round-claim'), why);
         assert.match(await page.textContent('#all-round-result'), /Felt recoil is [\d.]+% of a stock AKM's \(limit 38%\)/);
       }
-      // A weapon the preset leaves out gets the Low Recoil result, with the reason.
+      // A bolt action has no recoil limit.
       await selectWeapon(page, '18060000011', 'sol'); // AWM
       await page.click('#optimizer-tab');
       await page.evaluate(() => { const b = document.querySelector('#budget-0'); b.value = '1500000'; b.dispatchEvent(new Event('input', {bubbles: true})); });
       await runSearch(page, {seconds: 60});
-      assert.match(await page.textContent('#all-round-result'), /leaves out bolt actions/);
-      console.log('All-Round: MP5 Operations certified through the page, saved and loaded; the AWM falls back to Low Recoil');
+      assert.match(await page.textContent('#all-round-result'), /no limit for bolt actions/);
+      console.log('All-Round: MP5 Operations certified through the page, saved and loaded; the AWM has no recoil limit');
       await page.close();
     }
     // stop keeps proven phases: a stop in Balanced leaves the proven Max and Min rows Proven optimal
