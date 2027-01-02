@@ -533,7 +533,19 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
         }
     }
     let mut proven = !(min.cost > 0.0);
-    if !proven {
+    if bases.recoil.levels.exact {
+        // Few prices: halving what is left of them took a quarter of the nodes of the search below on some guns. `none`: no such build.
+        let mut none = -step;
+        while min.cost - none > step * 1.5 && !clock.over() {
+            let price = none + ((min.cost - none) / step / 2.0).floor() * step;
+            match any_min(price, out)? {
+                (Some(row), _) => min = row,
+                (None, true) => none = price,
+                _ => {}
+            }
+        }
+        proven = min.cost - none <= step * 1.5;
+    } else if !proven {
         let from = min.cost;
         let mut b = bases.recoil.with_budget(&q.p, space.legality, from)?;
         b.eval.set_limits(&fast);
