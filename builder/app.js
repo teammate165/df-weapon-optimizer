@@ -465,7 +465,12 @@ const atDefault=slider=>Math.abs((state.tunes[slider.slotPath]?.[slider.id]??sli
 // The selected slot's equipped part, tuned beside the parts list. A previewed part is tuned after it is equipped.
 function renderTuning(){
  const previewing=Boolean(state.preview),controls=controlsAt(previewing?state.preview.model:state.model,state.slot);
- $('calibration').hidden=!controls.length;$('reset-tuning').hidden=previewing;
+ // While a part is tried the section gives up only the room of the Equip row: the parts list keeps its height, so no card moves.
+ const section=$('calibration'),hold=previewing&&!section.hidden,equipRow=$('equip').parentElement;
+ if(!hold)section.style.minHeight='';
+ else if(!section.style.minHeight)section.style.minHeight=`${section.offsetHeight-equipRow.offsetHeight-parseFloat(getComputedStyle(equipRow.parentElement).rowGap)}px`;
+ section.style.visibility=hold&&!controls.length?'hidden':'';
+ section.hidden=!controls.length&&!hold;$('reset-tuning').hidden=previewing;
  if(previewing||!controls.length){$('tuning').innerHTML=`<p class="helper">${esc(t('Equip it to tune it.'))}</p>`;$('tuning-effects').replaceChildren();return;}
  $('tuning').innerHTML=controls.map(c=>{
   const label=tuningLabel(c),value=state.tunes[c.slotPath]?.[c.id]??c.value,index=c.values.findIndex(v=>Math.abs(v-value)<1e-6);
@@ -486,26 +491,36 @@ $('reset-tuning').onclick=()=>{
  renderTuning();queueCalibration();
 };
 // What the selected part's tuning changes, against this build with that part at default tuning. The reference does not
-// depend on the part's own sliders, so a drag reuses it.
-let tuningReference={key:null,current:null};
+// depend on the part's own sliders, so a drag reuses it. `rows`: every stat a slider changes at either end, listed
+// even while unchanged, so the sliders and the parts list stay where they are during a drag.
+let tuningReference={key:null,current:null,rows:null};
+// Held and unstable breath sway, airborne ADS and laser aim are fixed multiples of (or equal to) a stat already listed.
+const derivedStat=/^(stability\.breathLegend\.|handling\.airborneAdsTimeMs|waist\.laserAim)/;
+const tuningChanges=(before,after)=>statChanges(before,after).filter(({path})=>!derivedStat.test(path));
 async function renderTuningEffects(){
  const path=state.slot,controls=controlsAt(state.model,path),box=$('tuning-effects');
  if(state.preview||!controls.length)return;
- if(controls.every(atDefault)){box.textContent=t('Default tuning. Move a slider to see what it changes.');return;}
  const tunes=structuredClone(state.tunes);delete tunes[path];
  const reference={...equippedRequest(),tunes},key=JSON.stringify(reference);
  if(tuningReference.key!==key){
-  tuningReference={key,current:null};box.textContent=t('Comparing stats…');
-  try{const model=await api('evaluate',reference);if(tuningReference.key!==key)return;tuningReference.current=model.stats.current;}
+  tuningReference={key,current:null,rows:null};box.textContent=t('Comparing stats…');
+  try{
+   const ends=controls.flatMap(c=>[c.values[0],c.values.at(-1)].map(value=>({...reference,tunes:{...tunes,[path]:{[c.id]:value}}})));
+   const [{stats:{current}},...models]=await Promise.all([reference,...ends].map(r=>api('evaluate',r)));
+   if(tuningReference.key!==key)return;
+   const rows=new Map(models.flatMap(model=>tuningChanges(current,model.stats.current)).map(({path,label})=>[path,label]));
+   Object.assign(tuningReference,{current,rows});
+  }
   catch(error){if(tuningReference.key===key){tuningReference.key=null;box.textContent=t('Comparison unavailable');}return;}
   // The slot, preview or sliders may have moved on while it loaded.
   return renderTuningEffects();
  }
  if(!tuningReference.current)return;
- // Held and unstable breath sway, airborne ADS and laser aim are fixed multiples of (or equal to) a stat already listed.
- const derived=/^(stability\.breathLegend\.|handling\.airborneAdsTimeMs|waist\.laserAim)/;
- const changes=statChanges(tuningReference.current,state.model.stats.current).filter(({path})=>!derived.test(path));
- box.innerHTML=`<b>${esc(t('Against default tuning'))}</b> `+(changes.map(({label,unit,delta,tone})=>`<span class="${tone}">${esc(t(label))} ${signedPartNumber(delta)}${unitSuffix(unit)?' '+esc(t(unit)):''}</span>`).join(' ')||esc(t('No stat change')));
+ const changes=new Map(tuningChanges(tuningReference.current,state.model.stats.current).map(change=>[change.path,change]));
+ const rows=new Map([...tuningReference.rows,...[...changes].map(([path,{label}])=>[path,label])]);
+ const row=([path,label])=>{const change=changes.get(path);return `<span class="${change?.tone??'same'}">${esc(t(label))} <em>${change?`${signedPartNumber(change.delta)}${unitSuffix(change.unit)?' '+esc(t(change.unit)):''}`:'–'}</em></span>`;};
+ const title=!rows.size?t('No stat change'):controls.every(atDefault)?t('Default tuning. Move a slider to see what it changes.'):t('Against default tuning');
+ box.innerHTML=`<b>${esc(title)}</b> `+[...rows].map(row).join(' ');
 }
 async function pumpCalibration(){
  if(calibrationRunning)return;calibrationRunning=true;

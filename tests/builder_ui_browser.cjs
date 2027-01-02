@@ -251,7 +251,23 @@ const tileLayout = () => {
     assert.deepEqual(await primaries(), []);
     const sliders = await page.$$('#tuning input[type=range]');
     assert(sliders.length > 0, 'the equipped part shows its sliders');
+    // The stats these sliders can change are listed from the start, so a drag moves neither the slider nor the parts list.
+    await page.waitForFunction(() => document.querySelector('#tuning-effects span'));
     assert.match(await page.textContent('#tuning-effects'), /^Default tuning/);
+    const places = await page.evaluate(async () => {
+      const wait = ms => new Promise(done => setTimeout(done, ms)), seen = new Set(), inputs = [...document.querySelectorAll('#tuning input')];
+      const see = () => seen.add([...inputs.map(input => input.getBoundingClientRect().top), document.querySelector('#parts-list').clientHeight].map(Math.round).join());
+      see();
+      for (const input of inputs) {
+        const start = input.value;
+        for (const at of [...Array(11).keys()].map(i => Math.round(input.max * i / 10)).concat(start)) {
+          input.value = at; input.dispatchEvent(new Event('input', {bubbles: true})); await wait(120); see();
+        }
+      }
+      return [...seen];
+    });
+    assert.equal(places.length, 1, `a drag moved the sliders or the list: ${places.join(' | ')}`);
+    await page.waitForFunction(() => /^Default tuning/.test(document.querySelector('#tuning-effects').textContent));
     const statsBefore = await page.textContent('#stats');
     // A quick drag: every position fires, and only the last one may stick.
     await sliders[0].evaluate(input => { for (const v of [input.min, input.max, input.min, input.max]) { input.value = v; input.dispatchEvent(new Event('input', {bubbles: true})); } });
@@ -259,7 +275,7 @@ const tileLayout = () => {
     await page.waitForFunction(() => /Tuning updated/.test(document.querySelector('#status').textContent));
     assert.notEqual(await page.textContent('#stats'), statsBefore, 'Performance follows the slider');
     assert.equal(await sliders[0].evaluate(input => input.value === input.max && input.isConnected), true, 'the slider stays put during live updates');
-    const effects = await page.$$eval('#tuning-effects span', all => all.map(e => [e.className, e.textContent]));
+    const effects = await page.$$eval('#tuning-effects span:not(.same)', all => all.map(e => [e.className, e.textContent]));
     assert(effects.every(([tone, text]) => ['benefit', 'loss', 'neutral'].includes(tone) && /[+-]?\d/.test(text) && !/ [+-]?0( |$)/.test(text)), JSON.stringify(effects));
     const ads = effects.find(([, text]) => /^ADS time/.test(text));
     if (ads) assert.equal(ads[0], /\+/.test(ads[1]) ? 'loss' : 'benefit', 'a slower ADS is a loss');

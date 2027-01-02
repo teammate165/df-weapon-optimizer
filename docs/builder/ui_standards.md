@@ -84,7 +84,7 @@ The design and its reasons: [intuitive workflow](../superpowers/specs/2026-12-28
 ## Calibration
 
 - The equipped part of the selected slot is tuned in `#calibration`, under the parts list; there is no dialog. The optimizer tunes its own builds, so Find a build shows tuning on the slot tiles, read-only.
-- `#tuning-effects` lists what the part's tuning changes against the same build with that part at default tuning. The reference build does not depend on the part's own sliders, so a drag reuses it.
+- `#tuning-effects` lists what the part's tuning changes against the same build with that part at default tuning. The reference build does not depend on the part's own sliders, so a drag reuses it. Every stat a slider can change is listed from the start (– while unchanged), so a drag never moves the sliders or the parts list.
 - **Keep this slot** and **Exclude** sit right under the selected card. On a part being tried, **Keep this slot** equips it and keeps it.
 - A part both kept and excluded shows a warning (`[data-conflict]`) under those buttons and above **Find best build**, with a button for each way out.
 - A card's first line is what the part does to the gun's own numbers (damage, fire rate, velocity, magazine, range), then the four totals.
