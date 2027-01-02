@@ -9,7 +9,7 @@ Goal (user): cut play testing as far as possible; the user is only the final pas
 - **Rated on five other guns:** it picks the build the user aims better with on 5 of 5, but the practice page's verdicts are the reverse of the game's on the M4A1 and K437. [Numbers](research/2027-01-02-simulated-test-player.md#five-guns). One page run done of two asked.
 - **AKM clips:** AKM 1 follows our data. AKM 2 did not, because its build code had each part's sliders swapped; from a fixed code its panel matches ([solved](research/2027-01-02-simulated-test-player.md#swapped-sliders)).
 - **Pattern shape is right:** dfttk's and ours both fit the clips to about 0.1 degrees; only the size is off. [Comparison](research/2027-01-02-simulated-test-player.md#dfttk-pattern).
-- **Live site:** source `c192585` (Pages `a875d5f`), verified 2027-01-02: the recoil scoring of 2026-12-29, All-Round for bolt actions, Auto budget and the build code fix. On the site engine with Delta Force open, every All-Round case certified in Operations (125) and Detonation (124). Push and deploy only when the user asks.
+- **Live site:** source `61f22cd` (Pages `1a5ad8c`), verified 2027-01-02: Auto budget in time on every gun, on the recoil scoring of 2026-12-29 with All-Round for bolt actions. On the site engine every All-Round case certifies in Operations (125, also with Auto budget) and Detonation (124). Solver control: `.scratch/rust/rel-9`. Push and deploy only when the user asks.
 - Solver, price Worker and the do-not-retry list: [handoff of 2026-12-30](archive/handoff_2026-12-30.md).
 
 ## Next action
