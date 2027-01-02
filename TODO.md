@@ -45,7 +45,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
-- [x] **Minimum velocity and range on the main panel** (user; 2027-01-02, not released): grey tops, a red field over the top, and clashing settings marked and named ([design](docs/superpowers/specs/2027-01-02-auto-budget-and-minimums-design.md)). Checked in all modes and languages. Not built: naming the setting that turns All-Round into Low Recoil (user to decide).
+- [x] **Minimum velocity and range on the main panel** (user; 2027-01-02, not released): grey tops, a red field over the top, and clashing settings marked and named ([design](docs/superpowers/specs/2027-01-02-auto-budget-and-minimums-design.md)). Checked in all modes and languages. Naming the setting that turns All-Round into Low Recoil was dropped (user): rare, and up to 15 s more search.
 - [x] **Stop search in Warfare** (2027-01-02, not released): it lost the build and showed an error.
 - [x] **Calibration keeps its place** (user; 2027-01-02, not released): stat changes no longer move the sliders or the attachment list.
 - [x] **No gap above the attachment list** (user; 2027-01-02, not released): a press never adds space at the top, a part pressed at the bottom stays in view, and a double press or tap equips whatever moves under the pointer.
