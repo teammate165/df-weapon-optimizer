@@ -14,13 +14,13 @@ import {createStatResponseView} from './stat-response-view.js';
 import {createRecoilChart} from './recoil-chart.js';
 import {createWeaponImage} from './weapon-layers.js';
 import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs';
-import {detailedStatData,familyConflict} from './detailed-stats.mjs';
-import {answer,asked,probe,settled,shownTop} from './reach.js';
+import {detailedStatData,detailedStats,familyConflict} from './detailed-stats.mjs';
+import {answer,asked,findClash,probe,settled,shownTop} from './reach.js';
 import {createDetailedLimits} from './detailed-limits.js';
 import {createCustomObjective,customStatLabel} from './custom-objective.js';
 import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js';
 import {fmt,plural,signed,rateRange} from './ui/format.js';
-import {firstLanguage,gameName,language,languages,matches,setLanguage,t,translatePage} from './ui/i18n.js';
+import {firstLanguage,gameName,language,languages,locale,matches,setLanguage,t,translatePage} from './ui/i18n.js';
 import {recall,remember} from './ui/store.js';
 import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js';
 import {initDialogs,openDialog} from './ui/dialog.js';
@@ -711,6 +711,7 @@ function updateOptimizerSummaries(){
   const value=`${fmt(typed)} ${t(unit)}`;long.push(says(value));short.push(value);
  }
  refreshTops();
+ if(clash&&clashPicks(clash.keys)!==clash.picks)clearClash();
  $('search-says').textContent=long.join(' ');
  const mode=$('mode').value,budget=mode==='sol'?[t('Budget {price}',{price:fmt(Number($('budget-0').value),0)})]:[];
  $('find-picks').textContent=[modeName(mode),goalName(),...budget,...short,$('more-summary').textContent].filter(Boolean).join(', ');
@@ -842,9 +843,78 @@ function searchInput(without=new Set()){
   costs:input.mode==='bd'?state.catalog.shop.partCosts:state.catalog.prices,name}};
 }
 
+// When a search proves that no build fits: which settings cannot hold together, and what would work.
+const statText=(stat,value)=>`${fmt(value)} ${t(detailedStats[stat].unit)}`;
+/** A setting of `settingsInUse`: where it is on the page, and its words. `stat`: one whose best possible value can be named. */
+function settingShown(key){
+ const [kind,id]=key.split(':'),stat=minimums[key]?key:kind==='limit'&&id;
+ if(stat){
+  const field=$(minimums[stat]?.id??'limit-'+stat),label=minimums[stat]?t(stat==='velocity'?'Velocity':'Range'):t(detailedStats[stat].label);
+  return {field,stat,label,text:`${label} ${statText(stat,field.valueAsNumber)}`};
+ }
+ if(kind==='minimum'){const field=$('minimum-'+id);return {field,text:`${t(id[0].toUpperCase()+id.slice(1))} ${fmt(field.valueAsNumber)}`};}
+ const sight=$('no-sight').parentElement;
+ return {
+  budget:{field:$('budget-0'),text:t('Budget {price}',{price:fmt(Number($('budget-0').value),0)})},
+  kept:{field:$('kept-count'),text:$('kept-count').textContent},
+  excluded:{field:$('excluded-count'),text:$('excluded-count').textContent},
+  fire:{field:$('fire-rows'),text:$('fire-rate').textContent},
+  size:{field:$('size-options'),text:t('{n} rounds',{n:$('size-options').querySelector('[aria-pressed=true]')?.textContent})},
+  sight:{field:sight,text:t('No sight')},
+  suppressor:{field:$('suppressor-field').querySelector('.strip'),text:t('Suppressed')},
+  laser:{field:$('laser-field').querySelector('.strip'),text:t('No lasers')},
+ }[key];
+}
+/** The picks as they are typed, without the settings left out: one text to see a change by. */
+function picksText(without){
+ try{
+  const {input,context}=searchInput(without),{config,tunes,shot_count,stat_limits={},...rest}=prepareRequest(input,context);
+  return JSON.stringify([rest,Object.keys(stat_limits).map(stat=>[stat,minimums[stat]?typedMinimum(stat):stat_limits[stat]])]);
+ }catch{return '';}
+}
+let clash=null; // {keys, picks}: the clashing settings (all of them while that is being worked out) as they were
+const clashPicks=keys=>picksText(new Set(settingsInUse().filter(key=>!keys.includes(key))));
+function clearClash(){
+ if(!clash)return;
+ clash=null;$('clash').hidden=true;$('clash').replaceChildren();
+ for(const field of document.querySelectorAll('[data-clash]'))delete field.dataset.clash;
+}
+async function nameClash(){
+ clearClash();
+ const keys=settingsInUse(),mine=clash={keys,picks:clashPicks(keys)};
+ const say=lines=>{$('clash').innerHTML=lines.map((line,i)=>`<p>${i?esc(line):`<strong>${esc(line)}</strong>`}</p>`).join('');$('clash').hidden=false;};
+ const ask=(without,stat,direction,anyBuild)=>{
+  if(clash!==mine)throw Error('The settings changed');
+  const {input,context}=searchInput(without);return askProbe(prepareRequest(input,context),stat,direction,anyBuild);
+ };
+ say([t('No build meets all your picks. Finding which ones clash…')]);
+ try{
+  const found=await findClash(keys,async without=>(await ask(without,'velocity','higher',true)).impossible);
+  const lines=[];
+  for(const key of found){
+   const {stat,label}=settingShown(key);if(!stat)continue;
+   const up=detailedStats[stat].direction==='min',{value}=await ask(new Set([key]),stat,up?'higher':'lower');
+   // Another clash remains without this setting: no value of it helps.
+   if(value===undefined)continue;
+   const best=statText(stat,up?shownTop(value):Math.ceil((value-1e-7)*10)/10);
+   lines.push(up?t('With your other picks, {stat} reaches {value} at most.',{stat:label,value:best}):t('With your other picks, {stat} gets down to {value} at best.',{stat:label,value:best}));
+  }
+  if(clash!==mine)return;
+  if(!found.length){clearClash();return;}
+  Object.assign(mine,{keys:found,picks:clashPicks(found)});
+  const shown=found.map(settingShown),limit=state.catalog.weapons.find(w=>w.id===$('weapon').value).tier?.gunsmithLimit;
+  if($('mode').value==='bd'&&limit)lines.push(t('The mod budget of {budget} counts too.',{budget:fmt(limit,0)}));
+  for(const {field} of shown){field.dataset.clash='';const folded=field.closest('details');if(folded)folded.open=true;}
+  const list=new Intl.ListFormat(locale()??'en').format(shown.map(({text})=>text));
+  say([shown.length>1?t('{list} clash.',{list}):t('{setting}: no build of this gun does that.',{setting:list}),...lines]);
+  shown[0].field.scrollIntoView({block:'nearest'});
+ }catch(error){if(clash===mine){clearClash();console.warn('No clash named',error);}}
+}
+
 $('generate').onclick=async()=>{
  if(state.busy||!state.model)return;
  const over=Object.keys(minimums).find(overTop);if(over){$(minimums[over].id).focus();return;}
+ let ruledOut=false;
  if($('mode').value==='sol'&&!$('budget-0').validity.valid){status(t('Enter a budget of 0 or more.'),true);$('budget-0').focus();return;}
  const coordinate=coordinatePasses(),rust=rustSearch();
  const timeLimit=Number($('solver-time-limit').value);
@@ -879,7 +949,7 @@ $('generate').onclick=async()=>{
   $('results').innerHTML=`<div class="search-progress" role="status"><div class="search-progress-head"><strong>${esc(headline)}</strong><span>${esc(clock)}</span></div>${bar}<p class="search-feedback">${esc(progressText())}</p></div>`;
  };
  try{
-  cancelLiveCalibration();clearPreview();clearResults();
+  cancelLiveCalibration();clearPreview();clearResults();clearClash();
   const {input:asks,context}=searchInput();
   foldSettings(false);setBusy(true);renderStats();drawGraph();
   $('cancel-generate').focus();
@@ -902,7 +972,8 @@ $('generate').onclick=async()=>{
    onProgress(p){searchProgress=p;if(run.stop&&!rust&&p.solver!=='rust'&&!$('cancel-generate').dataset.stopping){run.stop=undefined;$('cancel-generate').textContent=t('Cancel search');}showProgress();},
   });
   const match=result.results.find(row=>row.status==='best_found');
-  const noMatch=t(result.solver?.infeasible?'No build meets all your limits.':'No matching build was found in time.');
+  ruledOut=!match&&Boolean(result.solver?.infeasible);
+  const noMatch=t(ruledOut?'No build meets all your limits.':'No matching build was found in time.');
   if(r.stat_limits){
    const ignored=result.ignored_stat_limits?.length?' '+t('Some limits were ignored: this gun has no firing-kick data.'):'';
    updateLimitFeedback((match?t('A build meets all your limits.'):noMatch)+ignored);
@@ -910,11 +981,14 @@ $('generate').onclick=async()=>{
   // Low Recoil's Max is the quick build; the lowest recoil itself is Custom's Perceived recoil (user, 2026-12-26).
   const results=result.results.some(row=>row.label==='Quick')?result.results.filter(row=>row.label!=='Max').map(row=>row.label==='Quick'?{...row,label:'Max'}:row):result.results;
   state.results={...result,results,request:r,total_budget:Number($('budget-0').value),elapsed_ms:Date.now()-started};state.resultIndex=0;
-  clearInterval(progress);resultPanel.render();foldSettings(false);
+  clearInterval(progress);
+  if(ruledOut){state.results=null;$('results').replaceChildren();foldSettings(true);}
+  else{resultPanel.render();foldSettings(false);}
   const incomplete=result.solver?.exhausted===false;
   status(!match?noMatch:t(result.solver?.interrupted?'Search stopped. These are the best builds found so far.':incomplete?'Time ran out. These are the best builds found so far.':'Search complete.'));
  }catch(error){clearInterval(progress);const cancelled=error.name==='AbortError';foldSettings(true);feedback(cancelled?t('Search cancelled. Your build is unchanged.'):t(error.message),!cancelled);status(cancelled?t('Search cancelled.'):t(error.message),!cancelled);$('results').scrollIntoView({block:'nearest'});}
  finally{clearInterval(progress);const restoreFocus=document.activeElement===$('cancel-generate');state.searchController=null;$('cancel-generate').textContent=t('Cancel search');$('cancel-generate').removeAttribute('data-stopping');$('cancel-generate').removeAttribute('aria-disabled');setBusy(false);if(restoreFocus)$($('generate').hidden?'change-settings':'generate').focus();}
+ if(ruledOut)nameClash();
 };
 $('cancel-generate').onclick=()=>{const cancel=$('cancel-generate'),run=state.searchController;if(!run||run.signal.aborted)return;
  // First click on a Rust run: graceful stop (Best found rows). A second click cancels outright.
@@ -1047,7 +1121,7 @@ function showAllStats(all){document.querySelector('.stats-pane').classList.toggl
 $('all-stats').onclick=()=>{const all=$('all-stats').getAttribute('aria-pressed')!=='true';remember('all-stats',all);showAllStats(all);};
 showAllStats(recall('all-stats')===true);
 $('language').onchange=async()=>{
- await setLanguage($('language').value);remember('language',language());translatePage();
+ clearClash();await setLanguage($('language').value);remember('language',language());translatePage();
  // Everything on the page is drawn again from the same build.
  status('');showAllStats($('all-stats').getAttribute('aria-pressed')==='true');
  customObjective.refresh();detailedLimits.refresh();$('optimizer-weight-sliders').dataset.preset='';setGenerateAction(Boolean(state.results));

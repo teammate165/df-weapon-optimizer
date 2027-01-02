@@ -48,6 +48,21 @@ const topOf = async (page, id) => {
 // Every question about the tops is answered.
 const topsSettled = async page => { await page.waitForTimeout(400); await page.waitForFunction(() => document.querySelector('#minimum-fields').getAttribute('aria-busy') === 'false', null, {timeout: 15000}); };
 const operations = async (page, name) => { await gun(page, name); await page.click('[data-mode=sol]'); await settled(page); };
+// The settings marked as clashing, and what the page says of them once it has worked them out.
+const marked = page => page.$$eval('[data-clash]', all => all.map(e => e.id || e.closest('[id]').id));
+const clash = async page => { await page.waitForFunction(() => /clash\.|does that\./.test(document.querySelector('#clash').textContent), null, {timeout: 60000}); return page.textContent('#clash'); };
+const limit = async (page, id, value) => { if (!await page.isVisible('#add-limit')) await page.click('#more-options > summary'); await page.click('#add-limit'); await page.selectOption('#stat-picker', id); await page.fill('#limit-' + id, String(value)); };
+// M250 in Operations with three settings that cannot hold together. Prices are live: null if they ever can.
+const clashing = async page => {
+  await operations(page, 'M250');
+  await limit(page, 'adsTime', 250);
+  await topsSettled(page);
+  if (await topOf(page, 'min-velocity') < 900) return null;
+  await page.fill('#min-velocity', '900');
+  await page.click('#generate');
+  await page.waitForFunction(() => !document.querySelector('#clash').hidden || document.querySelector('#result-price'), null, {timeout: 60000});
+  return await page.isVisible('#clash') ? clash(page) : null;
+};
 // The web font arrives late, and the stand-in is wider.
 const clipped = page => page.evaluate(() => document.fonts.ready.then(() => ({
   sideways: [...document.querySelectorAll('html, body, .panel, #optimizer-panel, #builder-panel, .gun-canvas, dialog[open], .browse-list')].filter(e => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1).map(e => e.id || e.className || e.tagName),
@@ -297,12 +312,10 @@ const checks = {
     const least = (await page.textContent('#budget-conflict')).match(/at least ([\d,]+)/)[1].replaceAll(',', '');
     await page.fill('#budget-0', String(least - 1));
     await page.click('#generate');
-    await page.waitForFunction(() => /No matching build/.test(document.querySelector('#results').textContent), null, {timeout: 60000});
-    const said = await page.textContent('#results');
-    assert.match(said, /Raise the budget, or drop a kept slot/);
-    assert.doesNotMatch(said, /this is the Low Recoil result|modeled/);
+    assert.match(await clash(page), /^Budget [\d,]+ and Suppressed clash\.$/);
+    assert.deepEqual(await marked(page), ['budget-0', 'suppressor-field']);
+    assert.equal(await page.textContent('#results'), '');
     assert.equal(await page.textContent('#status'), 'No build meets all your limits.', 'a finished search did not run out of time');
-    await page.click('#change-settings');
     await page.click('#more-options > summary');
     await page.fill('#minimum-control', '100');
     assert.match(await page.textContent('#find-picks'), /1 stat limit/, 'the results name the hidden limits');
@@ -490,6 +503,60 @@ const checks = {
     await page.fill('#min-range', '9999');
     await page.waitForSelector('#min-velocity[aria-invalid=true]');
     await page.waitForSelector('#min-range[aria-invalid=true]');
+  },
+
+  async 'a clash is marked'({open}) {
+    const page = await open();
+    const says = await clashing(page);
+    if (!says) return console.log('     skipped: today\'s prices let the M250 meet all three');
+    const marks = await marked(page);
+    assert(marks.includes('min-velocity') && marks.includes('limit-adsTime'), marks.join());
+    assert(marks.every(id => ['min-velocity', 'limit-adsTime', 'budget-0'].includes(id)), marks.join());
+    assert(await page.isVisible('#limit-adsTime'), 'More options is open');
+    assert(await page.isVisible('#min-velocity'), 'the settings are open again');
+    const velocity = Number(says.match(/velocity reaches ([\d.,]+) m\/s at most/i)[1].replace(',', '')), ads = Number(says.match(/ADS time gets down to ([\d.,]+) ms at best/)[1]);
+    assert(velocity < 900 && ads > 250, says);
+    // What it names is true.
+    await page.fill('#min-velocity', String(velocity));
+    assert.deepEqual([await marked(page), await page.isHidden('#clash')], [[], true], 'a changed setting clears the marks');
+    await page.click('#generate');
+    await page.waitForSelector('#result-price', {timeout: 90000});
+  },
+
+  async 'a mark goes when its setting, the gun or the language changes'({open}) {
+    const page = await open();
+    if (!await clashing(page)) return;
+    await page.fill('#minimum-control', '1');
+    assert((await marked(page)).length, 'another setting leaves the marks');
+    await page.selectOption('#language', 'vi');
+    await page.waitForFunction(() => document.querySelector('#clash').hidden);
+    assert.deepEqual([await marked(page), await page.textContent('#clash')], [[], '']);
+    await page.selectOption('#language', 'en');
+    await page.fill('#minimum-control', '');
+    // Changed while the clash is being worked out: nothing is marked afterwards.
+    await page.click('#generate');
+    await page.waitForFunction(() => /Finding which/.test(document.querySelector('#clash').textContent), null, {timeout: 60000});
+    await page.fill('#min-velocity', '');
+    await topsSettled(page);
+    await page.waitForTimeout(1500);
+    assert.deepEqual([await marked(page), await page.isHidden('#clash')], [[], true]);
+  },
+
+  async 'a timeout names nothing'({open}) {
+    const page = await open({prepare: context => context.addInitScript(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...rest) {
+        if (!message?.request?.fixed || message.request.time_limit_seconds === 10) return post.call(this, message, ...rest);
+        setTimeout(() => this.onmessage({data: {id: message.id, result: {weapon_id: message.request.weapon_id, mode: message.request.mode, preset: 'recoil', search_method: 'rust',
+          results: [{label: 'Max', status: 'unresolved', reason: 'The search stopped before it found a build.'}], solver: {name: 'rust', infeasible: false, exhausted: false, phases: []}}}}));
+      };
+    })});
+    await operations(page, 'M4A1');
+    await page.fill('#min-velocity', '600');
+    await page.click('#generate');
+    await page.waitForFunction(() => /No matching build was found in time/.test(document.querySelector('#status').textContent));
+    await page.waitForTimeout(500);
+    assert.deepEqual([await page.isHidden('#clash'), await marked(page)], [true, []]);
   },
 
   async 'the minimums fit at every width and language'({open}) {

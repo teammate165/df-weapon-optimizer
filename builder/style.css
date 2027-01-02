@@ -1723,6 +1723,10 @@ main {
   color: var(--muted);
 }
 /* Inside the box: the panel would cut an outline off at its edge. */
+#optimizer-panel [data-clash] {
+  outline: 2px solid var(--red);
+  outline-offset: -2px;
+}
 #optimizer-panel input[aria-invalid=true] {
   border-color: var(--red);
   box-shadow: inset 0 0 0 1px var(--red);
@@ -1854,6 +1858,9 @@ main {
   width: 100%;
   min-height: 48px;
   font-size: 16px;
+}
+#clash {
+  margin-bottom: 7px;
 }
 #search-says {
   margin-bottom: 7px;
