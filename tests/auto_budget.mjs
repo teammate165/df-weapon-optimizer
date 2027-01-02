@@ -73,3 +73,10 @@ for (const extra of [{allRound: true}, {quick: true}, {}]) {
   assert.equal(out.exit, 0);
   assert(out.stats.tune_bounds < 1e6, `G3 twins: ${out.stats.tune_bounds} tuning bounds`);
 }
+// Min's cheapest search cuts slider ranges too: without that the RM277 spent 60 s on tunings at the edge of the limits.
+{
+  const out = await solve('RM277 Assault Rifle', {forbidden_item_ids: ['13130000169']}, {allRound: true, auto: true, threads: 1});
+  console.log(`RM277: ${out.stats.tune_bounds} tuning bounds, ${out.stats.elapsed_ms} ms`);
+  assert.equal(out.exit, 0);
+  assert(out.stats.tune_bounds < 5e6, `RM277: ${out.stats.tune_bounds} tuning bounds`);
+}

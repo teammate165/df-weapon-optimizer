@@ -936,7 +936,9 @@ impl<'a> Search<'a> {
                     self.s.set(&n.assign);
                     empty = self.refutes(n.cost, &mut n.ban.to_vec(), priced::TUNING);
                 }
-                if let Some(bounds) = again.filter(|_| self.trade() && !empty) {
+                // The cheapest build needs any tuning within its limits; many layouts at the edge have none (RM277: 60 s of tunings).
+                let splits = self.trade() || matches!(self.goal, Goal::Cheapest(..));
+                if let Some(bounds) = again.filter(|_| splits && !empty) {
                     empty = part("slider split", || self.split_sliders(n, bounds.max(spent) / SPLIT_SHARE), |yes| *yes);
                 }
                 if self.done {
@@ -1096,10 +1098,12 @@ impl<'a> Search<'a> {
         found
     }
 
-    /// Before a trade's core is tuned again: does `Priced::split` leave no tuning of it? A build it finds is offered.
+    /// Before a core is tuned again, for a trade or the cheapest build: does `Priced::split` leave no tuning of it? A trade's build
+    /// it finds is offered.
     fn split_sliders(&mut self, n: &Node, tests: u64) -> bool {
         let (p, b) = (self.space.p, self.b);
-        let (Some(best), Some(cap)) = (&b.eval.best_so_far, b.eval.limits.recoil_max) else { return false };
+        let best = b.eval.best_so_far.as_ref();
+        let Some(cap) = b.eval.limits.recoil_max.or_else(|| self.cutoff(n.cost)) else { return false };
         // The core as a whole weapon, to score tunings on.
         let mut full = n.assign.to_vec();
         let layout = self.complete(&mut full, n.depth, n.cost, &mut { STEPS }).then(|| self.space.config(&full))
@@ -1109,7 +1113,7 @@ impl<'a> Search<'a> {
         let crew = self.crew.clone();
         let mut found = None;
         let empty = self.priced.split(p, b, &mut self.s, n.cost, ask, &ban, tests, &|| clock.over() || crew.as_ref().is_some_and(|c| c.stop.load(Relaxed)), &mut |mix| {
-            let Some((config, mounted, cost)) = &layout else { return false };
+            let (Some(best), Some((config, mounted, cost))) = (best, &layout) else { return false };
             found = tune::polish(p, b, config, mounted, *cost, mix, best.wanted(*cost), cap).ok().flatten();
             found.is_some()
         });

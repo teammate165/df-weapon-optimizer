@@ -1751,8 +1751,13 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 - *Bans:* the same total with one choice held, from the table of everything else. Above 0, no completion has it.
 - *Checks:* `rust_bounds.mjs --mode bd` gives each sampled build no more to spend than it costs. A copy that is one step short fails with 237 to 427 violations on three guns.
 
-**Cutting slider ranges** (`Priced::split`, 2026-12-28; before a trade's core is tuned again). The mix can hold one slider at two positions at once. The range is cut there and each part is tested alone.
-- *Claim:* true means no tuning of the core is within the cap, the limits and the goal.
+**The same with many prices** (`ROUGH_LEVELS`, 2027-01-02; over 100 price levels left, as in Operations). The money left is cut into 24 levels, and each part's price is rounded down to them.
+- *Claim:* the tables still admit every completion within the budget.
+- *Proof:* a completion's prices add up to at most the money left, so its rounded-down levels add up to at most 24. The 1e-9 taken off before rounding only lowers them. A part's value still holds its true price, and the budget's own inequality stays with its weight, so the total is at least the one without tables.
+- *Checks:* `rust_bounds.mjs` in Operations gives each sampled build no more to spend than it costs. A copy that rounds up fails with 260 to 369 violations on five guns.
+
+**Cutting slider ranges** (`Priced::split`, 2026-12-28; before a trade's core is tuned again, and since 2027-01-02 before one is in the search for the cheapest build). The mix can hold one slider at two positions at once. The range is cut there and each part is tested alone.
+- *Claim:* true means no tuning of the core is within the cap, the limits and the goal. For the cheapest build the cap is the score it must reach, and there is no goal.
 - *Proof:* the two parts of a cut hold every position of the slider's grid between them, so every tuning lies in some part. A part's box adds the hull of the positions left (`held`), and its prices use only those, so `refutes` is sound for the tunings in it. True needs every part refuted; running out of tests or time gives no answer.
 - *Checks:* `--check-bound` cuts every sampled build under its own values as limits; one part must survive. A copy that loses one position per cut fails on two of three guns.
 

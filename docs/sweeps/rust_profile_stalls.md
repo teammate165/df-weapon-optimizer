@@ -670,3 +670,22 @@ Found by `verify_rust` on the way back to the scoring of 2026-12-29: the benchma
 - **Cause:** the scoring of 2026-12-30 counts the steady upward kick in a chart pattern, so `recoil_targets` and the pattern cap read the kick's targets. The restored scoring does not, but the solver still listed them. Tunings that change only an unread target tie in every bound and are listed one by one (the fault of 2026-12-07 again).
 - **Fix:** `steady_kick` in `bounds.rs`: these targets are read only when a model has a steady kick in its pattern (`v.climb`).
 - **After:** 1.4 s on one core, 100,823 nodes, the same as the solver of 2026-12-29. Any search with the kick weight at 0 was open to it; the default weights read the kick anyway.
+
+## 2027-01-02: Auto budget, M16A4 slow and RM277 never done (fixed)
+
+Report: the M16A4 takes 33 s with Auto budget in All-Round, Operations. That was the native solver with the fire-rate parts that the site leaves out; the site itself took 26 s. Running every gun with Auto budget (`bench_wasm.mjs --all-round --auto`, new) also showed the RM277 open at 30 s, on the released solver too. Two causes:
+
+- **Shares of parts (M16A4, K416, M4A1, SVCH).** With over 100 price levels left, the priced bound could buy 40% of one barrel and 60% of another, so hopeless nodes looked good. Now the money left is cut into 24 levels, prices rounded down, and only whole parts are bought (`ROUGH_LEVELS`). Finer steps save more nodes but cost more each: at 128 the M16A4 took twice as long.
+- **Tunings at the edge (RM277).** 60 of 65 s went to 348 tunings in the search for the cheapest Min: layouts right at the recoil limit, most of which have no tuning that fits. All-Round's own questions cut the slider ranges first (`Priced::split`); this search did not. Now it does, from a layout's second tuning on. Before the first one it gained nothing more.
+
+| WebAssembly, one thread, Auto budget | Before | After |
+|---|---|---|
+| RM277 | open at 30 s | 16.4 s |
+| M16A4 | 26.1 s | 19.5 s |
+| K416 | 17.4 s | 13.2 s |
+| M4A1 | 16.1 s | 12.1 s |
+| SVCH | 16.4 s | 15.2 s |
+
+Tried and dropped: the whole-part table only in the last round (most of the gain lost), and best-first order in the search for the cheapest Min (M16A4 19.5 to 22.8 s).
+
+**Kept caught:** the RM277 check in `tests/auto_budget.mjs`, and the standing baseline of `bench_wasm.mjs --all-round --auto`.

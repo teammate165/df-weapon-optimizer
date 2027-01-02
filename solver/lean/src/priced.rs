@@ -30,6 +30,8 @@ const STEPS: usize = 5;
 const LOOKS: usize = 2;
 /// The most price levels left for which only whole choices are mixed: speed only.
 const WHOLE_LEVELS: f64 = 100.0;
+/// With more levels left, the money is cut into so many and prices are rounded down to them: speed only.
+const ROUGH_LEVELS: usize = 24;
 /// How far from a corner of a main's curve its slope is rounded off, in main points: speed only.
 const CORNER: f64 = 1.0;
 /// Pieces a node's slider ranges are cut into at most, and the violation of a mix worth another cut: speed only.
@@ -85,6 +87,8 @@ pub struct Priced {
     cost: Vec<f64>,
     /// The largest step all prices are whole multiples of; 0: there is none.
     step: f64,
+    /// What a level is worth in this test: `step`, or one of `ROUGH_LEVELS`.
+    unit: f64,
     /// The laser bonus each node brings to each main: only the strongest mounted one counts, at most the strongest that is
     /// sure to be mounted plus what each other laser has over it.
     lasers: Vec<[i64; MAX_MAINS]>,
@@ -566,6 +570,7 @@ impl Priced {
             b.nodes.iter().map(|n| n.controls.iter().map(|c| corners(c.distinct.iter().map(|&k| (c.grid[k], part(&c.points[k]))).collect())).collect()).collect())).clone();
         Priced {
             step,
+            unit: step,
             lean: Vec::new(),
             room: 0.0,
             sliders: Vec::new(),
@@ -706,8 +711,11 @@ impl Priced {
 
     /// A part's own value with its price, and its levels.
     fn priced_part(&self, s: &Slot, n: usize, a: &[f64; NF], own: &[f64]) -> (f64, usize) {
-        let c = if s.open { (self.cost[n] / self.step).round() as usize } else { 0 };
-        (own[n] + a[COST] * c as f64 * self.step, c)
+        if !s.open { return (own[n], 0); }
+        let levels = self.cost[n] / self.unit;
+        // Rounded down, so the levels of an affordable build never add up to more than there are.
+        let levels = if self.unit == self.step { levels.round() } else { (levels - 1e-9).max(0.0).floor() };
+        (own[n] + a[COST] * self.cost[n], levels as usize)
     }
 
     /// After `whole`: per open choice the least total with it held.
@@ -877,7 +885,9 @@ impl Priced {
         let levels = (spend - selected) / self.step;
         let paid = self.step > 0.0 && levels < WHOLE_LEVELS;
         // What is left of a level buys nothing.
-        let levels = (levels + 1e-9).max(0.0) as usize;
+        let levels = if paid { (levels + 1e-9).max(0.0) as usize } else { ROUGH_LEVELS };
+        let rough = !paid && spend - selected >= 1.0;
+        self.unit = if rough { (spend - selected) / ROUGH_LEVELS as f64 } else { self.step };
         // What a dearer mix is further from its goal by, in ln, and that per point: convex, as the goal falls by a line
         // (`BestSoFar::line`). It goes on straight where hardly any goal is left.
         let dearer = |cost: f64| -> (f64, f64) {
@@ -1103,7 +1113,7 @@ impl Priced {
                 bound += score(&self.weapon, &a);
                 let mut least = self.least(root, &a, &t, &mut memo, Some((&mut y, &mut picks)), &lasers);
                 let mut tables = None;
-                if paid && y[COST] > spend - selected {
+                if (paid || rough) && y[COST] > spend - selected {
                     let (x, z, chosen, made) = self.whole(&t, &a, &mut memo, &lasers, levels);
                     (least, y, picks, tables) = (x, z, chosen, Some(made));
                 }
