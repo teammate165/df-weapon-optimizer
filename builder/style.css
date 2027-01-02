@@ -1718,9 +1718,29 @@ main {
 /* Requirements */
 #operations-budgets {
   display: grid;
-  grid-template-columns: 1fr 45%;
+  grid-template-columns: auto minmax(84px,1fr) auto;
   align-items: center;
   gap: 4px 8px;
+}
+#budget-0 {
+  width: 100%;
+  min-width: 0;
+}
+#budget-0:disabled {
+  opacity: .45;
+}
+.auto-budget {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+@media(max-width:760px) {
+  #operations-budgets {
+    grid-template-columns: auto minmax(0,1fr);
+  }
+  .auto-budget {
+    grid-column: 2;
+  }
 }
 .minimum {
   display: grid;

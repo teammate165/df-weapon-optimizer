@@ -147,6 +147,7 @@ async function run() {
       const {page, errors} = await open();
       await workshopReady(page);
       await selectWeapon(page, '18020000001', 'sol'); // MP5
+      await page.evaluate(() => document.querySelector('#auto-budget').click());
       const out = await runSearch(page, {seconds: 60});  // the page's default goal
       assert.match(out.context, /Certified: within 3% of the best trade/);
       assert.match(await page.textContent('#all-round-claim'), /^The best trade itself is proven to within 1%\. This build is within 3% of it: the steadiest of those .*Steadiness counts down to 30% of a stock AKM's felt recoil\.$/);

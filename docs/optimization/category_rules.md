@@ -11,7 +11,7 @@ Loss is 100 for the stock build; a build's improvement is 100 minus its loss. Al
 - **Min:** the cheapest build that reaches 60% of Max's improvement; at that price, the strongest one.
 - **Balanced:** priced strictly between Min and Max, improving strictly on Min, and rising furthest above the straight line between them. There may be none.
 
-**Operations** returns [Max and up to two alternates](#operations-max-and-alternates-2026-12-22). **Warfare** has no prices and returns Max only.
+**Operations** returns [Min, Balanced and Max without a price cap](#auto-budget-2027-01-02) by default, and [Max and up to two alternates](#operations-max-and-alternates-2026-12-22) under a typed budget. **Warfare** has no prices and returns Max only.
 
 **Low Recoil** on the page (called Lowest Recoil until 2026-12-26) shows the [Quick](#quick-build-2026-12-26) build as its **Max**, in every mode, in place of the lowest-recoil build, which is Custom with Perceived recoil (user, 2026-12-26). Tools keep the names Quick and Max.
 
@@ -69,9 +69,24 @@ How a preset finds its three results, so that a new one starts from the fastest 
 - **A score that is one plain number** (Custom) uses `Stage::Top` instead: one walk that keeps all three results.
 - **Low Recoil** keeps its own method (`quick_alternates_search`). Its time is proof: given each least recoil in advance, its searches were no faster (36 guns, native: 8.3 s without, 11.3 s with).
 
+## Auto budget (2027-01-02)
+
+Operations, **Auto budget** checked (the default; user): no price cap, and three builds, shown cheapest first. Unchecked, the typed budget and the alternates below apply.
+
+| | Max | Min | Balanced |
+|---|---|---|---|
+| All-Round | cheapest build that trades within 3% of the best | cheapest within All-Round's limits and no slower than stock | furthest better than the line between Min and Max |
+| Low Recoil | cheapest whose felt recoil is at most 3% above the least possible, under the [Quick](#quick-build-2026-12-26) build's sway limits | cheapest with 60% of Max's improvement | the same line |
+| Custom | cheapest whose first stat is within 3% of the best | cheapest with 60% of Max's improvement | the same line |
+
+- **All-Round's Max is the cheapest, not the steadiest,** of those within 3%. Its recoil, sway and climb limits hold. What is proven: it is within 3%, and no cheaper build is within 1.7%; the rest is how finely the best trade (1%) and the price search (0.2%) compare. Min and Balanced follow [Detonation's rules](#all-round-in-detonation-2026-12-28), steadiness included.
+- **A Custom goal with a stock value of 0 or less** has no scale, so it returns Max only, the best build at any price. A missing Min or Balanced says why.
+- The 3% is the user's; felt recoil and the first stat as its measure are our reading, approved with the design.
+- Code: `solveAllRound` and `solveNearly` in `tools/rust_core.mjs`; [proof](pruning_proofs.md#auto-budget-2027-01-02); [design](../superpowers/specs/2027-01-02-auto-budget-and-minimums-design.md).
+
 ## Operations: Max and alternates (2026-12-22)
 
-Operations no longer returns Balanced and Min: the player sets the price through the budget. It returns **Max** and up to two **alternates**, each the best build that differs from every better result in at least 3 main parts. Detonation keeps Max, Balanced and Min; Warfare keeps Max only.
+With a typed budget Operations returns no Balanced or Min: the player sets the price. It returns **Max** and up to two **alternates**, each the best build that differs from every better result in at least 3 main parts. Detonation keeps Max, Balanced and Min; Warfare keeps Max only.
 
 - **Budget** on the page is the total, weapon included (default 500,000). The solvers and tools still take the attachment budget: the page subtracts the weapon's price.
 - **Counts as a difference:** barrel, handguard, stock, pistol grip, muzzle, foregrip, bipod, magazine capacity, and any other socket not listed below, even at an equal score. Linked parts count as one (stock and cheek pad; grip and its pieces).

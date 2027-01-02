@@ -551,6 +551,7 @@ const tileLayout = () => {
     ops.on('pageerror', e => errors.push(e.message));
     await ops.goto(url, {waitUntil: 'domcontentloaded'}); await ready(ops);
     await pickMode(ops, 'sol');
+    await ops.uncheck('#auto-budget');
     assert.match(await ops.innerText('#price-note'), /last hour's average trade/);
     const pick = async (id, name) => {
       await ops.click('#choose-weapon'); await ops.click(`[data-weapon="${id}"]`);

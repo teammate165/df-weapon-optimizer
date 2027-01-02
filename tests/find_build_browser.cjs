@@ -48,13 +48,15 @@ const topOf = async (page, id) => {
 // Every question about the tops is answered.
 const topsSettled = async page => { await page.waitForTimeout(400); await page.waitForFunction(() => document.querySelector('#minimum-fields').getAttribute('aria-busy') === 'false', null, {timeout: 15000}); };
 const operations = async (page, name) => { await gun(page, name); await page.click('[data-mode=sol]'); await settled(page); };
+// With a typed budget.
+const budgeted = async (page, name) => { await operations(page, name); await page.uncheck('#auto-budget'); };
 // The settings marked as clashing, and what the page says of them once it has worked them out.
 const marked = page => page.$$eval('[data-clash]', all => all.map(e => e.id || e.closest('[id]').id));
 const clash = async page => { await page.waitForFunction(() => /clash\.|does that\./.test(document.querySelector('#clash').textContent), null, {timeout: 60000}); return page.textContent('#clash'); };
 const limit = async (page, id, value) => { if (!await page.isVisible('#add-limit')) await page.click('#more-options > summary'); await page.click('#add-limit'); await page.selectOption('#stat-picker', id); await page.fill('#limit-' + id, String(value)); };
 // M250 in Operations with three settings that cannot hold together. Prices are live: null if they ever can.
 const clashing = async page => {
-  await operations(page, 'M250');
+  await budgeted(page, 'M250');
   await limit(page, 'adsTime', 250);
   await topsSettled(page);
   if (await topOf(page, 'min-velocity') < 900) return null;
@@ -71,6 +73,85 @@ const clipped = page => page.evaluate(() => document.fonts.ready.then(() => ({
 })));
 
 const checks = {
+  async 'Auto budget: on by default in Operations, and the typed budget waits'({open}) {
+    const page = await open();
+    assert(await page.isHidden('#auto-budget'), 'Detonation');
+    await operations(page, 'MP5');
+    assert.deepEqual([await page.isChecked('#auto-budget'), await page.isDisabled('#budget-0'), await page.inputValue('#budget-0')], [true, true, '500000']);
+    const coordinate = () => page.$eval('#optimizer-search-method option[value=coordinate_passes]', o => o.disabled);
+    await page.click('[data-goal=recoil]');
+    assert.equal(await coordinate(), true, 'Coordinate passes cannot do it');
+    let {request} = await nextSearch(page);
+    assert.deepEqual([request.auto_budget, request.budget], [true, 10000000]);
+    assert(await page.isDisabled('#budget-0'), 'still greyed out after a search');
+    await page.uncheck('#auto-budget');
+    assert.deepEqual([await page.isDisabled('#budget-0'), await coordinate()], [false, false]);
+    ({request} = await nextSearch(page));
+    assert.equal(request.auto_budget, undefined);
+    assert(request.budget > 0 && request.budget < 500000, 'the typed budget less the gun');
+    // An empty field is no obstacle, nor is a gun dearer than the number in it.
+    for (const value of ['', '1']) {
+      await page.uncheck('#auto-budget');
+      await page.fill('#budget-0', value);
+      await page.check('#auto-budget');
+      assert(await page.isHidden('#budget-conflict'));
+      const {request, error} = await nextSearch(page);
+      assert.deepEqual([error, request?.auto_budget], [undefined, true], `budget "${value}"`);
+    }
+    // A phone in the longest language: the whole number shows.
+    await page.setViewportSize({width: 390, height: 844});
+    await page.selectOption('#language', 'vi');
+    await settled(page);
+    assert(await page.$eval('#budget-0', e => e.clientWidth) >= 110, 'the number is cut off');
+    await page.selectOption('#language', 'en');
+    await settled(page);
+    await page.setViewportSize({width: 1440, height: 900});
+    await page.hover('[data-rule-info=auto-budget-help]');
+    assert.match(await page.textContent('#optimizer-score-tooltip'), /^ Auto budget.*No price cap\./s);
+    await page.click('[data-mode=bd]');
+    await settled(page);
+    assert.equal((await nextSearch(page)).request.auto_budget, undefined, 'Detonation keeps its mod budget');
+  },
+
+  async 'Auto budget: Min, Balanced and Max, cheapest first'({open}) {
+    const page = await open(), number = text => Number(text.replace(/[^\d]/g, ''));
+    await operations(page, 'MP5');
+    for (const [goal, gained] of [['allround', /Felt recoil × speed is [\d.]+% of that build's/], ['recoil', /Recoil feels [\d.]+% weaker\./]]) {
+      await page.click(`[data-goal=${goal}]`);
+      await page.click('#generate');
+      await page.waitForSelector('.result-picker', {timeout: 60000});
+      assert.deepEqual(await page.$$eval('.result-picker button', all => all.map(b => b.firstChild.textContent)), ['Min', 'Balanced', 'Max']);
+      assert.equal(await page.$eval('.result-picker [aria-pressed=true]', b => b.firstChild.textContent), 'Balanced');
+      const prices = (await page.$$eval('.result-picker small', all => all.map(e => e.textContent))).map(number);
+      assert(prices[0] < prices[1] && prices[1] < prices[2], prices.join());
+      assert.match(await page.textContent('#find-picks'), /Auto budget/);
+      for (const [i, label] of ['Min', 'Balanced', 'Max'].entries()) {
+        await page.locator('.result-picker button', {hasText: label}).click();
+        assert.equal(number(await page.textContent('#result-price strong')), prices[i], 'a plain price');
+        assert.equal(await page.locator('#result-price > i').count(), 0, 'no budget bar');
+        assert.match(await page.textContent('.solution-context'), goal === 'allround' ? /Certified/ : /Proven optimal/);
+        assert.doesNotMatch(await page.textContent('.solution-context'), /none does better/);
+        if (!i) { assert.equal(await page.locator('#auto-step').count(), 0); continue; }
+        const step = await page.textContent('#auto-step');
+        assert(step.startsWith(`Costs ${(prices[i] - prices[i - 1]).toLocaleString('en-US')} more than ${['Min', 'Balanced'][i - 1]}.`), step);
+        assert.match(step, gained);
+      }
+      if (goal === 'allround') assert.match(await page.textContent('#all-round-claim'), /^Trades within 3% of the best\. No cheaper build comes within 1\.7%\.$/);
+      await page.click('#change-settings');
+    }
+  },
+
+  async 'Auto budget: the budget is never blamed for a clash'({open}) {
+    const page = await open();
+    await operations(page, 'MP5');
+    await topsSettled(page);
+    await limit(page, 'adsTime', 1);
+    await page.click('#generate');
+    const text = await clash(page);
+    assert.doesNotMatch(text, /[Bb]udget/);
+    assert(!(await marked(page)).includes('budget-0'));
+  },
+
   async 'opens on Find a build; changing the gun keeps the tab'({open}) {
     const page = await open();
     await settled(page);
@@ -275,6 +356,7 @@ const checks = {
     await ready(page);
     if (await page.getAttribute('#keep-slot', 'aria-pressed') !== 'true') await page.click('#keep-slot');
     await page.click('#optimizer-tab');
+    await page.uncheck('#auto-budget');
     await page.fill('#budget-0', '100000000');
     assert(await warning.isHidden());
     await page.fill('#budget-0', '1000');
@@ -305,6 +387,7 @@ const checks = {
   async 'a search without a build says what to loosen'({open}) {
     const page = await open();
     await page.click('[data-mode="sol"]:visible');
+    await page.uncheck('#auto-budget');
     await settled(page);
     // One credit less than the gun with its cheapest suppressor, at the page's own (live) prices.
     await page.click('[data-rule="require-suppressor"] [data-on="1"]');
@@ -407,6 +490,7 @@ const checks = {
     await gun(page, 'M4A1');
     await page.click('[data-mode=sol]');
     await settled(page);
+    await page.uncheck('#auto-budget');
     const plain = (await nextSearch(page)).request;
     assert.deepEqual([plain.stat_limits, plain.suppressed, plain.one_of, plain.minimum_stats], [undefined, undefined, undefined, {}]);
     await page.click('#size-options [data-size="60"]');

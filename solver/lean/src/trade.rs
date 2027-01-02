@@ -393,7 +393,7 @@ pub fn run(q: &Question, spec: &QuickSpec, space: &Space, report: Report, b: Bou
     if let (Some(row), true) = (&max.row, max.proven) {
         held(report, "Max", row, Some(max.steady));
         if let Some(most) = spec.tiers {
-            steady = Some(tiers(q, spec, space, report, &bases, clock, most, &max, goal, t.foot, std::mem::take(&mut t.seen), &mut out)? && max.steady);
+            steady = Some(tiers(q, spec, space, report, &bases, clock, most, &max, goal, t.foot, std::mem::take(&mut t.seen), &mut out)? && (max.steady || spec.cheapest.is_some()));
         } else if spec.apart {
             others = alternates(q, spec, report, clock, options, (t.foot, t.none, std::mem::take(&mut t.seen)), &mut out)?;
         }

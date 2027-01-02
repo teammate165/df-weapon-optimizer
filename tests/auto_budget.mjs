@@ -30,6 +30,7 @@ await Promise.all(['M250', 'MP5'].flatMap(name => Object.entries(goals).map(asyn
   const {pack} = loadWeapon(data, id(name)), pace = row => detailedStatValues(pack, mode, modules.curves.o(pack, row.config, mode), row.tunes ?? {}, modules, undefined, ['snapPace']).snapPace;
   const trade = row => Math.sqrt(row.loss) * pace(row);
   if (goal === 'All-Round') {
+    assert.equal(out.all_round.steadiest, true, about); // Min's and Balanced's: Max is the cheapest, not the steadiest
     // The same preset with and without Max's money.
     const [best, less] = await Promise.all([NO_CAP, max.cost - 1].map(budget => solve(name, {budget, max_only: true}, {allRound: true})));
     assert(trade(max) <= trade(best.results[0]) * 1.03 * (1 + 1e-9), `${about}: Max trades too badly`);

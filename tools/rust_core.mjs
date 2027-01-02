@@ -227,11 +227,14 @@ async function solveAllRound({solve, seconds, signal, auto, ...context}) {
     if (!out.results.every(({loss}) => loss <= recoilMax)) Object.assign(out, {replay_ok: false, exit: 1});
     for (const row of out.results) row.felt = felt(row);
     out.all_round = {base, level, moveGoal, felt: felt(row), steadiest: row.steadiest ?? out.quick?.steadiest === true, floor: STEADY_LEVELS[base]};
-    if (request.quick.apart) {
+    if (request.quick.apart || auto) {
       const paceOf = createDetailedStatEvaluator(pack, mode, limits, modules);
       const trade = row => Math.sqrt(row.loss) * paceOf(modules.curves.o(pack, row.config, mode), row.tunes ?? {}).detailedValues.snapPace;
       // A row's `trade_versus_max`: its felt recoil times pace against Max's. `out.all_round.alternates`: every place is proven.
-      for (const [i, other] of others.entries()) Object.assign(other, {trade_versus_max: trade(other) / trade(row), steadiest: other.steadiest ?? out.quick?.alternates_steadiest[i] === true});
+      for (const other of others) other.trade_versus_max = trade(other) / trade(row);
+    }
+    if (request.quick.apart) {
+      for (const [i, other] of others.entries()) other.steadiest ??= out.quick?.alternates_steadiest[i] === true;
       out.all_round.alternates = out.search_complete;
     }
     const min = out.results.find(row => row.label === 'Min');
