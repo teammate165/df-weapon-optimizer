@@ -260,8 +260,7 @@ fn plain(space: &Space, b: &Bounder, clock: &Clock, options: &Options, max_only:
 fn nearly(space: &Space, b: &Bounder, clock: &Clock, near: &crate::request::Nearly, report: Report) -> Result<Outcome, String> {
     let mut out = Outcome { max_lower: f64::INFINITY, ..Outcome::default() };
     let mut seen: Vec<Row> = Vec::new();
-    let mut ask = |goal: Goal, budget: f64, seen: &mut Vec<Row>, out: &mut Outcome| -> Result<(Option<Row>, bool), String> {
-        let started = Instant::now();
+    let ask = |goal: Goal, budget: f64, seen: &mut Vec<Row>, out: &mut Outcome| -> Result<(Option<Row>, bool), String> {
         let b = b.with_budget(space.p, space.legality, budget)?;
         let mut s = Search::new(space, &b, clock.clone(), Later::Nothing, None, report);
         s.goal = goal;
@@ -271,7 +270,6 @@ fn nearly(space: &Space, b: &Bounder, clock: &Clock, near: &crate::request::Near
         out.counts.add(&s.counts);
         let row = s.best.take();
         seen.extend(row.iter().cloned());
-        eprintln!("nearly: budget {budget} {} {} nodes {} {:.2} s", if done { "done" } else { "open" }, row.as_ref().map_or(-1.0, |r| r.cost), s.counts.nodes, started.elapsed().as_secs_f64());
         Ok((row, done))
     };
     out.interrupted = true;

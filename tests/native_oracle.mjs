@@ -164,19 +164,24 @@ function* tuneGrid(controls) {
   yield* walk(0, {});
 }
 
-function oracleCategories(rows) {
-  const max = rows.slice().sort(compare)[0];
+/** Max, Min and Balanced; `nearly`: Auto budget's, whose Max is the cheapest build with a loss within `ratio` and `plus` of the best. */
+function oracleCategories(rows, order = compare, nearly) {
+  let [max] = rows.slice().sort(order);
+  if (max && nearly) {
+    const score = 100 - (max.loss * nearly.ratio + (nearly.plus ?? 0));
+    [max] = rows.filter(row => 100 - row.loss >= score).sort((a, b) => a.cost - b.cost || order(a, b));
+  }
   if (!max) return new Map();
   const result = new Map([['Max', max]]);
   if (max.cost === null || max.gain <= 0) return result;
   const min = rows.filter(row => row.gain >= 0.6 * max.gain)
-    .sort((a, b) => a.cost - b.cost || compare(a, b))[0];
+    .sort((a, b) => a.cost - b.cost || order(a, b))[0];
   if (min.cost === max.cost) return result;
   result.set('Min', min);
   const slope = (max.gain - min.gain) / (max.cost - min.cost);
   const value = row => row.gain - min.gain - slope * (row.cost - min.cost);
   const balanced = rows.filter(row => row.cost > min.cost && row.cost < max.cost && row.gain > min.gain)
-    .sort((a, b) => value(b) - value(a) || compare(a, b))[0];
+    .sort((a, b) => value(b) - value(a) || order(a, b))[0];
   if (balanced) result.set('Balanced', balanced);
   return result;
 }
@@ -460,7 +465,7 @@ const report = [];
 // --one-search: only the one-search question (`QuickSpec::single`), on every fixture; --trade: the same for percent for
 // percent (`QuickSpec::trade`); --binary=<exe> to test another build.
 const trade = options.includes('--trade'), oneSearch = trade || options.includes('--one-search');
-let apartCases = 0, apartFound = 0, oneSearchCases = 0, tierCases = 0, balancedCases = 0;
+let apartCases = 0, apartFound = 0, oneSearchCases = 0, tierCases = 0, balancedCases = 0, nearlyCases = 0;
 const rustBinary = optionValue('binary') ?? DEFAULT_BINARY;
 let rustCase = 0;
 let rustCameraDiffers = 0;
@@ -500,15 +505,22 @@ function verifyRust(fixture, pack, request, sockets) {
     }
     const expected = oracleCategories(rows);
     const solve = (...all) => {
-      const flags = all.filter(flag => flag !== '--alternates');
+      const flags = all.filter(flag => typeof flag === 'string' && flag !== '--alternates');
       const run = spawnSync(rustBinary, ['solve', '--model', file, '--request',
         JSON.stringify({ weights, stat_limits: request.stat_limits ?? {}, minimum_stats: Object.entries(request.minimum_stats ?? {}),
-          ...(all.includes('--alternates') && { alternates: true }),
+          ...(all.includes('--alternates') && { alternates: true }), ...all.find(flag => flag.nearly),
           ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}) }), '--seconds', '0', ...flags], { encoding: 'utf8', maxBuffer: 1 << 28 });
       assert.equal(run.status, 0, `Rust solver did not certify ${id} ${flags}: exit ${run.status} ${run.stderr.slice(-400)}`);
       return JSON.parse(run.stdout);
     };
     const out = solve();
+    if (mode !== 'mp') {
+      // Auto budget: Max is the cheapest build that feels at most 3% stronger than the lowest recoil.
+      const nearly = { ratio: 1.03 ** 2 }, near = solve({ nearly });
+      assert.deepEqual(new Map(near.results.map(row => [row.label, [row.cost, row.loss, row.handling]])),
+        new Map([...oracleCategories(rows, compare, nearly)].map(([label, row]) => [label, [row.cost, row.loss, row.handling]])), 'Auto budget ' + JSON.stringify({ id, weights }));
+      nearlyCases++;
+    }
     const rowsKey = result => JSON.stringify(result.results.map(row => [row.label, row.cost, row.loss, row.handling,
       ordinaryConfigKey(row.config), ordinaryTunesKey(row.tunes)]));
     // Spec §7: the certificates do not depend on the number of workers (the default is one per logical CPU).
@@ -728,46 +740,40 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
         }
         // All-Round's Min and Balanced (`trade_tiers`): the best trade at the lowest price that has a build no slower than
         // `most`, and no build between that is worth more even with a trade 3% worse than its own.
+        // Auto budget (`quick.cheapest`): Max is the best trade at its price and within so much of the
+        // best, and no cheaper build is within 0.2% less (`STEADY_PRECISION`).
         const paces = allowed.map(row => row.pace).sort((a, b) => a - b);
-        if (trade && mode === 'bd') for (const most of new Set([1e6, paces[Math.floor(paces.length / 2)], paces[0]])) {
+        if (trade && mode !== 'mp') for (const cheapest of mode === 'bd' ? [undefined, 1.02] : [1.02]) for (const most of new Set([1e6, paces[Math.floor(paces.length / 2)], paces[0]])) {
+          if (cheapest && threads !== '1') continue;
           const solved = spawnSync(rustBinary, ['solve', '--model', file, '--threads', threads, '--seconds', '0', '--request', JSON.stringify({ weights: mixedWeights, max_only: true,
             stat_limits: { ...stat_limits, ...(breath !== null && { breath }), snapPace: stat_limits.snapPace ?? 1e6 }, minimum_stats: minimums, recoil_max: cap,
-            ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}), quick: { stat: 'snapPace', precision: 1, pairs: true, trade: true, tiers: most } })], { encoding: 'utf8', maxBuffer: 1 << 28 });
-          const about = `${context} most ${most}`;
+            ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}), quick: { stat: 'snapPace', precision: 1, pairs: true, trade: true, tiers: most, ...(cheapest && { cheapest }) } })], { encoding: 'utf8', maxBuffer: 1 << 28 });
+          const about = `${context} most ${most} cheapest ${cheapest}`;
           assert.equal(solved.status, 0, `tiers: exit ${solved.status} ${solved.stderr.slice(-400)} ${about}`);
           const byLabel = Object.fromEntries(JSON.parse(solved.stdout).results.map(row => [row.label, row])), goalOf = row => Math.sqrt(row.loss) * row.detailedValues.snapPace;
-          const fast = allowed.filter(row => row.pace <= most), least = Math.min(...fast.map(row => row.cost)), cheapest = fast.filter(row => row.cost === least).sort(lex)[0];
-          assert.equal(byLabel.Max.cost, best.cost, 'tiers changed Max ' + about);
+          const fast = allowed.filter(row => row.pace <= most), least = Math.min(...fast.map(row => row.cost)), first = fast.filter(row => row.cost === least).sort(lex)[0];
+          const max = cheapest ? allowed.filter(row => row.cost <= byLabel.Max.cost).sort(lex)[0] : best;
+          assert.deepEqual([byLabel.Max.status, byLabel.Max.cost, byLabel.Max.loss], ['certified', max.cost, max.tail[1]], 'tiers: Max ' + about);
+          if (cheapest) {
+            assert(max.tail[0] <= best.tail[0] * cheapest * (1 + 1e-9), 'Auto budget: Max trades too badly ' + about);
+            assert(!allowed.some(row => row.cost < max.cost && row.tail[0] <= best.tail[0] * cheapest / 1.002 * (1 - 1e-9)), 'Auto budget: a cheaper Max ' + about);
+          }
           tierCases++;
-          if (least >= best.cost) { assert(!byLabel.Min && !byLabel.Balanced, 'tiers without a cheaper build ' + about); continue; }
-          assert.deepEqual([byLabel.Min?.cost, byLabel.Min?.loss], [least, cheapest.tail[1]], 'tiers: Min ' + about);
+          if (cheapest && max.cost < best.cost) nearlyCases++;
+          if (least >= max.cost) { assert(!byLabel.Min && !byLabel.Balanced, 'tiers without a cheaper build ' + about); continue; }
+          assert.deepEqual([byLabel.Min?.cost, byLabel.Min?.loss], [least, first.tail[1]], 'tiers: Min ' + about);
           assert(byLabel.Min.detailedValues.snapPace <= most, 'tiers: a slow Min ' + about);
-          const slope = (cheapest.tail[0] - best.tail[0]) / (best.cost - least), merit = (goal, cost) => cheapest.tail[0] - goal - slope * (cost - least);
+          const slope = (first.tail[0] - max.tail[0]) / (max.cost - least), merit = (goal, cost) => first.tail[0] - goal - slope * (cost - least);
           const own = byLabel.Balanced ? merit(goalOf(byLabel.Balanced), byLabel.Balanced.cost) : 0;
-          if (byLabel.Balanced) { balancedCases++; assert(byLabel.Balanced.cost > least && byLabel.Balanced.cost < best.cost && own > 0, 'tiers: Balanced ' + about); }
-          const better = allowed.find(row => row.cost > least && row.cost < best.cost && merit(row.tail[0] * 1.03, row.cost) > own + 1e-6);
+          if (byLabel.Balanced) { balancedCases++; assert(byLabel.Balanced.cost > least && byLabel.Balanced.cost < max.cost && own > 0, 'tiers: Balanced ' + about); }
+          const better = allowed.find(row => row.cost > least && row.cost < max.cost && merit(row.tail[0] * 1.03, row.cost) > own + 1e-6);
           assert(!better, 'tiers: a better Balanced ' + JSON.stringify(better) + about);
         }
       }
       checked.push({ one_search: asks.length, builds: rows.length });
       continue;
     }
-    const expected = new Map();
-    const max = rows.slice().sort(lex)[0];
-    if (max) {
-      expected.set('Max', max);
-      if (valid && max.cost !== null && max.gain > 0) {
-        const min = rows.filter(row => row.gain >= 0.6 * max.gain).sort((a, b) => a.cost - b.cost || lex(a, b))[0];
-        if (min.cost !== max.cost) {
-          expected.set('Min', min);
-          const slope = (max.gain - min.gain) / (max.cost - min.cost);
-          const value = row => row.gain - min.gain - slope * (row.cost - min.cost);
-          const balanced = rows.filter(row => row.cost > min.cost && row.cost < max.cost && row.gain > min.gain)
-            .sort((a, b) => value(b) - value(a) || lex(a, b))[0];
-          if (balanced) expected.set('Balanced', balanced);
-        }
-      }
-    }
+    const expected = oracleCategories(rows, lex);
     const solve = (extra, ...flags) => spawnSync(rustBinary, ['solve', '--model', file, '--request',
       JSON.stringify({ ...extra, weights: mixedWeights, objective, stat_limits, minimum_stats: Object.entries(request.minimum_stats ?? {}),
         ...(Number.isFinite(scorer.cap) ? { pattern_max: scorer.cap } : {}) }), '--seconds', '0', ...flags], { encoding: 'utf8', maxBuffer: 1 << 28 });
@@ -784,6 +790,16 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
       assert.deepEqual([row.cost, row.loss, row.tail], [optimum.cost, optimum.loss, optimum.tail], context + ' got ' + got);
       const tied = rows.filter(other => lex(other, optimum) === 0).map(other => other.configKey).sort();
       assert.equal(ordinaryConfigKey(row.config), tied[0], 'Custom objective did not take the canonical tied build ' + context);
+    }
+    if (mode !== 'mp' && valid) {
+      const nearly = objective[0].direction === 'higher' ? { ratio: 0.97, plus: 6 } : { ratio: 1.03 };
+      const wanted = [...oracleCategories(rows, lex, nearly)].map(([label, r]) => [label, r.cost, r.loss, r.tail]);
+      for (const flags of [[], ['--threads', '1']]) {
+        const near = solve({ nearly }, ...flags);
+        assert.equal(near.status, 0, `Auto budget did not certify ${near.stderr.slice(-400)} ${context}`);
+        assert.deepEqual(new Map(JSON.parse(near.stdout).results.map(r => [r.label, [r.cost, r.loss, r.tail]])), new Map(wanted.map(([label, ...r]) => [label, r])), `Auto budget ${flags} ${context}`);
+      }
+      if (wanted[0] && wanted[0][1] < expected.get('Max').cost) nearlyCases++;
     }
     if (mode !== 'mp') {
       const picks = [...oracleAlternates(rows, lex, createDifference({ pack, mode, kernel, costs: mode === 'bd' ? shop.partCosts : prices }))]
@@ -981,6 +997,7 @@ for (const index of skipFixtures ? [] : order) {
   report.push({ ...row, fixture_ms: Math.round(performance.now() - started) });
 }
 if (oneSearch) console.log(`one search: ${oneSearchCases} questions match brute force${trade ? `; Min and Balanced: ${tierCases}, ${balancedCases} with a Balanced; alternates: ${apartCases}, ${apartFound} found` : ''}`);
+if (nearlyCases) console.log(`Auto budget: ${nearlyCases} cases`);
 else if (!fixtureFilter && !skipFixtures) {
   // Known failure: camera at weight 0 vs weighted. Dropping the camera term must change some certificate.
   if (!claims) assert(rustCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');

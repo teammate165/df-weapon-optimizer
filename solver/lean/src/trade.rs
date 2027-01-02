@@ -380,12 +380,10 @@ pub fn run(q: &Question, spec: &QuickSpec, space: &Space, report: Report, b: Bou
         t.steady = None;
     }
     let mut max = t.best(None, clock)?;
-    eprintln!("trade: best known {:.2} s", clock.started.elapsed().as_secs_f64());
     let mut goal = max.below * spec.precision;
     if let (Some(within), true) = (spec.cheapest, max.proven) {
         max = cheapest(q, spec, space, report, &bases, clock, within, max, t.foot, &mut t.seen, &mut t.out)?;
         goal = max.row.as_ref().map_or(goal, |r| goal_of(r.loss, max.pace));
-        eprintln!("trade: cheapest known {:.2} s", clock.started.elapsed().as_secs_f64());
     }
     let mut steady = max.proven.then_some(max.steady).filter(|_| spec.steady.is_some());
     let mut out = std::mem::take(&mut t.out);
@@ -469,7 +467,6 @@ fn cheapest(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases
     one.goal.store(most.to_bits(), Relaxed);
     let x = Request { cheapest: Some(row.cost), tree: true, ..Request::new(clock) }.run(space, &one.one, report)?;
     out.count(&x.counts);
-    eprintln!("trade: cheapest {} nodes {:.2} s", x.counts.nodes, clock.started.elapsed().as_secs_f64());
     let proven = x.proven;
     let row = match x.row {
         Some(r) => { let r = t.rescored(r)?; seen.push(r.clone()); r.0 }
@@ -499,10 +496,10 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
     let mut fast = limits.clone();
     fast.stats[i].limit = most.min(limits.stats[i].limit);
     // Any build Min may be, for this money.
-    let any_min = |price: f64, nodes: Option<u64>, out: &mut Outcome| -> Result<_, String> {
+    let any_min = |price: f64, out: &mut Outcome| -> Result<_, String> {
         let mut b = bases.recoil.with_budget(&q.p, space.legality, price)?;
         b.eval.set_limits(&fast);
-        let x = Request { first: true, dive: Some(0), most: nodes, ..Request::new(clock) }.run(space, &b, report)?;
+        let x = Request { first: true, dive: Some(0), ..Request::new(clock) }.run(space, &b, report)?;
         out.count(&x.counts);
         Ok((x.row, x.proven))
     };
@@ -521,7 +518,7 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
     let step = price_step(bases);
     let mut min = max.clone();
     if best_max.pace > fast.stats[i].limit {
-        match any_min(max.cost, None, out)? {
+        match any_min(max.cost, out)? {
             (Some(row), _) => min = row,
             (None, proven) => {
                 // Without a Min there is no line for Balanced either.
@@ -544,7 +541,6 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
         out.count(&x.counts);
         min = x.row.unwrap_or(min);
         proven = x.proven;
-        eprintln!("trade: Min {} {} nodes {:.2} s", min.cost, x.counts.nodes, clock.started.elapsed().as_secs_f64());
     }
     if !proven {
         if min.cost < max.cost {
@@ -552,7 +548,6 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
         }
         return Ok(false);
     }
-    eprintln!("trade: Min's price known {:.2} s", clock.started.elapsed().as_secs_f64());
     if min.cost >= max.cost {
         out.proven = [true; 3];
         return Ok(true);
