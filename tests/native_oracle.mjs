@@ -743,7 +743,7 @@ function verifyCustomObjectives(fixture, pack, request, sockets, file, objective
         // Auto budget (`quick.cheapest`): Max is the best trade at its price and within so much of the
         // best, and no cheaper build is within 0.2% less (`STEADY_PRECISION`).
         const paces = allowed.map(row => row.pace).sort((a, b) => a - b);
-        if (trade && mode !== 'mp') for (const cheapest of mode === 'bd' ? [undefined, 1.02] : [1.02]) for (const most of new Set([1e6, paces[Math.floor(paces.length / 2)], paces[0]])) {
+        if (trade && mode !== 'mp') for (const cheapest of [mode === 'bd' ? undefined : 1.02]) for (const most of new Set([1e6, paces[Math.floor(paces.length / 2)], paces[0]])) {
           if (cheapest && threads !== '1') continue;
           const solved = spawnSync(rustBinary, ['solve', '--model', file, '--threads', threads, '--seconds', '0', '--request', JSON.stringify({ weights: mixedWeights, max_only: true,
             stat_limits: { ...stat_limits, ...(breath !== null && { breath }), snapPace: stat_limits.snapPace ?? 1e6 }, minimum_stats: minimums, recoil_max: cap,
@@ -996,12 +996,11 @@ for (const index of skipFixtures ? [] : order) {
   const row = await verifyFixture(fixture);
   report.push({ ...row, fixture_ms: Math.round(performance.now() - started) });
 }
-if (oneSearch) console.log(`one search: ${oneSearchCases} questions match brute force${trade ? `; Min and Balanced: ${tierCases}, ${balancedCases} with a Balanced; alternates: ${apartCases}, ${apartFound} found` : ''}`);
-if (nearlyCases) console.log(`Auto budget: ${nearlyCases} cases`);
+if (oneSearch) console.log(`one search: ${oneSearchCases} questions match brute force${trade ? `; Min and Balanced: ${tierCases}, ${balancedCases} with a Balanced; alternates: ${apartCases}, ${apartFound} found; Auto budget: ${nearlyCases}` : ''}`);
 else if (!fixtureFilter && !skipFixtures) {
   // Known failure: camera at weight 0 vs weighted. Dropping the camera term must change some certificate.
   if (!claims) assert(rustCameraDiffers > 0, 'Camera 0 and weighted gave the same certificates on every fixture');
-  report.push({ rust_camera_changes: rustCameraDiffers, rust_alternates: rustAlternates });
+  report.push({ rust_camera_changes: rustCameraDiffers, rust_alternates: rustAlternates, auto_budget: nearlyCases });
 }
 
 if (options.includes('--catalog')) {

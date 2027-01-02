@@ -75,6 +75,10 @@ function pageTexts() {
   const claims = strings(core.match(/ALL_ROUND_CLAIMS = [\s\S]*?;/)[0].replaceAll('${MARGIN}', '3%'), /`([^`]*)`/g);
   add(strings(core.match(/reason: !searchComplete[\s\S]*?\}/)[0], new RegExp(`[?:]\\s*(?:${literal})`, 'g')));
   add(['Proven optimal', 'Best found', ...claims.map(claim => 'Certified: ' + claim)]);
+  // Auto budget's claim and the reasons for a missing build (`autoBudget`).
+  const auto = core.slice(core.indexOf('function autoBudget('), core.indexOf('const AUTO_SHARE'));
+  add(strings(auto, new RegExp(`[?:] (?:${literal})`, 'g')).filter(text => / /.test(text)));
+  add(strings(core, new RegExp(`AUTO_CLAIM = (?:${literal})`, 'g')).map(claim => 'Certified: ' + claim));
   add(strings(core + read('tools/quick_build.mjs'), new RegExp(`(?:note|\\?|:)[ =:]*(?:${literal})`, 'g')).filter(text => /^Max is /.test(text)));
   for (const found of [0, 1]) for (const complete of [true, false]) add(alternatesNote(found, complete));
   for (const {title} of majorStatGroups) add([`${title} response`, `Effective ${title} points`]);
