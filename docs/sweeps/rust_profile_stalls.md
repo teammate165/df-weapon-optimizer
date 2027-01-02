@@ -662,3 +662,11 @@ CAR-15's Max is no slower than before. The extra time is Balanced: several price
 | 253 All-Round questions with a budget, G cycles against the live solver | 661.6 | 661.3 |
 
 **Kept caught:** the G3 check in `tests/auto_budget.mjs`.
+
+## 2027-01-02: M4A1 with pattern only, without end (fixed)
+
+Found by `verify_rust` on the way back to the scoring of 2026-12-29: the benchmark case "M4A1 pattern only" stood at a gap of 0.00003 for over 7 minutes, with 0.2 s for each tuning of the decided parts.
+
+- **Cause:** the scoring of 2026-12-30 counts the steady upward kick in a chart pattern, so `recoil_targets` and the pattern cap read the kick's targets. The restored scoring does not, but the solver still listed them. Tunings that change only an unread target tie in every bound and are listed one by one (the fault of 2026-12-07 again).
+- **Fix:** `steady_kick` in `bounds.rs`: these targets are read only when a model has a steady kick in its pattern (`v.climb`).
+- **After:** 1.4 s on one core, 100,823 nodes, the same as the solver of 2026-12-29. Any search with the kick weight at 0 was open to it; the default weights read the kick anyway.

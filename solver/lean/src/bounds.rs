@@ -113,6 +113,8 @@ pub struct Evaluator {
     pub profiles: Vec<String>,
     pub weights: Vec<(String, f64)>,
     pub(crate) pattern_kind: String,
+    /// Does a chart pattern count the steady upward kick (`KickPair::climb`)?
+    steady_kick: bool,
     /// Does the kick term read the firing schedule (`kickFade`)?
     kick_fades: bool,
     /// Reachable main-attribute range the curve tables cover.
@@ -372,6 +374,7 @@ impl Evaluator {
             profiles,
             weights: weights.to_vec(),
             pattern_kind: m.pattern.kind.clone(),
+            steady_kick: m.pattern.kind == "chart" && m.kick_score.axes_in(f64::NEG_INFINITY, f64::INFINITY).iter().any(|a| a.v.climb != 0.0),
             kick_fades: m.perceived.fade_ms > 0.0,
             main_range,
             limits,
@@ -461,9 +464,10 @@ impl Evaluator {
         &self.obj_reads
     }
 
-    /// What the pattern reads: a chart pattern counts the steady upward kick too, by the firing-animation row.
+    /// What the pattern reads: with `steady_kick` the kick's targets too, and the firing-animation row. Only then: unread, they tie in every
+    /// bound (M4A1 pattern only: no end, 2027-01-02).
     fn pattern_targets(&self) -> &'static [usize] {
-        if self.pattern_kind == "chart" { &[H, V, KICK_SPRING, GK_V, GKK_V, FIRE_ANIM] } else { &[H, V] }
+        if self.steady_kick { &[H, V, KICK_SPRING, GK_V, GKK_V, FIRE_ANIM] } else { &[H, V] }
     }
 
     /// The perceived recoil score's inputs at these weights (a zero-weight term reads nothing).
@@ -784,7 +788,7 @@ impl Evaluator {
         let k = &p.model.kick_score;
         let row = value(FIRE_ANIM);
         // The steady upward kick a chart pattern counts: the least over the firing-animation rows in the box.
-        let pattern = if read_pattern && self.pattern_kind == "chart" && k.reference > 0.0 {
+        let pattern = if read_pattern && self.steady_kick && k.reference > 0.0 {
             let least = k.axes_in(row.lo, row.hi).iter().map(|a| formula::steady_climb(a, k.reference, &value(KICK_SPRING), [&value(GK_V), &value(GKK_V)]).lo)
                 .map(|x| if x > 0.0 { x } else { 0.0 }).fold(f64::INFINITY, f64::min);
             if least.is_finite() { pattern + least } else { pattern }
