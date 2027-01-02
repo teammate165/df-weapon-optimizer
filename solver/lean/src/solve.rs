@@ -257,7 +257,7 @@ fn plain(space: &Space, b: &Bounder, clock: &Clock, options: &Options, max_only:
 
 /// Auto budget: the best build, the cheapest nearly as good (Max), then Min and Balanced. Each goal's search has its own tables, at
 /// the price of the dearest build it may return: rounded prices are finest there.
-fn nearly(space: &Space, b: &Bounder, clock: &Clock, near: &crate::request::Nearly, report: Report) -> Result<Outcome, String> {
+fn nearly(space: &Space, b: &Bounder, clock: &Clock, near: &crate::request::Nearly, phase: &Cell<usize>, report: Report) -> Result<Outcome, String> {
     let mut out = Outcome { max_lower: f64::INFINITY, ..Outcome::default() };
     let mut seen: Vec<Row> = Vec::new();
     let ask = |goal: Goal, budget: f64, seen: &mut Vec<Row>, out: &mut Outcome| -> Result<(Option<Row>, bool), String> {
@@ -285,10 +285,13 @@ fn nearly(space: &Space, b: &Bounder, clock: &Clock, near: &crate::request::Near
     (out.rows[0], out.proven[0]) = (row, done);
     let (Some(max), true) = (out.rows[0].clone(), done) else { return Ok(out) };
     if !(max.score() > 0.0) { (out.proven, out.interrupted) = ([true; 3], false); return Ok(out); }
+    // An early stop keeps what is proven by then.
+    phase.set(1);
     let (row, done) = ask(Goal::Cheapest(0.6 * max.score(), max.cost), max.cost, &mut seen, &mut out)?;
     out.proven[1] = done;
     out.rows[1] = row.filter(|r| r.cost < max.cost);
     if !done { return Ok(out); }
+    phase.set(2);
     if let Some(l) = out.rows[1].as_ref().and_then(|min| Line::between(min, &max)) {
         (out.rows[2], out.proven[2]) = ask(Goal::Balanced(l), max.cost, &mut seen, &mut out)?;
     } else {
@@ -324,7 +327,7 @@ pub fn solve(q: &Question, clock: Clock, options: &Options) -> Result<bool, Stri
     let report = Report { watch: &watch, hook: options.hook > 0.0 };
     let levels = prepared.b.levels.count;
     let mut out = match &r.quick {
-        None if r.nearly.is_some() => nearly(&space, &prepared.b, &clock, r.nearly.as_ref().unwrap(), report)?,
+        None if r.nearly.is_some() => nearly(&space, &prepared.b, &clock, r.nearly.as_ref().unwrap(), &phase, report)?,
         None => plain(&space, &prepared.b, &clock, options, max_only && !apart, apart, &phase, report)?,
         Some(spec) if spec.trade => crate::trade::run(q, spec, &space, report, prepared.b, &clock, options)?,
         Some(spec) => crate::quick::Quick { q, spec, space: &space, report, b: prepared.b,
