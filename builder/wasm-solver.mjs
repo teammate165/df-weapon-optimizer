@@ -203,7 +203,8 @@ export function stoppedResult(model, solverRequest, hook) {
   return {solver: 'rust', stamp: model.stamp, weapon_id: model.weapon_id, mode: model.mode,
     weights: solverRequest.weights, stat_limits: solverRequest.stat_limits, pattern_max: solverRequest.pattern_max ?? null,
     proven, search_complete: false, interrupted: true, stopped: true,
-    results: hook?.results ?? [],
+    // Hook rows carry the solver's own cost; Warfare has no prices.
+    results: (hook?.results ?? []).map(row => model.mode === 'mp' ? {...row, cost: null} : row),
     phases: [...names.filter(name => proven[name]).map(name => ({phase: name, ms: 0, nodes: 0, layouts: 0, parked: 0,
       proven: true, bound: null, gap: 0})),
     ...(phase && !proven[phase] ? [{phase, ms: Math.round(progress.t * 1e3), nodes: progress.n, layouts: 0, parked: progress.pk ?? 0,
