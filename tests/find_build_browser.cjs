@@ -358,6 +358,23 @@ const checks = {
     assert.equal(await status(page), 'fallback');
   },
 
+  async 'More options is in view on a 1920x1080 screen'({open}) {
+    // What a maximized browser leaves of the screen, with a bookmarks bar.
+    const page = await open({viewport: {width: 1920, height: 911}});
+    const over = () => page.evaluate(() => document.querySelector('#more-options > summary').getBoundingClientRect().bottom - document.querySelector('.opt-footer').getBoundingClientRect().top);
+    for (const [language, name] of [['en', 'M4A1'], ['en', 'M250'], ['vi', 'PKM']]) {
+      await page.selectOption('#language', language);
+      await operations(page, name);
+      await page.fill('#min-velocity', '9999');
+      await page.waitForSelector('#min-velocity[aria-invalid=true]');
+      const px = await over();
+      assert(px <= 0, `${name} ${language}: ${px}px under the search button`);
+    }
+    // Opened, it scrolls to what it holds.
+    await page.click('#more-options > summary');
+    await page.waitForFunction(() => document.querySelector('#minimum-control').getBoundingClientRect().bottom < document.querySelector('.opt-footer').getBoundingClientRect().top, null, {timeout: 3000});
+  },
+
   async 'the search is told the picks'({open}) {
     const page = await open();
     await gun(page, 'M4A1');

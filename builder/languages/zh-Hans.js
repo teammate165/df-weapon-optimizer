@@ -26,6 +26,7 @@ export default {
   'With your other picks, {stat} reaches {value} at most.': '按你的其他选择，{stat}最高为 {value}。',
   'With your other picks, {stat} gets down to {value} at best.': '按你的其他选择，{stat}最低为 {value}。',
   'The mod budget of {budget} counts too.': '改装点数 {budget} 也计算在内。',
+  'About: Fire rate': '说明：射速',
   'up to {n}': '最高 {n}',
   'This gun reaches {value} at most with your picks.': '按你的选择，此枪最高为 {value}。',
   'At least {value} bullet speed.': '初速至少 {value}。',

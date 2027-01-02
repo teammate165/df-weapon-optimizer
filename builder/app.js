@@ -718,6 +718,9 @@ function updateOptimizerSummaries(){
 }
 // The line above the button stays during a search, so Stop takes the place of the button that was pressed.
 function foldSettings(open){$('find-settings').hidden=!open;$('find-done').hidden=open;$('search-says').hidden=!open&&Boolean(state.results);updateSearchButton();if(open)findBuild.render();$('optimizer-panel').scrollTop=0;}
+new ResizeObserver(([{target}])=>$('optimizer-panel').style.setProperty('--footer',`${target.offsetHeight}px`)).observe(document.querySelector('.opt-footer'));
+// Opened by hand, it may reach below the panel: scroll to what it holds.
+$('more-options').querySelector('summary').onclick=()=>requestAnimationFrame(()=>{if($('more-options').open)$('more-options').scrollIntoView({block:'nearest'});});
 $('change-settings').onclick=()=>{foldSettings(true);$('choose-weapon').focus();};
 function conflictText(list){
  const second=list.find((_,i)=>familyConflict(list.slice(0,i+1)));if(!second)return '';

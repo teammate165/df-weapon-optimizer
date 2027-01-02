@@ -1488,10 +1488,10 @@ main {
 .find-settings,
 .find-musts {
   display: grid;
-  gap: 13px;
+  gap: 10px;
 }
 .find-musts {
-  padding-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--line);
 }
 .find-musts>h3 {
@@ -1523,6 +1523,15 @@ main {
   grid-template-columns: repeat(auto-fit,minmax(140px,1fr));
   gap: 13px;
 }
+/* The label beside its strip, on one line. */
+#size-field>legend {
+  float: left;
+  width: auto;
+  margin: 11px 12px 0 0;
+}
+#size-conflict {
+  clear: both;
+}
 /* Fire-rate parts: any number can be on, so each row has a box. */
 .pick-rows {
   display: grid;
@@ -1533,8 +1542,8 @@ main {
   grid-template-columns: 16px minmax(0,1fr) auto;
   align-items: center;
   gap: 9px;
-  min-height: 38px;
-  padding: 4px 10px;
+  min-height: 32px;
+  padding: 2px 10px;
   border-color: transparent;
   box-shadow: none;
   line-height: 1.25;
@@ -1578,6 +1587,19 @@ main {
   background: var(--control);
   cursor: pointer;
   font-weight: 500;
+}
+/* Closed, it stays in view above the search button, however many fields the gun has (`--footer`: app.js). */
+@media(min-width:761px) {
+  .more-options:not([open]) {
+    position: sticky;
+    bottom: var(--footer,83px);
+    z-index: 1;
+    padding-bottom: 8px;
+    background: var(--panel);
+  }
+}
+.more-options {
+  scroll-margin-bottom: calc(var(--footer,83px) + 8px);
 }
 .more-options>summary:hover {
   background: var(--control-hover);

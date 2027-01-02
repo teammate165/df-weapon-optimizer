@@ -28,6 +28,7 @@ export default {
   'With your other picks, {stat} reaches {value} at most.': 'Với các lựa chọn khác, {stat} đạt tối đa {value}.',
   'With your other picks, {stat} gets down to {value} at best.': 'Với các lựa chọn khác, {stat} thấp nhất là {value}.',
   'The mod budget of {budget} counts too.': 'Điểm cải tạo {budget} cũng được tính.',
+  'About: Fire rate': 'Giải thích: Tốc độ bắn',
   'up to {n}': 'tối đa {n}',
   'This gun reaches {value} at most with your picks.': 'Với lựa chọn của bạn, súng này đạt tối đa {value}.',
   'At least {value} bullet speed.': 'Sơ tốc ít nhất {value}.',
