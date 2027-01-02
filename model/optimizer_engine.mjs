@@ -1,7 +1,7 @@
 // Search-method dispatch for the non-exact engines. Exact requests are routed to the
 // Rust solver by the hosts (tools/builder_bridge.mjs natively, builder/static-client.js
 // as WebAssembly) before reaching this function.
-import {generatePasses} from './pass_optimizer.mjs?v=32e8e238dc086baa';
+import {generatePasses} from './pass_optimizer.mjs?v=78cfe0d13647c58b';
 
 // A missing method runs Coordinate passes, the only non-exact engine.
 const engines={coordinate_passes:generatePasses};

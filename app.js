@@ -1,30 +1,30 @@
-import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost,prepareRequest} from './generate-run.mjs?v=32e8e238dc086baa';
-import {createClient} from './deployment.js?v=32e8e238dc086baa';
-import {createFindBuild} from './find-build.js?v=32e8e238dc086baa';
-import {createGunWindow} from './gun-window.js?v=32e8e238dc086baa';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=32e8e238dc086baa';
-import {createResults} from './results.js?v=32e8e238dc086baa';
-import {createSavedBuildsWindow} from './saved-builds-window.js?v=32e8e238dc086baa';
-import {createBuildCode,decodeBuildCode,parseBuildCode} from './build-code.js?v=32e8e238dc086baa';
-import {partIcons,slotIcons} from './assets/slot-icons.js?v=32e8e238dc086baa';
-import {portraits} from './assets/portraits.js?v=32e8e238dc086baa';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=32e8e238dc086baa';
-import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=32e8e238dc086baa';
-import {createStatResponseView} from './stat-response-view.js?v=32e8e238dc086baa';
-import {createRecoilChart} from './recoil-chart.js?v=32e8e238dc086baa';
-import {createWeaponImage} from './weapon-layers.js?v=32e8e238dc086baa';
-import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=32e8e238dc086baa';
-import {detailedStatData,detailedStats,familyConflict} from './detailed-stats.mjs?v=32e8e238dc086baa';
-import {answer,asked,findClash,probe,settled,shownBest,shownTop} from './reach.js?v=32e8e238dc086baa';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=32e8e238dc086baa';
-import {createCustomObjective,customStatLabel} from './custom-objective.js?v=32e8e238dc086baa';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=32e8e238dc086baa';
-import {fmt,plural,signed,rateRange} from './ui/format.js?v=32e8e238dc086baa';
-import {firstLanguage,gameName,language,languages,locale,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=32e8e238dc086baa';
-import {recall,remember} from './ui/store.js?v=32e8e238dc086baa';
-import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=32e8e238dc086baa';
-import {initDialogs,openDialog} from './ui/dialog.js?v=32e8e238dc086baa';
-import {createPopover} from './ui/popover.js?v=32e8e238dc086baa';
+import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost,prepareRequest} from './generate-run.mjs?v=78cfe0d13647c58b';
+import {createClient} from './deployment.js?v=78cfe0d13647c58b';
+import {createFindBuild} from './find-build.js?v=78cfe0d13647c58b';
+import {createGunWindow} from './gun-window.js?v=78cfe0d13647c58b';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=78cfe0d13647c58b';
+import {createResults} from './results.js?v=78cfe0d13647c58b';
+import {createSavedBuildsWindow} from './saved-builds-window.js?v=78cfe0d13647c58b';
+import {createBuildCode,decodeBuildCode,parseBuildCode} from './build-code.js?v=78cfe0d13647c58b';
+import {partIcons,slotIcons} from './assets/slot-icons.js?v=78cfe0d13647c58b';
+import {portraits} from './assets/portraits.js?v=78cfe0d13647c58b';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=78cfe0d13647c58b';
+import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=78cfe0d13647c58b';
+import {createStatResponseView} from './stat-response-view.js?v=78cfe0d13647c58b';
+import {createRecoilChart} from './recoil-chart.js?v=78cfe0d13647c58b';
+import {createWeaponImage} from './weapon-layers.js?v=78cfe0d13647c58b';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=78cfe0d13647c58b';
+import {detailedStatData,detailedStats,familyConflict} from './detailed-stats.mjs?v=78cfe0d13647c58b';
+import {answer,asked,findClash,probe,settled,shownBest,shownTop} from './reach.js?v=78cfe0d13647c58b';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=78cfe0d13647c58b';
+import {createCustomObjective,customStatLabel} from './custom-objective.js?v=78cfe0d13647c58b';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=78cfe0d13647c58b';
+import {fmt,plural,signed,rateRange} from './ui/format.js?v=78cfe0d13647c58b';
+import {firstLanguage,gameName,language,languages,locale,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=78cfe0d13647c58b';
+import {recall,remember} from './ui/store.js?v=78cfe0d13647c58b';
+import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=78cfe0d13647c58b';
+import {initDialogs,openDialog} from './ui/dialog.js?v=78cfe0d13647c58b';
+import {createPopover} from './ui/popover.js?v=78cfe0d13647c58b';
 $('language').innerHTML=Object.entries(languages).map(([code,label])=>`<option value="${code}">${label}</option>`).join('');
 await setLanguage(firstLanguage(recall('language'),navigator.languages));
 translatePage();
@@ -590,7 +590,7 @@ function drawGraph(){
 const presetTemplates={
  recoil:{title:'Low Recoil',summary:'The fastest aiming build within 2% of the lowest felt recoil. For the lowest itself, use Custom with Perceived recoil.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // The Low Recoil score at its default weights, traded for speed under a limit (tools/all_round.mjs).
- allround:{title:'All-Round',summary:'The best trade of recoil for speed: at least 2.15 m/s while aiming where a build can, then ADS time and ADS movement speed equally, and sprint to fire a little. It gives up 1% more felt recoil only for over 1% more speed, prefers the steadiest of the builds that trade nearly as well (down to 30% of a stock AKM\'s recoil), and never passes 38% of a stock AKM\'s felt recoil and never climbs too fast to control. Burst and single fire: at most 55% of the weapon\'s own stock recoil. In Operations, two alternates follow: the best such builds that differ from the better ones in at least 3 main parts. In Detonation, Min is the cheapest build within these limits that is no slower than the stock weapon, and Balanced the best value between Min and Max. Bolt actions, the bow and weapons that can\'t reach the limit get the Low Recoil build.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
+ allround:{title:'All-Round',summary:'The best trade of recoil for speed: at least 2.15 m/s while aiming where a build can, then ADS time and ADS movement speed equally, and sprint to fire a little. It gives up 1% more felt recoil only for over 1% more speed, prefers the steadiest of the builds that trade nearly as well (down to 28% of a stock AKM\'s recoil), and never passes 35% of a stock AKM\'s felt recoil. Burst and single fire: at most 55% of the weapon\'s own stock recoil. In Operations, two alternates follow: the best such builds that differ from the better ones in at least 3 main parts. In Detonation, Min is the cheapest build within these limits that is no slower than the stock weapon, and Balanced the best value between Min and Max. Bolt actions have no recoil limit. The bow and weapons that can\'t reach the limit get the Low Recoil build.',defaults:defaultRecoilWeights,labels:{pattern:'Recoil Pattern',kick:'Kick',camera:'Camera Shake'},field:'weights'},
  // No weights: the priority list (custom-objective.js) is the objective.
  custom:{title:'Custom',defaults:{},labels:{},field:'objective'}
 };
@@ -1076,7 +1076,7 @@ $('allow-legacy').onchange=()=>{
  evaluate();
 };
 let codeBuild=null;
-const mapUrl=new URL('./data/deltaforceapi_map.json?v=32e8e238dc086baa',location.href);
+const mapUrl=new URL('./data/deltaforceapi_map.json?v=78cfe0d13647c58b',location.href);
 const madeCodes=new Map();  // One request per build and server.
 const codeRegion=()=>recall('code-region')==='global'?'global':'garena';
 function showCodeRegion(){$('code-region').value=$('saved-code-region').value=codeRegion();}

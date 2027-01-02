@@ -1,16 +1,16 @@
 // Host-neutral core of the Rust solver's JavaScript side: request mapping, native replay of every returned row,
 // and conversion to Exact ordinary's and the Workshop's result shapes. Shared by the Node CLI (rust_solve.mjs,
 // rust_workshop.mjs) and the browser runner (builder/wasm-solver.mjs), so it imports nothing from node:*.
-import {presets} from './optimizer_presets.mjs?v=32e8e238dc086baa';
-import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=32e8e238dc086baa';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=32e8e238dc086baa';
-import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=32e8e238dc086baa';
-import {timedRecoil} from './timed_recoil.mjs?v=32e8e238dc086baa';
-import {detailedStatValues} from './detailed_stat_values.mjs?v=32e8e238dc086baa';
-import {detailedStats} from '../detailed-stats.mjs?v=32e8e238dc086baa';
-import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty, STEADY_LEVELS, STOCK_PACE} from './all_round.mjs?v=32e8e238dc086baa';
-import {firstRequest, QUICK_SWAY, solveQuick, swayLimits} from './quick_build.mjs?v=32e8e238dc086baa';
-import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=32e8e238dc086baa';
+import {presets} from './optimizer_presets.mjs?v=78cfe0d13647c58b';
+import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=78cfe0d13647c58b';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=78cfe0d13647c58b';
+import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=78cfe0d13647c58b';
+import {timedRecoil} from './timed_recoil.mjs?v=78cfe0d13647c58b';
+import {detailedStatValues} from './detailed_stat_values.mjs?v=78cfe0d13647c58b';
+import {detailedStats} from '../detailed-stats.mjs?v=78cfe0d13647c58b';
+import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty, STEADY_LEVELS, STOCK_PACE} from './all_round.mjs?v=78cfe0d13647c58b';
+import {firstRequest, QUICK_SWAY, solveQuick, swayLimits} from './quick_build.mjs?v=78cfe0d13647c58b';
+import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=78cfe0d13647c58b';
 
 // The request keys the Rust solver models: Lowest Recoil with every constraint Exact ordinary accepts
 // (user ruling 2026-12-05). Anything else would change the question.
@@ -206,7 +206,7 @@ async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, pr
 }
 
 /** All-Round: the best trade at the first recoil limit a build can meet, or Low Recoil's result when none can or the
- * preset leaves the weapon out (bolt actions, the bow; no `tried`).
+ * preset leaves the weapon out (the bow; no `tried`).
  * Detonation adds Min and Balanced, Operations two alternates; every row has its own `felt`. Min is never slower than the stock weapon (user,
  * 2026-12-28).
  * `out.all_round` (Max's): {base, level, felt, steadiest (proven), floor (felt recoil below which steadiness stops counting)}, `level` null for that fallback. */

@@ -1,13 +1,13 @@
 // The results of a search: the build picker, what each build gains and costs, its parts list, and its preview on the workbench.
-import {budgetBar} from './generate-run.mjs?v=32e8e238dc086baa';
-import {majorStatGroups} from './stat-definitions.js?v=32e8e238dc086baa';
-import {detailedStats} from './detailed-stats.mjs?v=32e8e238dc086baa';
-import {formatDetailed} from './detailed-limits.js?v=32e8e238dc086baa';
-import {customStatLabel} from './custom-objective.js?v=32e8e238dc086baa';
-import {tuningDisplay,tuningLabel} from './part-labels.js?v=32e8e238dc086baa';
-import {$,esc} from './ui/dom.js?v=32e8e238dc086baa';
-import {fmt} from './ui/format.js?v=32e8e238dc086baa';
-import {t} from './ui/i18n.js?v=32e8e238dc086baa';
+import {budgetBar} from './generate-run.mjs?v=78cfe0d13647c58b';
+import {majorStatGroups} from './stat-definitions.js?v=78cfe0d13647c58b';
+import {detailedStats} from './detailed-stats.mjs?v=78cfe0d13647c58b';
+import {formatDetailed} from './detailed-limits.js?v=78cfe0d13647c58b';
+import {customStatLabel} from './custom-objective.js?v=78cfe0d13647c58b';
+import {tuningDisplay,tuningLabel} from './part-labels.js?v=78cfe0d13647c58b';
+import {$,esc} from './ui/dom.js?v=78cfe0d13647c58b';
+import {fmt} from './ui/format.js?v=78cfe0d13647c58b';
+import {t} from './ui/i18n.js?v=78cfe0d13647c58b';
 
 /** `state`: the page's; `redraw()`: its stats and graph; `equip(run,row)` and `save(build,suffix)`: Apply build and Save build. */
 export function createResults({state,evaluate,names,modeName,goalName,slotName,slotRank,mounted,controlsAt,objectiveRequest,status,setGenerateAction,scoreInfo,redraw,equip,save,getCode}){
@@ -69,8 +69,8 @@ export function createResults({state,evaluate,names,modeName,goalName,slotName,s
   const step=cheaper?`<p class="helper" id="auto-step">${esc(t('Costs {cost} more than {label}.',{cost:fmt(row.cost-cheaper.cost,0),label:t(cheaper.label)}))} ${esc(gained())}</p>`:'';
   const change=row.versus_max;
   const quick=change?`<p class="helper" id="quick-result">${esc(t('Recoil feels {percent}% stronger than the lowest possible. In return, ADS time goes from {time0} to {time1} ms and ADS movement from {speed0} to {speed1} m/s.',{percent:fmt(100*(change.felt_recoil-1),1),time0:fmt(change.ads_time[0],0),time1:fmt(change.ads_time[1],0),speed0:fmt(change.ads_speed[0],2),speed1:fmt(change.ads_speed[1],2)}))}</p>`:run.quick_note?`<p class="helper" id="quick-note">${esc(t(run.quick_note))}</p>`:'';
-  const allRound=!round?'':round.level?`<p class="helper" id="all-round-result">${esc(t(`Felt recoil is {felt}% ${stock} (limit {limit}%).`,{felt:fmt(100*(row.felt??round.felt),1),limit:fmt(100*round.level,0)}))} ${esc(round.moveGoal?t('Moves at least {speed} m/s while aiming.',{speed:fmt(round.moveGoal,2)}):t('No build that fits moves 2.15 m/s while aiming.'))}</p>`
-   :`<p class="helper" id="all-round-result">${esc(!round.tried?t('All-Round leaves out bolt actions and the bow, so this is the Low Recoil result.'):t(`No steady enough build gets down to {limit}% ${stock} recoil, so this is the Low Recoil result.`,{limit:fmt(100*round.tried,0)}))}</p>`;
+  const allRound=!round?'':round.level?`<p class="helper" id="all-round-result">${esc(round.base==='bolt'?t('Felt recoil is {felt}% of its own stock (no limit for bolt actions).',{felt:fmt(100*(row.felt??round.felt),1)}):t(`Felt recoil is {felt}% ${stock} (limit {limit}%).`,{felt:fmt(100*(row.felt??round.felt),1),limit:fmt(100*round.level,0)}))} ${esc(round.moveGoal?t('Moves at least {speed} m/s while aiming.',{speed:fmt(round.moveGoal,2)}):t('No build that fits moves 2.15 m/s while aiming.'))}</p>`
+   :`<p class="helper" id="all-round-result">${esc(!round.tried?t('All-Round leaves out the bow, so this is the Low Recoil result.'):round.base==='bolt'?t('No build fits All-Round\'s limits, so this is the Low Recoil result.'):t(`No steady enough build gets down to {limit}% ${stock} recoil, so this is the Low Recoil result.`,{limit:fmt(100*round.tried,0)}))}</p>`;
   // What All-Round's certificate says: the trade is proven to 1%, and the build shown gives up the rest for steadiness.
   const claim=!round?.level||!row.certified?'':auto&&row.label==='Max'?t('Trades within 3% of the best. No cheaper build comes within 1.7%.'):row.label==='Balanced'?t('No build priced between Min and Max is better value by over 3% of its trade.')
    :[row.label==='Min'?t('No cheaper build fits the limits, and the best trade at this price is proven to within 1%.'):row.differences?t('Among the builds that differ from each better result in 3 or more main parts, the best trade is proven to within 1%.'):t('The best trade itself is proven to within 1%.'),

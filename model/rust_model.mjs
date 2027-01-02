@@ -8,26 +8,26 @@
 //   buildRustModel({pack, shop, prices, mode, modules, request, stamp}) -> model (JSON-safe object)
 //
 // Contract with the Rust side (solver/src/model.rs). Rust refuses any other schema.
-import {createDifference} from './build_difference.mjs?v=32e8e238dc086baa';
-import {compileMounts} from './scip_mount_model.mjs?v=32e8e238dc086baa';
-import {presets} from './optimizer_presets.mjs?v=32e8e238dc086baa';
-import {RECOVERY_DELAY_MS} from './timed_recoil.mjs?v=32e8e238dc086baa';
-import {KICK_FADE_RATE, KICK_TO_UNITS2} from './perceived_recoil.mjs?v=32e8e238dc086baa';
-import {defaultRecoilWeights} from '../optimizer_weights.mjs?v=32e8e238dc086baa';
-import {createChoiceGroups} from './choice_groups.mjs?v=32e8e238dc086baa';
-import {recoilSpanShots, triggerOnly} from './recoil_span.mjs?v=32e8e238dc086baa';
+import {createDifference} from './build_difference.mjs?v=78cfe0d13647c58b';
+import {compileMounts} from './scip_mount_model.mjs?v=78cfe0d13647c58b';
+import {presets} from './optimizer_presets.mjs?v=78cfe0d13647c58b';
+import {RECOVERY_DELAY_MS} from './timed_recoil.mjs?v=78cfe0d13647c58b';
+import {KICK_FADE_RATE, KICK_TO_UNITS2, PERCEIVED_REFERENCE} from './perceived_recoil.mjs?v=78cfe0d13647c58b';
+import {defaultRecoilWeights} from '../optimizer_weights.mjs?v=78cfe0d13647c58b';
+import {createChoiceGroups} from './choice_groups.mjs?v=78cfe0d13647c58b';
+import {recoilSpanShots, triggerOnly} from './recoil_span.mjs?v=78cfe0d13647c58b';
 import {detailedStatDirections, floorStatDirections, mainStatIds, mainStatKeys, patternStatDirections, presetObjectiveReaders,
-  statRuleMatches} from './stat_directions.mjs?v=32e8e238dc086baa';
-import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDetailedStats} from '../detailed-stats.mjs?v=32e8e238dc086baa';
+  statRuleMatches} from './stat_directions.mjs?v=78cfe0d13647c58b';
+import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDetailedStats} from '../detailed-stats.mjs?v=78cfe0d13647c58b';
 
 // Schema 2 (milestone 2): mounts.constraints carry Exact ordinary's automatic-search policy, which Rust applies.
-// Schema 3 (milestone 3): the firing-kick profile and its scale fallbacks (Gun Stability RMS, `tools/gun_stability.mjs?v=32e8e238dc086baa`).
+// Schema 3 (milestone 3): the firing-kick profile and its scale fallbacks (Gun Stability RMS, `tools/gun_stability.mjs?v=78cfe0d13647c58b`).
 // Schema 4: every registered detailed stat's computation (`detailed_stats`, from builder/detailed-stats.mjs), the
 // main-attribute bases (stat floors) and the overrides' base-stat modifiers.
-// Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs?v=32e8e238dc086baa`).
-// Schema 6: `kick_score`, the Lowest Recoil kick coefficients (`tools/kick_score.mjs?v=32e8e238dc086baa`); kick is absolute in the loss.
+// Schema 5: the `recoil_span` stat operation (20-shot ADS recoil span, `tools/recoil_span.mjs?v=78cfe0d13647c58b`).
+// Schema 6: `kick_score`, the Lowest Recoil kick coefficients (`tools/kick_score.mjs?v=78cfe0d13647c58b`); kick is absolute in the loss.
 // Schema 7: Gun Stability RMS retired (no firing-kick profile); `row_read`, pack data by firing-animation row.
-// Schema 9: perceived recoil (`tools/perceived_recoil.mjs?v=32e8e238dc086baa`): `perceived` scale, each recoil row's camera `shake`.
+// Schema 9: perceived recoil (`tools/perceived_recoil.mjs?v=78cfe0d13647c58b`): `perceived` scale, each recoil row's camera `shake`.
 // Schema 8: each recoil profile's `random`, random recoil's pattern multiplier [H, V] (the scorer's `randomMultiplier`);
 // fields the game client supplies carry its names (WeaponRecoilTable sections, WeaponAttributeTable timing fields,
 // AimingOnAnimTime), mapped here from the pack's dfttk layout. Fields with no client source keep their names.
@@ -36,7 +36,8 @@ import {detailedStats, detailedStatSources, evaluateDetailedStat, unavailableDet
 // Schema 17: `perceived` carries the kick fade (`stock_string_ms`, `fade_ms`, `fade_rate`).
 // Schema 18: `perceived` loses `kick2_knee` (the steeper kick, removed 2026-12-26).
 // Schema 19: `perceived` loses `string_ms` (no penalty for fast fire); `kick_score` `v.climb`, the steady upward kick a chart pattern counts.
-export const RUST_MODEL_SCHEMA = 19;
+// Schema 20: `perceived` has `string_ms` again (the penalty for fast fire); no preset sends `v.climb`.
+export const RUST_MODEL_SCHEMA = 20;
 
 export const OPERATIONS_BUDGET = 300000;
 const MODIFIERS = {Initial: 'set', final: 'set', Addend: 'add', Mult_A: 'mult_a', Mult_C: 'mult_c'};
@@ -47,9 +48,9 @@ const REFERENCE_KEYS = ['waistSpreadProfileId', 'waistRecoilProfileId', 'adsSpre
 const SCORED_TARGETS = ['GRecoil_H', 'GRecoil_V', 'GRecoil_HShake', 'GRecoil_VShake', 'GGunkickRandom', 'GGunkickSpring',
   'GAiming_ADSTime', 'GSprintToFireTime', 'FireInterval', 'GRateOfFire', 'FireRateMode', 'FireCD', 'FireDelayTime',
   'ChamberTime',
-  // Gun-kick axis scales (`tools/kick_score.mjs?v=32e8e238dc086baa`).
+  // Gun-kick axis scales (`tools/kick_score.mjs?v=78cfe0d13647c58b`).
   'GGunKickH', 'GGunkickH', 'GGunKickV', 'GGunkickV',
-  // The firing-animation row that picks the kick score's coefficients (`tools/kick_score.mjs?v=32e8e238dc086baa` FIRING_ANIM_TARGET).
+  // The firing-animation row that picks the kick score's coefficients (`tools/kick_score.mjs?v=78cfe0d13647c58b` FIRING_ANIM_TARGET).
   'WeaponAppearanceTable.FiringAnimId'];
 
 // 64-bit FNV-1a over UTF-16 code units, as two 32-bit lanes; a cache and checkpoint key, not a security hash.
@@ -361,13 +362,13 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
     fallbacks: {kick_random: behavior?.kickScales?.randomKickScale ?? 1, kick_spring: behavior?.kickScales?.springKickScale ?? 1,
       SprintToFireSpeed: weapon.timings.sprintToFireSeconds},
     fire_control: fireControl, pattern, baseline: scorer.baseline, mounts,
-    // Lowest Recoil kick (`tools/kick_score.mjs?v=32e8e238dc086baa` `kickScore`): Rust repeats its operation order bit for bit.
+    // Lowest Recoil kick (`tools/kick_score.mjs?v=78cfe0d13647c58b` `kickScore`): Rust repeats its operation order bit for bit.
     kick_score: scorer.kickCoefficients,
-    // The recovery spring per axis [H, V], each [Hz, damping ratio] (`tools/timed_recoil.mjs?v=32e8e238dc086baa` `recoveryFactor`).
+    // The recovery spring per axis [H, V], each [Hz, damping ratio] (`tools/timed_recoil.mjs?v=78cfe0d13647c58b` `recoveryFactor`).
     recovery: [weapon.recoilRecovery?.horizontal ?? [0, 0], weapon.recoilRecovery?.vertical ?? [0, 0]], recovery_delay_ms: RECOVERY_DELAY_MS,
-    // Perceived recoil (`tools/perceived_recoil.mjs?v=32e8e238dc086baa` `perceivedSum`): the scale and the reference kick.
-    perceived: {pattern_scale: scorer.solverPlan.perceived.patternScale, shake_form: scorer.solverPlan.perceived.shakeForm,
-      shake_scale: scorer.solverPlan.perceived.shakeScale, kick2_ref: scorer.solverPlan.perceived.kickReference, kick_to_units2: KICK_TO_UNITS2,
+    // Perceived recoil (`tools/perceived_recoil.mjs?v=78cfe0d13647c58b` `perceivedSum`): the scale and the reference kick.
+    perceived: {pattern_scale: scorer.solverPlan.perceived.patternScale, string_ms: scorer.solverPlan.perceived.stringMs, shake_form: scorer.solverPlan.perceived.shakeForm,
+      shake_scale: scorer.solverPlan.perceived.shakeScale, kick2_ref: PERCEIVED_REFERENCE.kick2, kick_to_units2: KICK_TO_UNITS2,
       stock_string_ms: scorer.solverPlan.perceived.stockStringMs, fade_ms: scorer.solverPlan.perceived.fadeMs, fade_rate: KICK_FADE_RATE,
       default_weights: {...defaultRecoilWeights}},
   };
@@ -450,6 +451,6 @@ export function buildRustModel({pack, shop, prices, mode, modules, request = {},
   const dataHash = modelHash(JSON.stringify(body));
   return {schema: RUST_MODEL_SCHEMA,
     stamp: {schema: RUST_MODEL_SCHEMA, runtime_hash: stamp.runtimeHash ?? null, data_version: stamp.dataVersion ?? null,
-      data_hash: dataHash, exporter: 'tools/rust_model.mjs?v=32e8e238dc086baa'},
+      data_hash: dataHash, exporter: 'tools/rust_model.mjs?v=78cfe0d13647c58b'},
     ...body};
 }
