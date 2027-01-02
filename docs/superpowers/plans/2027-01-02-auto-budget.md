@@ -1,5 +1,7 @@
 # Auto budget for Operations: Implementation Plan
 
+**Done and live 2027-01-02** (source `3a64109`); the boxes below were not ticked one by one.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** In Operations, a checkbox that is on by default searches without a price cap and returns Min, Balanced and Max.
