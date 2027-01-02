@@ -3,7 +3,7 @@
 // its cheek pad are one difference and a part moved inside its family is none. Patches, sights, mag assists and
 // lasers never count, wherever they are mounted, and a magazine counts only when it changes the capacity.
 // Host-neutral: the model exporter hands `part` to the Rust solver, and the replay and Coordinate passes use it.
-import {isOptic, riserIds} from './optimizer_mounts.mjs?v=78cfe0d13647c58b';
+import {isOptic, riserIds} from './optimizer_mounts.mjs?v=76aede3cc1ba5ac6';
 
 /** Each alternate differs from every better result in at least this many families. */
 export const MIN_DIFFERENCE = 3;

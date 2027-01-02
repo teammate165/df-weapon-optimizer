@@ -3,7 +3,7 @@
 // 2026-12-28): `snapPace`, ADS time and movement alike and sprint to fire a little; moving at MOVE_GOAL while aiming if any
 // such build fits. Of the builds that trade nearly as well it takes the steadiest (solver/lean/src/trade.rs).
 // Host-neutral: no Node APIs.
-import {QUICK_SWAY} from './quick_build.mjs?v=78cfe0d13647c58b';
+import {QUICK_SWAY} from './quick_build.mjs?v=76aede3cc1ba5ac6';
 
 // Felt recoil limits, tried in order. Full auto: shares of a stock AKM's; burst and single fire, whose patterns only
 // compare with the weapon's own: a share of its stock recoil. Bolt actions have no limit (user, 2027-01-02: no scope

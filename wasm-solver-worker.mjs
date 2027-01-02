@@ -1,5 +1,5 @@
 // Module worker that runs one WASM solve (builder/wasm-solver.mjs solveWasm).
 // It blocks for the whole search; the page stops it by terminating this worker.
-import {handleWorkerMessage} from './wasm-solver.mjs?v=78cfe0d13647c58b';
+import {handleWorkerMessage} from './wasm-solver.mjs?v=76aede3cc1ba5ac6';
 
 self.onmessage = ({data}) => handleWorkerMessage(data, message => self.postMessage(message));

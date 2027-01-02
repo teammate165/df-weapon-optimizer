@@ -1,5 +1,5 @@
-import {fmt} from './ui/format.js?v=78cfe0d13647c58b';
-import {t} from './ui/i18n.js?v=78cfe0d13647c58b';
+import {fmt} from './ui/format.js?v=76aede3cc1ba5ac6';
+import {t} from './ui/i18n.js?v=76aede3cc1ba5ac6';
 
 export function slotState(build,slotPath){
  const part=build.mounted.find(m=>m.slotPath===slotPath);

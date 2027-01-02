@@ -1,12 +1,12 @@
-import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=78cfe0d13647c58b';
-import {generate} from './optimizer_engine.mjs?v=78cfe0d13647c58b';
-import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=78cfe0d13647c58b';
-import {statIds} from './optimizer_policy.mjs?v=78cfe0d13647c58b';
-import {presets} from './optimizer_presets.mjs?v=78cfe0d13647c58b';
-import {objectiveValues,validateObjective} from './custom_objective.mjs?v=78cfe0d13647c58b';
-import {pointSpan,recoilMultiplier,recoilPoints,recoilSpanShots} from './recoil_span.mjs?v=78cfe0d13647c58b';
-import {fireTimingParts,timedRecoil} from './timed_recoil.mjs?v=78cfe0d13647c58b';
-import {suppressorParts} from './optimizer_mounts.mjs?v=78cfe0d13647c58b';
+import {addDetailedValues,ignoredStatIds} from './detailed_stat_values.mjs?v=76aede3cc1ba5ac6';
+import {generate} from './optimizer_engine.mjs?v=76aede3cc1ba5ac6';
+import {damageResponse,statResponse,tuneResponse} from './builder_stat_response.mjs?v=76aede3cc1ba5ac6';
+import {statIds} from './optimizer_policy.mjs?v=76aede3cc1ba5ac6';
+import {presets} from './optimizer_presets.mjs?v=76aede3cc1ba5ac6';
+import {objectiveValues,validateObjective} from './custom_objective.mjs?v=76aede3cc1ba5ac6';
+import {pointSpan,recoilMultiplier,recoilPoints,recoilSpanShots} from './recoil_span.mjs?v=76aede3cc1ba5ac6';
+import {fireTimingParts,timedRecoil} from './timed_recoil.mjs?v=76aede3cc1ba5ac6';
+import {suppressorParts} from './optimizer_mounts.mjs?v=76aede3cc1ba5ac6';
 
 // Damage per shot (per pellet) and pellets, which the calculator does not report: the mode's base damage (or a
 // part's replacement damage profile) times the

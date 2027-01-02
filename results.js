@@ -1,13 +1,13 @@
 // The results of a search: the build picker, what each build gains and costs, its parts list, and its preview on the workbench.
-import {budgetBar} from './generate-run.mjs?v=78cfe0d13647c58b';
-import {majorStatGroups} from './stat-definitions.js?v=78cfe0d13647c58b';
-import {detailedStats} from './detailed-stats.mjs?v=78cfe0d13647c58b';
-import {formatDetailed} from './detailed-limits.js?v=78cfe0d13647c58b';
-import {customStatLabel} from './custom-objective.js?v=78cfe0d13647c58b';
-import {tuningDisplay,tuningLabel} from './part-labels.js?v=78cfe0d13647c58b';
-import {$,esc} from './ui/dom.js?v=78cfe0d13647c58b';
-import {fmt} from './ui/format.js?v=78cfe0d13647c58b';
-import {t} from './ui/i18n.js?v=78cfe0d13647c58b';
+import {budgetBar} from './generate-run.mjs?v=76aede3cc1ba5ac6';
+import {majorStatGroups} from './stat-definitions.js?v=76aede3cc1ba5ac6';
+import {detailedStats} from './detailed-stats.mjs?v=76aede3cc1ba5ac6';
+import {formatDetailed} from './detailed-limits.js?v=76aede3cc1ba5ac6';
+import {customStatLabel} from './custom-objective.js?v=76aede3cc1ba5ac6';
+import {tuningDisplay,tuningLabel} from './part-labels.js?v=76aede3cc1ba5ac6';
+import {$,esc} from './ui/dom.js?v=76aede3cc1ba5ac6';
+import {fmt} from './ui/format.js?v=76aede3cc1ba5ac6';
+import {t} from './ui/i18n.js?v=76aede3cc1ba5ac6';
 
 /** `state`: the page's; `redraw()`: its stats and graph; `equip(run,row)` and `save(build,suffix)`: Apply build and Save build. */
 export function createResults({state,evaluate,names,modeName,goalName,slotName,slotRank,mounted,controlsAt,objectiveRequest,status,setGenerateAction,scoreInfo,redraw,equip,save,getCode}){
