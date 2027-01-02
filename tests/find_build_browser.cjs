@@ -27,7 +27,9 @@ const nextSearch = async page => {
     if (window.posted) return;
     window.posted = [];
     const post = Worker.prototype.postMessage;
-    Worker.prototype.postMessage = function (message, ...rest) { if (message?.weights || message?.request?.fixed || message?.action === 'optimize') window.posted.push(message); return post.call(this, message, ...rest); };
+    // The grey tops ask small questions of their own (reach.js): not searches.
+    const probe = request => request?.max_only && request.preset === 'custom' && request.time_limit_seconds === 10;
+    Worker.prototype.postMessage = function (message, ...rest) { if (probe(message?.request)) return post.call(this, message, ...rest); if (message?.weights || message?.request?.fixed || message?.action === 'optimize') window.posted.push(message); return post.call(this, message, ...rest); };
   });
   await page.evaluate(() => { window.posted.length = 0; });
   await page.click('#generate');
@@ -38,6 +40,14 @@ const nextSearch = async page => {
   if (await page.isVisible('#change-settings')) await page.click('#change-settings');
   return {request, error};
 };
+// The highest value the grey text of an empty minimum names, once it is known.
+const topOf = async (page, id) => {
+  await page.waitForFunction(id => /^up to /.test(document.getElementById(id).placeholder), id, {timeout: 10000});
+  return Number((await page.getAttribute('#' + id, 'placeholder')).replace(/[^\d.]/g, ''));
+};
+// Every question about the tops is answered.
+const topsSettled = async page => { await page.waitForTimeout(400); await page.waitForFunction(() => document.querySelector('#minimum-fields').getAttribute('aria-busy') === 'false', null, {timeout: 15000}); };
+const operations = async (page, name) => { await gun(page, name); await page.click('[data-mode=sol]'); await settled(page); };
 // The web font arrives late, and the stand-in is wider.
 const clipped = page => page.evaluate(() => document.fonts.ready.then(() => ({
   sideways: [...document.querySelectorAll('html, body, .panel, #optimizer-panel, #builder-panel, .gun-canvas, dialog[open], .browse-list')].filter(e => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1).map(e => e.id || e.className || e.tagName),
@@ -390,6 +400,110 @@ const checks = {
     assert(plain.forbidden_item_ids.every(id => request.forbidden_item_ids.includes(id)), 'fire-rate parts stay out');
     assert(added > 30, `sights, lasers and the other magazines are left out: ${added}`);
     assert(!request.one_of.some(id => request.forbidden_item_ids.includes(id)));
+  },
+
+  async 'a stopped Warfare search keeps its build'({open}) {
+    const page = await open();
+    await gun(page, 'M4A1');
+    await page.click('[data-mode=mp]');
+    await settled(page);
+    await page.click('[data-goal=recoil]');
+    await page.click('#generate');
+    await page.waitForFunction(() => /Best so far/.test(document.querySelector('#results').textContent), null, {timeout: 20000});
+    await page.click('#cancel-generate');
+    await page.waitForFunction(() => /^Search stopped|failed/.test(document.querySelector('#status').textContent));
+    assert.match(await page.textContent('#status'), /^Search stopped\. These are the best builds/);
+  },
+
+  async 'minimums show the top'({open}) {
+    const page = await open();
+    await operations(page, 'M4A1');
+    assert(await topOf(page, 'min-velocity') > 500);
+    assert(await topOf(page, 'min-range') > 20);
+    // Not both tops at once on this gun: the other field follows.
+    await operations(page, 'Desert Eagle');
+    const velocity = await topOf(page, 'min-velocity'), range = await topOf(page, 'min-range');
+    await page.fill('#min-velocity', String(velocity));
+    await topsSettled(page);
+    assert(await topOf(page, 'min-range') < range, 'the range falls with the velocity at its top');
+    assert.equal(await page.getAttribute('#min-velocity', 'aria-invalid'), 'false', 'the shown top is allowed');
+  },
+
+  async 'a minimum over the top waits'({open}) {
+    const page = await open();
+    await operations(page, 'M4A1');
+    const top = await topOf(page, 'min-velocity');
+    await page.fill('#min-velocity', String(top + 1));
+    await page.waitForSelector('#min-velocity[aria-invalid=true]');
+    assert.match(await page.textContent('#min-velocity-note'), /^This gun reaches [\d.,]+ m\/s at most with your picks\.$/);
+    await page.click('#generate');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'min-velocity');
+    assert(await page.isHidden('#cancel-generate'), 'no search starts');
+    assert.equal(await page.inputValue('#min-velocity'), String(top + 1), 'the number is left as typed');
+    await page.fill('#min-velocity', String(top));
+    await page.waitForSelector('#min-velocity[aria-invalid=false]');
+    await page.click('#generate');
+    await page.waitForSelector('#result-price', {timeout: 90000});
+    assert(parseFloat((await page.textContent('.weapon-facts')).match(/Velocity\s*([\d.,]+)/)[1].replace(',', '')) >= Math.floor(top));
+  },
+
+  async 'picks change the top'({open}) {
+    const tops = async (page, wait) => {
+      await operations(page, 'M4A1');
+      if (wait) await topsSettled(page);
+      await page.click('[data-rule="require-suppressor"] [data-on]:not([data-on=""])');
+      await topsSettled(page);
+      return [await topOf(page, 'min-velocity'), await topOf(page, 'min-range')];
+    };
+    const [early, late] = await Promise.all([tops(await open(), false), tops(await open(), true)]);
+    assert.deepEqual(early, late);
+  },
+
+  async 'no top, still a search'({open}) {
+    // The second worker, the one that asks for the tops, never starts.
+    const page = await open({prepare: context => context.addInitScript(() => {
+      const Real = Worker; let made = 0;
+      window.Worker = function (...args) { if (++made === 2) { const dead = new Real('data:text/javascript,'); setTimeout(() => dead.onerror?.(new ErrorEvent('error', {message: 'blocked'}))); dead.postMessage = () => {}; return dead; } return new Real(...args); };
+      window.Worker.prototype = Real.prototype;
+    })});
+    await settled(page);
+    await topsSettled(page);
+    assert.equal(await page.getAttribute('#min-velocity', 'placeholder'), 'None');
+    assert.equal((await nextSearch(page)).request.stat_limits, undefined);
+  },
+
+  async 'minimums reach the search'({open}) {
+    const page = await open();
+    await gun(page, 'M4A1');
+    await page.fill('#min-velocity', '600');
+    await page.fill('#min-range', '30');
+    assert.match(await page.textContent('#search-says'), /At least 600 m\/s bullet speed\. At least 30 m range\./);
+    // Pressed at once, before the tops are known.
+    assert.deepEqual((await nextSearch(page)).request.stat_limits, {velocity: 600, effectiveRange: 30});
+    await page.click('[data-mode=sol]');
+    await settled(page);
+    assert.equal(await page.inputValue('#min-velocity'), '600', 'the mode keeps them');
+    await gun(page, 'AKM');
+    assert.deepEqual([await page.inputValue('#min-velocity'), await page.inputValue('#min-range')], ['', '']);
+    // With both over their own tops, both are told so.
+    await page.fill('#min-velocity', '9999');
+    await page.fill('#min-range', '9999');
+    await page.waitForSelector('#min-velocity[aria-invalid=true]');
+    await page.waitForSelector('#min-range[aria-invalid=true]');
+  },
+
+  async 'the minimums fit at every width and language'({open}) {
+    for (const [width, height] of widths) {
+      const page = await open({viewport: {width, height}});
+      for (const language of ['en', 'vi', 'zh-Hans']) {
+        await page.selectOption('#language', language);
+        await operations(page, 'M4A1');
+        await page.fill('#min-velocity', '9999');
+        await page.waitForSelector('#min-velocity[aria-invalid=true]');
+        const found = await clipped(page);
+        assert.deepEqual([found.sideways, found.cut.filter(text => /^(min-|minimum|operations|budget)/.test(text))], [[], []], `${width} ${language}`);
+      }
+    }
   },
 
   async 'a kept magazine of another size is explained'({open}) {

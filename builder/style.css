@@ -1700,8 +1700,32 @@ main {
   align-items: center;
   gap: 4px 8px;
 }
-#budget-help {
-  grid-column: 1/-1;
+.minimum {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.minimum input {
+  width: 100%;
+  min-width: 0;
+}
+.minimum span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.minimum-note {
+  margin: 4px 0 0;
+  color: var(--red);
+  font-size: 12px;
+}
+.minimum-note.unavailable {
+  color: var(--muted);
+}
+/* Inside the box: the panel would cut an outline off at its edge. */
+#optimizer-panel input[aria-invalid=true] {
+  border-color: var(--red);
+  box-shadow: inset 0 0 0 1px var(--red);
 }
 .stat-minimums {
   display: grid;

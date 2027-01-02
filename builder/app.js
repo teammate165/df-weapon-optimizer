@@ -1,4 +1,4 @@
-import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost} from './generate-run.mjs';
+import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost,prepareRequest} from './generate-run.mjs';
 import {createClient} from './deployment.js';
 import {createFindBuild} from './find-build.js';
 import {createGunWindow} from './gun-window.js';
@@ -14,7 +14,8 @@ import {createStatResponseView} from './stat-response-view.js';
 import {createRecoilChart} from './recoil-chart.js';
 import {createWeaponImage} from './weapon-layers.js';
 import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs';
-import {familyConflict} from './detailed-stats.mjs';
+import {detailedStatData,familyConflict} from './detailed-stats.mjs';
+import {answer,asked,probe,settled,shownTop} from './reach.js';
 import {createDetailedLimits} from './detailed-limits.js';
 import {createCustomObjective,customStatLabel} from './custom-objective.js';
 import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js';
@@ -115,7 +116,7 @@ function adopt(model){
  const old=state.model;
  // Context changes also enter here through saved builds. Invalidate pending
  // solution requests before the new model can render an old workspace preview.
- if(old&&old.stats.weaponId!==model.stats.weaponId){clearPreview();clearResults();}
+ if(old&&old.stats.weaponId!==model.stats.weaponId){clearPreview();clearResults();for(const {id} of Object.values(minimums))$(id).value='';}
  state.model=model;state.config=structuredClone(model.build.config);state.tunes=structuredClone(model.tunes);
  state.locks=new Set([...state.locks].filter(path=>model.build.slots.some(s=>s.slotPath===path)&&
   (!old||slotState(model.build,path).itemId===slotState(old.build,path).itemId&&slotState(model.build,path).keepDefault===slotState(old.build,path).keepDefault)));
@@ -700,11 +701,16 @@ const goalName=()=>t(presetTemplates[selectedPreset()].title);
 function updateOptimizerSummaries(){
  if(!state.model)return;
  showConflict();
- const minimums=STAT_MINIMUMS.filter(k=>$('minimum-'+k).value!=='').length,limits=$('limit-rows').children.length;
- $('more-summary').textContent=[minimums+limits&&plural(minimums+limits,'{n} stat limit','{n} stat limits'),state.locks.size&&plural(state.locks.size,'{n} slot kept','{n} slots kept'),forbiddenParts.size&&plural(forbiddenParts.size,'{n} part excluded','{n} parts excluded')].filter(Boolean).join(', ');
+ const points=STAT_MINIMUMS.filter(k=>$('minimum-'+k).value!=='').length,limits=$('limit-rows').children.length;
+ $('more-summary').textContent=[points+limits&&plural(points+limits,'{n} stat limit','{n} stat limits'),state.locks.size&&plural(state.locks.size,'{n} slot kept','{n} slots kept'),forbiddenParts.size&&plural(forbiddenParts.size,'{n} part excluded','{n} parts excluded')].filter(Boolean).join(', ');
  const {long,short}=findBuild.says();
  if(suppressedOnly()){long.push(t('Suppressed.'));short.push(t('Suppressed'));}
  if($('exclude-lasers').checked&&state.model.laser_parts.length){long.push(t('No lasers.'));short.push(t('No lasers'));}
+ for(const [stat,{unit,says}] of Object.entries(minimums)){
+  const typed=typedMinimum(stat);if(typed===undefined)continue;
+  const value=`${fmt(typed)} ${t(unit)}`;long.push(says(value));short.push(value);
+ }
+ refreshTops();
  $('search-says').textContent=long.join(' ');
  const mode=$('mode').value,budget=mode==='sol'?[t('Budget {price}',{price:fmt(Number($('budget-0').value),0)})]:[];
  $('find-picks').textContent=[modeName(mode),goalName(),...budget,...short,$('more-summary').textContent].filter(Boolean).join(', ');
@@ -732,12 +738,83 @@ function syncSearchMethod(){
 }
 $('optimizer-search-method').onchange=()=>{syncSearchMethod();updateSearchNote();};
 
+// The least velocity and range. An empty field shows, in grey, the highest value a build with the other picks can have; the exact
+// solver works it out on a worker of its own, so it never holds up a search.
+const minimums={
+ velocity:{id:'min-velocity',unit:'m/s',says:value=>t('At least {value} bullet speed.',{value})},
+ effectiveRange:{id:'min-range',unit:'m',says:value=>t('At least {value} range.',{value})}};
+const tops={}; // stat -> {key: the question, value: its answer, undefined when not proven}
+const typedMinimum=stat=>$(minimums[stat].id).valueAsNumber>0?$(minimums[stat].id).valueAsNumber:undefined;
+const overTop=stat=>tops[stat]?.value!==undefined&&typedMinimum(stat)>shownTop(tops[stat].value);
+let probes,lastProbe=Promise.resolve();
+/** Ask the solver for the best `stat` under `request`, after the questions before it. `anyBuild`: only whether a build exists. */
+function askProbe(request,stat,direction,anyBuild){
+ const next=lastProbe.then(()=>{
+  probes??=createClient();
+  const run_id=crypto.randomUUID();let stopped=false;
+  return probes('optimize',{...probe(request,stat,direction),run_id},{onProgress(p){if(!stopped&&settled(p,anyBuild)){stopped=true;probes.stop(run_id);}}});
+ }).then(answer);
+ lastProbe=next.catch(()=>{});
+ return next;
+}
+/** The request whose best `stat` is its top: every pick but its own minimum and the limits under More options. */
+function topRequest(stat,other){
+ const keep=Object.keys(minimums).find(id=>id!==stat);
+ const {input,context}=searchInput(new Set([...settingsInUse().filter(key=>/^(limit|minimum):/.test(key)),stat,...other?[]:[keep]]));
+ return prepareRequest(input,context);
+}
+/** What to ask for `stat` now, or nothing while its answer is known. */
+function topQuestion(stat){
+ const other=Object.keys(minimums).find(id=>id!==stat),withOther=typedMinimum(other)!==undefined&&!overTop(other);
+ let request;try{request=topRequest(stat,withOther);}catch{} // a pick that rules itself out has its own message
+ const {config,tunes,shot_count,...picks}=request??{},key=JSON.stringify(picks);
+ return tops[stat]?.key===key?null:{stat,key,request,withOther};
+}
+let findingTops=false,topsTimer;
+async function findTops(){
+ if(findingTops)return;
+ findingTops=true;
+ try{
+  for(let asks;!state.busy&&(asks=Object.keys(minimums).map(topQuestion).find(Boolean));){
+   const {stat,key,request,withOther}=asks;let found={};
+   if(request)try{
+    found=await askProbe(request,stat,'higher');
+    // No build even reaches the other minimum: this top is then the one without it.
+    if(found.impossible&&withOther)found=await askProbe(topRequest(stat,false),stat,'higher');
+   }catch(error){console.warn('No top for',stat,error);}
+   tops[stat]={key,value:found.value};showMinimums();
+  }
+ }finally{findingTops=false;showMinimums();}
+}
+/** Forget the tops that no longer hold, and ask again once the picks have been still for a moment. */
+function refreshTops(){
+ if(state.busy||!state.model)return;
+ const open=Object.keys(minimums).filter(stat=>topQuestion(stat));
+ for(const stat of open)delete tops[stat];
+ showMinimums();clearTimeout(topsTimer);
+ if(open.length){$('minimum-fields').setAttribute('aria-busy','true');topsTimer=setTimeout(findTops,300);}
+}
+function showMinimums(){
+ const ignored=state.model.ignored_stat_ids??[];
+ for(const [stat,{id,unit}] of Object.entries(minimums)){
+  const field=$(id),note=$(id+'-note'),top=tops[stat]?.value,off=ignored.includes(stat),over=!off&&overTop(stat);
+  field.disabled=state.busy||off;
+  field.placeholder=off||top===undefined?t('None'):t('up to {n}',{n:fmt(shownTop(top))});
+  field.setAttribute('aria-invalid',String(over));
+  const text=off?t('This gun has no {data}.',{data:t(detailedStatData(stat))}):over?t('This gun reaches {value} at most with your picks.',{value:`${fmt(shownTop(top))} ${t(unit)}`}):'';
+  note.hidden=!text;note.classList.toggle('unavailable',off);
+  if(note.textContent!==text)note.textContent=text;
+ }
+ $('minimum-fields').setAttribute('aria-busy',String(findingTops));
+}
+
 const STAT_MINIMUMS=['control','handling','stability','accuracy'];
 const NO_CAP=10_000_000; // above every build's price
 /** The settings that limit the next search, by key. */
 function settingsInUse(){
  const fire=new Set(findBuild.keeps());
  return [
+  ...Object.keys(minimums).filter(stat=>typedMinimum(stat)!==undefined),
   ...detailedLimits.active()?Object.keys(detailedLimits.values()).map(id=>'limit:'+id):[],
   ...STAT_MINIMUMS.filter(k=>$('minimum-'+k).value!=='').map(k=>'minimum:'+k),
   $('mode').value==='sol'&&'budget',
@@ -753,6 +830,7 @@ function searchInput(without=new Set()){
  const rules=findBuild.rules(without),fire=new Set(findBuild.keeps()),input=request();
  const limits=Object.entries(detailedLimits.values()).filter(([id])=>!without.has('limit:'+id));
  input.minimum_stats=Object.fromEntries(STAT_MINIMUMS.filter(k=>$('minimum-'+k).value!==''&&!without.has('minimum:'+k)).map(k=>[k,Number($('minimum-'+k).value)]));
+ for(const stat in minimums)if(typedMinimum(stat)!==undefined&&!without.has(stat))limits.push([stat,asked(typedMinimum(stat),tops[stat]?.value)]);
  if(limits.length)input.stat_limits=Object.fromEntries(limits);
  if(suppressedOnly()&&!without.has('suppressor'))input.suppressed=true;
  if(rules.one_of)input.one_of=rules.one_of;
@@ -766,6 +844,7 @@ function searchInput(without=new Set()){
 
 $('generate').onclick=async()=>{
  if(state.busy||!state.model)return;
+ const over=Object.keys(minimums).find(overTop);if(over){$(minimums[over].id).focus();return;}
  if($('mode').value==='sol'&&!$('budget-0').validity.valid){status(t('Enter a budget of 0 or more.'),true);$('budget-0').focus();return;}
  const coordinate=coordinatePasses(),rust=rustSearch();
  const timeLimit=Number($('solver-time-limit').value);

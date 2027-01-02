@@ -322,7 +322,9 @@ const tileLayout = () => {
     assert.deepEqual(retired(await offered('#custom-objective-add')), ['fireRate']);
     // Both menus group stats by family; a stat added to Custom follows its family's direction.
     const groups = picker => page.$$eval(`${picker} optgroup`, all => all.map(g => g.label));
-    assert.deepEqual(await groups('#stat-picker'), ['Control', 'Handling', 'Stability', 'Accuracy', 'Range']);
+    assert.deepEqual(await groups('#stat-picker'), ['Control', 'Handling', 'Stability', 'Accuracy', 'Range']);  // velocity and range themselves have fields on the panel
+    const offers = selector => page.$$eval(`${selector} option`, all => all.map(o => o.value).filter(id => ['velocity', 'effectiveRange'].includes(id)));
+    assert.deepEqual([await offers('#stat-picker'), await offers('#custom-objective-add')], [[], ['velocity', 'effectiveRange']]);
     assert.deepEqual(await groups('#custom-objective-add'), ['Control', 'Handling', 'Stability', 'Accuracy', 'Range', 'Weapon']);
     await pickGoal(page, 'custom');
     await page.selectOption('#custom-objective-add', 'adsTime');
@@ -557,9 +559,9 @@ const tileLayout = () => {
     };
     await pick('18020000003', 'Vector');
     await pickGoal(ops, 'recoil');
-    assert.equal(await ops.textContent('label[for="budget-0"]'), 'Budget');
+    assert.equal(await ops.textContent('label[for="budget-0"]'), 'Budget with gun');
     assert.equal(await ops.inputValue('#budget-0'), '500000');
-    assert.equal(await ops.textContent('#budget-help'), 'Includes the weapon');
+    assert.equal(await ops.$('#budget-help'), null);
     await ops.click('#generate');
     await ops.waitForSelector('.result-picker', {timeout: 60000});
     assert.deepEqual(await ops.$$eval('.result-picker button', b => b.map(x => x.firstChild.textContent)), ['Max', 'Alternate 1', 'Alternate 2']);

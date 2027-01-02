@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {answer, asked, findClash, probe, shownTop} from '../builder/reach.js';
+import {answer, asked, findClash, probe, settled, shownTop} from '../builder/reach.js';
 
 assert.deepEqual([965.25, 61.599999999, 60].map(shownTop), [965.2, 61.6, 60]);
 assert.equal(asked(61.6, 61.599999999), 61.599999999);
@@ -13,7 +13,10 @@ assert(base.all_round, 'the request itself is not changed');
 
 const row = {status: 'best_found', certified: true, objective_values: [900]};
 assert.deepEqual(answer({results: [row], solver: {infeasible: false}}), {value: 900, impossible: false});
-assert.equal(answer({results: [{...row, certified: false}], solver: {infeasible: false}}).value, undefined);
+assert.equal(answer({results: [{...row, certified: false, gap: 0.1}], solver: {infeasible: false}}).value, undefined);
+// No build is better, though equal ones were still being sorted: a top all the same.
+assert.equal(answer({results: [{...row, certified: false, gap: 0}], solver: {infeasible: false}}).value, 900);
+assert.deepEqual([{gap: 0, incumbent: 5}, {gap: 0.1, incumbent: 5}, {gap: null, incumbent: undefined}].map(p => [settled(p), settled(p, true)]), [[true, true], [false, true], [false, false]]);
 assert.deepEqual(answer({results: [{status: 'not_found'}], solver: {infeasible: true}}), {value: undefined, impossible: true});
 
 // A clash of a, c and d; b and e have no part in it.

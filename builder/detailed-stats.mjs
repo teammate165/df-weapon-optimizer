@@ -16,7 +16,7 @@
 //   lossAligned       the value only grows with Lowest Recoil's loss inputs, so a position that is better or equal
 //                     for the loss is better or equal for this limit (Exact ordinary keeps its score reductions).
 //   hidden            true: no longer offered in the builder (limits or Custom); requests may still name it.
-//   limit             false: offered in Custom but not as a sub stat limit.
+//   limit             false: offered in Custom but not as a sub stat limit (velocity and range have fields on the panel).
 //   solver            solvers that support a limit on it: 'exact' (Exact ordinary, Coordinate passes)
 //                     and 'rust' (the Rust solver interprets `value` from the exported model).
 //
@@ -113,13 +113,13 @@ export const detailedStats = {
   velocity: {label: 'Muzzle velocity', unit: 'm/s', direction: 'min', path: ['weaponStats', 'muzzleVelocityMps'],
     value: ['div', ['mul', value('GBullet_Velocity', read('bullet', 'initialSpeedCmPerSecond')),
       ['overrideProduct', 'muzzleVelocity']], num(100)],
-    feeds: {range: 'higher'}},
+    feeds: {range: 'higher'}, limit: false},
   // Full damage up to here: the bullet's valid distance times the Range points' curve against stock points (some barrels
   // bring their own bullet row), times the parts' own range factor.
   effectiveRange: {label: 'Effective range', unit: 'm', direction: 'min', path: ['weaponStats', 'validDamageRangeMeters'],
     value: ['mul', ['div', validDistance, num(100)], ['div', ['mul', ['mul', rangeCurve(value('WeaponMainAttribute.MainAttrValues.2', rangePoints)),
       ['div', validDistance, rangeCurve(rangePoints)]], value('GBullet_OnlyRange', num(1))], ['or', validDistance, num(1)]]],
-    feeds: {range: 'higher'}},
+    feeds: {range: 'higher'}, limit: false},
   horizontal: {label: '20-shot horizontal recoil', unit: 'units', direction: 'max', path: ['recoil', 'adsHorizontalSpan'],
     value: ['recoilSpan', 'x', value('GRecoil_H', num(1))], feeds: {control: 'higher'}},
   vertical: {label: '20-shot vertical recoil', unit: 'units', direction: 'max', path: ['recoil', 'adsVerticalSpan'],
