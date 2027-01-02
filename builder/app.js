@@ -207,46 +207,45 @@ function renderParts(){
  const rank=id=>id===equippedId()?2:id===''?1:0;
  const filtered=ids.filter(id=>!query||(id?matches(query,name(id),englishName(id),id):matches(query,emptyName(),'default none'))).sort((a,b)=>rank(b)-rank(a)||tier(b)-tier(a)||(costs[a]??Infinity)-(costs[b]??Infinity)||name(a).localeCompare(name(b)));
  $('part-count').textContent=`${filtered.length} / ${ids.length}`;
- $('parts-list').style.paddingTop='';const previousScroll=$('parts-list').scrollTop,selected=state.preview?.id??equippedId();
+ const previousScroll=$('parts-list').scrollTop,selected=state.preview?.id??equippedId();
  $('parts-list').innerHTML=filtered.map(id=>partCard(id,slot,{label:id?name(id):emptyName(),selected:id===selected,equipped:id===equippedId()})).join('')||`<p class="helper">${esc(t('No matching attachments.'))}</p>`;
  // Keep and Exclude sit under the part they act on.
  const under=[...$('parts-list').children].find(card=>card.dataset.part===selected);
  if(under)under.after(partActions);else $('selection-actions').prepend(partActions);
  hidePartTooltip();
- $('parts-list').querySelectorAll('[data-part]').forEach(card=>{card.onclick=e=>pressCard(card,e);card.onmouseenter=()=>showPartTooltip(card);card.onmouseleave=event=>{if(!partTooltip.contains(event.relatedTarget))partTooltip.scheduleHide();};card.onfocus=()=>requestAnimationFrame(()=>{if(card.isConnected&&document.activeElement===card)showPartTooltip(card);});card.onblur=()=>partTooltip.scheduleHide();});
+ $('parts-list').querySelectorAll('[data-part]').forEach(card=>{card.onmouseenter=()=>showPartTooltip(card);card.onmouseleave=event=>{if(!partTooltip.contains(event.relatedTarget))partTooltip.scheduleHide();};card.onfocus=()=>requestAnimationFrame(()=>{if(card.isConnected&&document.activeElement===card)showPartTooltip(card);});card.onblur=()=>partTooltip.scheduleHide();});
  updateActions();refreshPartComparisons();
  $('parts-list').scrollTop=previousScroll;  // After the stat lines are painted: they change the card heights.
 }
-// Keep and Exclude leave the old card for the new one: the pressed card stays where it is and the cards below move down.
-// Where the list cannot scroll up that far, space above the first card makes up the rest until a second press can no longer equip.
-let closeSpaceTimer,closingSpace;
+// Keep and Exclude leave the old card for the new one: the list scrolls so the pressed card stays where it is and the cards
+// below move down. Near the top there is nothing to scroll back, so the card moves up instead of leaving a gap above the list.
 function renderPartsInPlace(id){
  const list=$('parts-list'),top=()=>[...list.children].find(card=>card.dataset.part===id)?.getBoundingClientRect().top;
- const before=top();clearTimeout(closeSpaceTimer);closingSpace?.cancel();renderParts();const after=top();
+ const before=top();renderParts();const after=top();
  if(before===undefined||after===undefined)return;
- const wanted=list.scrollTop+after-before;
- if(wanted<0){list.style.paddingTop=`${-wanted}px`;closeSpaceTimer=setTimeout(closeSpace,DOUBLE_PRESS_MS);}
- list.scrollTop=Math.max(0,wanted);
-}
-function closeSpace(){
- const list=$('parts-list'),left=(parseFloat(list.style.paddingTop)||0)-list.scrollTop;
- if(!list.style.paddingTop)return;
- list.style.paddingTop='';list.scrollTop=Math.max(0,-left);
- if(left>0&&!matchMedia('(prefers-reduced-motion:reduce)').matches)closingSpace=list.animate([{paddingTop:`${left}px`},{paddingTop:'0px'}],{duration:150,easing:'ease-out'});
+ list.scrollTop+=after-before;
+ // Near the bottom, Equip and Cancel shorten the list: bring the pressed card's Keep and Exclude back into view.
+ list.scrollTop+=Math.max(0,partActions.getBoundingClientRect().bottom-list.getBoundingClientRect().bottom);
 }
 const partActions=$('part-actions');
 const partCard=(id,slot,{label=name(id),selected=false,equipped=false,changes=`<span class="part-changes" data-part-changes="${esc(id)}">${esc(t('Comparing stats…'))}</span>`}={})=>
  `<button type="button" class="part-card ${equipped?'equipped':''} ${forbiddenParts.has(id)?'excluded':''} ${selected?'selected':''}" data-part="${esc(id)}" aria-pressed="${selected}">${portrait(id,sockets[slot.socketId]??'Component',slot.socketId)}<span class="part-copy"><span class="part-name">${esc(label)}</span>${changes}<small><span>${esc(costText(id))}</span><b class="part-excluded">${esc(t('Excluded'))}</b>${equipped?`<b>${esc(t('Equipped'))}</b>`:''}</small></span></button>`;
-// A second press in the same place equips. The list may have moved under the pointer since the first one (Keep and Exclude
-// sit under the selected card), so the press counts for the card that was pressed first.
-const DOUBLE_PRESS_MS=450;
-let lastPress={id:null,at:-Infinity,x:0,y:0};
-function pressCard(card,event){
- const now=performance.now(),again=event.detail>0&&now-lastPress.at<DOUBLE_PRESS_MS&&Math.hypot(event.clientX-lastPress.x,event.clientY-lastPress.y)<6;
- const id=again?lastPress.id:card.dataset.part;
- lastPress={id,at:again?-Infinity:now,x:event.clientX,y:event.clientY};
- previewPart(id,again);
-}
+// A second press in the same place equips the part pressed first, whatever has moved under the pointer since (Keep, Exclude,
+// Cancel). It counts as it goes down: a greyed-out button, or a list redrawn before the release, would give no click.
+let lastPress={id:null,at:-Infinity,x:0,y:0},equippedByPress=false;
+document.addEventListener('pointerdown',event=>{
+ const {id,at,x,y}=lastPress;
+ equippedByPress=event.button===0&&performance.now()-at<450&&Math.hypot(event.clientX-x,event.clientY-y)<6;
+ if(!equippedByPress)return;
+ lastPress.at=-Infinity;
+ if(state.preview?.id===id)equipPreview();else previewPart(id,true);
+},true);
+document.addEventListener('click',event=>{
+ if(equippedByPress&&event.detail>0){equippedByPress=false;event.preventDefault();event.stopPropagation();return;}
+ const card=event.target.closest('#parts-list [data-part]');if(!card)return;
+ lastPress={id:card.dataset.part,at:event.detail>0?performance.now():-Infinity,x:event.clientX,y:event.clientY};
+ previewPart(card.dataset.part);
+},true);
 const comparisonCache=new Map();
 const partTooltip=createPopover({id:'part-tooltip',className:'part-tooltip',width:400,placement:'side'});
 const comparisonKey=()=>JSON.stringify({...request(),compare_slot:state.slot});

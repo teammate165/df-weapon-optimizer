@@ -17,7 +17,6 @@ Known gaps left by finished items:
 
 ## UI and workflow
 
-- [ ] **No gap above the attachment list** (step 1; user, 2027-01-01): "we would never need to make a gap at the top, just push the list down". To keep a pressed part in place when Keep and Exclude appear, `app.js` pads the top of `#parts-list` and closes it 450 ms later (`closeSpace`, commits b74acd2 and fe4a264); the user saw that gap linger (2026-12-30). Done when a press never adds space at the top, the items below move down, and a double press still equips.
 - [ ] **Review All-Round's "no steady enough build" message** (user, 2026-12-30; `id="all-round-result"` in `builder/results.js`), now also shown for the Bizon in Detonation. Is it easy to see and understand, and right when the climb limit is the reason? Done when the user has approved it in all three languages.
 - [ ] **Leaderboard button** (user, 2026-12-29): rank every gun by one unusual target, such as [felt recoil](docs/research/2026-12-24-weapon-recoil-ceiling.md), [hip spread](docs/research/2026-12-12-lowest-max-hip-spread.md) or [sprint to fire](docs/research/2026-12-27-sprint-to-fire.md). Done when a script builds the lists under the current scoring, each names mode, version and *certified* or *Best found*, and a click opens that build.
 - [ ] **Make the site workflow more intuitive** (user, 2026-12-28; live since 2026-12-29). Left: a speaker's review of the Vietnamese and Chinese page texts (59 items have no client name in them); check in game that tier colours match.
@@ -47,6 +46,7 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
+- [x] **No gap above the attachment list** (user; 2027-01-02, not released): a press never adds space at the top, a part pressed at the bottom stays in view, and a double press or tap equips whatever moves under the pointer.
 - [x] **Simulated test player** (user; 2027-01-02): judges worse than the score alone (11 wrong of 41, the score 8), so no place in the score. [Evidence](docs/research/2027-01-02-simulated-test-player.md#tool)
 - [x] **Does the score count climb too little?** (2027-01-02): no weight fixes the AK-12 and M7 pairs without breaking others; today's stay. [Grid](docs/optimization/recoil_generator.md#climb-weight-2027-01-02)
 - [x] **Price fetching improved** (user; live 2027-01-01): no method beats the stream; seven groups, a 50 s wait and a price every 15 minutes make 32% fewer calls. [Comparison](docs/mechanics/catalog_sync_and_prices.md#price-fetching-compared-2027-01-02)

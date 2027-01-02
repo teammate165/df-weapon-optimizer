@@ -50,37 +50,75 @@ const tileLayout = () => {
     }
     checks.push('desktop/laptop/tablet socket rails reachable without overlap');
 
-    // Keep and Exclude push the cards below down; the pressed part stays under the pointer.
+    // Keep and Exclude push the cards below down; the pressed part stays under the pointer, except at the top, where no gap may open.
     const scrolled = await browser.newPage({viewport: {width: 1440, height: 900}});
     await scrolled.goto(url, {waitUntil: 'domcontentloaded'}); await ready(scrolled);
     await scrolled.click('#builder-tab');
     await scrolled.click('[data-slot="3"]');
     await scrolled.waitForFunction(() => document.querySelector('#parts-list [data-part]') && !document.querySelector('#parts-list').textContent.includes('Comparing stats'));
     const list = scrolled.locator('#parts-list');
-    // Measured in the page the moment the press shows: the space above the list closes soon after.
-    const pressStays = async (id, where) => {
-      const [before, after] = await list.evaluate((el, id) => new Promise(done => {
+    const press = async (id, where) => {
+      const [before, after, gap] = await list.evaluate((el, id) => new Promise(done => {
         const card = () => el.querySelector(`[data-part="${id}"]`), before = card().getBoundingClientRect().top;
         const look = () => card().matches('.selected') && card().nextElementSibling.id === 'part-actions'
-          ? done([before, card().getBoundingClientRect().top]) : requestAnimationFrame(look);
+          ? done([before, card().getBoundingClientRect().top, parseFloat(getComputedStyle(el).paddingTop)]) : requestAnimationFrame(look);
         card().click(); look();
       }), id);
-      assert(Math.abs(after - before) <= 1, `${where}: the pressed part moved from ${before} to ${after}`);
+      assert.equal(gap, 0, `${where}: a gap opened above the list`);
+      return after - before;
     };
-    const spaceAbove = () => list.evaluate(el => parseFloat(getComputedStyle(el).paddingTop));
     const ids = await list.evaluate(el => [...el.querySelectorAll('[data-part]')].map(card => card.dataset.part));
-    // At the top of the list there is nothing to scroll back: down twice, then up to the equipped part.
-    await pressStays(ids[1], 'top of the list'); await pressStays(ids[3], 'top of the list, again'); await pressStays(ids[0], 'back to the equipped part');
-    await pressStays(ids[2], 'top of the list, third');
-    assert(await spaceAbove() > 0, 'space above the list holds the pressed part');
-    await scrolled.waitForTimeout(900);
-    assert.equal(await spaceAbove(), 0, 'the space above the list closes by itself');
+    for (const n of [1, 3, 0, 2]) assert(await press(ids[n], `top of the list, part ${n}`) <= 1, `part ${n} moved down`);
+    // The second press of a double press equips the pressed part, also when Keep and Exclude have moved under the pointer.
+    await press(ids[0], 'back to the equipped part');
+    const landedOn = await list.evaluate((el, id) => new Promise(done => {
+      const card = () => el.querySelector(`[data-part="${id}"]`), box = card().getBoundingClientRect();
+      const at = {clientX: box.left + 30, clientY: box.bottom - 8, detail: 1, bubbles: true, cancelable: true};
+      const click = () => { const hit = document.elementFromPoint(at.clientX, at.clientY); hit.dispatchEvent(new PointerEvent('pointerdown', at)); hit.dispatchEvent(new MouseEvent('click', at)); return hit.closest('button')?.id; };
+      const look = () => card().matches('.selected') ? done(click()) : requestAnimationFrame(look);
+      click(); look();
+    }), ids[2]);
+    assert.equal(landedOn, 'keep-slot', 'the second press lands on Keep');
+    await scrolled.waitForSelector(`#parts-list [data-part="${ids[2]}"].equipped`);
+    assert.equal(await scrolled.getAttribute('#keep-slot', 'aria-pressed'), 'false', 'a double press does not keep the slot');
     await list.evaluate(el => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2); });
     const midPart = await list.evaluate(el => [...el.querySelectorAll('[data-part]')]
       .find(card => card.getBoundingClientRect().top > el.getBoundingClientRect().top + 100).dataset.part);
-    await pressStays(midPart, 'middle of the list');
+    const moved = await press(midPart, 'middle of the list');
+    assert(Math.abs(moved) <= 1, `middle of the list: the pressed part moved by ${moved}`);
+    // The last part: Equip and Cancel shorten the list, which must not hide the part, its Keep and Exclude, or the second press.
+    const last = ids.at(-1), toEnd = () => list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    // Pauses between the presses: none (Equip is still greyed out), short, long. The second is held while the list redraws.
+    for (const [fromBottom, pause, hold] of [[68, 0, 0], [40, 0, 0], [8, 0, 0], [68, 120, 0], [40, 120, 0], [8, 250, 0], [40, 0, 400]]) {
+      await toEnd();
+      const box = await scrolled.locator(`#parts-list [data-part="${last}"]`).boundingBox(), at = [box.x + 40, box.y + box.height - fromBottom];
+      await scrolled.mouse.click(...at);
+      await scrolled.waitForSelector(`[data-part="${last}"].selected + #part-actions`);
+      const hidden = await list.evaluate(el => document.querySelector('#part-actions').getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+      assert(hidden <= 1, `the last part's Keep and Exclude are ${hidden}px below the list`);
+      await scrolled.click('#cancel-preview');
+      await scrolled.waitForTimeout(500);
+      await toEnd();
+      await scrolled.mouse.click(...at); await scrolled.waitForTimeout(pause);
+      await scrolled.mouse.down({clickCount: 2}); await scrolled.waitForTimeout(hold); await scrolled.mouse.up({clickCount: 2});
+      await scrolled.waitForSelector(`#parts-list [data-part="${last}"].equipped`, {timeout: 5000});
+      await scrolled.dblclick(`#parts-list [data-part="${ids[2]}"]`);
+      await scrolled.waitForSelector(`#parts-list [data-part="${ids[2]}"].equipped`);
+      await scrolled.waitForTimeout(500);
+    }
     await scrolled.close();
-    checks.push('a pressed part stays where it is');
+    const phone = await browser.newPage({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true});
+    phone.on('pageerror', e => errors.push(e.message));
+    await phone.goto(url, {waitUntil: 'domcontentloaded'}); await ready(phone);
+    await phone.click('#builder-tab'); await phone.click('[data-pane=weapon]'); await phone.click('[data-slot="3"]');
+    await phone.click('.mobile-nav [data-pane=parts]');
+    const tapped = phone.locator('#parts-list [data-part]:not(.equipped)').last(), part = await tapped.getAttribute('data-part');
+    await tapped.scrollIntoViewIfNeeded();
+    const spot = await tapped.boundingBox(), tap = () => phone.touchscreen.tap(spot.x + 40, spot.y + spot.height / 2);
+    await tap(); await phone.waitForTimeout(120); await tap();
+    await phone.waitForSelector(`#parts-list [data-part="${part}"].equipped`, {timeout: 5000});
+    await phone.close();
+    checks.push('a pressed part stays where it is, no gap above the list, a double press equips');
 
     const mobile = await browser.newPage({viewport: {width: 390, height: 844}});
     mobile.on('pageerror', e => errors.push(e.message));
