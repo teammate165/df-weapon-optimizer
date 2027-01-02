@@ -46,7 +46,7 @@ Validation: `python -m unittest discover -s tests -p test_recoil_generator.py`.
 
 Lowest Recoil uses the shared lexicographic comparator:
 
-1. Minimize the ADS-only perceived recoil loss (pattern, camera shake and kick, 65/25/10 by default since 2026-12-30; see [Perceived recoil score](#perceived-recoil-score-2026-12-21)).
+1. Minimize the ADS-only perceived recoil loss (pattern, camera shake and kick, 60/25/15 by default, [again since 2027-01-02](#back-to-60-25-15-2027-01-02); see [Perceived recoil score](#perceived-recoil-score-2026-12-21)).
 2. Among equal recoil results (within `1e-12` relative tolerance), minimize `50 * (ADS_seconds / default_ADS_seconds + sprint_to_fire_seconds / default_sprint_to_fire_seconds)`.
 3. Among equal objective vectors, prefer lower cost.
 
@@ -299,7 +299,18 @@ For a full-auto chart pattern:
 - **Total limit 38%, not 37%** (user, 2026-12-30): at 37% the M14 needs 531 ms to aim (Holographic Sight), at 38% 364 ms for the same pattern: "totally usable". QBZ95-1 Max, 600 points: 38% build "good", 39% build (38.8%, camera shake 0.18 to 0.26, 39 ms faster) "usable". From 39% up the Balanced and Min builds mostly get cheaper and rougher, not faster: at 40% Min reads +2.7 points and sideways +8.5% (medians of the changed builds, against 37%).
 - **Solved** (70 weapons, All-Round and Low Recoil Max, Detonation and Operations, sight free, stock fire rate): all certified, replay identical. Against the release before, the Bizon gains Max, Balanced and Min, the Vityaz and VSS Balanced, the RM277 Min and the ASh-12 Max (both modes); the AKM loses Balanced.
 
+## Back to 60/25/15 (2027-01-02)
+
+**The scoring of 2026-12-29 is the default again** (user: it was tested far more and was a good stopping point; the newer one lets sideways wobble creep back in and needs more work). Pattern 60, shake 25, kick 15; `P_ref = 45.70036596159056`, `K_ref² = 4.0001`; the steady upward kick is kick again, fast fire has its penalty again, and All-Round allows 35% of a stock AKM's felt recoil, steadiness down to 28%, with no upward limit. Stamp `perceived-v7`. On 670 builds the score equals the 2026-12-29 code's bit for bit.
+
+- **Why the newer one lets wobble in:** the sideways weight is 8 in both, but counting the steady kick as climb raised `P_ref` from 45.7 to 56.2. At 65 against 60 points a unit of sideways recoil weighs 15% less (`√0.65·8/56.15` against `√0.6·8/45.70`), and All-Round's limit went from 35% to 38%.
+- **Solved side by side** (12 guns, All-Round, Operations with Auto budget and Detonation, all certified): 39 of 70 builds have less sideways recoil with the old scoring, 20 more. AK-12 Detonation Max 1.20 to 0.79, CAR-15 1.53 to 0.94, PTR-32 1.77 to 1.57. 21% fewer nodes.
+- **What comes back:** more climb on the guns the newer scoring was made for. Upward push per shot, K437 Detonation Balanced 0.71 to 0.90, AN-94 0.77 to 0.88, SCAR-H 0.72 to 0.81.
+- **The newer scoring** (`perceived-v9`, the sections above and [the upward limit](#upward-limit-2026-12-30)) stays on branch `score-v9-climb`. The solver still reads `v.climb`, which no preset sends.
+
 ## Upward limit (2026-12-30)
+
+Not in use since [2027-01-02](#back-to-60-25-15-2027-01-02).
 
 **All-Round refuses a full-auto build that climbs faster than the player can react:** each of the first 20 shots may push the aim up by at most 0.78 units at 600 RPM ([why 20](#sideways-8-kick-10-2026-12-30); `upwardJump`: the 20-shot climb / 20 plus the steady upward kick; stock AKM 1.17), scaled by (600 / the gun's RPM)^0.1 ([code](../../tools/all_round.mjs) `jumpLimit`): 0.80 at 480, 0.76 at 780, 0.75 at 880. The numbers below are from the first limit: 0.83 over 12 shots, power 0.2. One total cannot catch bounce: the K437 Balanced at 38.1% felt recoil is "annoying" because little sideways recoil and shake pull its total down. The felt recoil score, which every preset uses, only ranks; All-Round is the one preset that decides what is good enough (user approved the exception, 2026-12-30).
 
