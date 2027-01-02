@@ -65,3 +65,11 @@ for (const extra of [{allRound: true}, {quick: true}, {}]) {
   assert.deepEqual([stopped.results[0].label, stopped.results[0].status, stopped.exit], ['Max', 'certified', 2]);
   assert.equal(stopped.auto_note, 'The search ended before every build was found.');
 }
+// Twin layouts share what their tunings cost, so `split_sliders` must too: it got 100 tests each time here, and the proof took 5.5 million bounds.
+{
+  const fixed = [{slotPath: '2', itemId: '13020000512'}]; // G3 Platform Marksman Barrel Combo
+  const out = await solve('G3 Battle Rifle', {config: fixed, fixed, forbidden_item_ids: ['13130000169']}, {allRound: true, auto: true, threads: 1});
+  console.log(`G3 twins: ${out.stats.tune_bounds} tuning bounds, ${out.stats.elapsed_ms} ms`);
+  assert.equal(out.exit, 0);
+  assert(out.stats.tune_bounds < 1e6, `G3 twins: ${out.stats.tune_bounds} tuning bounds`);
+}

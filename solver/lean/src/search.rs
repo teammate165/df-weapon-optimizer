@@ -41,7 +41,7 @@ fn test_delay() -> Option<Duration> {
 /// Tries of `complete`.
 const STEPS: u32 = 256;
 /// Tuning bounds spent on a core per test of `Priced::split`: it costs little where it does not help (S12K).
-const SPLIT_SHARE: u64 = 80;
+const SPLIT_SHARE: u64 = 10;
 
 /// A question that is not done after this long gets the other threads.
 const ALONE: Duration = Duration::from_millis(2);
@@ -937,7 +937,7 @@ impl<'a> Search<'a> {
                     empty = self.refutes(n.cost, &mut n.ban.to_vec(), priced::TUNING);
                 }
                 if let Some(bounds) = again.filter(|_| self.trade() && !empty) {
-                    empty = part("slider split", || self.split_sliders(n, bounds / SPLIT_SHARE), |yes| *yes);
+                    empty = part("slider split", || self.split_sliders(n, bounds.max(spent) / SPLIT_SHARE), |yes| *yes);
                 }
                 if self.done {
                     return true; // Its first build was found: the node stays open.

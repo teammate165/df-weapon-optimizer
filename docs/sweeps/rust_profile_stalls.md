@@ -643,3 +643,22 @@ CAR-15's Max is no slower than before. The extra time is Balanced: several price
 **Kept caught:** `another_threads_row_drops_no_branch` (`search.rs`, run by `verify_rust.mjs`) hands a search another thread's row and a worse branch; it fails with either half of the fix taken out.
 
 **Reach:** native runs with several threads. One thread takes up nobody else's rows, and dropped none in 20 runs, so the site was never affected.
+
+## 2027-01-02: one allowance for twin layouts, not for their slider split (fixed)
+
+**Report:** Auto budget on the G3 with its Platform Marksman Barrel Combo took 30 s, 29 s of it in one goal question with 28 nodes and 5.5 million tuning bounds.
+
+**Cause:** five layouts of the same parts, one rail part on another slot, lie at the edge of the goal. Such twins share what their tunings have spent (`classes`), so each got four times the last one's budget. `split_sliders`, tried first, read only the layout's own first 8,000 bounds: 100 tests every time, spent with about 10 pieces left.
+
+**Not the cause:** the goal asked. Every goal between the two that got stuck took 5 to 10 million bounds.
+
+**Fix:** the split reads the shared amount too, and `SPLIT_SHARE` went from 80 to 10 bounds a test. No rule changed, only how long a sound test may run.
+
+| | Before | After |
+|---|---:|---:|
+| G3 combo, tuning bounds | 5,558,837 | 110,367 |
+| G3 combo, one thread | 30.4 s | 7.1 s |
+| 128 Auto budget questions, G cycles | 715.6 | 663.9 |
+| 253 All-Round questions with a budget, G cycles against the live solver | 661.6 | 661.3 |
+
+**Kept caught:** the G3 check in `tests/auto_budget.mjs`.
