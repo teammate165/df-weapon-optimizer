@@ -1772,7 +1772,7 @@ Operations returns Max and up to two alternates (`Stage::Top` in `search.rs`, `d
 **No claim from finding builds.** A tuning that runs out of budget offers its best row by its own slider positions (`TuneStats::own_tie`), scored exactly. `leap`, `improve`, `lean` and `polish` only offer builds, and each is scored exactly. A round that finds nothing proves nothing.
 
 **Tie-break.** With best trade `T` (proven to 1%) and slack `s = 1.03 / 1.01`, it asks for a build with 1% less felt recoil than the last one found, until there is none. Each cap either holds a build with `g ≤ s·T`, or a search with precision 1.002 proves there is none below `s·T / 1.002`.
-- *Claim when `steadiest` is true:* no build whose felt recoil is over 1% lower trades within the slack less 0.2%, unless the build is already at the floor (30% of a stock AKM, 44% of own stock).
+- *Claim when `steadiest` is true:* no build whose felt recoil is over 1% lower trades within the slack less 0.2%, unless the build is already at the floor (28% of a stock AKM, 44% of own stock).
 - Each question runs until it is answered or the time is up; which caps are tried never changes what is claimed.
 
 **One tree** (`search::Tree`, `trade_search`, 2026-12-28). A trade asks many questions "is there a build with recoil within cap `c` and goal below cutoff `k`?". All of them share one list of branches. A branch is a decided prefix, less the choices of its next slot that other branches hold (`Node::elsewhere`). It is open, or closed under the question `(c, k)` that closed it.

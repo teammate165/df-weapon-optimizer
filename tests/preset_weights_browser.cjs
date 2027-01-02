@@ -29,30 +29,30 @@ const fs=require('node:fs/promises');
   await page.locator('#optimizer-weights summary').click();
   assert.match(await page.locator('#optimizer-weights').innerText(),/^Kick$/m);
   assert.doesNotMatch(await page.locator('body').innerText(),/Gun Stability/);
-  // Weights in display order pattern, kick, camera; Lowest Recoil defaults to perceived recoil 65/10/25 (2026-12-30).
+  // Weights in display order pattern, kick, camera; Lowest Recoil defaults to perceived recoil 60/15/25 (2026-12-21).
   assert.match(await page.locator('#optimizer-weights').innerText(),/^Camera Shake$/m);
-  assert.deepEqual(await values(),[65,10,25]);
+  assert.deepEqual(await values(),[60,15,25]);
   await slider('pattern').press('ArrowRight');
-  assert.deepEqual(await values(),[66,10,24]);
-  assert.equal(await number('pattern').inputValue(),'66');
+  assert.deepEqual(await values(),[61,15,24]);
+  assert.equal(await number('pattern').inputValue(),'61');
   await number('pattern').fill('');
   assert(await page.locator('#generate').isDisabled());
   await number('pattern').fill('101');
   assert(await page.locator('#generate').isDisabled());
   await number('pattern').fill('38');
   assert.equal(await slider('pattern').inputValue(),'38');
-  assert.deepEqual(await values(),[38,18,44]);
+  assert.deepEqual(await values(),[38,23,39]);
   assert(await page.locator('#generate').isEnabled());
   // Highest Agility was removed (2026-12-21): Lowest Recoil is the only weighted preset.
   assert.equal(await page.locator('[data-goal="agility"]').count(),0);
   await page.click('#reset-optimizer-weights');
-  assert.deepEqual(await values(),[65,10,25]);
+  assert.deepEqual(await values(),[60,15,25]);
   await number('pattern').fill('100');
   assert.deepEqual(await values(),[100,0,0]);
   await slider('pattern').press('ArrowLeft');
   assert.deepEqual(await values(),[99,0,1]);
   await number('pattern').fill('0');
-  assert.deepEqual(await values(),[0,29,71]);
+  assert.deepEqual(await values(),[0,37,63]);
   await number('camera').fill('50');
   assert.deepEqual(await values(),[0,50,50]);
   await page.click('#reset-optimizer-weights');

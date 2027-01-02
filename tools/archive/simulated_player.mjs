@@ -1,9 +1,9 @@
 // A simulated player who controls recoil as the user does, as a second opinion on the felt recoil score: which pairs of builds
 // still need a play test, and which don't (docs/research/2027-01-02-simulated-test-player.md#tool).
 //
-//   node tools/simulated_player.mjs <pairs.json> [--data <export>/data]    # pairs of tools/find_test_pair.mjs --out
-//   node tools/simulated_player.mjs <builds.json>                          # tools/solve_at.mjs --out: every two builds of a weapon and mode
-//   node tools/simulated_player.mjs --played                               # the rule against every pair the user has played
+//   node tools/archive/simulated_player.mjs <pairs.json> [--data <export>/data]    # pairs of tools/find_test_pair.mjs --out
+//   node tools/archive/simulated_player.mjs <builds.json>                          # tools/solve_at.mjs --out: every two builds of a weapon and mode
+//   node tools/archive/simulated_player.mjs --played                               # the rule against every pair the user has played
 //   [--seeds 300] [--out <json>]
 //
 // Each build fires 20 shots, --seeds times with the same random draws for both builds of a pair. `miss` is the mean distance
@@ -16,10 +16,10 @@ import {availableParallelism} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Worker, isMainThread, parentPort, workerData} from 'node:worker_threads';
-import {defaultRecoilWeights as weights} from '../builder/optimizer_weights.mjs';
-import {presets} from './optimizer_presets.mjs';
-import {DEFAULT_DATA, fail, loadRuntime, loadWeapon, parseFlags, readJson, REPO} from './proof_cli.mjs';
-import {recoveryFactor, sourceChartCoefficients, timedRecoil} from './timed_recoil.mjs';
+import {defaultRecoilWeights as weights} from '../../builder/optimizer_weights.mjs';
+import {presets} from '../optimizer_presets.mjs';
+import {DEFAULT_DATA, fail, loadRuntime, loadWeapon, parseFlags, readJson, REPO} from '../proof_cli.mjs';
+import {recoveryFactor, sourceChartCoefficients, timedRecoil} from '../timed_recoil.mjs';
 
 const SHOTS = 20;
 // The user's control, from their M7 recordings of 2027-01-02: share of the average recoil cancelled, how late and over how
@@ -53,7 +53,7 @@ export function evaluateCurve(keys, time) {
   return 0;
 }
 
-const kickCurves = JSON.parse(readFileSync(new URL('../data/client_kick_curves.json', import.meta.url), 'utf8'));
+const kickCurves = JSON.parse(readFileSync(new URL('./client_kick_curves.json', import.meta.url), 'utf8'));
 
 /** What a build does to the aim: shot times, recoil per shot with its random range, kick ranges with their curves, and its
  * felt recoil score. `skip`: why it can't be simulated. */
@@ -172,7 +172,7 @@ export async function judge(jobs, {data = DEFAULT_DATA, seeds = 300, threads = M
 
 if (!isMainThread && workerData?.simulatedPlayer) parentPort.postMessage(await work(workerData));
 else if (isMainThread && process.argv[1] === fileURLToPath(import.meta.url)) {
-  const usage = 'node tools/simulated_player.mjs <find_test_pair or solve_at --out json> | --played  [--data <export>/data] [--seeds 300] [--out <json>]';
+  const usage = 'node tools/archive/simulated_player.mjs <find_test_pair or solve_at --out json> | --played  [--data <export>/data] [--seeds 300] [--out <json>]';
   const {flags, positional} = parseFlags(process.argv.slice(2), {usage, booleans: ['played'], defaults: {data: DEFAULT_DATA, seeds: '300', out: undefined}});
   if (Boolean(flags.played) === (positional.length > 0) || positional.length > 1 || !(Number(flags.seeds) >= 1)) fail('Name one result file, or --played', usage);
   let pairs = flags.played ? readJson(join(REPO, 'data/play_tests.json')).pairs : readJson(positional[0]);

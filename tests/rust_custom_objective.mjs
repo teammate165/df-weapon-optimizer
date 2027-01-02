@@ -102,7 +102,7 @@ if (zero) {
 {
   const AKM = '18010000006', perceived = {stat: 'perceivedRecoil', direction: 'lower'};
   await assert.rejects(solve(AKM, 'sol', custom([{stat: 'perceivedRecoil', direction: 'higher'}])), /perceivedRecoil can only be lowered/);
-  const recoil = await solve(AKM, 'sol', {}, {weights: {pattern: 65, camera: 25, kick: 10}});
+  const recoil = await solve(AKM, 'sol', {}, {weights: {pattern: 60, camera: 25, kick: 15}});
   assert.equal(recoil.exit, 0, 'AKM Lowest Recoil not certified');
   const alone = await solve(AKM, 'sol', custom([perceived]));
   assert.equal(alone.exit, 0, 'AKM perceived recoil entry not certified');

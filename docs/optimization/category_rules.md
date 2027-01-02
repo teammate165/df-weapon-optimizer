@@ -87,7 +87,7 @@ All-Round returns up to three builds in total: Max and two alternates (user, 202
 - Weapons that fall back to Low Recoil keep its alternates.
 - **Numbers** (site engine, 30 s, one thread, 121 cases, four at once): every result certified; total 328 s, worst 20.2 s (SVCH with a barrel kit), against 129 s and 7.3 s for Max alone and 432 s and 25.3 s with one solver call per result. Of the 86 cases with an All-Round build, 71 show three builds, 5 two and 10 one.
 
-**What the 3% means** (user, 2026-12-29): the best trade is proven to 1%. The build shown is within 3% of it: the steadiest of those that trade within 2% of the best one found, down to 30% of a stock AKM's felt recoil (44% of own stock). The page says this under the certificate, and says "found so far" when the tie-break is open.
+**What the 3% means** (user, 2026-12-29): the best trade is proven to 1%. The build shown is within 3% of it: the steadiest of those that trade within 2% of the best one found, down to 28% of a stock AKM's felt recoil (44% of own stock). The page says this under the certificate, and says "found so far" when the tie-break is open.
 
 ## Standard for new presets (user, 2026-12-29)
 

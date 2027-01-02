@@ -1,8 +1,7 @@
 // All-Round (tools/all_round.mjs): the trade, each recoil limit, the Low Recoil fallback and the weapons it leaves out.
 //   node tests/all_round.mjs --data <export>/data
 import assert from 'node:assert/strict';
-import {ALL_ROUND_PRECISION, allRoundTries, jumpLimit, STEADY_LEVELS} from '../tools/all_round.mjs';
-import {presets} from '../tools/optimizer_presets.mjs';
+import {ALL_ROUND_PRECISION, STEADY_LEVELS} from '../tools/all_round.mjs';
 import {detailedStatValues} from '../tools/detailed_stat_values.mjs';
 import {DEFAULT_DATA, loadRuntime, loadWeapon, parseFlags, readJson} from '../tools/proof_cli.mjs';
 import {QUICK_SWAY} from '../tools/quick_build.mjs';
@@ -16,19 +15,9 @@ const {modules} = await loadRuntime(), {weapons, names} = readJson(`${data}/cata
 const id = name => weapons.find(w => w.name.startsWith(name)).id;
 const solve = (name, extra = {}, request = {}) => solveRust({weapon: id(name), mode, weights, data, seconds: 60, threads: 8, request: {budget: 1e9, ...request}, ...extra});
 const level = out => out.all_round.level;
-// The climb limit takes the fire rate of the locked parts: the CI-19 fires at 706 RPM, with this gas block at 759.
-{
-  const {pack} = loadWeapon(data, '18010000038'), resolve = config => modules.curves.o(pack, config, mode);
-  const scorer = presets.recoil.create({pack, ...modules, mode, request: {mode, weights}, resolve});
-  const limit = fixed => allRoundTries({pack, mode, scorer, solverRequest: {}, modules, fixed})[0].limits.upwardJump;
-  const block = [{slotPath: '2/47', itemId: '13390000002'}];
-  assert.equal(limit([]), jumpLimit(scorer.baseline.string_ms));
-  assert.equal(limit(block), jumpLimit(scorer.raw(resolve(block), {}).string_ms));
-  assert(limit(block) < limit([]), 'a faster gun gets a lower climb limit');
-}
 // The site's search leaves this part out by default.
 const noSilent = {forbidden_item_ids: Object.keys(names).filter(key => names[key] === 'Silent Suppressor')};
-for (const [name, base, level] of [['MP5', 'AKM', 0.38], ['Desert Eagle', 'own', 0.55]]) {
+for (const [name, base, level] of [['MP5', 'AKM', 0.35], ['Desert Eagle', 'own', 0.55]]) {
   const out = await solve(name, {allRound: true}, noSilent), [row] = out.results;
   assert.equal(out.exit, 0, name);
   assert.deepEqual([out.all_round.base, out.all_round.level, out.results.length], [base, level, name === 'MP5' ? 3 : 1], name);
@@ -110,7 +99,7 @@ await Promise.all(['MP5', 'AKM', 'Vector'].map(async name => {
   assert.deepEqual([out.exit, out.replay_ok, out.all_round.steadiest], [0, true, true]);
   assert(min.cost < balanced.cost && balanced.cost < max.cost);
   const cheaper = await ask(min.cost - 20, {request: {max_only: true, stat_limits: {...QUICK_SWAY, adsSpeed: out.all_round.moveGoal, snapPace: 100}}});
-  assert(!cheaper.results.length || cheaper.results[0].loss > max.loss * (0.38 / max.felt) ** 2, 'a cheaper build meets the limits');
+  assert(!cheaper.results.length || cheaper.results[0].loss > max.loss * (0.35 / max.felt) ** 2, 'a cheaper build meets the limits');
   // Picks give up at most 3% of the trade, so each may be that far from the value the solver compared.
   const first = goal(min);
   assert(first / Math.sqrt(min.loss) <= 100, 'Min is slower than the stock weapon');

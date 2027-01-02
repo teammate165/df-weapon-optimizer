@@ -13,7 +13,7 @@ A **verdict** is what the user felt on a certified build. Every change is a **va
 2. **Find the cause.** For "what holds this gun back", relax one limit at a time with `tools/solve_at.mjs` (`--recoil 37,38,40`, `--limits`, `--budget`). For a verdict against the score, compare the builds' stats beside the rated builds nearest the line. Done when one constant is named, with the number that shows it.
 3. **Measure variants on every gun**, neighbours included, in one command:
    ```powershell
-   node tools/score_impact.mjs '39=tools/all_round.mjs::AKM: [0.38]::AKM: [0.39]' '40=tools/all_round.mjs::AKM: [0.38]::AKM: [0.40]'
+   node tools/score_impact.mjs '36=tools/all_round.mjs::AKM: [0.35]::AKM: [0.36]' '37=tools/all_round.mjs::AKM: [0.35]::AKM: [0.37]'
    ```
    It prints play tests won and lost, builds gained and lost, and how each tier moved. About a minute per variant, one more for the current tree. Weights also live in `solver/lean/src/chart.rs` and `PERCEIVED_REFERENCE`: put every edit in the one variant (`&&`).
    A limit goes in the gap between the highest fine build and the gentlest bad one. State both numbers: a gap under 2% is a coin toss, and the user should hear so.

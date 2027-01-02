@@ -150,7 +150,7 @@ async function run() {
       await page.evaluate(() => document.querySelector('#auto-budget').click());
       const out = await runSearch(page, {seconds: 60});  // the page's default goal
       assert.match(out.context, /Certified: within 3% of the best trade/);
-      assert.match(await page.textContent('#all-round-claim'), /^The best trade itself is proven to within 1%\. This build is within 3% of it: the steadiest of those .*Steadiness counts down to 30% of a stock AKM's felt recoil\.$/);
+      assert.match(await page.textContent('#all-round-claim'), /^The best trade itself is proven to within 1%\. This build is within 3% of it: the steadiest of those .*Steadiness counts down to 28% of a stock AKM's felt recoil\.$/);
       // Operations: two alternates, each with its own claim and its trade against Max's; every label is translated.
       const labels = {en: ['Max', 'Alternate 1', 'Alternate 2'], vi: ['Max', 'Thay thế 1', 'Thay thế 2'], 'zh-Hans': ['最强', '备选 1', '备选 2']};
       const buttons = () => page.$$eval('.result-picker button', all => all.map(b => b.firstChild.textContent));
@@ -173,7 +173,7 @@ async function run() {
         await page.waitForFunction(() => !document.querySelector('#saved-builds-dialog').open);
       }
       await page.click('.result-picker button:nth-child(1)');
-      assert.match(await page.textContent('#all-round-result'), /Felt recoil is [\d.]+% of a stock AKM's \(limit 38%\)/);
+      assert.match(await page.textContent('#all-round-result'), /Felt recoil is [\d.]+% of a stock AKM's \(limit 35%\)/);
       assert.deepEqual(errors, []);
       // A saved All-Round build loads with its goal.
       await page.click('#save-result-build');
@@ -190,7 +190,7 @@ async function run() {
         await page.click(`.result-picker button:has-text("${label}")`);
         assert.match(await page.textContent('.solution-context'), claim);
         assert.match(await page.textContent('#all-round-claim'), why);
-        assert.match(await page.textContent('#all-round-result'), /Felt recoil is [\d.]+% of a stock AKM's \(limit 38%\)/);
+        assert.match(await page.textContent('#all-round-result'), /Felt recoil is [\d.]+% of a stock AKM's \(limit 35%\)/);
       }
       // A bolt action has no recoil limit.
       await selectWeapon(page, '18060000011', 'sol'); // AWM

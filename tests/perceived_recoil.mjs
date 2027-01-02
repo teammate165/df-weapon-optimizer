@@ -1,6 +1,6 @@
 // Lowest Recoil's perceived recoil score (docs/superpowers/specs/2026-12-21-perceived-recoil-score-design.md):
 // pattern, camera shake and kick, each squared against a fixed reference scale (the stock AKM, Operations),
-// weighted 65/25/10 by default; stock scores 100.
+// weighted 60/25/15 by default; stock scores 100.
 //
 //   node tests/perceived_recoil.mjs <export>/data
 import assert from 'node:assert/strict';
@@ -24,13 +24,13 @@ const near = (actual, expected, tolerance, message) =>
 const contextOf = (pack, request) => ({pack, kernel, curves, calculate, mode, request, resolve: config => curves.o(pack, config, mode)});
 
 // The reference scale: frozen literals, never recomputed.
-assert.deepEqual({...PERCEIVED_REFERENCE}, {pattern: 56.150365961590566, shake2: 0.7274450000000001, kick2: 3.2576000000000005, kick2All: 4.0001});
+assert.deepEqual({...PERCEIVED_REFERENCE}, {pattern: 45.70036596159056, shake2: 0.7274450000000001, kick2: 4.0001});
 assert(Object.isFrozen(PERCEIVED_REFERENCE));
 assert.equal(KICK_TO_UNITS2, 0.04);
-assert.deepEqual({...defaultRecoilWeights}, {pattern: 0.65, camera: 0.25, kick: 0.1});
+assert.deepEqual({...defaultRecoilWeights}, {pattern: 0.6, camera: 0.25, kick: 0.15});
 
 // Kick term: squared at every size, like pattern and shake.
-for (const units of [0.4, 0.8, 1.6]) near(kickTerm(units * units / KICK_TO_UNITS2, 4), units * units / 4, 1e-12, `kick term at ${units}`);
+for (const units of [0.4, 0.8, 1.6]) near(kickTerm(units * units / KICK_TO_UNITS2), units * units / 4.0001, 1e-12, `kick term at ${units}`);
 
 // Stock AKM: the reference itself, so its three terms are the default weights.
 const akm = load('18010000006');
@@ -61,7 +61,7 @@ const akm = load('18010000006');
   assert.equal(stock.sudden_drop, 0);
   assert(barrel.sudden_drop > 0);
   near(barrel.pattern, barrel.vertical_excursion * barrel.random_multiplier[1] + 8 * barrel.horizontal_distance * barrel.random_multiplier[0]
-    + 8 * barrel.sudden_drop * barrel.random_multiplier[1] + barrel.steady_climb, 1e-12, 'barrel pattern');
+    + 8 * barrel.sudden_drop * barrel.random_multiplier[1], 1e-12, 'barrel pattern');
   // Loss is 100 · S(build) / S(stock).
   near(recoil.score(barrel), 100 * perceivedSum(barrel, defaultRecoilWeights, scale) / perceivedSum(stock, defaultRecoilWeights, scale),
     1e-12, 'barrel loss');
@@ -95,8 +95,8 @@ for (const [id, name, expect] of [
   }
 }
 
-// Fire rate: slower fire recovers within the pattern, and the kick fades more. CI-19's Rapid Gas Block leaves the pattern as it is, so only the
-// kick it leaves over makes it score worse.
+// Fire rate: firing faster than the recoil push raises the pattern term; slower fire recovers within the pattern. CI-19's Rapid Gas Block leaves the
+// pattern as it is, so only its extra fire rate makes it score worse.
 {
   const pack = load('18010000038'), recoil = presets.recoil.create(contextOf(pack, {}));
   const barrel = {slotPath: '2', itemId: '13020000514'};
@@ -107,7 +107,7 @@ for (const [id, name, expect] of [
   assert(rapid.string_ms < none.string_ms && none.string_ms < stable.string_ms);
   assert(recoil.score(rapid) > recoil.score(none) && recoil.score(none) > recoil.score(stable));
   const only = {pattern: 1, camera: 0, kick: 0}, scale = recoil.solverPlan.perceived;
-  assert.equal(perceivedSum(rapid, only, scale), perceivedSum(none, only, scale));
+  near(perceivedSum(rapid, only, scale) / perceivedSum(none, only, scale), (none.string_ms / rapid.string_ms) ** 2, 1e-12, 'fire-rate factor');
 }
 
 // Kick fade: 1 at stock, without a schedule or fade times; the exponential elsewhere; falling in the 20-shot time.
@@ -136,6 +136,13 @@ for (const [id, name, expect] of [
     for (const ms of [1, 10, 46, 90]) near(recoveryFactor(75 + RECOVERY_DELAY_MS + ms, 75, spring), closed(ms, spring), 1e-6, `recovery ${spring} ${ms} ms`);
     for (let gap = 0; gap < 3000; gap += 7) { const r = recoveryFactor(gap, 75, spring); assert(r >= 0 && r <= 1 && (gap > 77 || r === 1)); }
   }
+}
+
+// PTR-32 fires slower than its recoil push at stock, so aim already recovers there; M4A1's push fills its interval.
+{
+  const at = id => { const r = presets.recoil.create(contextOf(load(id), {})); return r.solverPlan.perceived.stringMs / r.baseline.string_ms; };
+  near(at('18010000024'), 0.075 / 0.0949, 1e-3, 'PTR-32 recovery at stock');
+  near(at('18010000001'), 1, 1e-3, 'M4A1 recovery at stock');
 }
 
 // A zero pattern scale makes the pattern term 0 (not NaN).

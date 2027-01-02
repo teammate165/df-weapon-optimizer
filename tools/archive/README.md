@@ -43,6 +43,10 @@ Merged / exhaustive screening and reductions:
 
 - `anytime_optimizer.mjs`: Anytime bounded top-K search, retired 2026-12-06 (requests without a method run Coordinate passes). Imports resolve to the live `tools/` modules. See `docs/archive/anytime_optimizer.md`.
 
+Simulated player:
+- `simulated_player.mjs`, `client_kick_curves.json`: a player model that says which of two builds is easier to hold, archived 2027-01-02 because the user's blind ratings did not repeat. Run `node tools/archive/simulated_player.mjs --played` (imports the live `tools/` modules). The curves are frozen at the client version in their `source`; commit `5e40ee7` has the version of `tools/import_client_firing_anim.py` that writes them. See `docs/research/2027-01-02-simulated-test-player.md#blind-repeat`.
+- `spray_turn.py`, `spray_ring.py`: how steady the user holds a spray, from a recording: the camera's turn, then the sight ring by template match. They need OpenCV and write to `.scratch/sim-player/clip/`. Same note.
+
 Misc:
 - `audit_horizontal_origin.mjs`, `base_horizontal_spans.mjs`: compatibility entry points that just re-run `tools/horizontal_recoil_reports.mjs`. No dedicated doc.
 - `match_wiki_names.py`: one-off seeding of missing translation names from a wiki. No archive doc (writes `docs/translation/firearms_wiki_matching.md`).

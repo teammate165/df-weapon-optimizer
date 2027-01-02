@@ -53,10 +53,10 @@ class GeneratorTests(unittest.TestCase):
             self.assertAlmostEqual(c['horizontal_distance'], distance)
             mh, mv = c['random_multiplier']  # random recoil (docs/recoil/random_recoil.md#decision-2026-12-20)
             self.assertGreaterEqual(min(mh, mv), 1)
-            self.assertAlmostEqual(c['pattern'], vertical * mv + 8 * distance * mh + c['steady_climb'])
+            self.assertAlmostEqual(c['pattern'], vertical * mv + 8 * distance * mh)
             # Perceived recoil (tools/perceived_recoil.mjs): each term squared against the stock AKM reference scale (the
             # chart pattern model, ADS shake amplitudes), the sum divided by its stock value.
-            reference = {'pattern': 56.150365961590566, 'shake2': 0.7274450000000001, 'kick2': 3.2576000000000005}
+            reference = {'pattern': 45.70036596159056, 'shake2': 0.7274450000000001, 'kick2': 4.0001}
             term = {'pattern': lambda comp: (comp['pattern'] / reference['pattern']) ** 2,
                     'camera': lambda comp: comp['shake2'] / reference['shake2'],
                     'kick': lambda comp: comp['kick'] * 0.04 / reference['kick2']}

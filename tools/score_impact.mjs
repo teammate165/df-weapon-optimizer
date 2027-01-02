@@ -2,7 +2,7 @@
 // stock weapon (Detonation, Operations) with the working tree and with each variant of it, then compares.
 //   node tools/score_impact.mjs '<name>=<file>::<old text>::<new text>[&&<file>::<old>::<new>...]' [more variants]
 //        [--weapon all|<id,...>] [--modes bd,sol] [--jobs 5] [--threads 4] [--binary <solver.exe>] [--out .scratch/score-impact]
-// Example: node tools/score_impact.mjs '39=tools/all_round.mjs::AKM: [0.38]::AKM: [0.39]'
+// Example: node tools/score_impact.mjs '36=tools/all_round.mjs::AKM: [0.35]::AKM: [0.36]'
 // Each variant is a full copy in <out>/<name>, uncommitted work included, so its own tools (solve_at, show_build) run there with
 // --data and --binary. A variant that edits solver/ builds its own solver. Rows: <out>/<name>.json. About a minute per tree.
 import {spawn, spawnSync} from 'node:child_process';

@@ -1,16 +1,16 @@
-// tools/simulated_player.mjs: the client curves, the burst, the skip rule, and the tool on find_test_pair's and solve_at's files.
+// tools/archive/simulated_player.mjs: the client curves, the burst, the skip rule, and the tool on find_test_pair's and solve_at's files.
 //
-//   node tests/simulated_player.mjs <export>/data
+//   node tests/archive/simulated_player.mjs <export>/data
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
-import {loadRuntime, loadWeapon} from '../tools/proof_cli.mjs';
-import {describe, evaluateCurve, secondOpinion, simulate} from '../tools/simulated_player.mjs';
+import {loadRuntime, loadWeapon} from '../../tools/proof_cli.mjs';
+import {describe, evaluateCurve, secondOpinion, simulate} from '../../tools/archive/simulated_player.mjs';
 
 const data = process.argv[2];
 if (!data) throw Error('Pass <export>/data');
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
-const curves = read('data/client_kick_curves.json'), kicks = read('data/client_firing_anim.json');
+const curves = read('tools/archive/client_kick_curves.json'), kicks = read('data/client_firing_anim.json');
 assert.deepEqual(Object.keys(curves.weapons).sort(), Object.keys(kicks.weapons).filter(id => kicks.weapons[id].profile).sort(), 'a weapon with a kick has its curves');
 assert.deepEqual(Object.keys(curves.rows).sort(), Object.keys(kicks.rows).sort(), 'so has every row a part selects');
 const ramp = [[0, 0, 1, 1], [1, 1, 1, 1]];
@@ -36,7 +36,7 @@ const [x, y] = [pair.a, pair.b].map(build => simulate(describe(loadWeapon(data, 
 assert(Math.abs(x - 0.47) < 0.08 && Math.abs(y - 0.62) < 0.08, `M7 ${x.toFixed(2)} ${y.toFixed(2)}`);
 
 mkdirSync('.scratch/test-logs', {recursive: true});
-const file = '.scratch/test-logs/simulated_player.json', run = (...args) => spawnSync(process.execPath, ['tools/simulated_player.mjs', '--data', data, '--seeds', '60', ...args], {encoding: 'utf8'});
+const file = '.scratch/test-logs/simulated_player.json', run = (...args) => spawnSync(process.execPath, ['tools/archive/simulated_player.mjs', '--data', data, '--seeds', '60', ...args], {encoding: 'utf8'});
 const build = ({config, tunes}) => ({id: pair.weapon, weapon: 'M7', mode: pair.mode, config, tunes});
 for (const [what, rows] of [['find_test_pair', [{weapon: pair.weapon, mode: pair.mode, changed: ['1'], a: pair.a, b: pair.b}]], ['solve_at', [build(pair.a), build(pair.b)]]]) {
   writeFileSync(file, JSON.stringify(rows));

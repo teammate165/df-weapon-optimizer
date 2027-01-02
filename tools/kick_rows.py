@@ -2,7 +2,7 @@
 
     python tools/kick_rows.py <video> --rows 汤姆逊,AR57 [--shots ms,ms,...]
 
-Record 15+ single aimed shots about 1 s apart: red dot sight, no mouse input, 1920x1080, 60 FPS, ammo counter visible.
+Record 15+ single aimed shots about 1 s apart: red dot sight, no laser fitted (its beam is red too), no mouse input, 1920x1080, 60 FPS, ammo counter visible.
 Tracks the red dot near the screen centre and fits each row's own sideways return curve to every shot. A row's shots must
 fall in its random range plus its fixed path (GunKickTrans, read at the shot's start); right is positive. `outside` counts
 the shots that cannot come from the row. Prove the setup on a gun with a known row first: the M4A1 (row M4A1).

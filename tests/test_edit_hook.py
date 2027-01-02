@@ -31,7 +31,7 @@ class EditHookTest(unittest.TestCase):
         script = "python - <<'E'\np='{}'; s=open(p,encoding='utf8').read()\ns=s.replace('a','b'); open(p,'w',encoding='utf8').write(s)\nE"
         for command in (script.format('TODO.md'), "sed -i 's/a/b/' TODO.md", "cd tools && sed -i.bak -e 's/a/b/' edit_hook.py", "sed -E -i 's/a/b/' tools/edit_hook.py"):
             self.assertEqual(self.run_hook(command).returncode, 2, command)
-        for command in (script.format('.scratch/x.md'), "sed -i 's/a/b/' .scratch/x.md", "sed -n '1,5p' TODO.md", "sed 's/a/b/' TODO.md > .scratch/x.md",
+        for command in (script.format('.scratch/x.md'), "sed -i 's/a/b/' .scratch/x.md", "sed -i 's/a/b/' .scratch/x.md; sed -n 5p TODO.md", "sed -n '1,5p' TODO.md", "sed 's/a/b/' TODO.md > .scratch/x.md",
                         # Reads a tracked file, writes another.
                         "python - <<'E'\ns=open('TODO.md').read().replace('a','b'); open(out,'w').write(s)\nE"):
             self.assertEqual(self.run_hook(command).returncode, 0, command)

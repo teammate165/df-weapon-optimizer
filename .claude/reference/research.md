@@ -20,6 +20,8 @@ Facts and build verdicts rest on our own solves, the game client and the user's 
 
 **Fetch everything first** (user, 2026-12-29). Before sampling or simulating, measure what the complete real data costs: 12 days of hourly trades for all 642 items took 49 seconds, and replaced a simulation of 10 items.
 
+**Before building a model to match a judge, measure how well the judge agrees with themself**: a blind repeat is its ceiling. (2027-01-02: a simulated player was tuned for two sessions against verdicts that did not repeat.)
+
 Use repository paths, data identifiers, game versions, and reproducible in-game tests to support findings. Mark unverified interpretations as hypotheses.
 
 ## Backlog
