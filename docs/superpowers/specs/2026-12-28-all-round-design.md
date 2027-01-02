@@ -14,7 +14,7 @@ The user settled these by playing the builds ([log](../../research/2026-12-27-on
 2. **Limits:** felt recoil at most 35% of a stock AKM. Burst and single-fire guns compare only with themselves: 55% of their own stock. Low sway. At least 2.15 m/s while aiming if any build can.
 3. **Tie-break:** of the builds within 3% of the best trade, the steadiest, but no further down than 28% of a stock AKM (44% of own stock; assumed, not played).
 
-If no build gets under the recoil limit, the page says so and shows the Low Recoil result. Bolt actions and the bow are left out.
+If no build gets under the recoil limit, the page says so and shows the Low Recoil result. The bow is left out. Bolt actions were too until 2027-01-02; since then they use the same search with no recoil limit ([why](../../mechanics/game_client_weapon_mechanics.md#scope-shadow-2027-01-02)).
 
 ## What the label means
 

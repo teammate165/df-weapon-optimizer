@@ -6,15 +6,16 @@
 import {QUICK_SWAY} from './quick_build.mjs';
 
 // Felt recoil limits, tried in order. Full auto: shares of a stock AKM's (0.38: played builds, tests/play_tests.mjs); burst and single fire, whose patterns only
-// compare with the weapon's own: a share of its stock recoil.
-export const ALL_ROUND_LEVELS = Object.freeze({AKM: [0.38], own: [0.55]});
+// compare with the weapon's own: a share of its stock recoil. Bolt actions have no limit (user, 2027-01-02: no scope
+// blacks out): 10 is a cap no build reaches, for the solver needs one.
+export const ALL_ROUND_LEVELS = Object.freeze({AKM: [0.38], own: [0.55], bolt: [10]});
 // Certified: no build that fits trades over 3% better. The best trade is proven to TRADE_PRECISION; the steadier build may
 // give up the rest.
 export const ALL_ROUND_PRECISION = 1.03;
 const TRADE_PRECISION = 1.01;
 // Felt recoil below which speed is not given up for steadiness (user, 2026-12-28: 28% of a stock AKM, 30% since the score of 2026-12-30). `own` is the same
 // share of its limit, not played.
-export const STEADY_LEVELS = Object.freeze({AKM: 0.30, own: 0.44});
+export const STEADY_LEVELS = Object.freeze({AKM: 0.30, own: 0.44, bolt: 0.44});
 // ADS movement speed, m/s, that gives the third-person strafe with the head bob: no bob at 2.00, full bob at 2.15 (13 recordings,
 // M4A1, 2026-12-28; docs/research/2026-12-27-one-search.md).
 export const MOVE_GOAL = 2.15;
@@ -33,12 +34,12 @@ const ANY_PACE = 1000;
  * Detonation (user, 2026-12-28): Min and Balanced too, by price (`tiers` in trade.rs). Min is
  * at least as fast as the stock weapon.
  * The tries of an All-Round search: [{base, level, moveGoal, recoilMax, limits, request}]. `scorer`: the recoil preset's scorer
- * of this weapon with the default weights; `fixed`: the locked parts. None for bolt actions and the bow, which All-Round leaves out. */
+ * of this weapon with the default weights; `fixed`: the locked parts. None for the bow, which All-Round leaves out. */
 export function allRoundTries({pack, mode, scorer, solverRequest, limits = {}, fixed = [], modules}) {
   const {pattern_model: model} = scorer.baseline;
   const bolt = pack.display.objects[pack.weaponId].categoryId === 'sniperRifle' && pack.weapon.fireControl.sdkTiming.chamberTime > 0;
-  if (bolt || model === 'single-trigger-multiplier-v2') return [];
-  const base = model === 'ads-chart-sideways-v3' ? 'AKM' : 'own';
+  if (model === 'single-trigger-multiplier-v2') return [];
+  const base = bolt ? 'bolt' : model === 'ads-chart-sideways-v3' ? 'AKM' : 'own';
   const locked = modules.curves.o(pack, fixed.filter(row => !row.keepDefault), mode);
   const jump = base === 'AKM' && {upwardJump: jumpLimit(scorer.raw(locked, {}).string_ms)};
   const {alternates, ...request} = solverRequest;

@@ -205,7 +205,7 @@ async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, pr
 }
 
 /** All-Round: the best trade at the first recoil limit a build can meet, or Low Recoil's result when none can or the
- * preset leaves the weapon out (bolt actions, the bow; no `tried`).
+ * preset leaves the weapon out (the bow; no `tried`).
  * Detonation adds Min and Balanced, Operations two alternates; every row has its own `felt`. Min is never slower than the stock weapon (user,
  * 2026-12-28).
  * `out.all_round` (Max's): {base, level, felt, steadiest (proven), floor (felt recoil below which steadiness stops counting)}, `level` null for that fallback. */

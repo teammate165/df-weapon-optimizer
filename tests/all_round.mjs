@@ -124,7 +124,17 @@ const [fallback, low] = [await solve('G18', {allRound: true}), await solve('G18'
 assert.equal(fallback.all_round.level, null);
 assert.equal(fallback.exit, 0);
 assert.deepEqual(fallback.results.map(row => [row.label, row.config]), low.results.map(row => [row.label, row.config]));
-for (const name of ['AWM', 'Compound Bow']) {
+// Bolt actions: no recoil limit, and Detonation keeps its tiers.
+for (const [name, mode] of [['AWM', 'sol'], ['M700', 'sol'], ['R93', 'bd'], ['SV-98', 'mp']]) {
+  const budget = mode === 'bd' ? weapons.find(w => w.id === id(name)).tier.gunsmithLimit : 1e9;
+  const out = await solveRust({weapon: id(name), mode, weights, data, seconds: 60, threads: 8, request: {...noSilent, budget}, allRound: true});
+  assert.deepEqual([out.exit, out.replay_ok, out.all_round.base, out.all_round.steadiest], [0, true, 'bolt', true], name);
+  assert(out.results.every(row => row.status === 'certified'), name);
+  if (mode === 'bd') assert.deepEqual(out.results.map(row => row.label).sort(), ['Balanced', 'Max', 'Min'], name);
+  // No AWM build gets down to the 55% of other single-fire guns.
+  if (name === 'AWM') assert(out.all_round.felt > 0.55, name);
+}
+for (const name of ['Compound Bow']) {
   const [out, plain] = [await solve(name, {allRound: true}), await solve(name, {quick: true})];
   assert.deepEqual(out.all_round, {level: null}, name);
   assert.deepEqual(out.results.map(row => [row.label, row.config]), plain.results.map(row => [row.label, row.config]), name);
