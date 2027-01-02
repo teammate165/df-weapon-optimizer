@@ -37,6 +37,9 @@ pub struct QuickSpec {
     /// With `trade`: then up to two alternates in what is left of the time (`trade_alternates`).
     #[serde(default)]
     pub apart: bool,
+    /// With `trade` and `tiers`: Max is the cheapest build whose trade is at most this times the best one found (Auto budget).
+    #[serde(default)]
+    pub cheapest: Option<f64>,
     /// Also find up to two alternates (`quick_alternates`).
     #[serde(default)]
     pub alternates: Option<QuickAlternates>,
@@ -85,9 +88,23 @@ pub struct SolveRequest {
     /// Search and report Max alone (an all-weapons "lowest X" table needs nothing else).
     #[serde(default)]
     pub max_only: bool,
+    /// Auto budget: Max is the cheapest build that scores nearly as well as the best; then Min and Balanced.
+    #[serde(default)]
+    pub nearly: Option<Nearly>,
     /// Operations: Max and up to two alternates that differ in enough parts, instead of Min and Balanced.
     #[serde(default)]
     pub alternates: bool,
+}
+
+/// Max's loss may be `ratio` times the best loss, plus `plus`. `best`: the best loss where a search has shown it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Nearly {
+    pub ratio: f64,
+    #[serde(default)]
+    pub plus: f64,
+    #[serde(default)]
+    pub best: Option<f64>,
 }
 
 /// The request's constraints (`tools/optimizer_policy.mjs` semantics), and the stat-limit ids ignored on this weapon

@@ -255,6 +255,51 @@ fn plain(space: &Space, b: &Bounder, clock: &Clock, options: &Options, max_only:
     Ok(out)
 }
 
+/// Auto budget: the best build, the cheapest nearly as good (Max), then Min and Balanced. Each goal's search has its own tables, at
+/// the price of the dearest build it may return: rounded prices are finest there.
+fn nearly(space: &Space, b: &Bounder, clock: &Clock, near: &crate::request::Nearly, report: Report) -> Result<Outcome, String> {
+    let mut out = Outcome { max_lower: f64::INFINITY, ..Outcome::default() };
+    let mut seen: Vec<Row> = Vec::new();
+    let mut ask = |goal: Goal, budget: f64, seen: &mut Vec<Row>, out: &mut Outcome| -> Result<(Option<Row>, bool), String> {
+        let started = Instant::now();
+        let b = b.with_budget(space.p, space.legality, budget)?;
+        let mut s = Search::new(space, &b, clock.clone(), Later::Nothing, None, report);
+        s.goal = goal;
+        seen.iter().filter(|r| r.cost <= budget).for_each(|r| s.know(r));
+        s.start(vec![Search::root(space.legality)]);
+        let done = s.run()?;
+        out.counts.add(&s.counts);
+        let row = s.best.take();
+        seen.extend(row.iter().cloned());
+        eprintln!("nearly: budget {budget} {} {} nodes {} {:.2} s", if done { "done" } else { "open" }, row.as_ref().map_or(-1.0, |r| r.cost), s.counts.nodes, started.elapsed().as_secs_f64());
+        Ok((row, done))
+    };
+    out.interrupted = true;
+    let (mut most, mut top) = (b.budget, near.best);
+    if top.is_none() {
+        let (row, done) = ask(Goal::Best, b.budget, &mut seen, &mut out)?;
+        let Some(row) = row else { (out.proven, out.interrupted) = ([done; 3], !done); return Ok(out) };
+        (top, most) = (Some(row.loss), row.cost);
+        if !done { out.rows[0] = Some(row); return Ok(out); }
+    }
+    let score = 100.0 - (top.unwrap() * near.ratio + near.plus);
+    let (row, done) = ask(Goal::Cheapest(score, most), most, &mut seen, &mut out)?;
+    (out.rows[0], out.proven[0]) = (row, done);
+    let (Some(max), true) = (out.rows[0].clone(), done) else { return Ok(out) };
+    if !(max.score() > 0.0) { (out.proven, out.interrupted) = ([true; 3], false); return Ok(out); }
+    let (row, done) = ask(Goal::Cheapest(0.6 * max.score(), max.cost), max.cost, &mut seen, &mut out)?;
+    out.proven[1] = done;
+    out.rows[1] = row.filter(|r| r.cost < max.cost);
+    if !done { return Ok(out); }
+    if let Some(l) = out.rows[1].as_ref().and_then(|min| Line::between(min, &max)) {
+        (out.rows[2], out.proven[2]) = ask(Goal::Balanced(l), max.cost, &mut seen, &mut out)?;
+    } else {
+        out.proven[2] = true;
+    }
+    out.interrupted = !out.proven[2];
+    Ok(out)
+}
+
 /// The constrained values of a build: each limited stat, and each main stat with a floor.
 fn constrained(q: &Question, limits: &Limits, r: &Row) -> Result<(Value, Value), String> {
     let p = &q.p;
@@ -281,6 +326,7 @@ pub fn solve(q: &Question, clock: Clock, options: &Options) -> Result<bool, Stri
     let report = Report { watch: &watch, hook: options.hook > 0.0 };
     let levels = prepared.b.levels.count;
     let mut out = match &r.quick {
+        None if r.nearly.is_some() => nearly(&space, &prepared.b, &clock, r.nearly.as_ref().unwrap(), report)?,
         None => plain(&space, &prepared.b, &clock, options, max_only && !apart, apart, &phase, report)?,
         Some(spec) if spec.trade => crate::trade::run(q, spec, &space, report, prepared.b, &clock, options)?,
         Some(spec) => crate::quick::Quick { q, spec, space: &space, report, b: prepared.b,

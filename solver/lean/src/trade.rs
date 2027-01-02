@@ -376,7 +376,17 @@ pub fn run(q: &Question, spec: &QuickSpec, space: &Space, report: Report, b: Bou
     let bases = Bases::new(q, space.legality, b)?;
     let mut t = Trade::new(q, spec, space, report, &bases, &q.limits, q.budget()?)?;
     t.label = Some("Max");
-    let max = t.best(None, clock)?;
+    if spec.cheapest.is_some() {
+        t.steady = None;
+    }
+    let mut max = t.best(None, clock)?;
+    eprintln!("trade: best known {:.2} s", clock.started.elapsed().as_secs_f64());
+    let mut goal = max.below * spec.precision;
+    if let (Some(within), true) = (spec.cheapest, max.proven) {
+        max = cheapest(q, spec, space, report, &bases, clock, within, max, t.foot, &mut t.seen, &mut t.out)?;
+        goal = max.row.as_ref().map_or(goal, |r| goal_of(r.loss, max.pace));
+        eprintln!("trade: cheapest known {:.2} s", clock.started.elapsed().as_secs_f64());
+    }
     let mut steady = max.proven.then_some(max.steady).filter(|_| spec.steady.is_some());
     let mut out = std::mem::take(&mut t.out);
     (out.max_lower, out.proven) = (t.foot, [max.proven; 3]);
@@ -385,7 +395,7 @@ pub fn run(q: &Question, spec: &QuickSpec, space: &Space, report: Report, b: Bou
     if let (Some(row), true) = (&max.row, max.proven) {
         held(report, "Max", row, Some(max.steady));
         if let Some(most) = spec.tiers {
-            steady = Some(tiers(q, spec, space, report, &bases, clock, most, &max, t.foot, std::mem::take(&mut t.seen), &mut out)? && max.steady);
+            steady = Some(tiers(q, spec, space, report, &bases, clock, most, &max, goal, t.foot, std::mem::take(&mut t.seen), &mut out)? && max.steady);
         } else if spec.apart {
             others = alternates(q, spec, report, clock, options, (t.foot, t.none, std::mem::take(&mut t.seen)), &mut out)?;
         }
@@ -440,11 +450,48 @@ fn alternates(q: &Question, spec: &QuickSpec, report: Report, clock: &Clock, opt
     Ok(steady)
 }
 
+/// All prices are whole multiples of it: tables may round a price down, but a whole build is held to its true one.
+fn price_step(bases: &Bases) -> f64 {
+    let levels = &bases.recoil.levels;
+    if levels.exact { levels.step } else { 1.0 }
+}
+
+/// Auto budget's Max: the lowest price of a build whose goal is at most `within` times the best one; then the best trade for
+/// that money. Goals compared to `STEADY_PRECISION`.
+#[allow(clippy::too_many_arguments)]
+fn cheapest(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &Bases, clock: &Clock, within: f64, best: Pick, foot: f64, seen: &mut Vec<(Row, f64)>, out: &mut Outcome) -> Result<Pick, String> {
+    let most = goal_of(best.row.as_ref().unwrap().loss, best.pace) * within;
+    let (row, pace) = seen.iter().filter(|x| goal_of(x.0.loss, x.1) <= most).min_by(|x, y| x.0.cost.total_cmp(&y.0.cost)).cloned().unwrap();
+    let mut t = Trade::new(q, spec, space, report, bases, &q.limits, row.cost)?;
+    t.foot = foot;
+    let mut one = t.questions(STEADY_PRECISION, None)?;
+    one.one.eval.limits.recoil_max = Some(t.cap());
+    one.goal.store(most.to_bits(), Relaxed);
+    let x = Request { cheapest: Some(row.cost), tree: true, ..Request::new(clock) }.run(space, &one.one, report)?;
+    out.count(&x.counts);
+    eprintln!("trade: cheapest {} nodes {:.2} s", x.counts.nodes, clock.started.elapsed().as_secs_f64());
+    let proven = x.proven;
+    let row = match x.row {
+        Some(r) => { let r = t.rescored(r)?; seen.push(r.clone()); r.0 }
+        None => row,
+    };
+    if !proven {
+        let pace = q.limited(q.quick_stat()?, &row).unwrap_or(pace);
+        return Ok(Pick { row: Some(row), pace, below: best.below, ..Pick::default() });
+    }
+    let mut t = Trade::new(q, spec, space, report, bases, &q.limits, row.cost)?;
+    (t.steady, t.foot, t.none) = (None, foot, best.below);
+    t.seen = seen.iter().filter(|x| x.0.cost <= row.cost).cloned().collect();
+    let x = t.best(None, clock)?;
+    out.count(&t.out.counts);
+    Ok(Pick { below: best.below, row: x.row.or(Some(row)), ..x })
+}
+
 /// Min and Balanced (Detonation; `pruning_proofs.md`, "All-Round by price"). Min: what the preset picks at the lowest price any build
 /// within the limits and `most` has. Balanced: what it picks at the price between Min's and Max's where the best trade is furthest
 /// below the straight line between them, trades compared to `TIER_PRECISION`. Returns whether every tie-break is proven.
 #[allow(clippy::too_many_arguments)]
-fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &Bases, clock: &Clock, most: f64, best_max: &Pick, foot: f64, mut seen: Vec<(Row, f64)>, out: &mut Outcome) -> Result<bool, String> {
+fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &Bases, clock: &Clock, most: f64, best_max: &Pick, max_goal: f64, foot: f64, mut seen: Vec<(Row, f64)>, out: &mut Outcome) -> Result<bool, String> {
     let i = q.quick_stat()?;
     let max = best_max.row.clone().unwrap();
     out.proven = [true, false, false];
@@ -452,10 +499,10 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
     let mut fast = limits.clone();
     fast.stats[i].limit = most.min(limits.stats[i].limit);
     // Any build Min may be, for this money.
-    let any_min = |price: f64, out: &mut Outcome| -> Result<_, String> {
+    let any_min = |price: f64, nodes: Option<u64>, out: &mut Outcome| -> Result<_, String> {
         let mut b = bases.recoil.with_budget(&q.p, space.legality, price)?;
         b.eval.set_limits(&fast);
-        let x = Request { first: true, dive: Some(0), ..Request::new(clock) }.run(space, &b, report)?;
+        let x = Request { first: true, dive: Some(0), most: nodes, ..Request::new(clock) }.run(space, &b, report)?;
         out.count(&x.counts);
         Ok((x.row, x.proven))
     };
@@ -471,16 +518,10 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
         out.count(&t.out.counts);
         Ok(x)
     };
-    // Rounded prices would skip some; Detonation's never are (`Levels`).
-    let levels = &bases.recoil.levels;
-    if !levels.exact {
-        return Ok(false);
-    }
-    let step = levels.step;
-    // Min's price: `none` has no such build, `min` is one.
-    let (mut none, mut min) = (-step, max.clone());
+    let step = price_step(bases);
+    let mut min = max.clone();
     if best_max.pace > fast.stats[i].limit {
-        match any_min(max.cost, out)? {
+        match any_min(max.cost, None, out)? {
             (Some(row), _) => min = row,
             (None, proven) => {
                 // Without a Min there is no line for Balanced either.
@@ -489,20 +530,29 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
             }
         }
     }
-    while min.cost - none > step * 1.5 {
-        if clock.over() {
-            if min.cost < max.cost {
-                out.rows[1] = Some(min);
-            }
-            return Ok(false);
-        }
-        let price = none + ((min.cost - none) / step / 2.0).floor() * step;
-        match any_min(price, out)? {
-            (Some(row), _) => min = row,
-            (None, true) => none = price,
-            _ => {}
+    for (row, pace) in &seen {
+        if *pace <= fast.stats[i].limit && row.cost < min.cost {
+            min = row.clone();
         }
     }
+    let mut proven = !(min.cost > 0.0);
+    if !proven {
+        let from = min.cost;
+        let mut b = bases.recoil.with_budget(&q.p, space.legality, from)?;
+        b.eval.set_limits(&fast);
+        let x = Request { cheapest: Some(from), ..Request::new(clock) }.run(space, &b, report)?;
+        out.count(&x.counts);
+        min = x.row.unwrap_or(min);
+        proven = x.proven;
+        eprintln!("trade: Min {} {} nodes {:.2} s", min.cost, x.counts.nodes, clock.started.elapsed().as_secs_f64());
+    }
+    if !proven {
+        if min.cost < max.cost {
+            out.rows[1] = Some(min);
+        }
+        return Ok(false);
+    }
+    eprintln!("trade: Min's price known {:.2} s", clock.started.elapsed().as_secs_f64());
     if min.cost >= max.cost {
         out.proven = [true; 3];
         return Ok(true);
@@ -520,7 +570,7 @@ fn tiers(q: &Question, spec: &QuickSpec, space: &Space, report: Report, bases: &
         return Ok(false);
     }
     // The line runs between the best trades, not the tie-breaks' picks. `merit` is how far a trade lies below it.
-    let (min_goal, max_goal) = (x.below * spec.precision, best_max.below * spec.precision);
+    let min_goal = x.below * spec.precision;
     let slope = (min_goal - max_goal) / (max.cost - from);
     let merit = |goal: f64, price: f64| min_goal - goal - slope * (price - from);
     let count = ((max.cost - from) / step).round() as usize;

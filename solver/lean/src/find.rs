@@ -41,7 +41,7 @@ impl<'a> Finder<'a> {
         let (space, b) = (self.space, self.b);
         let e: &Evaluator = &b.eval;
         let cost = space.cost(at);
-        if self.left == 0 || !(cost <= b.budget) || over() || self.apart.as_ref().is_some_and(|a| !a.reaches(at)) {
+        if self.left == 0 || !(cost <= b.spend()) || over() || self.apart.as_ref().is_some_and(|a| !a.reaches(at)) {
             return Ok(None);
         }
         self.s.set(at);

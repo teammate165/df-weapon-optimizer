@@ -339,6 +339,8 @@ pub struct Request {
     /// Nodes this deep are walked depth first (default: half the slots).
     pub dive: Option<usize>,
     pub apart: Option<Arc<Apart>>,
+    /// Only builds below this price, then only below each one found: the last is the cheapest.
+    pub cheapest: Option<f64>,
     /// Start from these nodes, not from the root.
     pub open: Option<Vec<Node>>,
     /// They are a trade's tree: the one with the most room goes first, and `first` keeps what it closes.
@@ -362,7 +364,7 @@ pub struct Answer {
 
 impl Request {
     pub fn new(clock: &Clock) -> Request {
-        Request { clock: clock.clone(), first: false, dive: None, apart: None, open: None, tree: false, most: None, hasty: false }
+        Request { clock: clock.clone(), first: false, dive: None, apart: None, cheapest: None, open: None, tree: false, most: None, hasty: false }
     }
 
     pub fn run(self, space: &Space, b: &Bounder, report: Report) -> Result<Answer, String> {
@@ -370,6 +372,11 @@ impl Request {
         let mut s = Search::new(space, b, self.clock, later, None, report);
         (s.first, s.apart, s.by_room, s.most, s.hasty) = (self.first, self.apart, self.tree, self.most, self.hasty);
         s.dive = self.dive.unwrap_or(s.dive);
+        if let Some(price) = self.cheapest {
+            s.goal = Goal::Cheapest(f64::NEG_INFINITY, price);
+            s.falling = true;
+            b.spend_below(price);
+        }
         s.start(self.open.unwrap_or_else(|| vec![Search::root(space.legality)]));
         let proven = s.run()?;
         let (open, closed) = s.branches();
@@ -427,6 +434,8 @@ pub struct Search<'a> {
     /// Give up after so many nodes.
     pub most: Option<u64>,
     hasty: bool,
+    /// `Request::cheapest`.
+    falling: bool,
     pub counts: Counts,
     /// Priced bounds still to try when none closes a node, and those skipped without credit.
     credit: u32,
@@ -445,7 +454,7 @@ impl<'a> Search<'a> {
             s: space.legality.session(), pins: Default::default(), classes: Default::default(), floors: HashMap::new(),
             priced: Priced::new(space.p, b, space.legality), finder: None, ban: no_ban.clone(), no_ban,
             tune: Tuning { deadline: clock.deadline, stop: Some(clock.stop.clone()), ..Tuning::default() },
-            clock, report, dive: space.legality.groups.len() / 2, by_room: false, stopped: false, done: false, most: None, hasty: false, counts: Counts::default(), credit: CREDIT, skipped: 0, crew: None, synced: (0, 0),
+            clock, report, dive: space.legality.groups.len() / 2, by_room: false, stopped: false, done: false, most: None, hasty: false, falling: false, counts: Counts::default(), credit: CREDIT, skipped: 0, crew: None, synced: (0, 0),
         }
     }
 
@@ -508,6 +517,7 @@ impl<'a> Search<'a> {
         let pool = Pool { open: std::mem::take(&mut self.open), waiting: std::mem::take(&mut self.waiting), pushed: self.pushed, busy: 0 };
         let crew = Arc::new(Crew { open: (pool.open.len() + pool.waiting.len()).into(), pool: Mutex::new(pool), wake: Condvar::new(), idle: 0.into(), nodes: self.counts.nodes.into(),
             rows: Mutex::default(), news: 0.into(), stop: Arc::default(), held: (0..threads).map(|_| f64::INFINITY.to_bits().into()).collect() });
+        let falling = self.falling;
         let (space, b, clock, hook) = (self.space, self.b, &self.clock, self.report.hook);
         let (goal, later, first, dive, by_room, most, hasty, horizon) = (self.goal, self.later, self.first, self.dive, self.by_room, self.most, self.hasty, self.horizon);
         let (apart, differ, best, seen, pins, classes) = (&self.apart, &self.differ, &self.best, &self.seen, &self.pins, &self.classes);
@@ -518,7 +528,7 @@ impl<'a> Search<'a> {
                 scope.spawn(move || {
                     let mut s = Search::new(space, b, clock, later, differ, Report { watch: &silent, hook });
                     (s.goal, s.first, s.apart, s.best, s.seen, s.horizon) = (goal, first, apart, best, seen, horizon);
-                    (s.dive, s.by_room, s.most, s.hasty, s.pins, s.classes) = (dive, by_room, most, hasty, pins, classes);
+                    (s.dive, s.by_room, s.most, s.hasty, s.pins, s.classes, s.falling) = (dive, by_room, most, hasty, pins, classes, falling);
                     let done = s.work(id, crew);
                     let out = done.map(|()| (std::mem::take(&mut s.closed), s.overflow, s.stopped, std::mem::take(&mut s.counts)));
                     drop(s);
@@ -736,6 +746,11 @@ impl<'a> Search<'a> {
         better
     }
 
+    /// A real build from an earlier goal.
+    pub fn know(&mut self, r: &Row) {
+        self.consider(r);
+    }
+
     fn offer(&mut self, row: Row) {
         let Some(crew) = self.crew.clone() else {
             self.adopt(row);
@@ -752,13 +767,16 @@ impl<'a> Search<'a> {
     fn adopt(&mut self, row: Row) -> bool {
         if let Some(best) = &self.b.eval.best_so_far {
             // A side search may bring one that misses the question's goal at its price.
-            if best.line.is_some() && row.tail.values()[0] > best.wanted(row.cost) {
+            if (self.falling || best.line.is_some()) && row.tail.values()[0] > best.wanted(row.cost) {
                 return false;
             }
         }
         let news = self.consider(&row);
+        if self.falling {
+            self.b.spend_below(row.cost);
+        }
         // A search that ends at its first row keeps its goal: its open nodes must cover all it was asked for.
-        if let (Some(goal), Some(row), false) = (&self.b.eval.best_so_far, &self.best, self.first) {
+        if let (Some(goal), Some(row), false) = (&self.b.eval.best_so_far, &self.best, self.first || self.falling) {
             // Goals are above 0, so their bits are in the same order.
             goal.goal.fetch_min(row.tail.values()[0].to_bits(), Relaxed);
         }
@@ -1050,7 +1068,7 @@ impl<'a> Search<'a> {
             return true;
         }
         let space = self.space;
-        let mut order: Vec<usize> = (0..=space.legality.groups[d].choices.len()).filter(|&c| cost + space.price(d, c) <= self.b.budget).collect();
+        let mut order: Vec<usize> = (0..=space.legality.groups[d].choices.len()).filter(|&c| cost + space.price(d, c) <= self.b.spend()).collect();
         order.sort_by(|&x, &y| space.price(d, x).total_cmp(&space.price(d, y)));
         for c in order {
             if *steps == 0 {
@@ -1357,7 +1375,7 @@ impl<'a> Search<'a> {
                 continue;
             }
             let cost = n.cost + space.price(d, c);
-            if !(cost <= self.b.budget) {
+            if !(cost <= self.b.spend()) {
                 continue;
             }
             match self.bound(&assign, d + 1, cost, space.legality.group_bit(d)) {

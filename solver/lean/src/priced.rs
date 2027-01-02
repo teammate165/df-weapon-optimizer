@@ -873,7 +873,8 @@ impl Priced {
         }
         let nf = own + sums.len();
         // Few price levels: only whole choices within the budget are mixed (`whole`), so it needs no price.
-        let levels = (b.budget - selected) / self.step;
+        let spend = b.spend();
+        let levels = (spend - selected) / self.step;
         let paid = self.step > 0.0 && levels < WHOLE_LEVELS;
         // What is left of a level buys nothing.
         let levels = (levels + 1e-9).max(0.0) as usize;
@@ -890,7 +891,7 @@ impl Priced {
         let full = |mut e: Eval, cost: f64| { if paid { e.value[own - 1] = -1e6; } let far = dearer(cost).0; for (n, &(q, a, r, b, c0)) in sums.iter().enumerate() { e.value[own + n] = c0 + far + a * e.value[q] + b * e.value[r]; } e };
         // The sums' weights as weights of their parts.
         let spread = |mut w: [f64; MF]| { for (n, &(q, a, r, b, _)) in sums.iter().enumerate() { let x = w[own + n]; w[q] += a * x; w[r] += b * x; } w };
-        let remaining = (b.budget - selected).max(1.0);
+        let remaining = (spend - selected).max(1.0);
         // The price of a point.
         let money = |w: &[f64; MF], cost: f64| w[own - 1] / remaining + w[own..nf].iter().sum::<f64>() * dearer(cost).1;
         if nv > MV || nf > MF || fams.iter().map(|f| f.0.len()).sum::<usize>() > MT || bx.mains.len() > MAX_MAINS { return None; }
@@ -1102,7 +1103,7 @@ impl Priced {
                 bound += score(&self.weapon, &a);
                 let mut least = self.least(root, &a, &t, &mut memo, Some((&mut y, &mut picks)), &lasers);
                 let mut tables = None;
-                if paid && y[COST] > b.budget - selected {
+                if paid && y[COST] > spend - selected {
                     let (x, z, chosen, made) = self.whole(&t, &a, &mut memo, &lasers, levels);
                     (least, y, picks, tables) = (x, z, chosen, Some(made));
                 }

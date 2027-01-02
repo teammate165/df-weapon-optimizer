@@ -45,6 +45,8 @@ pub struct Bounder {
     rows: Arc<Rows>,
     pub levels: Levels,
     pub budget: f64,
+    /// The budget, or less where a search looks for ever cheaper builds (f64 bits). It only falls.
+    spend: Arc<std::sync::atomic::AtomicU64>,
     /// Per (group, slot).
     tables: Arc<Vec<Vec<Table>>>,
     /// Every (loss, first key) a build can have, ascending, when few enough to list (`list_goal_values`).
@@ -76,7 +78,7 @@ impl Bounder {
             .filter(|(player, choice)| match &player.var { Ref::Var(_) => choice.is_some(), Ref::Const(v) => *v != 0.0 })
             .filter_map(|(player, _)| Some(((player.path.as_str(), player.item.as_str()), player.cost?))).collect();
         let levels = Levels::new(bought.values().copied(), budget)?;
-        let mut b = Bounder { eval, rows, levels, budget, tables: Arc::default(), goal_values: None, loss_free: Flags::default(), goal_free: Flags::default(), main_only: Flags::default() };
+        let mut b = Bounder { eval, rows, levels, budget, spend: Arc::new(budget.to_bits().into()), tables: Arc::default(), goal_values: None, loss_free: Flags::default(), goal_free: Flags::default(), main_only: Flags::default() };
         b.goal_values = b.list_goal_values(p);
         b.flag();
         // What each node costs to mount: its price when it can be bought, nothing when it comes with its host.
@@ -144,7 +146,7 @@ impl Bounder {
 
     /// The same bounds with another budget. The rows know no price, nor any limit's value.
     pub fn with_budget(&self, p: &Prepared, legality: &Legality, budget: f64) -> Result<Bounder, String> {
-        if budget == self.budget { Ok(self.clone()) } else { Bounder::new(p, legality, self.rows.clone(), self.eval.clone(), budget) }
+        if budget == self.budget { Ok(Bounder { spend: Arc::new(budget.to_bits().into()), ..self.clone() }) } else { Bounder::new(p, legality, self.rows.clone(), self.eval.clone(), budget) }
     }
 
     pub fn slot_influence(&self, p: &Prepared, decision: usize) -> f64 {
@@ -536,9 +538,18 @@ impl Bounder {
         Some((acc, self.sched(p, &self.eval, &mut |n| s.atom_bounds(self.nodes[n].active)), v.bare.unwrap()))
     }
 
+    pub fn spend(&self) -> f64 {
+        f64::from_bits(self.spend.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// From now on only builds below this price (prices are whole numbers).
+    pub fn spend_below(&self, price: f64) {
+        self.spend.fetch_min((price - 1.0).max(0.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// The price level that what is left pays for.
     fn affordable(&self, selected_cost: f64) -> Option<usize> {
-        let remaining = ((self.budget - selected_cost) / self.levels.step).floor();
+        let remaining = ((self.spend() - selected_cost) / self.levels.step).floor();
         (remaining >= 0.0).then(|| (remaining as usize).min(self.levels.count - 1))
     }
 
