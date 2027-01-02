@@ -1,11 +1,11 @@
 // The must-haves of the Find a build panel: fire rate, magazine size and sight. A fire-rate part or a sight is an ordinary
 // equipped part (a sight's slot is also kept), so the build itself says what is picked; only the magazine size and no sight are rules
 // for the search. Everything offered is measured on the stock gun through `evaluate`, never read from a name.
-import {riserIds} from './part-labels.js?v=90aa25cd262d3159';
-import {$, esc, setPressed} from './ui/dom.js?v=90aa25cd262d3159';
-import {fmt, rateRange} from './ui/format.js?v=90aa25cd262d3159';
-import {openDialog} from './ui/dialog.js?v=90aa25cd262d3159';
-import {matches, t} from './ui/i18n.js?v=90aa25cd262d3159';
+import {riserIds} from './part-labels.js?v=932ce1d1739224e1';
+import {$, esc, setPressed} from './ui/dom.js?v=932ce1d1739224e1';
+import {fmt, rateRange} from './ui/format.js?v=932ce1d1739224e1';
+import {openDialog} from './ui/dialog.js?v=932ce1d1739224e1';
+import {matches, t} from './ui/i18n.js?v=932ce1d1739224e1';
 
 /** `page` is the Workshop: evaluate(request), context() {key, weapon_id, mode, allow_legacy?, hidden, category(id)},
  * build() {config, slots, locks, rates, fireParts}, equip(async () => ({remove, add, keep})), compare(config, slotPath), names {short, full, english},
@@ -273,17 +273,22 @@ export function createFindBuild(page) {
     refresh, render, sizeClash,
     /** The slots the picks keep. */
     keeps: () => picks().flatMap(option => option.config.map(row => row.slotPath)),
-    /** What the search is told: slots to keep, parts it may not add, and `one_of`, the parts of which it must mount one. */
-    rules() {
+    /** Which of these are picked: a magazine size, a fire-rate part, no sight. The size comes first, so a clash names the part that alone
+     * gives that size: without the part the size goes too. */
+    inUse: () => [size !== null && 'size', picks().length && 'fire', bare && 'sight'].filter(Boolean),
+    /** What the search is told: slots to keep, parts it may not add, and `one_of`, the parts of which it must mount one.
+     * `without`: picks to leave out, by their `inUse` names. */
+    rules(without = new Set()) {
       const {config, fireParts} = page.build();
-      const keep = picks().flatMap(option => option.config.map(row => row.slotPath));
-      const off = [...fireParts, ...bare ? page.sights() : []];
-      if (size === null || !offer) return {keep, off};
+      const keep = without.has('fire') ? [] : picks().flatMap(option => option.config.map(row => row.slotPath));
+      const off = [...fireParts, ...bare && !without.has('sight') ? page.sights() : []];
+      if (size === null || !offer || without.has('size')) return {keep, off};
       const clash = sizeClash();
       if (clash) throw Error(clash);
       off.push(...[...offer.capacity].filter(([, rounds]) => rounds !== size).map(([id]) => id));
       const paths = keptPaths(), one_of = sizeParts(new Set(config.filter(row => paths.has(row.slotPath)).map(row => row.itemId)));
-      return one_of ? {keep, off, one_of} : {keep, off};
+      // A fire-rate part that gives the size stays allowed when its pick is left out.
+      return one_of ? {keep, off: off.filter(id => !one_of.includes(id)), one_of} : {keep, off};
     },
     /** The picks in words: what the search will do, and the short list shown over the results. */
     says() {

@@ -203,7 +203,8 @@ export function stoppedResult(model, solverRequest, hook) {
   return {solver: 'rust', stamp: model.stamp, weapon_id: model.weapon_id, mode: model.mode,
     weights: solverRequest.weights, stat_limits: solverRequest.stat_limits, pattern_max: solverRequest.pattern_max ?? null,
     proven, search_complete: false, interrupted: true, stopped: true,
-    results: hook?.results ?? [],
+    // Hook rows carry the solver's own cost; Warfare has no prices.
+    results: (hook?.results ?? []).map(row => model.mode === 'mp' ? {...row, cost: null} : row),
     phases: [...names.filter(name => proven[name]).map(name => ({phase: name, ms: 0, nodes: 0, layouts: 0, parked: 0,
       proven: true, bound: null, gap: 0})),
     ...(phase && !proven[phase] ? [{phase, ms: Math.round(progress.t * 1e3), nodes: progress.n, layouts: 0, parked: progress.pk ?? 0,
@@ -216,7 +217,7 @@ export function stoppedResult(model, solverRequest, hook) {
 /** Solve in a worker. Hook lines go to onProgress; an aborted `signal` terminates the worker and resolves with
  * `stoppedResult` (never rejects for a stop). `createWorker()` returns {postMessage, terminate, onmessage, onerror}. */
 export function solveWasm({module, model, solverRequest, seconds = 0, hookMs = 250, signal, onProgress,
-  createWorker = () => new Worker(new URL('./wasm-solver-worker.mjs?v=90aa25cd262d3159', import.meta.url), {type: 'module'})}) {
+  createWorker = () => new Worker(new URL('./wasm-solver-worker.mjs?v=932ce1d1739224e1', import.meta.url), {type: 'module'})}) {
   return new Promise((resolve, reject) => {
     let last = null, settled = false;
     const found = new Map();

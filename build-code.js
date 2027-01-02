@@ -66,6 +66,8 @@ export function toApiConfig(weapon_id,mounted,tunes,map,builtIn={}){
   const chosen=part.source==='equipped',itemId=chosen?api[part.itemId]:builtIn[part.slotPath];
   const host=nodes[part.slotPath.split('/').slice(0,-1).join('/')],socketId=flip(map.sockets[part.hostItemId])[part.socketId]??anySocket[part.socketId];
   if(chosen&&(!itemId||!socketId))throw Error('DeltaForceAPI could not make a code for this build.');
+  // The API adds the built-in magazine itself but refuses some (M4A1) as hidden when sent back. It needs the other built-in parts: without the stock barrel it fails.
+  if(!chosen&&part.socketId===5&&!mounted.some(p=>p.source==='equipped'&&p.slotPath.startsWith(part.slotPath+'/')))continue;
   if(!host||!itemId||!socketId){if(chosen)waiting.push(part.slotPath);continue;}
   const values=tunes[part.slotPath]??{};
   const node={itemId,socketId,tunes:chosen?Object.entries(map.tunes[part.itemId]??{}).filter(([,key])=>key in values).map(([tuneId,key])=>({tuneId,value:values[key]})):[],guests:[]};
@@ -95,7 +97,7 @@ export async function createBuildCode({weapon_id,mounted,tunes},region,{fetchImp
   nodes=nodesByPath(answer.weaponBuildConfig??{},weapon_id,mounted,map);
   if(!made.waiting.length)break;
   const next=toApiConfig(weapon_id,mounted,tunes,map,Object.fromEntries(Object.entries(nodes).map(([path,node])=>[path,node.itemId])));
-  if(next.waiting.length>=made.waiting.length)throw Error('DeltaForceAPI could not make a code for this build.');
+  if(next.waiting.length>=made.waiting.length)throw Error("DeltaForceAPI cannot include the attachments on this gun's built-in parts, so there is no code.");
   made=next;
  }
  // Never hand out a code for another build: every attachment and calibration must come back, and no other attachment.

@@ -1,9 +1,9 @@
 // The Saved builds window: save the build shown, and load, replace or delete a saved one (saved-builds.js keeps them).
-import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=90aa25cd262d3159';
-import {$,esc} from './ui/dom.js?v=90aa25cd262d3159';
-import {openDialog} from './ui/dialog.js?v=90aa25cd262d3159';
-import {fmt,plural} from './ui/format.js?v=90aa25cd262d3159';
-import {t} from './ui/i18n.js?v=90aa25cd262d3159';
+import {createSavedBuildStore,savedScoringNote} from './saved-builds.js?v=932ce1d1739224e1';
+import {$,esc} from './ui/dom.js?v=932ce1d1739224e1';
+import {openDialog} from './ui/dialog.js?v=932ce1d1739224e1';
+import {fmt,plural} from './ui/format.js?v=932ce1d1739224e1';
+import {t} from './ui/i18n.js?v=932ce1d1739224e1';
 
 /** `current()`: the build on screen and what to add to its name; `apply(build,mismatch)`: load one into the page. `makeCode(build)`: {region, text}, an in-game code for it. Returns what opens the window. */
 export function createSavedBuildsWindow({name,modeName,current,apply,makeCode,copy,setBusy,status}){

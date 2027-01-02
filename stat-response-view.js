@@ -1,9 +1,9 @@
-import {statDefinition,statRowPlan} from './stat-definitions.js?v=90aa25cd262d3159';
-import {esc} from './ui/dom.js?v=90aa25cd262d3159';
-import {fmt as formatNumber} from './ui/format.js?v=90aa25cd262d3159';
-import {t} from './ui/i18n.js?v=90aa25cd262d3159';
-import {createDialog,dialogHeading,openDialog} from './ui/dialog.js?v=90aa25cd262d3159';
-import {svgEl as svg,niceStep} from './ui/svg.js?v=90aa25cd262d3159';
+import {statDefinition,statRowPlan} from './stat-definitions.js?v=932ce1d1739224e1';
+import {esc} from './ui/dom.js?v=932ce1d1739224e1';
+import {fmt as formatNumber} from './ui/format.js?v=932ce1d1739224e1';
+import {t} from './ui/i18n.js?v=932ce1d1739224e1';
+import {createDialog,dialogHeading,openDialog} from './ui/dialog.js?v=932ce1d1739224e1';
+import {svgEl as svg,niceStep} from './ui/svg.js?v=932ce1d1739224e1';
 const fmt=(v,d=3)=>formatNumber(v,d);
 const signed=v=>(v>0?'+':'')+fmt(v);
 const notes={stat:'Attachments and calibration stay fixed along this curve; only the selected stat varies.',

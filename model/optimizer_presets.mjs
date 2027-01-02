@@ -1,7 +1,7 @@
-import {createTriggerPattern,suddenDrop,TRIGGER_SIDEWAYS_WEIGHT,randomMultipliers,recoveredPoints,timedRecoil} from './timed_recoil.mjs?v=90aa25cd262d3159';
-import {defaultRecoilWeights,validateWeights} from '../optimizer_weights.mjs?v=90aa25cd262d3159';
-import {kickCoefficients,kickFadeSeconds,kickScore,steadyClimb} from './kick_score.mjs?v=90aa25cd262d3159';
-import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs?v=90aa25cd262d3159';
+import {createTriggerPattern,suddenDrop,TRIGGER_SIDEWAYS_WEIGHT,randomMultipliers,recoveredPoints,timedRecoil} from './timed_recoil.mjs?v=932ce1d1739224e1';
+import {defaultRecoilWeights,validateWeights} from '../optimizer_weights.mjs?v=932ce1d1739224e1';
+import {kickCoefficients,kickFadeSeconds,kickScore,steadyClimb} from './kick_score.mjs?v=932ce1d1739224e1';
+import {PERCEIVED_REFERENCE,perceivedSum,shakeSquared} from './perceived_recoil.mjs?v=932ce1d1739224e1';
 // Each preset supplies lower-is-better normalized loss plus diagnostic components.
 // The engine is independent of the particular game metrics being optimized.
 // Sideways recoil counts this many times vertical recoil (user's in-game tests; docs/optimization/recoil_generator.md#sideways-8-kick-10-2026-12-30). `SIDEWAYS_WEIGHT` in chart.rs repeats it.
