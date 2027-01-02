@@ -45,10 +45,10 @@ Known gaps left by finished items:
 
 One line each; details and older items are in the [history](docs/archive/project_todo_history.md#2026-12-23-moved-from-todo).
 
-- [x] **Minimum velocity and range on the main panel** (user; 2027-01-02, not released): grey tops, a red field over the top, and clashing settings marked and named ([design](docs/superpowers/specs/2027-01-02-auto-budget-and-minimums-design.md)). Checked in all modes and languages. Naming the setting that turns All-Round into Low Recoil was dropped (user): rare, and up to 15 s more search.
-- [x] **Stop search in Warfare** (2027-01-02, not released): it lost the build and showed an error.
-- [x] **Calibration keeps its place** (user; 2027-01-02, not released): stat changes no longer move the sliders or the attachment list.
-- [x] **No gap above the attachment list** (user; 2027-01-02, not released): a press never adds space at the top, a part pressed at the bottom stays in view, and a double press or tap equips whatever moves under the pointer.
+- [x] **Minimum velocity and range on the main panel** (user; live 2027-01-02): grey tops, a red field over the top, and clashing settings marked and named ([design](docs/superpowers/specs/2027-01-02-auto-budget-and-minimums-design.md)). Checked in all modes and languages. Naming the setting that turns All-Round into Low Recoil was dropped (user): rare, and up to 15 s more search.
+- [x] **Stop search in Warfare** (live 2027-01-02): it lost the build and showed an error.
+- [x] **Calibration keeps its place** (user; live 2027-01-02): stat changes no longer move the sliders or the attachment list.
+- [x] **No gap above the attachment list** (user; live 2027-01-02): a press never adds space at the top, a part pressed at the bottom stays in view, and a double press or tap equips whatever moves under the pointer.
 - [x] **Simulated test player** (user; 2027-01-02): judges worse than the score alone (11 wrong of 41, the score 8), so no place in the score. [Evidence](docs/research/2027-01-02-simulated-test-player.md#tool)
 - [x] **Does the score count climb too little?** (2027-01-02): no weight fixes the AK-12 and M7 pairs without breaking others; today's stay. [Grid](docs/optimization/recoil_generator.md#climb-weight-2027-01-02)
 - [x] **Price fetching improved** (user; live 2027-01-01): no method beats the stream; seven groups, a 50 s wait and a price every 15 minutes make 32% fewer calls. [Comparison](docs/mechanics/catalog_sync_and_prices.md#price-fetching-compared-2027-01-02)
