@@ -273,8 +273,9 @@ export function createFindBuild(page) {
     refresh, render, sizeClash,
     /** The slots the picks keep. */
     keeps: () => picks().flatMap(option => option.config.map(row => row.slotPath)),
-    /** Which of these are picked: a fire-rate part, a magazine size, no sight. */
-    inUse: () => [picks().length && 'fire', size !== null && 'size', bare && 'sight'].filter(Boolean),
+    /** Which of these are picked: a magazine size, a fire-rate part, no sight. The size comes first, so a clash names the part that alone
+     * gives that size: without the part the size goes too. */
+    inUse: () => [size !== null && 'size', picks().length && 'fire', bare && 'sight'].filter(Boolean),
     /** What the search is told: slots to keep, parts it may not add, and `one_of`, the parts of which it must mount one.
      * `without`: picks to leave out, by their `inUse` names. */
     rules(without = new Set()) {
@@ -286,7 +287,8 @@ export function createFindBuild(page) {
       if (clash) throw Error(clash);
       off.push(...[...offer.capacity].filter(([, rounds]) => rounds !== size).map(([id]) => id));
       const paths = keptPaths(), one_of = sizeParts(new Set(config.filter(row => paths.has(row.slotPath)).map(row => row.itemId)));
-      return one_of ? {keep, off, one_of} : {keep, off};
+      // A fire-rate part that gives the size stays allowed when its pick is left out.
+      return one_of ? {keep, off: off.filter(id => !one_of.includes(id)), one_of} : {keep, off};
     },
     /** The picks in words: what the search will do, and the short list shown over the results. */
     says() {

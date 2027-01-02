@@ -15,8 +15,8 @@ import {createRecoilChart} from './recoil-chart.js';
 import {createWeaponImage} from './weapon-layers.js';
 import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs';
 import {detailedStatData,detailedStats,familyConflict} from './detailed-stats.mjs';
-import {answer,asked,findClash,probe,settled,shownTop} from './reach.js';
-import {createDetailedLimits} from './detailed-limits.js';
+import {answer,asked,findClash,probe,settled,shownBest,shownTop} from './reach.js';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js';
 import {createCustomObjective,customStatLabel} from './custom-objective.js';
 import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js';
 import {fmt,plural,signed,rateRange} from './ui/format.js';
@@ -783,7 +783,9 @@ async function findTops(){
     // No build even reaches the other minimum: this top is then the one without it.
     if(found.impossible&&withOther)found=await askProbe(topRequest(stat,false),stat,'higher');
    }catch(error){console.warn('No top for',stat,error);}
-   tops[stat]={key,value:found.value};showMinimums();
+   // The picks may have changed since: the answer is then to an old question.
+   if(topQuestion(stat)?.key===key)tops[stat]={key,value:found.value};
+   showMinimums();
   }
  }finally{findingTops=false;showMinimums();}
 }
@@ -844,13 +846,12 @@ function searchInput(without=new Set()){
 }
 
 // When a search proves that no build fits: which settings cannot hold together, and what would work.
-const statText=(stat,value)=>`${fmt(value)} ${t(detailedStats[stat].unit)}`;
 /** A setting of `settingsInUse`: where it is on the page, and its words. `stat`: one whose best possible value can be named. */
 function settingShown(key){
  const [kind,id]=key.split(':'),stat=minimums[key]?key:kind==='limit'&&id;
  if(stat){
   const field=$(minimums[stat]?.id??'limit-'+stat),label=minimums[stat]?t(stat==='velocity'?'Velocity':'Range'):t(detailedStats[stat].label);
-  return {field,stat,label,text:`${label} ${statText(stat,field.valueAsNumber)}`};
+  return {field,stat,label,text:`${label} ${formatDetailed(stat,field.valueAsNumber)}`};
  }
  if(kind==='minimum'){const field=$('minimum-'+id);return {field,text:`${t(id[0].toUpperCase()+id.slice(1))} ${fmt(field.valueAsNumber)}`};}
  const sight=$('no-sight').parentElement;
@@ -889,18 +890,19 @@ async function nameClash(){
  };
  say([t('No build meets all your picks. Finding which ones clash…')]);
  try{
-  const found=await findClash(keys,async without=>(await ask(without,'velocity','higher',true)).impossible);
+  const found=await findClash(keys,async without=>{const {impossible,found}=await ask(without,'velocity','higher',true);return impossible||(found?false:undefined);});
+  if(clash!==mine)return;
+  if(!found?.length){say([t('No build meets all your limits.')]);return;}
   const lines=[];
   for(const key of found){
    const {stat,label}=settingShown(key);if(!stat)continue;
    const up=detailedStats[stat].direction==='min',{value}=await ask(new Set([key]),stat,up?'higher':'lower');
    // Another clash remains without this setting: no value of it helps.
    if(value===undefined)continue;
-   const best=statText(stat,up?shownTop(value):Math.ceil((value-1e-7)*10)/10);
+   const best=formatDetailed(stat,minimums[stat]?shownTop(value):shownBest(value,up));
    lines.push(up?t('With your other picks, {stat} reaches {value} at most.',{stat:label,value:best}):t('With your other picks, {stat} gets down to {value} at best.',{stat:label,value:best}));
   }
   if(clash!==mine)return;
-  if(!found.length){clearClash();return;}
   Object.assign(mine,{keys:found,picks:clashPicks(found)});
   const shown=found.map(settingShown),limit=state.catalog.weapons.find(w=>w.id===$('weapon').value).tier?.gunsmithLimit;
   if($('mode').value==='bd'&&limit)lines.push(t('The mod budget of {budget} counts too.',{budget:fmt(limit,0)}));
@@ -908,7 +910,7 @@ async function nameClash(){
   const list=new Intl.ListFormat(locale()??'en').format(shown.map(({text})=>text));
   say([shown.length>1?t('{list} clash.',{list}):t('{setting}: no build of this gun does that.',{setting:list}),...lines]);
   shown[0].field.scrollIntoView({block:'nearest'});
- }catch(error){if(clash===mine){clearClash();console.warn('No clash named',error);}}
+ }catch(error){if(clash===mine){say([t('No build meets all your limits.')]);console.warn('No clash named',error);}}
 }
 
 $('generate').onclick=async()=>{

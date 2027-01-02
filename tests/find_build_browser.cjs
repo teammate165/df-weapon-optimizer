@@ -442,6 +442,25 @@ const checks = {
     assert.equal(await page.getAttribute('#min-velocity', 'aria-invalid'), 'false', 'the shown top is allowed');
   },
 
+  async 'a top of the picks before is never shown'({open}) {
+    // Slow answers: the mode changes while one is on its way.
+    const page = await open({prepare: context => context.addInitScript(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...rest) { message?.request?.time_limit_seconds === 10 ? setTimeout(() => post.call(this, message, ...rest), 1200) : post.call(this, message, ...rest); };
+    })});
+    await gun(page, 'M4A1');
+    await page.click('[data-mode=mp]');
+    await settled(page);
+    await page.waitForTimeout(600);
+    await page.click('[data-mode=sol]');
+    await settled(page);
+    await page.evaluate(() => { const field = document.querySelector('#min-velocity'); window.shown = []; new MutationObserver(() => window.shown.push(field.placeholder)).observe(field, {attributeFilter: ['placeholder']}); });
+    await topsSettled(page);
+    const last = await page.getAttribute('#min-velocity', 'placeholder');
+    assert.match(last, /^up to /);
+    assert.deepEqual((await page.evaluate(() => window.shown)).filter(text => text !== 'None' && text !== last), []);
+  },
+
   async 'a minimum over the top waits'({open}) {
     const page = await open();
     await operations(page, 'M4A1');
@@ -540,6 +559,51 @@ const checks = {
     await topsSettled(page);
     await page.waitForTimeout(1500);
     assert.deepEqual([await marked(page), await page.isHidden('#clash')], [[], true]);
+  },
+
+  async 'no build and no clash to name still says so'({open}) {
+    const page = await open({viewport: {width: 390, height: 844}, prepare: context => context.addInitScript(() => {
+      // Every question fails.
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...rest) { message?.request?.time_limit_seconds === 10 ? setTimeout(() => this.onmessage({data: {id: message.id, error: 'blocked'}})) : post.call(this, message, ...rest); };
+    })});
+    await operations(page, 'M4A1');
+    await page.fill('#min-velocity', '99999');
+    await page.click('#generate');
+    await page.waitForFunction(() => document.querySelector('#clash').textContent === 'No build meets all your limits.', null, {timeout: 20000});
+    assert(await page.isVisible('#clash'));
+    assert.deepEqual(await marked(page), []);
+    await page.fill('#min-velocity', '');
+    assert(await page.isHidden('#clash'));
+  },
+
+  async 'a clash shows small numbers as typed'({open}) {
+    const page = await open();
+    await gun(page, 'M4A1');
+    await page.click('[data-mode=mp]');
+    await settled(page);
+    await limit(page, 'hipMaxSpread', 1.95);
+    await page.click('#generate');
+    const says = await clash(page), best = Number(says.match(/gets down to ([\d.]+)/)[1]);
+    assert.match(says, /^Maximum hip spread 1\.95\s?°: no build/);
+    assert(best > 1.95 && best < 2.05, says);
+    await page.fill('#limit-hipMaxSpread', String(best));
+    await page.click('#generate');
+    await page.waitForSelector('#results .solution-actions', {timeout: 60000});
+  },
+
+  async 'a clash blames the fire-rate part, not the magazine size it gives'({open}) {
+    const page = await open();
+    await gun(page, 'M250');
+    await page.click('[data-mode=mp]');
+    await settled(page);
+    await firePart(page, 'HVK Monolith').click();
+    await settled(page);
+    await page.click('#size-options [data-size="150"]');
+    await limit(page, 'adsTime', 190);
+    await page.click('#generate');
+    assert.match(await clash(page), /450→626 rpm/);
+    assert((await marked(page)).includes('fire-rows'));
   },
 
   async 'a timeout names nothing'({open}) {
