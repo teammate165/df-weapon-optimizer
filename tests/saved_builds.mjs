@@ -65,7 +65,7 @@ assert.throws(()=>limitedStore.save(simpler,'Would evict'),/could not save/);
 assert.equal(limitedStore.read(previous.id).name,'Keep me');
 assert.equal(limitedStore.list().length,1);
 // Builds produced by either search method must save and reload with their objective.
-const optimizerStore=createSavedBuildStore({document:new BrowserCookies()});
+const optimizerDoc=new BrowserCookies(),optimizerStore=createSavedBuildStore({document:optimizerDoc});
 const exactBuild={...simpler,preset:'recoil',weights:{pattern:.4,camera:.2,kick:.4},search_method:'exact_ordinary_staged'};
 assert.equal(optimizerStore.read(optimizerStore.save(exactBuild,'Exact result').id).build.search_method,'exact_ordinary_staged');
 const passBuild={...simpler,preset:'agility',objective_weights:{handling:.5,accuracy:.3,recoil:.2},search_method:'coordinate_passes',passes:12};
@@ -92,6 +92,11 @@ optimizerStore.addCode(coded,code);
 assert.deepEqual(optimizerStore.read(coded.id),{...coded,code});
 optimizerStore.addCode({...coded,updated_at:'2020-01-01T00:00:00.000Z'},{...code,text:'late'});
 assert.equal(optimizerStore.read(coded.id).code.text,code.text,'a code made for an older copy is dropped');
+// A code saved before 2027-01-02 had each part's two sliders swapped: it is dropped, the build stays.
+const codedKey=`dfw_s2_${coded.id}`,codedCookie=optimizerDoc.cookie.split('; ').find(pair=>pair.startsWith(codedKey));
+assert(codedCookie.includes("'g':["));
+optimizerDoc.cookie=`${codedCookie.replace("'g':[","'c':[")}; Path=/`;
+assert.deepEqual(optimizerStore.read(coded.id),coded);
 assert.equal(optimizerStore.save(simpler,'Coded',coded.id).code,undefined);
 // Saves the released site wrote before 2026-12-29 load unchanged, and take less room once converted.
 const v1=JSON.parse(readFileSync(new URL('./fixtures/saved_builds_v1.json',import.meta.url),'utf8'));
