@@ -47,7 +47,7 @@ RUNTIME = '.scratch/calibration-check'
 NODE = [
     'build_code', 'dfapi_worker', 'choice_groups',
     'deterministic-recoil-norm', 'generate_run', 'languages',
-    'display_stats', 'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'saved_builds', 'score_impact', 'slow_gate', 'stat_card_layout', 'stat_families',
+    'display_stats', 'optimizer_constraints', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'reach', 'saved_builds', 'score_impact', 'slow_gate', 'stat_card_layout', 'stat_families',
     'weapon_damage',
 ]
 NODE_WITH_ARGS = {'calibration_reference': [RUNTIME]}
@@ -73,7 +73,7 @@ PYTHON = ['test_builder_server', 'test_dfttk_sync', 'test_firing_timeline', 'tes
           'test_run_tests_changed', 'test_diff_release', 'test_solver_tools', 'test_check_syntax', 'test_deltaforceapi_map', 'test_camera_shake_profiles', 'test_weapon_damage', 'test_client_table', 'test_client_names', 'test_client_firing_kick', 'test_kick_rows', 'test_client_packs', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_build_github_pages', 'test_shot_times', 'test_checks_lock', 'test_recoil_climb', 'test_edit_hook', 'test_function_id_hash', 'test_dfapi', 'test_merge_to_source']
 # Tests that pass in a bare clone, without the gitignored inputs, on Linux too: CI runs them (.github/workflows/check.yml).
 # Left out for Linux: v8-norm-floor (this machine's Node build) and test_worker_workspace (Windows process lookup).
-PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'languages', 'optimizer_selection', 'part_comparisons', 'proof_digest',
+PORTABLE = {'dfapi_worker', 'deterministic-recoil-norm', 'generate_run', 'languages', 'optimizer_selection', 'part_comparisons', 'proof_digest', 'reach',
             'display_stats', 'saved_builds', 'slow_gate', 'stat_card_layout', 'stat_families', 'weapon_damage', 'test_operation_prices', 'test_remove_worktree', 'test_run_sweep',
             'test_run_tests_changed', 'test_diff_release', 'test_solver_tools', 'test_check_syntax', 'test_client_table', 'test_client_firing_kick', 'test_saved_calculator', 'test_doc_edit', 'test_stage_lines', 'test_checks_lock', 'test_dfapi', 'test_merge_to_source'}
 # The single list of known failures: test -> (failure, notes). Reported, but they do not
