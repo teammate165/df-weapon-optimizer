@@ -55,7 +55,7 @@ NODE_FLAGS = {'v8-norm-floor': ['--jitless']}
 NODE_DATA = ['scoring_fast_paths',
              'detailed_stat_limit_order', 'detailed_stat_registry', 'stat_response_curves',
              'horizontal_speed', 'kick_preset', 'kick_score', 'perceived_recoil', 'laser_stacking', 'fire_options', 'weapon_layers', 'coordinate_cross_check', 'stat_directions',
-             'rust_core', 'build_difference', 'sweep_cases', 'find_test_pair', 'show_build', 'play_tests', 'simulated_player']
+             'rust_core', 'build_difference', 'sweep_cases', 'find_test_pair', 'show_build', 'play_tests']
 # Rust solver differential scoring test: needs the Rust binary (cargo build --release in solver/).
 RUST = 'rust_scoring'
 RUST_INTERFACE = 'rust_interface'
@@ -495,7 +495,7 @@ def rerun(names):
 
 
 def finish(new_failures, data, browser, stamp, count, not_run=(), gates=()):
-    if not data and not browser:
+    if not data and not browser and not any(arg.startswith('--changed') for arg in sys.argv):  # --changed already picked the data tests it reaches
         print(f'SKIPPED {len(NODE_DATA) + len(NEEDS_SOLVER)} data-dependent solver tests (Rust, stat registry):'
               ' pass --data to run them')
     print(('FAILED: ' + ', '.join(new_failures) if new_failures else 'OK')

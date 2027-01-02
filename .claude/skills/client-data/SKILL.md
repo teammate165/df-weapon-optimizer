@@ -95,7 +95,7 @@ Mode keys in our data: `sol` Operations, `mp` Warfare, `bd` Detonation.
   3. `import_client_rows.py`: recoil, spread, aiming, bullet, damage and movement profiles, and which part swaps in which.
   4. `import_client_frame.py`: parts, names, tunings, main-stat rules, breath. It prints every part that is new or gone since the last import: check that a new selectable one is really in the game, else add it to `excluded` or set it `false` in `selectable` (`data/pack_extras.json`).
   5. `import_client_rails.py`: rail notches of `Discrete` tunings, firing schedules, bound ammo. It needs the weapon meshes in the export ([step 2](../update-game-data/SKILL.md)) and warns when a selectable host's mesh is missing.
-  6. `import_client_firing_anim.py`: each weapon's own firing kick and intensities, the rows parts swap in, and the curves that play the kick back.
+  6. `import_client_firing_anim.py`: each weapon's own firing kick and intensities, the rows parts swap in.
   7. `import_client_pictures.py`: weapon pictures and the mannequin, drawn from the client's 3D models, and its own part and slot icons, into `builder/assets/weapon-pictures/` ([how](../../../docs/builder/weapon_composition.md#pictures-from-the-game-client)). It reads the installed game itself, takes 2 to 4 minutes (run it in the background; its exit code is lost behind `| tail` without `set -o pipefail`), and rewrites only changed pictures. Then run `node tests/weapon_layers.mjs <export>/data` and look at the changed parts.
 - Importers that compare with an export print how many values match the last one. A mismatch is a patch change or a finding: report it.
 - New weapons and parts arrive on their own: the playable weapons are those in the Detonation armory (`CompetitiveArmoryTable`).

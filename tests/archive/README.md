@@ -22,4 +22,5 @@ a site build that still contained the retired research pages.
 - `exhaustive_screening_browser.cjs`: screening study page validation. See `docs/archive/m4a1_exhaustive_screening_feasibility.md`.
 - `exact_beta_pool.mjs`, `exact_beta_browser.cjs`: exact-beta merge rules and browser path (archived with `builder/archive/exact-beta-*.js` on 2026-12-02).
 - `anytime_optimizer.mjs`, `parallel_search.mjs`, `anytime_browser.cjs`, `parallel_search_browser.cjs`, `exhaustive_local_browser.cjs`: Anytime engine and its parallel browser workers, archived 2026-12-06 with `tools/archive/anytime_optimizer.mjs`. See `docs/archive/anytime_optimizer.md`.
+- `simulated_player.mjs`: simulated player, archived 2027-01-02; `node tests/archive/simulated_player.mjs <export>/data` passed then. See `docs/research/2027-01-02-simulated-test-player.md`.
 - `solver_diagnostics_browser.cjs`: solver diagnostics page smoke test. See `docs/archive/m4a1_solver_efficiency_20261117.md`.

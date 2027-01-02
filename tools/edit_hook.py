@@ -45,10 +45,10 @@ def in_repo(path):
     return path is not None and any((at / '.git').exists() for at in (path, *path.parents))
 
 
-def names_tracked_file(command, cwd):
-    """Does the command name a file git tracks? Scratch files are free to edit by hand."""
+def names_tracked_file(command, cwd, text=None):
+    """Does the command (or only its part `text`) name a file git tracks? Scratch files are free to edit by hand."""
     at = folder(command, cwd)
-    words = {word for word in re.findall(r'[\w./:\\-]+', command) if '.' in word and not word.startswith('-')}
+    words = {word for word in re.findall(r'[\w./:\\-]+', text or command) if '.' in word and not word.startswith('-')}
     if not words or not in_repo(at) or not at.is_dir():
         return False
     files = [os.path.relpath(Path(at, word), at) for word in words if Path(at, word).is_file()]
@@ -61,7 +61,9 @@ def blocked(command, background=False, cwd='.', powershell=False):
             f'{path}.read_{kind}(' in command for path in SAME_FILE.findall(command) for kind in ('text', 'bytes')):
         return MESSAGE
     opened = any(re.search(r'\bopen\(' + re.escape(path) + r'''\s*(?:\)|,(?!\s*(?:mode=)?['"][wa]))''', command) for path in OPENED.findall(command))
-    if 'doc_edit' not in command and (SED.search(command) or REPLACES.search(command) and opened) and names_tracked_file(command, cwd):
+    seds = ' '.join(call for call in re.findall(r'\bsed\b' + ARGS, command) if SED.search(call))
+    if 'doc_edit' not in command and (seds and names_tracked_file(command, cwd, seds)
+                                      or REPLACES.search(command) and opened and names_tracked_file(command, cwd)):
         return MESSAGE
     if not powershell and ROOTED.search(command) and 'MSYS_NO_PATHCONV=1' not in command:
         return REWRITTEN

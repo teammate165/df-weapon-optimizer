@@ -20,6 +20,8 @@ For two builds to compare by feel, use `tools/find_test_pair.mjs` ([in-game-chec
    - Gunsmith points / cost used
    - Laser on/off where it matters
 
+   Put each build's Garena code beside its table: `node tools/make_build_codes.mjs <solve_at --out json>`.
+
    Then add the key stats. Optic zoom and eye-relief sliders are irrelevant to recoil; leave them out.
 
 ## Report

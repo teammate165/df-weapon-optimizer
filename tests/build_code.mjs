@@ -61,6 +61,9 @@ for(const {weapon_id,config,tunes} of [build,k437]){
  const worker=change=>async(url,init)=>{
   if(!init)return Response.json(map);
   const {config:sent,region}=JSON.parse(init.body);requests.push(region);
+  // The game gives a part's slider values to its sliders in this order, and a code keeps the order it was sent in (read in game 2027-01-02).
+  const ordered=node=>{for(const guest of node.guests??[]){const ids=(guest.tunes??[]).map(tune=>map.tunes[map.items[guest.itemId]][tune.tuneId]);assert.deepEqual(ids,ids.map((id,i)=>ids.find(other=>other.endsWith(`:${i}`))),'sliders in the order of the game');ordered(guest);}};
+  ordered(sent);
   for(const part of recorded.guests)if(!map.items[part.itemId]&&!sent.guests.some(g=>g.socketId===part.socketId))sent.guests.push({...part,guests:[]});
   change?.(sent);
   return Response.json({sharingCode:'CODE',weaponBuildConfig:sent});

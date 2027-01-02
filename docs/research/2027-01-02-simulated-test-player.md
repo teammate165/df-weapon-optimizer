@@ -1,6 +1,6 @@
 # Simulated test player (2027-01-02)
 
-**Latest: [the tool](#tool), a second opinion that says which pairs still need a play test.** The sections are in the order things were found; later ones correct earlier ones.
+**Latest: [closed after a blind repeat](#blind-repeat): the ratings it had to match do not repeat.** Before that: [the tool](#tool), a second opinion on which pairs need a play test. The sections are in the order things were found; later ones correct earlier ones.
 
 **First verdict: not a better judge than today's score.** The best measure gets 9 to 12 of 38 firm pairs wrong, the score 5. But one measure, how far the hand has to move, hardly depends on the assumed player, which was the reason a simulated pull was [rejected on 2026-12-25](2026-12-25-community-recoil-research.md).
 
@@ -115,7 +115,7 @@ Scripts: `.scratch/sim-player/reliable.py`, `robust.py`, `control.py`.
 <a id="tool"></a>
 ## Tilt and kick corrected, and a tool (2027-01-02)
 
-`node tools/simulated_player.mjs` ([rule and limits in its header](../../tools/simulated_player.mjs)) replaces the scripts above. It needs neither ABCurves nor Python.
+`node tools/archive/simulated_player.mjs` (archived 2027-01-02, [rule and limits in its header](../../tools/archive/simulated_player.mjs)) replaces the scripts above. It needs neither ABCurves nor Python.
 
 **The camera does not follow the shake stat.**
 
@@ -146,3 +146,283 @@ Another 13 pairs are skipped as ties (score wrong in 2) and 7 as clear (none wro
 **Weak points:** control and lift come from one gun, the lift was set on one of the 41 pairs, and kick units are counted as degrees.
 
 Local: `.scratch/sim-player/` (`shakereal.py`, `shakefit.py`, `tiltclip.py`, `kicklift.py`, `combine.mjs`, `robust2.mjs`).
+
+<a id="five-guns"></a>
+## Rated on five other guns (2027-01-02)
+
+The practice page now plays the tool's own recoil, kick curves and lift, plus the measured tilt. The user played five pairs once (order and letters shuffled, 6 sprays of 20 shots a build, 1.25x, 25 m). Predictions were saved first.
+
+| Pair | User's miss A / B | Chance | Player's miss A / B | Page verdict | Game verdict |
+|---|---|---|---|---|---|
+| M4A1 blind climb/sideways | 0.44 / 0.53 | 0.38 | 0.80 / 0.94 | A slightly | B |
+| K416 6x/7x | 0.25 / 0.42 | 0.005 | 0.63 / 0.75 | the same | B |
+| K437 less wobble more shake | 0.42 / 0.34 | 0.008 | 0.66 / 0.64 | B slightly | A |
+| AKM uneven barrel | 0.44 / 0.80 | 0.001 | 0.59 / 0.68 | A clearly | A |
+| CI-19 matched | 0.52 / 0.48 | 0.44 | 0.77 / 0.64 | B clearly | B |
+
+- **It predicts the user on the page:** the same build as the user's aim on 5 of 5 (3 of them beyond chance) and as all 4 verdicts that were not "the same".
+- **Not the size:** the user misses by 0.25 to 0.53 where it misses by 0.6 to 0.94. Only the AKM's uneven barrel is the other way (0.80 against 0.68): its hand knows the jump beforehand, the user's does not.
+- **The page is not the game:** the M4A1 and K437 verdicts are the reverse of the game's, the K416 a tie. So the misses against the game come from what the simulation leaves out, more than from its model of the hand.
+
+**CI-19 checked against clips** (user: its sway is "much more violent" than in the game). 25 December, 21.26.36 and 21.29.20: two builds (`.scratch/sway-ladder/ci19pair-13130000169.json`, A and B), 614 RPM, mouse still, 4 usable sprays each.
+
+- **Camera right:** climb 1.00 and drift 0.90 to 0.95 of the page's size, rest 0.06 to 0.07 degrees. Focal length 1,205 px fits here too (0.44 px). Tilt 0.43 and 0.49 degrees, page 0.50.
+- **Dot wrong:** sideways wobble 1.5 times too large on the page (0.040 against 0.027 and 0.059 against 0.038 degrees), vertical wobble about a quarter of the game's, steady height 0.30 against 0.14 and 0.18. So the lift of 0.3 from the M7 does not hold on the CI-19.
+- **Small in the rating:** sideways kick x0.67 leaves 11 of 41 wrong, lift 0.15 gives 13. The tool is unchanged.
+- **AKM (Performance Barrel Combo), [checked since](#akm-clips): the jump is real.** The data has it climb 1.0 degree a shot over shots 5 to 7, then drop at shot 10; on the page the aim rose 1.4 to 2.1 degrees over the target in 6 of 6 sprays. The user remembers fewer jumps in the game, but called that barrel "pull down then jolts up quickly" in December.
+
+Local: `five.mjs`, `five-rate.mjs`, `five-look.mjs`, `ci19solve.py`, `ci19compare.py`, `ci19tilt.py`, `five-variant.mjs` in `.scratch/sim-player/`.
+
+<a id="akm-clips"></a>
+## AKM clips, 30 shots (2027-01-02)
+
+The user sprays all 30 bullets and judges how often control is lost, mostly in the last 10. Clips 11.23.44, 11.26.50 and 11.27.26 (VMX, 60 FPS, builds from Garena codes with sliders; `.scratch/sim-player/blind-builds-akm.json`). AKM 1, Performance Barrel Combo: 6 free, 4 controlled sprays. AKM 2, Beaver Long Barrel Combo: 5 free, 6 controlled.
+
+- **AKM 1's jump is real:** the camera follows the data, climb x1.02, drift x1.08.
+- **AKM 2 recoils more than the data says:** climb x1.24, drift x1.48 (spread between sprays 0.2 degrees on 14). With every slider at default the model gives x1.19 and x1.44, the closest of the changes tried; AKM 1 cannot tell (x1.04 and x1.05 without sliders). The sliders were set (user, read in the game: rear grip 50 and 1.2, stock 50 and -2 notches, foregrip +20 and -20, barrel +25 and -0.8). Sliders do work on the Gunsmith panel and in a raid ([M4A1 panel, AKM](../mechanics/game_client_weapon_mechanics.md#akm-limit-check-2026-12-22)); these clips are from the firing range. Every earlier range clip with a known build has default sliders or is a controlled spray.
+- **Same build, sliders at default (clip 11.41.57, 5 free sprays): less recoil, not more.** Climb 0.900 (± 0.009) and drift 0.82 (± 0.06) of the clip with sliders; the data says 1.19 and 1.44. Same operator, ammunition icon, sight and place; no held breath during the sprays. The client's slider curves agree with our data (grip and stock weight +50: -6% each, foregrip +20: -4%).
+- **No simple explanation fits** both clips and AKM 1 with one picture scale (misfit, a good fit is about 5): sliders as shown 195, range ignores sliders 30, sliders reversed 21, the two clips swapped 25. Odd mixes of single sliders fit, but so many were tried that this says nothing. **Open**, see below.
+- **Grip and stock weight +50 against -50 (clips 11.49.03 and 11.49.51; 4 and 5 free sprays): no difference.** The data expects 1.27 times the climb at -50.
+
+| Clip | Data V / H | Panel V / H | Measured V / H |
+|---|---|---|---|
+| all sliders set (11.26) | 0.65 / 0.28 | not recorded | 0.822 / 0.412 |
+| default (11.41) | 0.78 / 0.40 | not recorded | 0.740 / 0.336 |
+| +50 (11.49.03) | 0.68 / 0.31 | 0.73 / 0.36 | 0.734 / 0.338 |
+| -50 (11.49.51) | 0.87 / 0.50 | 0.73 / 0.36 | 0.743 / 0.346 |
+
+  Measured values have standard errors of 0.002 to 0.008 (V) and 0.016 to 0.024 (H), and assume our recoil path and picture scale.
+- **The range and the panel agree; the slider screen does not match either.** In the -50 clip the stock screen opened at +50 and was dragged to -50, but the panel afterwards still read 0.73 / 0.36. The grip's screen was not opened in either clip. Control 70 (+31) matches our data.
+- **Panel only, one weight at a time (clip 11.57.59, previewed gun, Operations, client 1.103.37119.29): the panel never moves.** The slider screens were read in the clip:
+
+| Stock weight | Grip weight | Data V / H | Panel V / H |
+|---|---|---|---|
+| default | default | 0.78 / 0.40 | 0.73 / 0.36 |
+| +50 | default | 0.73 / 0.36 | 0.73 / 0.36 |
+| -50 | default | 0.82 / 0.45 | 0.73 / 0.36 |
+| default | +50 | 0.73 / 0.36 | 0.73 / 0.36 |
+| default | -50 | 0.82 / 0.45 | 0.73 / 0.36 |
+
+- **Two separate faults.** (1) The sliders moved here do not reach the panel, nor the range (+50 against -50 above). (2) The build reads 0.73 / 0.36 even at default.
+- **What fits (2):** our data plus one extra -0.06 in the `Mult_A` sum of both axes, the size of one weight slider at +50. It is the only fit among whole Control points and a few extra bonuses, with the two -24% parts summed, multiplied or counted once.
+- **Ruled out for (2):** a client patch (part, slider, curve and recoil tables are the same in 1.103.37119.20, .28 and .29), another mode's curve (Warfare 0.90 / 0.50), and a wrong import (dfttk's frozen data has the same recoil and Control effects for all six parts).
+- **Hypotheses, not proven:** a slider value left from an earlier build stays on the gun (seen before: [rear-grip sliders of one QCQ171 build left on another](2026-12-25-kick-fade-and-sway-tests.md)), or one of these parts always carries the -6%. Neither explains the 11.26 clip (0.82 / 0.41).
+- **On guns that were not previewed, the same sliders work** (user, 2027-01-02: the QCQ171 guns of 25 and 26 December were not previews). On one build, five settings of the grip and stock weights gave five Stability panels, all as predicted: breathing sway 0.24, 0.28, 0.32, 0.36 and 0.40 degrees ([table](2026-12-25-kick-fade-and-sway-tests.md#sway-recheck)). This supports the user's hypothesis that preview mode drops slider changes. Not proven: the two differ in gun and panel tab too, and the AKM came from a build code. Test: AKM 2 as a real gun, other sliders at default, Control panel at stock weight default, +50 and -50; the data says 0.78 / 0.40, 0.73 / 0.36 and 0.82 / 0.45.
+- **Next test, panel only, all sliders at default:** take one part off at a time.
+
+| Taken off | Panel if that part carries the -6% | Panel if it does not |
+|---|---|---|
+| Skeleton Sniper Stock | 0.73 / 0.38 | 0.68 / 0.33 |
+| Scorpio Rear Grip | 0.90 / 0.47 | 0.85 / 0.42 |
+| Secret Order Bevel Foregrip | 0.78 / 0.59 | 0.73 / 0.54 |
+| Advanced Multi-Caliber Suppressor | 0.78 / 0.59 | 0.73 / 0.54 |
+| Beaver Long Barrel Combo | 0.92 / 0.70 | 0.87 / 0.64 |
+
+  Then the same gun owned and assembled, not previewed, with the stock weight at +50 and -50.
+
+<a id="dfttk-pattern"></a>**dfttk's recoil pattern against ours (user's question).** dfttk adds up each shot's push; it has no push time and no recovery between shots ([source](../mechanics/dfttk_builder_capabilities.md)). Its shooting lab adds made-up random jitter on top. Ours adds the client's push time and recovery. On the four AKM 2 sets of free sprays, each axis with its own free size, the error over 30 shots is:
+
+| | Up, degrees | Sideways, degrees |
+|---|---|---|
+| dfttk, stepped sum | 0.11 to 0.17 | 0.06 to 0.09 |
+| ours | 0.06 to 0.15 | 0.05 to 0.07 |
+
+  So both have the right shape here, and the pattern is not the fault; only its size is. At this fire rate the push fills the whole gap between shots, so recovery does nothing and the AKM cannot tell the two apart on it. On slower-firing builds recovery matters: SR-3M 2.3 px error with it, 22.5 px without ([check](../mechanics/game_client_weapon_mechanics.md)).
+- **The dot sits 0.7 degrees below rest** on both builds while firing, against 0.14 to 0.33 above on the CI-19 and M7. So the simulation's lift of 0.3 has the wrong sign here.
+- **The user's hand:** cancels 93 to 99% of the climb and 105% of the drift, about 160 ms late, smoothed over 300 to 700 ms: slower than on the M7 (80 ms, 150 ms). The jump of AKM 1 gets through by 1.1 to 1.7 degrees over shots 7 to 9, and the hand pulls too far when the climb stops (0.9 to 1.7 degrees under by shots 24 to 26).
+- **The user adapts within a clip:** share of time over 1 degree from the spray's own centre, in order: AKM 1 20, 31, 21, 15%; AKM 2 10, 6, 0, 2, 0, 0%. Measured from where the spray began there is no such trend: the later AKM 2 sprays are steady but sit about 1 degree high.
+- **Simulated with 30 shots and this hand:** mean distance from the centre 0.74 and 0.39 degrees (user 0.70 and 0.44), time over 1 degree 25 and 4% (user 23 and 3%). The hand was fitted on these clips.
+- **It does not judge better:** on the 41 pairs, wrong by mean miss 15, distance from the centre 15, time over 1 degree 17, sprays lost 18; the score 8, the tool as it is 11. The tool is unchanged.
+
+Local: `akmsolve.py`, `akmcompare.py`, `akmhand.py`, `akm2why.mjs`, `make30.py`, `rate30.mjs`.
+
+<a id="owned-akm"></a>
+## Sliders work on an owned gun (2027-01-02)
+
+The user bought the gun. Stock AKM with only the Skeleton Sniper Stock, stock weight moved, Gunsmith panel (user's readings):
+
+| Stock weight | Data: recoil V and H / firing stability | Panel V / H / firing stability |
+|---|---|---|
+| default | 1.133 / 1.150 | 1.13 / 1.13 / 1.15 |
+| +50 | 1.065 / 1.150 | 1.06 / 1.07 / 1.15 |
+| -50 | 1.201 / 1.150 | 1.20 / 1.20 / 1.15 |
+
+- **Our data is right here**, sliders included. This stock does not carry the extra -6% of [AKM 2](#akm-clips).
+- **It supports "preview mode drops slider changes".** Not proven for the whole AKM 2: its 0.73 / 0.36 at default was read on a previewed gun. One reading settles it: the same build owned, sliders at default, should say 0.78 / 0.40.
+- V 1.06 beside H 1.07 at +50: the data has both at 1.0653. Not explained, under 0.01.
+
+<a id="bounce"></a>
+## Do the kick curves explain bounce? No (2027-01-02)
+
+**Question (user):** can the kick curves replace All-Round's climb limit? **Answer: no. Today's uncurved kick size describes the recorded bounce better than the curves, and no curve measure tried judges the play tests convincingly better.**
+
+- **On paper the curves cancel out.** Most last 0.3 to 0.9 s and dip below zero, and a shot comes every 55 to 125 ms. Summed, a K437 spray keeps 0.005 units (RMS) of movement that repeats each shot.
+- **In recordings they do not.** Dot wobble up and down, free sprays, shots 5 to 14, mean per spray:
+
+| Build | Sprays | Measured, degrees | Curves predict | Spring + random size, units | Measured / size |
+|---|---|---|---|---|---|
+| AKM 1 | 5 | 0.163 | 0.100 | 0.79 | 0.21 |
+| AKM 2 (four slider settings) | 19 | 0.162 | 0.107 | 0.84 | 0.19 |
+| M7 X | 4 | 0.102 | 0.035 | 0.54 | 0.19 |
+| M7 Y | 5 | 0.084 | 0.029 | 0.46 | 0.18 |
+| CI-19 L | 4 | 0.066 | 0.038 | 0.37 | 0.18 |
+| CI-19 H | 4 | 0.098 | 0.057 | 0.54 | 0.18 |
+
+- **Size wins:** measured over predicted varies 1.16 times across the six builds, against 1.93 for the curves. About three quarters or more of the wobble repeats with every shot. Sideways neither fits well (2.16 and 1.88).
+- **Play tests, curves in the score:** in place of the steady kick, at today's weights, they get 12 to 13 of 41 pairs wrong against 8 (single-shot peak, restart at each shot, summed ripple, opening swing).
+- **Play tests, curves in the limit:** climb plus a kick measure, line refitted, 44 firm ratings. Spring size (today's) 2 wrong, the curve measures 4 to 7. Refitted without the gun being judged: spring size 9, climb plus random jitter 6, climb plus combined bob 7, the other curve measures 14 to 15. Jitter is the only lead, and it was the best of about a dozen tries.
+- **Wobble alone is not what feels bad:** spring + random in the limit gets 5 wrong. The MP5 (0.91 and 0.77) feels fine, several K437 builds (0.55 to 0.65) do not. Climb matters as well.
+- **What changes the kick:** parts scale its size (spring, random, each axis). The curve is fixed per gun unless a part swaps the firing row (`swaps` in `data/client_firing_anim.json`); the fire rate changes the overlap. So within one gun a curve term mostly repeats the size.
+- **Not modelled:** the fixed firing animation (`AdditiveAnim`) has a list of sizes, on most guns falling from about 2 to 1 over 5 to 10 entries, read as per shot (inferred). No part effect that scales it was found. It may roughen the opening of every build of a gun, so it would not help choose between builds.
+- **Limits:** three guns, all near 600 to 650 RPM; one picture scale. How the client combines overlapping shots is still unknown. The simulated player uses the curves, so its vertical wobble is too small.
+
+Local: `skeleton.mjs`, `bounce.mjs`, `bounce2.mjs`, `bouncefit.mjs`, `wobblepred.mjs`, `wobble.py`, `offsets.py` in `.scratch/sim-player/`.
+
+<a id="last-trial"></a>
+## Last trial with the recorded kick: not a replacement for play tests (2027-01-02)
+
+**Question (user):** can the simulated player settle close cases, or end human testing? Pass mark set before running: under 8 of the 41 played pairs wrong alone (the score's number), and clearly above chance on close pairs.
+
+**Failed:** with the recorded dot wobble ([measured](#bounce)) in place of the curves and the lift, it gets 10 wrong (11 before).
+
+| Pairs with a winner | Score wrong | Simulated player wrong |
+|---|---|---|
+| All 41 | 8 | 10 |
+| Under 10% apart by score (34) | 8 | 8 |
+| Under 5% apart (24) | 6 | 5 |
+
+- **2 to 10% apart:** where both agree, 1 of 12 is wrong. Where they disagree, the score is wrong in 5 of 9 and the player in 4: a coin toss. The same counts as with the curves.
+- **Kick hardly matters to it:** without any kick, 12 wrong. Better kick modelling will not fix it.
+- **The assumed hand matters more:** a sideways share of 0.3, a 90% pull or a 160 ms delay give 13 to 14 wrong.
+- **Its gap sizes mean little:** on the 4 pairs the user called the same it sees 5 to 29%.
+- **The score's weights were chosen with many of these pairs,** so its 8 is flattering. The user's verdicts have errors too: the M7 pair's first one was reversed on repeating.
+
+The tool is unchanged. Local: `.scratch/sim-player/settle.mjs`.
+
+<a id="eyes"></a>
+## What the simulated player was missing (2027-01-02)
+
+The user doubted the setup, rightly. Three faults; the tool is not changed yet.
+
+1. **It cannot see shake or kick.** It scores only where the shots land. On M4A1 shake, MP5 I/H and Vityaz heavy shake the recoil is nearly equal (2 to 6% apart to it), the score sees 19 to 21%, and it picks wrong.
+2. **It calls tiny gaps.** 8 of its 11 misses are gaps of 6% or less.
+3. **Its input may be wrong.** 27 of the 41 pairs had sliders set. If those guns were previews, they may have been played at default sliders ([why](#owned-akm)).
+
+| Wrong of 41 | Sliders as recorded | Sliders at default |
+|---|---|---|
+| Score | 8 | 10 |
+| Player as it is | 11 | 8 |
+| Player + visible shake, one weight, guns left out | 9 | 11 |
+| Player + visible shake and kick, two weights, guns left out | 9 | 7 |
+
+- **Measure:** sqrt(miss² + (c x shake stat)² + (k x kick size)²), c and k picked without the gun being judged (c 0.25 to 1, k 0.3 to 0.5 in the last row).
+- **The slider effect rests on one build:** the three pairs that turn right at default sliders all share the K437 Balanced. On the 14 pairs without sliders the player gets 2 wrong, the score 3.
+- **Not proof:** the differences are 1 to 4 pairs, and several measures have been tried on the same pairs. The score's weights were chosen with the sliders as recorded.
+- **30 shots in place of 20** is worse (13 and 10 wrong).
+- **The recordings do not settle it:** the five clips of 30 December show controlled K437 sprays and no panel; the user's messages do not say whether the guns were previews.
+
+**The user's answer (2027-01-02, "honestly i dont remember"):** Detonation guns were owned, Operations guns probably previews. So the Detonation pairs stand as recorded, the K437 ones included, and the "all at default" column above does not apply. In doubt are five Operations pairs: AKM G/F, AKM J/K, MP5 I/H, SCAR-H, AN-94. Nothing depends on them:
+
+| Wrong | As recorded (41) | Those five at default (41) | Those five left out (36) |
+|---|---|---|---|
+| Score | 8 | 9 | 8 |
+| Player as it is | 11 | 11 | 10 |
+| Player + shake and kick, guns left out | 9 | 9 | 9 |
+
+- **Sight helps a little, not enough.** Where the player with sight is sure (3% or more) and goes against the score, the score is wrong in 3 of 5, in all three versions; with shake alone in 4 of 8. So it still cannot overrule the score, and adding two fitted weights to the tool buys nothing. Not adopted.
+- **Its misses cluster:** 4 of the 9 share one build, the K437 Balanced; then PTR-32, K416 (two), M4A1 blind and Vityaz.
+- **Limits, Operations builds rated alone:** at default sliders every build called bad is still refused, but three called fine would be refused too (AN-94 27.5, CI-19 34.4, PTR-32 34.6). If they were previews, All-Round's limits could be slightly strict, not too loose.
+- `data/play_tests.json` keeps the sliders as recorded, since the previews are only probable.
+
+Local: `audit.mjs`, `eyes.mjs`, `eyes2.mjs`, `ratedsol.mjs`, `panelpred.mjs` (panel numbers of every such build, set and default) in `.scratch/sim-player/`.
+
+<a id="swapped-sliders"></a>
+## Solved: our codes swapped a part's two sliders (2027-01-02)
+
+AKM 2 came from build codes made through DeltaForceAPI. If the game applies each part's two slider values in swapped order, the data gives what the clips and panels show, with nothing fitted:
+
+| AKM 2, V / H | Data | Data, swapped | Panel | Measured |
+|---|---|---|---|---|
+| default | 0.778 / 0.405 | 0.731 / 0.358 | 0.73 / 0.36 | 0.740 / 0.336 |
+| weights +50 | 0.685 / 0.311 | 0.731 / 0.358 | 0.73 / 0.36 | 0.734 / 0.338 |
+| weights -50 | 0.871 / 0.498 | 0.731 / 0.358 | 0.73 / 0.36 | 0.743 / 0.346 |
+| all set (11.26) | 0.654 / 0.280 | 0.808 / 0.435 | not recorded | 0.822 / 0.412 |
+
+- **Why default differs:** the Skeleton Sniper Stock's cheek rest rests at 50, not 0. Swapped, its weight gets that 50: the unexplained -6%. At +50 and -50 the same 50 lands on the weight both times.
+- **Order:** the client lists cheek rest, then weight; the API and our map list weight, then cheek rest. The API answers in its own order whichever order is sent, so only the game can show whether a code keeps the order.
+- **Not explained:** dragging the sliders of that imported, previewed gun did not move the panel (clip 11.57.59), and the slider screen showed the values on the right sliders.
+- **Test, panel only:** stock AKM, VMX, Skeleton Sniper Stock, weight -50, from two codes that differ in the order sent. Swapped reads 1.07 (1.065), right reads 1.20 (1.201). As now: `6ME5IUK07BHLI2AD0JD35`. Client order: `6ME5IV407BHMGNPNJ4V4C`.
+- **If confirmed:** every code from the site's **Get code** button gives wrong calibration on parts with two sliders, unless the order fixes it. Codes at default sliders are affected too where a slider rests at 50: of the blind pairs, M7 Y, AR-57 X and Y, M4A1 Y and AK-12 X change by 0.03 to 0.05 in recoil. Pairs before 31 December were not made from our codes.
+
+Local: `swapped.mjs`, `order.mjs`, `defaultcodes.mjs`, `expect.mjs` in `.scratch/sim-player/`.
+
+**Confirmed by the user the same day:** the first test code reads 1.07, the one in the client's order 1.2. The game gives the values to the sliders by place, and a code keeps the order it was sent in. A code copied from the game (`tests/fixtures/an94_build_code.json`) lists them in the client's order too.
+
+- **Fixed in `toApiConfig`** (`builder/build-code.js`): sliders go out in the client's order. In the API's order 302 of 345 parts with two or more sliders came out wrong. Codes kept with saved builds are dropped, and the button offers a new one. Not released.
+- **Blind pairs of 2 January as really played** (codes with swapped sliders), score's pick: AR-57 B by 4% becomes A by 1% (user: the same), M4A1 B by 3% becomes 2%, AK-12 B by 8% becomes 6%, M7 B by 6% becomes 4%. No winner changes side. The simulated player still picks A on all four, by 21 to 34%.
+- **Fix confirmed in game (user, same day):** AKM 2 from a code made after the fix, `6ME5JNG07BHH4A9QMOCGL`, reads 0.78 / 0.41 full auto, 0.78 / 0.4x single, stability 0.9x; the data says 0.778 / 0.405 and 0.903.
+- **Range, confirmed from recordings (same day, gun previewed, not owned):** stock AKM, VMX, Skeleton Sniper Stock, corrected codes, mouse still, full magazines. The user's panel matched both. Sliders change the real recoil by what the data says, in preview too:
+
+| Stock weight | Sprays | Panel | Climb, recorded | Sideways, recorded |
+|---|---|---|---|---|
+| +50 `6ME5J0407BHK51MQ13VS9` | 4 | 1.065 | 1.087 ± 0.007 | 1.012 ± 0.022 |
+| -50 `6ME5IV407BHMGNPNJ4V4C` | 5 | 1.201 | 1.216 ± 0.005 | 1.142 ± 0.021 |
+| -50 over +50 | | 1.128 | 1.118 ± 0.008 | 1.129 ± 0.033 |
+
+  Swapped sliders would give 0.887, no effect 1. Size comes from fitting the data's path to the camera turn; its absolute level is within 2% up and 5% sideways.
+
+<a id="wrong-question"></a>
+## Why it stays stuck: it predicts the aim, the user judges something else (2027-01-02)
+
+**The user's own aim does not show what they felt.** K437 clips of 30 December (19.50.16 Max, 19.50.42 Balanced, 19.54.17 Min; 3 controlled sprays each, shots 1 to 20). The user called Balanced's bounce "slightly annoying", "hard to stay on target", and both others better.
+
+| Build | User's distance from own centre, camera + dot | Camera only | Simulated miss |
+|---|---|---|---|
+| Max | 0.37 | 0.32 | 0.638 |
+| Min | 0.35 | 0.31 | 0.639 |
+| Balanced | 0.36 | 0.30 | 0.641 |
+
+- **The player is right about the aim here, and that is no help:** it calls the three equal, and so does the recording. A better hand cannot fix that.
+- **Weak points:** 3 sprays a build, so a difference under about 25% can't be ruled out; the verdict was not blind; the dot was found in 13 to 82% of frames (the camera alone says the same). One gun. On the M7 aim and verdict did agree.
+- **41 verdicts cannot steer small changes:** a judge truly right on 90% instead of 80% (fixes 15%, breaks 5%) would be proven by 41 pairs 18% of the time, by 160 pairs 79%. Score 8 wrong against player 11 is p = 0.6.
+- **Other uses of ABCurves:** most are aimbots. Useful: [aim-like-me](https://github.com/mandeel99/aim-like-me) trains on one person and measures against that person's own spread on held-out moves; [Motion Bench](https://github.com/etherealrl/motionbench) alternates A, B, A, B, counts a recording as one sample and first runs a control (one condition split in two). All of them judge movement; none predicts how a gun feels.
+- **Proposed, now played ([result](#blind-repeat)):** the same three builds, blind, each twice in mixed order, 4 recorded sprays a round, and a 1 to 5 rating of how hard it was to keep on target. Ratings that do not repeat: close the item. Ratings that repeat: use ratings instead of winners, and look for what the view does, not the miss.
+
+- **Correction:** the camera + dot column is unreliable. The red-spot finder follows a laser beam where a build has one ([found later](#blind-repeat)). The camera-only column stands.
+
+Local: `gate.py`, `gate2.py`, `gate.mjs` in `.scratch/sim-player/`.
+
+<a id="blind-repeat"></a>
+## Blind repeat: the ratings do not repeat, simulated player closed (2027-01-02)
+
+Three K437 builds, each twice in mixed order, fixed build codes, range, 4 sprays a round (clips 16.36.10 to 16.41.58). The user rated 1 (easy) to 5 (hard to keep on target). Order, predictions and the rule were saved before play; Min's faster fire rate in rounds 3 and 6 confirms the order.
+
+| Build | Ratings (rounds) | Distance from own centre, degrees | Ring's fast up-down bounce, degrees | Score |
+|---|---|---|---|---|
+| Max | 1, 3 (1, 5) | 0.247, 0.253 | 0.096, 0.099 | 29.9 |
+| Balanced | 5, 2 (2, 4) | 0.237, 0.283 | 0.108, 0.111 | 36.3 |
+| Min | 4, 3 (3, 6) | 0.263, 0.232 | 0.123, 0.124 | 37.7 |
+
+- **The rule fails on both parts:** it asked for repeats within 1 point and Balanced worst in both halves. Max moved 2 points and Balanced 3; Balanced was hardest in rounds 1 to 3 and easiest in 4 to 6. The gaps add up to 6, the largest these six ratings allow (shuffled at random: 5.2).
+- **Rounds 1 to 3 alone repeat the verdict of 30 December** (Max, Min, Balanced), so one round can look like confirmation.
+- **The aim is equal** on all three builds, as the simulated player predicted. A round's error is 0.023, about 9%.
+- **Decision, by the rule:** the simulated player is closed; near-equal builds count as ties. Where the line for a tie lies is not measured.
+- **One thing does repeat:** the ring's bounce, within 0.003 a build, in the order of the score. One gun, and one of seven measures looked at afterwards: a lead, not a result.
+- **Limits:** one gun, one person, two ratings a build. It does not show that large differences cannot be felt. The laser beam could give a build away, which would help ratings repeat, not hinder them.
+- **Tracking error caught:** the red-spot finder (`dots` in `tools/kick_rows.py`) followed the laser beam and made Balanced's aim look 2 to 3 times looser. `ring.py` matches the sight's ring (found in 95 to 100% of spray frames).
+
+Local: `ring.py`, `repeat_ring.py`, `dotcheck_ring.py`, `onsets.py` in `.scratch/sim-player/`.
+
+<a id="shake-weight-test"></a>
+## Can a blind test settle the shake weight? Not with two rounds a build (2027-01-02)
+
+**Question:** is camera shake worth 25% of the score, or 5 to 10% (the other terms scaled up)? Solved on every weapon, Detonation and Operations, sight free, all certified; nothing played.
+
+- **Low Recoil hardly cares:** the picks of 25% and 5% are 0% apart in the median of 82 cases; only the AKS-74 and MK47 (one mode each) differ by over 2% under both weights.
+- **All-Round changes most builds**, but its limit stayed at 38%, and a lower shake weight moves the whole scale, so part of that is a stricter limit: 18 builds lost at 5%, 15 at 10%, none gained. No case has its two picks more than 7% apart under both weights (G3 Min, Detonation).
+- **Pairs made for the test** (Detonation, default sliders, same fire rate, score under 45 on both weights, random search, budget ignored): up to 21% apart each way (P90). With barrel and muzzle equal and breathing sway within 10%, 15% on the QCQ171, 11% on the SR-3M, 6 to 10% on 14 other guns.
+- **What two rounds a build can show:** the [blind repeat](#blind-repeat) gives a spread of 1.5 points between rounds of one build, and 1.5 points between the builds 26% apart (Max and Min). Carried over in a straight line, the better build of a 15% pair comes out ahead 71% of the time, of a 10% pair 65%; a coin gives 50%. For 95% the 15% pair needs about 18 rounds a build. Rough: it rests on six ratings of one gun.
+- **Decision (user, 2027-01-02):** the test is dropped and the weight stays 25%.
+- **Not ruled out:** that shake counts too much. 5% still gets 6 played pairs wrong in place of 8, from mostly single verdicts.
+
+Local: `gaps.mjs`, `maxgap.mjs`, `fairgap.mjs` in `.scratch/score-impact/`.
