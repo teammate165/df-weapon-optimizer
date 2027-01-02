@@ -1,5 +1,5 @@
-import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=932ce1d1739224e1';
-import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=932ce1d1739224e1';
+import {defaultRecoilWeights,validateWeights} from './optimizer_weights.mjs?v=32e8e238dc086baa';
+import {MAX_CUSTOM_ENTRIES} from './custom-objective.js?v=32e8e238dc086baa';
 // One cookie per build, dfw_s2_<8 hex digits>. Saves from before 2026-12-29 (v1: base64 JSON in chunks, named by a second
 // cookie) are converted when the store opens; one that cannot be converted stays as it is.
 const PREFIX='dfw_s2_',OLD_PREFIX='dfw_saved_v1_';
@@ -31,11 +31,11 @@ function pack({name,updated_at,build,code}){
  const tunes=Object.entries(build.tunes).map(([slot,values])=>[slot,...Object.entries(values).flatMap(([id,value])=>{
   const prefix=tunePrefix(items[slot]);return [id.startsWith(prefix)?`-${id.slice(prefix.length)}`:`=${id}`,value];})]);
  const options=Object.entries(OPTIONS).filter(([,key])=>build[key]!==undefined).map(([short,key])=>[short,build[key]]);
- if(code)options.push(['c',[code.region,code.text]]);
+ if(code)options.push(['g',[code.region,code.text]]);
  return toCookie([name,Date.parse(updated_at),packId(build.weapon_id),build.mode,build.shot_count,build.config.flatMap(c=>[c.slotPath,packId(c.itemId)]),tunes,build.locked_slots,Object.fromEntries(options)]);
 }
 function unpack(text){
- const [name,updated,weapon,mode,shot_count,parts,tunes,locked_slots,{c:code,...options}]=fromCookie(text);
+ const [name,updated,weapon,mode,shot_count,parts,tunes,locked_slots,{g:code,c:_swapped,...options}]=fromCookie(text);  // `c`: codes from before 2027-01-02, sliders swapped
  if(typeof name!=='string'||!name.trim()||name.length>80)throw Error();
  const config=Array.from({length:parts.length/2},(_,i)=>({slotPath:parts[2*i],itemId:String(parts[2*i+1])})),items=Object.fromEntries(config.map(c=>[c.slotPath,c.itemId]));
  const build={weapon_id:String(weapon),mode,config,tunes:Object.fromEntries(tunes.map(([slot,...values])=>[slot,Object.fromEntries(Array.from({length:values.length/2},(_,i)=>{

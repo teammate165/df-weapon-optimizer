@@ -55,6 +55,8 @@ export async function decodeBuildCode(code,{fetchImpl=fetch,mapUrl}={}){
  return buildFromApiConfig(body.weaponBuildConfig,map);
 }
 
+// A calibration id ends with the slider's place in the game's own list of that part.
+const sliderPlace=key=>Number(key.slice(key.lastIndexOf(':')+1));
 const flip=object=>Object.fromEntries(Object.entries(object??{}).map(([key,value])=>[value,key]));
 
 /** The API's tree for an evaluated build. A built-in part (bundled handguard) needs an API id only to carry attachments: `builtIn`
@@ -70,7 +72,9 @@ export function toApiConfig(weapon_id,mounted,tunes,map,builtIn={}){
   if(!chosen&&part.socketId===5&&!mounted.some(p=>p.source==='equipped'&&p.slotPath.startsWith(part.slotPath+'/')))continue;
   if(!host||!itemId||!socketId){if(chosen)waiting.push(part.slotPath);continue;}
   const values=tunes[part.slotPath]??{};
-  const node={itemId,socketId,tunes:chosen?Object.entries(map.tunes[part.itemId]??{}).filter(([,key])=>key in values).map(([tuneId,key])=>({tuneId,value:values[key]})):[],guests:[]};
+  const node={itemId,socketId,tunes:chosen?Object.entries(map.tunes[part.itemId]??{}).filter(([,key])=>key in values)
+   // The game gives the values to the sliders by place, whatever their ids: in the API's order each pair came out swapped (2027-01-02).
+   .sort(([,a],[,b])=>sliderPlace(a)-sliderPlace(b)).map(([tuneId,key])=>({tuneId,value:values[key]})):[],guests:[]};
   host.guests.push(node);nodes[part.slotPath]=node;
  }
  return {config:root,waiting};

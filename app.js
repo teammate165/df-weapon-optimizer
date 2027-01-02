@@ -1,30 +1,30 @@
-import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost,prepareRequest} from './generate-run.mjs?v=932ce1d1739224e1';
-import {createClient} from './deployment.js?v=932ce1d1739224e1';
-import {createFindBuild} from './find-build.js?v=932ce1d1739224e1';
-import {createGunWindow} from './gun-window.js?v=932ce1d1739224e1';
-import {imageLoaded,prepareImageCache} from './image-loading.js?v=932ce1d1739224e1';
-import {createResults} from './results.js?v=932ce1d1739224e1';
-import {createSavedBuildsWindow} from './saved-builds-window.js?v=932ce1d1739224e1';
-import {createBuildCode,decodeBuildCode,parseBuildCode} from './build-code.js?v=932ce1d1739224e1';
-import {partIcons,slotIcons} from './assets/slot-icons.js?v=932ce1d1739224e1';
-import {portraits} from './assets/portraits.js?v=932ce1d1739224e1';
-import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=932ce1d1739224e1';
-import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=932ce1d1739224e1';
-import {createStatResponseView} from './stat-response-view.js?v=932ce1d1739224e1';
-import {createRecoilChart} from './recoil-chart.js?v=932ce1d1739224e1';
-import {createWeaponImage} from './weapon-layers.js?v=932ce1d1739224e1';
-import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=932ce1d1739224e1';
-import {detailedStatData,detailedStats,familyConflict} from './detailed-stats.mjs?v=932ce1d1739224e1';
-import {answer,asked,findClash,probe,settled,shownBest,shownTop} from './reach.js?v=932ce1d1739224e1';
-import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=932ce1d1739224e1';
-import {createCustomObjective,customStatLabel} from './custom-objective.js?v=932ce1d1739224e1';
-import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=932ce1d1739224e1';
-import {fmt,plural,signed,rateRange} from './ui/format.js?v=932ce1d1739224e1';
-import {firstLanguage,gameName,language,languages,locale,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=932ce1d1739224e1';
-import {recall,remember} from './ui/store.js?v=932ce1d1739224e1';
-import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=932ce1d1739224e1';
-import {initDialogs,openDialog} from './ui/dialog.js?v=932ce1d1739224e1';
-import {createPopover} from './ui/popover.js?v=932ce1d1739224e1';
+import {attachmentBudget, budgetBar, createGenerateRun, slotState,keptAndExcluded,leastCost,prepareRequest} from './generate-run.mjs?v=32e8e238dc086baa';
+import {createClient} from './deployment.js?v=32e8e238dc086baa';
+import {createFindBuild} from './find-build.js?v=32e8e238dc086baa';
+import {createGunWindow} from './gun-window.js?v=32e8e238dc086baa';
+import {imageLoaded,prepareImageCache} from './image-loading.js?v=32e8e238dc086baa';
+import {createResults} from './results.js?v=32e8e238dc086baa';
+import {createSavedBuildsWindow} from './saved-builds-window.js?v=32e8e238dc086baa';
+import {createBuildCode,decodeBuildCode,parseBuildCode} from './build-code.js?v=32e8e238dc086baa';
+import {partIcons,slotIcons} from './assets/slot-icons.js?v=32e8e238dc086baa';
+import {portraits} from './assets/portraits.js?v=32e8e238dc086baa';
+import {statChanges,groupStatChanges,tacticalBenefits} from './part-comparisons.js?v=32e8e238dc086baa';
+import {majorStatGroups,cardSections,keySections,statDefinition} from './stat-definitions.js?v=32e8e238dc086baa';
+import {createStatResponseView} from './stat-response-view.js?v=32e8e238dc086baa';
+import {createRecoilChart} from './recoil-chart.js?v=32e8e238dc086baa';
+import {createWeaponImage} from './weapon-layers.js?v=32e8e238dc086baa';
+import {defaultRecoilWeights,distributeWeightPoints} from './optimizer_weights.mjs?v=32e8e238dc086baa';
+import {detailedStatData,detailedStats,familyConflict} from './detailed-stats.mjs?v=32e8e238dc086baa';
+import {answer,asked,findClash,probe,settled,shownBest,shownTop} from './reach.js?v=32e8e238dc086baa';
+import {createDetailedLimits,formatDetailed} from './detailed-limits.js?v=32e8e238dc086baa';
+import {createCustomObjective,customStatLabel} from './custom-objective.js?v=32e8e238dc086baa';
+import {$,esc,setPressed,bindToggleGroup} from './ui/dom.js?v=32e8e238dc086baa';
+import {fmt,plural,signed,rateRange} from './ui/format.js?v=32e8e238dc086baa';
+import {firstLanguage,gameName,language,languages,locale,matches,setLanguage,t,translatePage} from './ui/i18n.js?v=32e8e238dc086baa';
+import {recall,remember} from './ui/store.js?v=32e8e238dc086baa';
+import {riserIds,sockets,tuningDisplay,tuningLabel} from './part-labels.js?v=32e8e238dc086baa';
+import {initDialogs,openDialog} from './ui/dialog.js?v=32e8e238dc086baa';
+import {createPopover} from './ui/popover.js?v=32e8e238dc086baa';
 $('language').innerHTML=Object.entries(languages).map(([code,label])=>`<option value="${code}">${label}</option>`).join('');
 await setLanguage(firstLanguage(recall('language'),navigator.languages));
 translatePage();
@@ -75,7 +75,7 @@ if(api.capabilities.rustSolver){
  $('optimizer-search-method').insertAdjacentHTML('afterbegin','<option value="rust">Rust (local)</option>');
 }
 const customObjective=createCustomObjective($('custom-objective'),()=>{updateWeightControls();updateOptimizerSummaries();});
-function setBusy(value){state.busy=value;document.querySelectorAll('button,input,select').forEach(el=>el.disabled=value);updateSearchButton();$('cancel-generate').disabled=!state.searchController||state.searchController.signal.aborted;document.body.setAttribute('aria-busy',String(value));if(!value){detailedLimits.refreshPicker();updateActions();}}
+function setBusy(value){state.busy=value;document.querySelectorAll('button,input,select').forEach(el=>el.disabled=value);updateSearchButton();$('cancel-generate').disabled=!state.searchController||state.searchController.signal.aborted;document.body.setAttribute('aria-busy',String(value));if(!value){detailedLimits.refreshPicker();updateActions();syncAutoBudget();}}
 // One button at the foot of the panel: search, stop, or, over a result, back to the settings.
 function updateSearchButton(){
  const searching=Boolean(state.searchController),done=!searching&&Boolean(state.results)&&!$('find-done').hidden;
@@ -134,6 +134,9 @@ function render(){
  remember('last',{weapon:$('weapon').value,mode});
  findBuild.refresh();renderParts();renderTuning();renderStats();drawGraph();updateActions();updatePreset();
 }
+// Operations without a price cap: the typed budget waits, greyed out.
+const autoBudget=()=>$('mode').value==='sol'&&$('auto-budget').checked;
+function syncAutoBudget(){$('budget-0').disabled=state.busy||autoBudget();syncSearchMethod();}
 // The budget in the gun bar. While a part or a result is previewed it shows that build's cost.
 function renderCap(){
  const mode=$('mode').value,w=state.catalog.weapons.find(w=>w.id===$('weapon').value),m=viewed();
@@ -365,6 +368,7 @@ function showConflict(){
 }
 // The kept parts and must-haves alone cost more than the budget: said before a search that could only fail.
 function overBudget(){
+ if(autoBudget())return '';
  const mode=$('mode').value,gun=state.catalog.weapons.find(w=>w.id===$('weapon').value);
  const budget=mode==='sol'?Number($('budget-0').value):mode==='bd'?gun.tier?.gunsmithLimit:NaN,price=mode==='sol'?gun.price:0;
  if(!Number.isFinite(budget)||!Number.isFinite(price))return '';
@@ -713,7 +717,7 @@ function updateOptimizerSummaries(){
  refreshTops();
  if(clash&&clashPicks(clash.keys)!==clash.picks)clearClash();
  $('search-says').textContent=long.join(' ');
- const mode=$('mode').value,budget=mode==='sol'?[t('Budget {price}',{price:fmt(Number($('budget-0').value),0)})]:[];
+ const mode=$('mode').value,budget=mode!=='sol'?[]:[autoBudget()?t('Auto budget'):t('Budget {price}',{price:fmt(Number($('budget-0').value),0)})];
  $('find-picks').textContent=[modeName(mode),goalName(),...budget,...short,$('more-summary').textContent].filter(Boolean).join(', ');
 }
 // The line above the button stays during a search, so Stop takes the place of the button that was pressed.
@@ -733,13 +737,14 @@ new MutationObserver(updateOptimizerSummaries).observe($('limit-rows'),{childLis
 function syncSearchMethod(){
  const select=$('optimizer-search-method');
  const passes=select.querySelector('option[value="coordinate_passes"]');
- passes.disabled=selectedPreset()!=='recoil';
+ passes.disabled=selectedPreset()!=='recoil'||autoBudget();
  // Empty: a saved build names Rust (local), which the live site does not have.
  if(!select.value||(passes.disabled&&coordinatePasses()))select.value='exact_ordinary_staged';
  const coordinate=coordinatePasses();
  $('optimizer-time-options').hidden=coordinate;
  $('optimizer-pass-options').hidden=!coordinate;
 }
+$('auto-budget').addEventListener('change',()=>{syncAutoBudget();updateSearchNote();});
 $('optimizer-search-method').onchange=()=>{syncSearchMethod();updateSearchNote();};
 
 // The least velocity and range. An empty field shows, in grey, the highest value a build with the other picks can have; the exact
@@ -823,7 +828,7 @@ function settingsInUse(){
   ...Object.keys(minimums).filter(stat=>typedMinimum(stat)!==undefined),
   ...detailedLimits.active()?Object.keys(detailedLimits.values()).map(id=>'limit:'+id):[],
   ...STAT_MINIMUMS.filter(k=>$('minimum-'+k).value!=='').map(k=>'minimum:'+k),
-  $('mode').value==='sol'&&'budget',
+  $('mode').value==='sol'&&!autoBudget()&&'budget',
   [...state.locks].some(path=>!fire.has(path))&&'kept',
   forbiddenParts.size&&'excluded',
   ...findBuild.inUse(),
@@ -840,7 +845,7 @@ function searchInput(without=new Set()){
  if(limits.length)input.stat_limits=Object.fromEntries(limits);
  if(suppressedOnly()&&!without.has('suppressor'))input.suppressed=true;
  if(rules.one_of)input.one_of=rules.one_of;
- if(input.mode==='sol')input.budget=without.has('budget')?NO_CAP:attachmentBudget(Number($('budget-0').value),{name:name(input.weapon_id),price:state.catalog.weapons.find(w=>w.id===input.weapon_id).price});
+ if(input.mode==='sol')input.budget=autoBudget()||without.has('budget')?NO_CAP:attachmentBudget(Number($('budget-0').value),{name:name(input.weapon_id),price:state.catalog.weapons.find(w=>w.id===input.weapon_id).price});
  // A picked fire-rate part's slot is also a kept slot: it goes with the pick.
  const kept=[...state.locks].filter(path=>!without.has(fire.has(path)?'fire':'kept'));
  return {input,context:{build:state.model.build,locks:new Set([...kept,...rules.keep]),forbiddenParts:without.has('excluded')?new Set():forbiddenParts,
@@ -920,7 +925,7 @@ $('generate').onclick=async()=>{
  if(state.busy||!state.model)return;
  const over=Object.keys(minimums).find(overTop);if(over){$(minimums[over].id).focus();return;}
  let ruledOut=false;
- if($('mode').value==='sol'&&!$('budget-0').validity.valid){status(t('Enter a budget of 0 or more.'),true);$('budget-0').focus();return;}
+ if($('mode').value==='sol'&&!autoBudget()&&!$('budget-0').validity.valid){status(t('Enter a budget of 0 or more.'),true);$('budget-0').focus();return;}
  const coordinate=coordinatePasses(),rust=rustSearch();
  const timeLimit=Number($('solver-time-limit').value);
  let started=Date.now(),progress,searchProgress=null;
@@ -948,7 +953,7 @@ $('generate').onclick=async()=>{
   const p=searchProgress,elapsed=Math.floor((Date.now()-started)/1000);
   const phases={maximum:1,minimum:2,balanced:3},phase=phases[p?.category];
   const proving={maximum:'Finding the strongest build',alternates:'Finding the strongest builds',quick:'Making the strongest build faster',minimum:'Finding the cheapest build',balanced:'Finding the best value'}[p?.category];
-  const headline=coordinate?(p?.pass?t('Pass {n} of {total}',{n:p.pass,total:p.passes}):t('Starting the search…')):proving?t(proving)+(phase&&$('mode').value==='bd'?` (${phase}/3)`:''):t('Starting the search…');
+  const headline=coordinate?(p?.pass?t('Pass {n} of {total}',{n:p.pass,total:p.passes}):t('Starting the search…')):proving?t(proving)+(phase&&($('mode').value==='bd'||autoBudget())?` (${phase}/3)`:''):t('Starting the search…');
   const clock=!coordinate&&timeLimit>0?t('{n} of {total} s',{n:elapsed,total:timeLimit}):`${elapsed} s`;
   const bar=!coordinate&&timeLimit>0?`<progress value="${Math.min(elapsed,timeLimit)}" max="${timeLimit}" aria-label="${esc(t('Search time used'))}"></progress>`:`<progress aria-label="${esc(t('Search in progress'))}"></progress>`;
   $('results').innerHTML=`<div class="search-progress" role="status"><div class="search-progress-head"><strong>${esc(headline)}</strong><span>${esc(clock)}</span></div>${bar}<p class="search-feedback">${esc(progressText())}</p></div>`;
@@ -963,6 +968,7 @@ $('generate').onclick=async()=>{
     search_method:rust?'rust':'exact_ordinary_staged',
     time_limit_seconds:timeLimit,
     ...(selectedPreset()==='recoil'?{quick_build:true}:{}),
+    ...(autoBudget()?{auto_budget:true}:{}),
     ...(run.runId?{run_id:run.runId}:{}),
    }),
   };
@@ -985,7 +991,7 @@ $('generate').onclick=async()=>{
   }
   // Low Recoil's Max is the quick build; the lowest recoil itself is Custom's Perceived recoil (user, 2026-12-26).
   const results=result.results.some(row=>row.label==='Quick')?result.results.filter(row=>row.label!=='Max').map(row=>row.label==='Quick'?{...row,label:'Max'}:row):result.results;
-  state.results={...result,results,request:r,total_budget:Number($('budget-0').value),elapsed_ms:Date.now()-started};state.resultIndex=0;
+  state.results={...result,results,request:r,total_budget:Number($('budget-0').value),elapsed_ms:Date.now()-started};state.resultIndex=Math.max(0,result.auto_budget?results.findIndex(row=>row.label==='Balanced'):0);
   clearInterval(progress);
   if(ruledOut){state.results=null;$('results').replaceChildren();foldSettings(true);}
   else{resultPanel.render();foldSettings(false);}
@@ -1070,7 +1076,7 @@ $('allow-legacy').onchange=()=>{
  evaluate();
 };
 let codeBuild=null;
-const mapUrl=new URL('./data/deltaforceapi_map.json?v=932ce1d1739224e1',location.href);
+const mapUrl=new URL('./data/deltaforceapi_map.json?v=32e8e238dc086baa',location.href);
 const madeCodes=new Map();  // One request per build and server.
 const codeRegion=()=>recall('code-region')==='global'?'global':'garena';
 function showCodeRegion(){$('code-region').value=$('saved-code-region').value=codeRegion();}

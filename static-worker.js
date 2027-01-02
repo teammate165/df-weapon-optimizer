@@ -1,8 +1,8 @@
-import {executeModel} from './model/builder_model.mjs?v=932ce1d1739224e1';
-import * as curves from './runtime/curves.mjs?v=932ce1d1739224e1';
-import * as kernel from './runtime/kernel.mjs?v=932ce1d1739224e1';
-import {t as calculate} from './runtime/attributes.mjs?v=932ce1d1739224e1';
-import {DFAPI_WORKER} from './build-code.js?v=932ce1d1739224e1';
+import {executeModel} from './model/builder_model.mjs?v=32e8e238dc086baa';
+import * as curves from './runtime/curves.mjs?v=32e8e238dc086baa';
+import * as kernel from './runtime/kernel.mjs?v=32e8e238dc086baa';
+import {t as calculate} from './runtime/attributes.mjs?v=32e8e238dc086baa';
+import {DFAPI_WORKER} from './build-code.js?v=32e8e238dc086baa';
 const modules={curves,kernel,calculate};
 async function loadJSON(path) {
   const response=await fetch(new URL(path,import.meta.url));
@@ -26,9 +26,9 @@ function withoutLegacy(pack){
 // Operations prices refresh every 15 minutes (Garena auction, average of the last hour's trades) through the Worker; the export's prices stay as
 // the fallback for any item it lacks or when it can't be reached.
 async function loadCatalog() {
-  const data=await loadJSON('./data/catalog.json?v=932ce1d1739224e1');
+  const data=await loadJSON('./data/catalog.json?v=32e8e238dc086baa');
   try {
-    const response=await fetch(`${DFAPI_WORKER}/prices.json?v=932ce1d1739224e1`,{signal:AbortSignal.timeout(5000)});
+    const response=await fetch(`${DFAPI_WORKER}/prices.json?v=32e8e238dc086baa`,{signal:AbortSignal.timeout(5000)});
     if(!response.ok)return data;
     const {updated_at,prices}=await response.json();
     for(const weapon of data.weapons){const price=prices[weapon.baseId??weapon.id];if(Number.isFinite(price))weapon.price=price;}
@@ -51,9 +51,9 @@ async function rustSolve(input,runId){
   try{
     const {request,pack,shop,prices,provenance,onProgress}=input;
     const [wasm,core,{buildRustModel},{defaultRecoilWeights}]=await Promise.all([
-      import('./wasm-solver.mjs?v=932ce1d1739224e1'),import('./model/rust_core.mjs?v=932ce1d1739224e1'),import('./model/rust_model.mjs?v=932ce1d1739224e1'),
-      import('./optimizer_weights.mjs?v=932ce1d1739224e1')]);
-    rustModule??=wasm.compileWasm(new URL('./solver.wasm?v=932ce1d1739224e1',import.meta.url))
+      import('./wasm-solver.mjs?v=32e8e238dc086baa'),import('./model/rust_core.mjs?v=32e8e238dc086baa'),import('./model/rust_model.mjs?v=32e8e238dc086baa'),
+      import('./optimizer_weights.mjs?v=32e8e238dc086baa')]);
+    rustModule??=wasm.compileWasm(new URL('./solver.wasm?v=32e8e238dc086baa',import.meta.url))
       .catch(error=>{throw Error(`WebAssembly did not load: ${error.message}`);});
     const module=await rustModule;
     const {mode}=request;
@@ -65,7 +65,7 @@ async function rustSolve(input,runId){
     const runtimeHash=new URL(import.meta.url).searchParams.get('v')??dataVersion;
     const model=buildRustModel({pack,shop,prices,mode,modules,request:constraints,stamp:{runtimeHash,dataVersion}});
     const out=await core.solveAndCheck({pack,mode,weights,modules,shop,prices,solverRequest,limits,minimums,patternConstraint,objective,stock,fixed,
-      quick:request.quick_build===true,allRound:request.all_round===true,seconds:request.time_limit_seconds??30,signal:controller.signal,
+      quick:request.quick_build===true,allRound:request.all_round===true,auto:request.auto_budget===true,seconds:request.time_limit_seconds??30,signal:controller.signal,
       solve:(solverRequest,seconds,isQuick)=>wasm.solveWasm({module,model,solverRequest,seconds,hookMs:250,signal:controller.signal,
         onProgress:line=>onProgress(core.workshopProgress({...line.hook,...core.phaseOf(isQuick,line.hook)}))})});
     if(out.exit===1){
@@ -95,7 +95,7 @@ self.onmessage=({data})=>{
     if(!catalog.weapons.some(w=>w.id===request.weapon_id))throw Error('Unknown weapon');
     if(!['bd','mp','sol'].includes(request.mode))throw Error('Unknown mode');
     if(!Number.isInteger(request.shot_count??20)||(request.shot_count??20)<2||(request.shot_count??20)>200)throw Error('Shot count must be 2–200');
-    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=932ce1d1739224e1`));
+    if(!packs.has(request.weapon_id))packs.set(request.weapon_id,await loadJSON(`./data/weapons/${request.weapon_id}.json?v=32e8e238dc086baa`));
     const searching=action==='optimize'||action==='rust-solve';
     if(searching&&request.mode==='bd')request.budgets=[catalog.shop.weapons[request.weapon_id].gunsmithLimit];
     const allowLegacy=request.allow_legacy===true;delete request.allow_legacy;

@@ -1,15 +1,16 @@
 // Host-neutral core of the Rust solver's JavaScript side: request mapping, native replay of every returned row,
 // and conversion to Exact ordinary's and the Workshop's result shapes. Shared by the Node CLI (rust_solve.mjs,
 // rust_workshop.mjs) and the browser runner (builder/wasm-solver.mjs), so it imports nothing from node:*.
-import {presets} from './optimizer_presets.mjs?v=932ce1d1739224e1';
-import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=932ce1d1739224e1';
-import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=932ce1d1739224e1';
-import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=932ce1d1739224e1';
-import {timedRecoil} from './timed_recoil.mjs?v=932ce1d1739224e1';
-import {detailedStats} from '../detailed-stats.mjs?v=932ce1d1739224e1';
-import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty, STEADY_LEVELS, STOCK_PACE} from './all_round.mjs?v=932ce1d1739224e1';
-import {firstRequest, solveQuick} from './quick_build.mjs?v=932ce1d1739224e1';
-import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=932ce1d1739224e1';
+import {presets} from './optimizer_presets.mjs?v=32e8e238dc086baa';
+import {createDetailedStatEvaluator, ignoredStatLimits} from './detailed_stat_values.mjs?v=32e8e238dc086baa';
+import {createPatternConstraint, policy, shortfall, statIds} from './optimizer_policy.mjs?v=32e8e238dc086baa';
+import {alternatesNote, createDifference, MIN_DIFFERENCE} from './build_difference.mjs?v=32e8e238dc086baa';
+import {timedRecoil} from './timed_recoil.mjs?v=32e8e238dc086baa';
+import {detailedStatValues} from './detailed_stat_values.mjs?v=32e8e238dc086baa';
+import {detailedStats} from '../detailed-stats.mjs?v=32e8e238dc086baa';
+import {ALL_ROUND_PRECISION, allRoundTries, provenEmpty, STEADY_LEVELS, STOCK_PACE} from './all_round.mjs?v=32e8e238dc086baa';
+import {firstRequest, QUICK_SWAY, solveQuick, swayLimits} from './quick_build.mjs?v=32e8e238dc086baa';
+import {objectiveKeys, objectiveScore, objectiveStock, objectiveValues, validateObjective} from './custom_objective.mjs?v=32e8e238dc086baa';
 
 // The request keys the Rust solver models: Lowest Recoil with every constraint Exact ordinary accepts
 // (user ruling 2026-12-05). Anything else would change the question.
@@ -209,28 +210,31 @@ async function addQuickBuild(out, {solve, pack, mode, weights, modules, shop, pr
  * Detonation adds Min and Balanced, Operations two alternates; every row has its own `felt`. Min is never slower than the stock weapon (user,
  * 2026-12-28).
  * `out.all_round` (Max's): {base, level, felt, steadiest (proven), floor (felt recoil below which steadiness stops counting)}, `level` null for that fallback. */
-async function solveAllRound({solve, seconds, signal, ...context}) {
+async function solveAllRound({solve, seconds, signal, auto, ...context}) {
   const {pack, mode, weights, modules} = context, started = performance.now();
   const left = () => seconds > 0 ? Math.max(0.01, seconds - (performance.now() - started) / 1e3) : 0;
   const scorer = presets.recoil.create({pack, request: {mode, weights}, ...modules, mode, resolve: config => modules.curves.o(pack, config, mode)});
-  const tries = allRoundTries({...context, scorer});
+  const tries = allRoundTries({...context, scorer, auto});
   for (const {base, level, moveGoal, recoilMax, limits, request} of tries) {
     const out = await solve(request, left(), true), [row, ...others] = out.results;
     if (provenEmpty(out)) continue;
     if (out.stopped) out.ignored_stat_limits = ignoredStatLimits(pack, limits);
     // The claim is the trade.
-    out.search_complete = row?.status === 'certified' && !out.stopped && (mode !== 'bd' && !request.quick.apart || out.search_complete);
+    out.search_complete = row?.status === 'certified' && !out.stopped && (mode !== 'bd' && !auto && !request.quick.apart || out.search_complete);
     checkResult(out, {...context, limits});
     if (!row) return out;
     const felt = ({loss}) => Math.sqrt(loss / recoilMax) * level;
     if (!out.results.every(({loss}) => loss <= recoilMax)) Object.assign(out, {replay_ok: false, exit: 1});
     for (const row of out.results) row.felt = felt(row);
     out.all_round = {base, level, moveGoal, felt: felt(row), steadiest: row.steadiest ?? out.quick?.steadiest === true, floor: STEADY_LEVELS[base]};
-    if (request.quick.apart) {
+    if (request.quick.apart || auto) {
       const paceOf = createDetailedStatEvaluator(pack, mode, limits, modules);
       const trade = row => Math.sqrt(row.loss) * paceOf(modules.curves.o(pack, row.config, mode), row.tunes ?? {}).detailedValues.snapPace;
       // A row's `trade_versus_max`: its felt recoil times pace against Max's. `out.all_round.alternates`: every place is proven.
-      for (const [i, other] of others.entries()) Object.assign(other, {trade_versus_max: trade(other) / trade(row), steadiest: other.steadiest ?? out.quick?.alternates_steadiest[i] === true});
+      for (const other of others) other.trade_versus_max = trade(other) / trade(row);
+    }
+    if (request.quick.apart) {
+      for (const [i, other] of others.entries()) other.steadiest ??= out.quick?.alternates_steadiest[i] === true;
       out.all_round.alternates = out.search_complete;
     }
     const min = out.results.find(row => row.label === 'Min');
@@ -239,18 +243,60 @@ async function solveAllRound({solve, seconds, signal, ...context}) {
         modules.curves.o(pack, min.config, mode), min.tunes ?? {}).detailedValues;
       if (!(pace <= STOCK_PACE)) Object.assign(out, {replay_ok: false, exit: 1});
     }
-    return out;
+    return auto ? autoBudget(out) : out;
   }
-  const out = await solveAndCheck({...context, solve, signal, quick: true, seconds: left()});
+  const out = await solveAndCheck({...context, solve, signal, auto, quick: true, seconds: left()});
   out.all_round = {level: null, ...(tries.length && {base: tries[0].base, tried: tries.at(-1).level})};
   return out;
 }
 
+/** Auto budget's mark, and why a build is missing. */
+function autoBudget(out, scaled = true) {
+  const labels = out.results.map(row => row.label), some = labels.length > 0;
+  const note = !some || labels.length === 3 ? null
+    : !scaled ? 'This goal cannot be compared with the stock gun, so there is only a Max.'
+    : out.search_complete === false ? 'The search ended before every build was found.'
+    : labels.includes('Min') ? 'No build priced between Min and Max is better value.' : 'No cheaper build is good enough.';
+  return Object.assign(out, {auto_budget: true, ...(note && {auto_note: note})});
+}
+
+// Auto budget's Max is at most this much worse than the best (user, 2027-01-02): felt recoil, or Custom's first stat.
+const AUTO_SHARE = 0.03;
+
+/** Auto budget for Low Recoil and Custom (docs/optimization/category_rules.md#auto-budget-2027-01-02): Max is the cheapest build nearly as
+ * good as the best, then Min and Balanced (`nearly` in solver/lean/src/solve.rs). Low Recoil holds them to the quick build's sway limits. */
+async function solveNearly({solve, seconds, signal, ...context}) {
+  const {pack, mode, modules, objective, stock, limits = {}} = context, started = performance.now();
+  const {alternates, ...request} = context.solverRequest;
+  if (objective) {
+    const scaled = objectiveScore(0, stock) !== null, higher = objective[0].direction === 'higher';
+    // The loss is 100 v / stock, or 200 - 100 v / stock where higher is better.
+    const nearly = higher ? {ratio: 1 - AUTO_SHARE, plus: 200 * AUTO_SHARE} : {ratio: 1 + AUTO_SHARE};
+    const out = await solve({...request, ...(scaled ? {nearly} : {max_only: true})}, seconds, false);
+    if (out.stopped) out.ignored_stat_limits = ignoredStatLimits(pack, limits);
+    return autoBudget(checkResult(out, context), scaled);
+  }
+  const first = await solve({...request, max_only: true}, seconds, false), [best] = first.results;
+  if (first.stopped) first.ignored_stat_limits = ignoredStatLimits(pack, limits);
+  checkResult(first, context);
+  if (best?.status !== 'certified' || first.stopped) return autoBudget(best ? Object.assign(first, {search_complete: false, exit: first.exit || 2}) : first);
+  const own = detailedStatValues(pack, mode, modules.curves.o(pack, best.config, mode), best.tunes ?? {}, modules, undefined, Object.keys(QUICK_SWAY));
+  const held = {...swayLimits(own), ...limits};
+  const left = seconds > 0 ? seconds - (performance.now() - started) / 1e3 : 0;
+  const out = signal?.aborted || left < 0 ? null
+    : await solve({...request, stat_limits: held, nearly: {ratio: (1 + AUTO_SHARE) ** 2, best: best.loss}}, left, false);
+  // The lowest recoil is a build too, but not proven to be the cheapest nearly as low.
+  if (!out?.results.length) return autoBudget(Object.assign(first, {results: [{...best, status: 'best_found'}], proven: {maximum: false, minimum: false, balanced: false}, search_complete: false, interrupted: true, exit: 2}));
+  if (out.stopped) out.ignored_stat_limits = ignoredStatLimits(pack, held);
+  return autoBudget(checkResult(out, {...context, limits: held}));
+}
+
 /** One whole search, the same for the site, the local solver and tools/bench_wasm.mjs: solve, check every row, then with
  * `quick` the quick build in what is left of `seconds` (0: no limit). `solve(solverRequest, seconds, isQuick)` runs the
- * solver once; `context`: what `checkResult` takes, plus `solverRequest`. */
-export async function solveAndCheck({solve, quick = false, allRound = false, seconds = 0, signal, ...context}) {
-  if (allRound) return solveAllRound({solve, seconds, signal, ...context});
+ * solver once; `context`: what `checkResult` takes, plus `solverRequest`. `auto`: Auto budget, in Operations. */
+export async function solveAndCheck({solve, quick = false, allRound = false, auto = false, seconds = 0, signal, ...context}) {
+  if (allRound) return solveAllRound({solve, seconds, signal, auto, ...context});
+  if (auto) return solveNearly({solve, seconds, signal, ...context});
   const started = performance.now(), {solverRequest} = context;
   const out = await solve(quick ? firstRequest(solverRequest) : solverRequest, seconds, false);
   if (out.stopped) out.ignored_stat_limits = ignoredStatLimits(context.pack, context.limits);
@@ -289,13 +335,15 @@ export function exactOrdinaryResult(out, {weights}) {
 
 // Workshop request keys that are not constraints: the weapon, the display and the search knobs.
 const SEARCH_KEYS = ['weapon_id', 'mode', 'search_method', 'time_limit_seconds', 'shot_count',
-  'budgets', 'budget', 'weights', 'objective_weights', 'quick_build', 'all_round'];
+  'budgets', 'budget', 'weights', 'objective_weights', 'quick_build', 'all_round', 'auto_budget'];
 const PHASES = {max: 'maximum', min: 'minimum', bal: 'balanced', top: 'alternates', quick: 'quick'};
 // What an All-Round certificate covers.
 const MARGIN = `${Math.round(100 * (ALL_ROUND_PRECISION - 1))}%`;
 const ALL_ROUND_CLAIMS = {Max: `within ${MARGIN} of the best trade`, Min: `the lowest price at stock speed or faster, within ${MARGIN} of the best trade there`,
   Balanced: `within ${MARGIN} of the best value between Min and Max`,
   ...Object.fromEntries(['Alternate 1', 'Alternate 2'].map(label => [label, `within ${MARGIN} of the best trade among builds that differ enough`]))};
+// 1.03 / 1.01 / 1.002: the limit over the best trade found, and how finely the price search compares trades (STEADY_PRECISION, trade.rs).
+const AUTO_CLAIM = 'within 3% of the best trade, and no cheaper build within 1.7%';
 const PHASE_OF_LABEL = Object.fromEntries(Object.entries(PHASE_LABELS).map(([phase, label]) => [label, phase]));
 
 /** The `ph` of a progress line of a solve with this `isQuick` (`solveAndCheck`), or nothing to keep the solver's own ('top': alternates). */
@@ -350,7 +398,7 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
       ...(details && {detailedValues: details.detailedValues}), label: row.label, ...(row.differences && {differences: row.differences}), ...(row.versus_max && {versus_max: row.versus_max}), ...(row.trade_versus_max && {trade_versus_max: row.trade_versus_max}), budget: budget ?? null,
       status: 'best_found', certified: row.certified, gap,
       ...(row.felt && {felt: row.felt, steadiest: row.steadiest ?? out.all_round.steadiest}),
-      proof: out.all_round?.level && row.certified ? `Certified: ${ALL_ROUND_CLAIMS[row.label]}` : row.proof,
+      proof: out.all_round?.level && row.certified ? `Certified: ${out.auto_budget && row.label === 'Max' ? AUTO_CLAIM : ALL_ROUND_CLAIMS[row.label]}` : row.proof,
       recoil_path: timedRecoil(pack, build, tunes, request, modules)};
   });
   const searchComplete = out.search_complete !== false && !out.interrupted;
@@ -369,7 +417,7 @@ export function workshopResult(out, {request, pack, modules, weights, budget}) {
     proof_scope: 'Ordinary attachment identities and all legal tuning positions under the modeled catalog rules',
     ...(converted.pattern_constraint && {pattern_constraint: converted.pattern_constraint}),
     ...(converted.alternates_note && {alternates_note: converted.alternates_note}),
-    ...(out.quick_note && {quick_note: out.quick_note}),
+    ...(out.quick_note && {quick_note: out.quick_note}), ...(out.auto_budget && {auto_budget: true}), ...(out.auto_note && {auto_note: out.auto_note}),
     recoil_norm: scorer.normVersion,
     ...(detailedStatsFor && {stat_limits: limits}),
     ...(out.ignored_stat_limits?.length && {ignored_stat_limits: out.ignored_stat_limits}),

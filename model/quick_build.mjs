@@ -2,7 +2,7 @@
 // the fastest aiming build (`aimPace`: ADS time and ADS movement speed) whose recoil feels about the same as Max's,
 // within the sway the user accepts. The solver bisects the pace (solver/lean/src/quick.rs).
 // Host-neutral: no Node APIs.
-import {detailedStatValues} from './detailed_stat_values.mjs?v=932ce1d1739224e1';
+import {detailedStatValues} from './detailed_stat_values.mjs?v=32e8e238dc086baa';
 
 // Felt recoil goes with the square root of the loss, so a share of it means the same on every weapon and at every score.
 export const QUICK_FELT_RECOIL = 1.02;
@@ -10,6 +10,9 @@ export const QUICK_SWAY = Object.freeze({breath: 0.36, movementSway: 0.8});
 // A certified quick build is at most this much slower than the quickest one that fits: 2% of a 400 ms ADS time is 8 ms.
 // Finer proofs cost far more: M4A1 took 8 s for 2% and did not finish 1.5% in 25 s (8 threads, 2026-12-26).
 export const QUICK_PRECISION = 1.02;
+
+/** QUICK_SWAY for a search around a build with the values `own`: a weapon that sways more keeps its own sway, so that build fits. */
+export const swayLimits = own => Object.fromEntries(Object.entries(QUICK_SWAY).filter(([id]) => Number.isFinite(own[id])).map(([id, limit]) => [id, Math.max(limit, own[id])]));
 
 /** The first solve of a quick search: Operations' alternates are found by the quick solve instead. */
 export const firstRequest = request => request.alternates ? {...request, alternates: false, max_only: true} : request;
@@ -22,9 +25,7 @@ export async function solveQuick({solve, pack, mode, modules, solverRequest, lim
     row.tunes ?? {}, modules, undefined, ['aimPace', 'adsTime', 'adsSpeed', ...Object.keys(QUICK_SWAY)]);
   const own = values(max), recoilMax = max.loss * QUICK_FELT_RECOIL ** 2;
   if (!(own.aimPace > 0)) return {note: 'Max is the lowest-recoil build: this weapon has no ADS time or movement speed data.'};
-  // Max always fits, so a weapon that sways more than the limits keeps its own sway; a limit the user set wins.
-  const sway = Object.fromEntries(Object.entries(QUICK_SWAY).filter(([id]) => Number.isFinite(own[id]))
-    .map(([id, limit]) => [id, Math.max(limit, own[id])]));
+  const sway = swayLimits(own); // a limit the user set wins
   const quickLimits = {...sway, ...limits, aimPace: own.aimPace};
   const {alternates, ...request} = solverRequest;
   const raised = Object.entries(sway).filter(([id]) => limits[id] === undefined).map(([id]) => [id, QUICK_SWAY[id]]);
